@@ -1537,11 +1537,21 @@ reading the large hair tables. The command keeps that optimisation off.
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
-  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink
 base=build/nb-portrait/live
 "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
   --asset "$base/asset.json" --appearance "$base/24.json"
 ```
+
+The optional `--blink` exports four sparse, relative eyelid targets
+for the live head. The source solver supplies closed positions and
+0.7 mm globe retraction. Lashes follow their roots on the closed surface.
+Renderer3D interpolates the deltas by age and closure in the web demo.
+Intermediate closures approximate the trajectory with a straight line.
+Creator opens at rest. For regression, run the full export twice in fresh
+directories, omitting `--blink` on the first run. Compare with
+`node tests/vivid/nobody_blink.mjs build/open build/blinking`.
+Run the separate relief comparison without eyelid targets.
 
 The optional groom samples scalp roots by their packed seed. It takes
 roughly one in five in front and one in twelve behind, half of the beard,

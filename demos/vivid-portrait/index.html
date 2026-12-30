@@ -24,6 +24,10 @@ label{margin-top:10px;font-weight:500;font-size:15px}
 output{color:#bbd9fe;font-variant-numeric:tabular-nums}
 input{cursor:pointer;accent-color:#b4d5ff;width:100%;margin:0;height:32px}
 button{color:#f3f2ee;background:#252e41;cursor:pointer;border:1px solid #455371;border-radius:9px;padding:12px;width:100%;margin-top:20px;font:inherit}
+.pair{display:flex;align-items:center;gap:16px}
+.pair>div,.pair>button,.pair>label{flex:1;min-width:0}
+.pair>label{margin-top:20px;cursor:pointer}
+@media(max-width:940px){.pair{flex-wrap:wrap;gap:0 12px}.pair>div,.pair>label{min-width:144px}}
 button:hover{background:#32415b}
 footer{margin-top:15px;gap:14px;flex-wrap:wrap}
 a{color:inherit}
@@ -41,25 +45,33 @@ a{color:inherit}
 <label for="light">Свет для зрачка <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0">
 <label for="temp">Температура воздуха <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20">
 <label for="expression">Складки от мимики <output>Покой</output></label><input id="expression" type="range" min="0" max="3" value="0" step="1">
-<label for="gaze">Взгляд от камеры <output>0°</output></label><input id="gaze" type="range" min="-12" max="12" value="0">
-<button type="button">Сбросить</button></fieldset>
+<div class="pair"><div><label for="gaze">Взгляд <output>0°</output></label><input id="gaze" type="range" min="-12" max="12" value="0"></div>
+<div id="lids" hidden><label for="blink">Смыкание век <output>0%</output></label><input id="blink" type="range" value="0"></div>
+</div>
+<div class="pair"><label for="idle">Живой взгляд <input id="idle" type="checkbox" style="width:20px"></label>
+<button type="button">Сбросить</button></div></fieldset>
 </article>
 <footer><span id="state" role="status">Запуск Renderer3D</span><a href="@portrait_url@">@portrait_credit@</a></footer>
 </main>
 <script>
 const loading=document.querySelector('#loading'), panel=document.querySelector('fieldset'), state=document.querySelector('#state');
-const controls=[...panel.querySelectorAll('input')], values=panel.querySelectorAll('output');
+const controls=[...panel.querySelectorAll('input[type=range]')], values=panel.querySelectorAll('output');
 // Leave keyboard navigation of native input elements to the browser.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
  if(panel.contains(event.target))event.stopImmediatePropagation();
 },true);
 function change(el,i){
  const lo=Number(el.min),hi=Number(el.max||100);
- values[i].value=i===5?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(i===1||i===2?'%':i===4?' °C':i===6?'°':'');
- Module._portraitInput(i===6?11:i,(Number(el.value)-lo)/(hi-lo));
+ values[i].value=i===5?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(i===1||i===2||i===7?'%':i===4?' °C':i===6?'°':'');
+ Module._portraitInput(i>=6?i+5:i,(Number(el.value)-lo)/(hi-lo));
 }
 controls.forEach((el,i)=>el.oninput=()=>change(el,i));
-panel.querySelector('button').onclick=()=>controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});
+const idle=document.querySelector('#idle');
+idle.oninput=()=>Module._portraitInput(13,Number(idle.checked));
+panel.querySelector('button').onclick=()=>{
+ idle.checked=false;idle.oninput();
+ controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});
+};
 const face=document.querySelector('#canvas');
 let pointer=null;
 function position(event,slot){

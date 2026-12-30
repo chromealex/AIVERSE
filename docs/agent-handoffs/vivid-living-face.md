@@ -107,3 +107,10 @@ Reuse the age-resolved bind pose for cheek edits in the HTML5 viewer.
 Share the authoring deformation field and derivative samples. Compare
 full and sparse output, reset, two simultaneous contacts, age changes,
 cold and warm latency against the dense groom.
+
+### Eyelid and lash poses
+
+Carry Nobody's closed eyelids, globe retraction and lash attachments
+through the four age anchors. Use the existing VIVID idle timing and
+Renderer3D morph path. Check rest, partial closure, full closure and
+release. Preserve the still portrait as a reproducible inspection mode.

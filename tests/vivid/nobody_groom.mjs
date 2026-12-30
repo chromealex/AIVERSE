@@ -10,8 +10,8 @@ function load(folder) {
   const gltf=JSON.parse(file('head.gltf')), data=file('head.bin');
   assert.equal(data.length,gltf.buffers[0].byteLength);
   const mesh=gltf.meshes[0];
-  assert.deepEqual(mesh.extras.targetNames,['VIVID_AGE_8','VIVID_AGE_24','VIVID_AGE_90']);
-  const parts=new Map(mesh.primitives.map(p=>[gltf.materials[p.material].name,p]));
+  assert.deepEqual(mesh.extras.targetNames.slice(0,3),['VIVID_AGE_8','VIVID_AGE_24','VIVID_AGE_90']);
+  const parts=new Map(mesh.primitives.map(p=>[gltf.materials[p.material].name,{...p,targets:p.targets.slice(0,3)}]));
   function view(i) {
     const a=gltf.accessors[i], v=gltf.bufferViews[a.bufferView];
     assert.equal(a.byteOffset??0,0);

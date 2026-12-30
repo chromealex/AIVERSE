@@ -1,10 +1,53 @@
 #pragma once
-#include "engine/render/Model.h"
+#include "engine/render/Animation.h"
+#include <map>
 #include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace nemi::vivid {
+// Preview age is already baked into the vertex buffer. Only apply the
+// relative lid deltas here. The rest shape is the 58-year anchor.
+class HumanPortraitBlink {
+    render::Pose pose;
+    size_t node=0;
+    std::array<size_t,4> slots{};
+    std::array<float,4> factors{};
+public:
+    bool bind(const render::Model& head,const std::map<std::string,float>& ages) {
+        pose.clear();
+        for(node=0;node<head.nodes.size();++node){
+            const int index=head.nodes[node].mesh;
+            if(index<0 || size_t(index)>=head.meshes.size())continue;
+            const auto& mesh=head.meshes[index];
+            if(mesh.name!="VividHead")continue;
+            const auto& names=mesh.morphTargetNames;
+            constexpr int anchors[]={8,24,90,58};
+            float remaining=1;
+            for(size_t i=0;i<slots.size();++i){
+                const auto age=std::to_string(anchors[i]);
+                auto it=std::find(names.begin(),names.end(),"VIVID_BLINK_"+age);
+                if(it==names.end() || it-names.begin()>=render::kMaxMorphTargets)return false;
+                slots[i]=size_t(it-names.begin());
+                auto weight=ages.find("VIVID_AGE_"+age);
+                factors[i]=i==3?remaining:weight==ages.end()?0.f:weight->second;
+                if(!std::isfinite(factors[i]) || factors[i]<-.00001f)return false;
+                factors[i]=std::max(0.f,factors[i]);
+                remaining-=factors[i];
+            }
+            render::bindPose(head,pose);
+            return true;
+        }
+        return false;
+    }
+    const render::Pose* sample(float amount) {
+        if(pose.empty() || !std::isfinite(amount) || amount<=0)return nullptr;
+        for(size_t i=0;i<slots.size();++i)
+            pose[node].w[slots[i]]=std::min(amount,1.f)*factors[i];
+        return &pose;
+    }
+};
+
 // Authoring preview for unrigged VividHead assets, in head-local metres,
 // +Z forward. Call once on a fresh shaped copy. Animated eyes use HumanRig.
 // GPU-TWIN: exempt — static preview edit of the CPU authoring mesh.

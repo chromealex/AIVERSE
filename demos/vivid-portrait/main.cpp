@@ -3,6 +3,7 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/core/ECS.h"
 #include "engine/character/vivid/HumanPortraitGaze.h"
+#include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/character/vivid/FaceWeather.h"
 #include "engine/character/vivid/FaceContact.h"
 #include "engine/character/vivid/ActorMouth.h"
@@ -27,14 +28,17 @@ constexpr bool studioPortrait=false;
 #endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
-                                "StartX","StartY","PointerX","PointerY","Hold","Gaze"};
+                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle"};
 constexpr const char* expressions[]={"idle","smile","anger","surprise"};
 struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
-    float gaze=0;
+    float gaze=0,blink=0;
+    bool idle=false;
     int side=0;
     vivid::CheekTouch grip{};
 };
 struct Contact {
+    vivid::HumanPortraitBlink lids;
+    double elapsed=0;
 #ifdef NEMI_PORTRAIT_MEASURED
     vivid::HumanFaceBrushPreview brushes;
     void capture(const render::Model& head,float age,const vivid::HumanFaceShape& shape){
@@ -43,6 +47,8 @@ struct Contact {
         regions.ageTargets=shape.ageTargets;
         for(bool left:{false,true})vivid::appendCheekContact(regions,{},left,age);
         brushes.capture(head,regions);
+        const bool available=lids.bind(head,shape.ageTargets);
+        EM_ASM({document.getElementById("lids").hidden=!$0;},available);
     }
 #endif
     std::array<vivid::CheekMotion,2> cheeks;
@@ -220,14 +226,23 @@ int nemiMain(int,char**){
         if(changed){
             inputs.update(float(dt));
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
-            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12};
+            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f};
             auto& current=scene.get<Settings>(subject);
             if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait);
         }
-        const auto& current=scene.get<Settings>(subject);
+        auto& current=scene.get<Settings>(subject);
         const auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
         auto& contact=scene.get<Contact>(subject);
+        contact.elapsed=current.idle?contact.elapsed+std::clamp(dt,0.,.1):0.;
+        const float time=float(std::floor(contact.elapsed*120.)/120.);
+        float blink=current.blink;
         bool stepped=false;
+        if(current.idle){
+            const float gaze=24*inputs.state(actions[11])->value.x-12+10*vivid::humanIdleGaze(time,42)[0];
+            stepped=current.gaze!=gaze;
+            current.gaze=gaze;
+            blink=std::max(blink,vivid::humanIdleNaturalBlink(time,42));
+        }
         for(int i=0;i<2;++i){
             auto touch=vivid::CheekTouch{i==0?current.pressure:0.f};
             if(current.side==(i==0?1:-1))touch=current.grip;
@@ -255,6 +270,7 @@ int nemiMain(int,char**){
 #endif
         render::ModelDraw draw;
         draw.model=visible.get();
+        draw.pose=contact.lids.sample(blink);
         draw.world=render::mat4::identity();
         auto& weather=scene.get<vivid::FaceWeather>(subject);
         vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1));
@@ -273,6 +289,11 @@ int nemiMain(int,char**){
 #endif
         renderer.render(pass);
         dev.endPass();
+        if(changed || current.idle)EM_ASM({
+            const canvas=document.getElementById("canvas");
+            canvas.dataset.closure=$0;
+            canvas.dataset.yaw=$1;
+        },draw.pose?blink:0.f,current.gaze);
         if(changed || stepped)EM_ASM({window.portraitReady($0,$1,$2);},
             current.age,current.side,contact.cheeks[0].remaining || contact.cheeks[1].remaining);
     };

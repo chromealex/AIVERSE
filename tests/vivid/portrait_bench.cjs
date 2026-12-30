@@ -44,6 +44,7 @@ function observeUploads() {
   proto.bufferSubData = function(target, ...args) {
     const sample = window.editSample;
     if (sample && target === this.ARRAY_BUFFER) {
+      sample.bytes += args.length>=4 ? args[3]*args[1].BYTES_PER_ELEMENT : args[1].byteLength;
       sample.callStart = performance.now();
       if (!sample.buffer) sample.buffer = sample.callStart;
     }
@@ -64,16 +65,16 @@ function edit([id, value]) {
       const end = performance.now();
       window.portraitReady = ready;
       ready(age, side);
-      const {begin, buffer, links, uploadMs} = window.editSample;
+      const {begin, buffer, links, bytes, uploadMs} = window.editSample;
       window.editSample = null;
       requestAnimationFrame(() => {
         clearTimeout(timeout);
-        resolve({id, value, links, uploadMs, age: Math.round(age), buffer: buffer ? buffer - begin : null,
+        resolve({id, value, links, bytes, uploadMs, age: Math.round(age), buffer: buffer ? buffer - begin : null,
           submit: end - begin, raf: performance.now() - begin});
       });
     };
     control.value = value;
-    window.editSample = {begin: performance.now(), links: 0, uploadMs: 0};
+    window.editSample = {begin: performance.now(), links: 0, bytes: 0, uploadMs: 0};
     control.dispatchEvent(new Event('input', {bubbles: true}));
   });
 }
@@ -194,6 +195,40 @@ async function run(browser) {
       assert(rest.equals(await surface.screenshot()),'preview did not recover its neutral pose');
       console.log(visit,'active pressure and gaze round trip across ages passed');
     }
+    const eyelids=await page.locator('#blink').isVisible();
+    if(!measured)assert(!eyelids,'Iris has no eyelid targets');
+    if(measured && process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'measured eyelid targets missing');
+    if(eyelids){
+      const canvas=page.locator('canvas');
+      for(const age of [8,24,58,90,34]){
+        await page.evaluate(edit,['age',age]);
+        const rest=await canvas.screenshot();
+        for(const value of age===34?[50,100]:[100]){
+          const row=await page.evaluate(edit,['blink',value]);
+          console.log(visit,'blink',age,value,'links',row.links,'submit',row.submit);
+          // Renderer3D also streams per-draw records through ARRAY_BUFFER.
+          assert(row.bytes<4096,'blink uploaded a mesh');
+          if(age===34 && value===100)assert.equal(row.links,0,'relinked during blink');
+          const capture=await canvas.screenshot(frames && visit==='cold' ?
+            {path:path.join(frames,'blink-'+(value===50?'partial':age)+'.png')} : {});
+          assert(!capture.equals(rest),'lids stationary at '+age);
+        }
+        await page.evaluate(edit,['blink',0]);
+        assert(rest.equals(await canvas.screenshot()),'blink reset at '+age);
+      }
+      console.log(visit,'GPU blink and exact reset at five ages');
+    }
+    const still=await page.locator('canvas').screenshot();
+    await page.check('#idle');
+    await page.waitForFunction(()=>Math.abs(Number(document.querySelector('canvas').dataset.yaw))>.1);
+    if(eyelids)await page.waitForFunction(()=>Number(document.querySelector('canvas').dataset.closure)>.35);
+    if(eyelids)await page.evaluate(edit,['blink',60]);
+    await page.locator('fieldset button').click();
+    assert(!(await page.isChecked('#idle')));
+    await page.waitForFunction(()=>Number(document.querySelector('canvas').dataset.yaw)===0 &&
+      Number(document.querySelector('canvas').dataset.closure)===0);
+    assert(still.equals(await page.locator('canvas').screenshot()),'idle reset changed frame');
+    console.log(visit,'idle motion and reset');
     await checkRecovery(page, visit+' dry');
     // Nine percent at 20 C leaves film above the wet threshold but below
     // sliding onset, so a moving droplet cannot satisfy the recovery check.

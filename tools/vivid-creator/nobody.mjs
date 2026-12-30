@@ -393,8 +393,8 @@ async function groomForExport() {
       // Submillimetre stubble needs only one segment at portrait scale.
       const steps=lash ? 8 : elder ? 5 : brow ? 4 : beard ? (length<0.0018 ? 1 : 2) : 3;
       const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
-      function trace(age,points,normals) {
-        const [p,n] = poses.get(age);
+      function trace(age,points,normals,pose) {
+        const [p,n] = pose;
         const point = id => [p[3*id],p[3*id+1],p[3*id+2]];
         const origin=[0,1,2].map(k=>mixAttr(p,k));
         const normal=bir([0,1,2].map(k=>mixAttr(n,k)));
@@ -430,11 +430,11 @@ async function groomForExport() {
   }
   collect(roots,roots.kok.sayi,false);
   collect(roots.genc,roots.genc.kok.sayi,true);
-  function geometry(group,age) {
+  function geometry(group,age,pose=poses.get(age)) {
     const points=[], normals=[], triangles=[];
     for (const {steps,trace} of group.strands) {
       const first=points.length/3;
-      trace(age,points,normals);
+      trace(age,points,normals,pose);
       if (age===58) for (let j=0;j<steps;j++) {
         const v=first+2*j;
         triangles.push(v,v+1,v+2,v+1,v+3,v+2);
@@ -513,6 +513,74 @@ async function shirtForExport() {
     samples.set(age,{points,normals:normals(points,topology,weld)});
   }
   return {samples,topology,exposed};
+}
+
+// Keep the normal age targets at rest. Each additional glTF target
+// is a relative blink for one anchor, blended by the same age weights.
+async function exportBlinks(gltf,mesh,store) {
+  const {kurguAl,kurguEs,halBul,kapakKayma,kaymaUygula,GERI}=await upstream('goz/kapak_oynat.ts');
+  const {ADAM}=await upstream('sozlesme/kisi.ts');
+  const accessor=(count,position,delta)=>{
+    const a={componentType:5126,count,type:'VEC3'};
+    if(position){a.min=[0,0,0];a.max=[0,0,0];}
+    if(delta){
+      assert(delta.length===count*3 && delta.every(Number.isFinite));
+      const ids=[], values=[];
+      for(let i=0;i<count;i++){
+        const j=i*3;
+        if(!delta[j] && !delta[j+1] && !delta[j+2])continue;
+        ids.push(i);
+        for(let k=0;k<3;k++){
+          const v=delta[j+k];
+          values.push(v);
+          if(position){a.min[k]=Math.min(a.min[k],v);a.max[k]=Math.max(a.max[k],v);}
+        }
+      }
+      if(ids.length)a.sparse={count:ids.length,
+        indices:{bufferView:store(Uint32Array.from(ids)),componentType:5125},
+        values:{bufferView:store(Float32Array.from(values))}};
+    }
+    return gltf.accessors.push(a)-1;
+  };
+  const diff=(a,b)=>a.map((v,i)=>v-b[i]);
+  // Match yas/hazir.ts. Register each age against the same 58-year
+  // surface. Keep the separately authored brows in their rest pose.
+  const neutral=kafaKur({...ADAM,yas:58});
+  const reference=kurguAl(neutral);
+  const lid={...halBul(0,[0,0]),kas:0};
+  for(const years of [8,24,58,90]){
+    const head=years===58?neutral:kafaKur({...ADAM,yas:years});
+    const rig=years===58?reference:kurguEs(head,reference,years);
+    const motion=kapakKayma(head,{L:lid,R:lid},rig);
+    const [p,n]=poses.get(years);
+    const closed=p.slice();
+    kaymaUygula(closed,motion);
+    const direction=normals(closed);
+    mesh.extras.targetNames.push('VIVID_BLINK_'+years);
+    mesh.weights.push(0);
+    for(const part of mesh.primitives){
+      const name=gltf.materials[part.material].name;
+      const count=gltf.accessors[part.attributes.POSITION].count;
+      let dp,dn;
+      if(part===mesh.primitives[0]){
+        dp=diff(closed,p);
+        dn=diff(direction,n);
+      }else if(name==='LeftEye'||name==='RightEye'){
+        dp=new Float32Array(count*3);
+        for(let i=2;i<dp.length;i+=3)dp[i]=-GERI/1000;
+      }else if(name==='Lashes'){
+        const lashes=groom.groups.find(g=>g.name===name);
+        const open=groom.geometry(lashes,years);
+        const shut=groom.geometry(lashes,years,[closed,direction]);
+        dp=diff(shut.points,open.points);
+        dn=diff(shut.normals,open.normals);
+      }
+      const target={POSITION:accessor(count,true,dp)};
+      if(dn)target.NORMAL=accessor(count,false,dn);
+      part.targets.push(target);
+    }
+    console.log('Blink',years,motion.kose.length);
+  }
 }
 
 const includeRelief = process.argv.includes('--relief');
@@ -701,6 +769,12 @@ for (const age of [8, 24, 90, 58]) {
         baseColorTexture: {index}, metallicFactor: 0, roughnessFactor: 0.62
       }};
     }
+    if(process.argv.includes('--blink'))await exportBlinks(gltf,mesh,data=>{
+      const view=bufferViews.push({buffer:0,byteOffset:size,byteLength:data.byteLength})-1;
+      chunks.push(data);
+      size+=data.byteLength;
+      return view;
+    });
     gltf.buffers[0].byteLength = size;
     writeAsset(live, Boolean(skin));
     for (const years of [8, 16, 24, 34, 58, 70, 90]) {

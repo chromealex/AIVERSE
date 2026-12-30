@@ -1,7 +1,7 @@
 # VIVID portrait · Iris and Nobody
 
 One portrait entity using Renderer3D and the VIVID asset library. InputFlow routes
-seven normalized controls to individual settings. The original bind model remains
+normalized controls to individual settings. The original bind model remains
 unchanged while the renderer receives a private copy. The demo shows static edits
 of age, left cheek pressure, initial moisture, pupil illumination and air temperature.
 Each edit samples three seconds at 120 Hz, starting from the specified moisture
@@ -15,8 +15,10 @@ The gaze control offsets both eyes horizontally by up to 12° from the
 camera target. At zero each eye aims from its own shaped socket. The
 Nobody profile adds its optical axis offsets. The catalog pair keeps
 its own geometry. The edit rotates the eye surfaces, normals and
-tangents together. Lids stay still. This is a static portrait pose,
-with no automatic blinking or cursor tracking.
+tangents together. Enable «Живой взгляд» for automatic horizontal
+fixations. Models exported with all four eyelid targets also blink.
+Use «Смыкание век» to set minimum closure manually. Reset restores
+the still view. Iris has no measured eyelid targets.
 
 Use Fledge with wasm32-emscripten library output, Emscripten 6.0.13 and the
 [CC0 vivid-heads 1.0.0 pack](https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads).
@@ -33,7 +35,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 ```
 
 For the Nobody preview, generate the [live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
-with `--eyes --skin --groom --shirt --relief`. In the configuration above set
+with `--eyes --skin --groom --shirt --relief --blink`. In the configuration above set
 `-DNEMI_VIVID_DEMO_ASSETS="$PWD/build/nb-portrait/live"`.
 The same Renderer3D host then preloads that model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.

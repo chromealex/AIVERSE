@@ -8,6 +8,21 @@
 using namespace nemi;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){try{
+ {
+  render::Model head;
+  head.nodes.emplace_back().mesh=0;
+  head.nodes[0].weights[1]=.33f;
+  auto& mesh=head.meshes.emplace_back();
+  mesh.name="VividHead";
+  mesh.morphTargetNames={"VIVID_BLINK_90","other","VIVID_BLINK_58","VIVID_BLINK_8","VIVID_BLINK_24"};
+  vivid::HumanPortraitBlink lids;
+  check(lids.bind(head,{{"VIVID_AGE_24",.75f}}),"blink binding");
+  auto w=lids.sample(.5f)->front().w;
+  check(w[0]==0&&w[1]==.33f&&w[2]==.125f&&w[3]==0&&w[4]==.375f,"relative blink blend");
+  check(!lids.sample(0)&&lids.sample(1)->front().w[4]==.75f,"blink reset");
+  mesh.morphTargetNames.pop_back();
+  check(!lids.bind(head,{})&&!lids.sample(1),"incomplete blink anchors");
+ }
  for(bool paired:{false,true}){
   render::Model eyes;
   eyes.meshes.emplace_back().name="VividHead";
