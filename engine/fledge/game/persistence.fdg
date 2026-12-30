@@ -93,7 +93,24 @@ fn io_occupant(a: archive.Archive, o: vehicles.VehicleOccupant) -> vehicles.Vehi
 	return vehicles.VehicleOccupant { vehicle: vehicle, type_: kind, position: position, yaw: yaw, speed: speed, deck: archive.signed(a, o.deck, 2) }
 }
 
+// VehicleRace is allocated at map setup. Only the first driving tick
+// registers the racers. Accept exactly the initial record in that gap,
+// including the original phase byte (unknown phases normalize to Countdown).
 fn io_race(a: archive.Archive, s: vehicle_race.RaceState) {
+	if !a.writing&&a.ok&&archive.left(a)>0&&a.data[a.at]==0 {
+		let empty = archive.writer()
+		_race_fields(empty,vehicle_race.new_race_state())
+		if archive.left(a)<len(empty.data) { archive.fail(a); return }
+		for i in 0..len(empty.data) {
+			if a.data[a.at+i]!=empty.data[i] { archive.fail(a); return }
+		}
+	}
+	_race_fields(a,s)
+	if !a.writing&&s.started&&(len(s.racers)>race_course.RACE_MAX_RACERS||
+		!race_session.valid2(s.session)||len(s.racers)!=len(s.session.race.racers)) { archive.fail(a) }
+}
+
+fn _race_fields(a: archive.Archive, s: vehicle_race.RaceState) {
 	s.started = archive.flag(a, s.started)
 	s.winner_team = archive.signed(a, s.winner_team, 4)
 	let n = archive.count(a, len(s.racers), 1)
@@ -106,7 +123,6 @@ fn io_race(a: archive.Archive, s: vehicle_race.RaceState) {
 		at.yaw = archive.number(a, at.yaw)
 	}
 	vehicle_persistence.io(a, s.session)
-	if !a.writing&&(len(s.racers)>race_course.RACE_MAX_RACERS||!race_session.valid2(s.session)||s.started&&len(s.racers)!=len(s.session.race.racers)) { archive.fail(a) }
 }
 
 fn io_course(a: archive.Archive, s: race_course.RaceState) {

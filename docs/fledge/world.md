@@ -683,3 +683,9 @@ Read the data tables emitted by the game wizard. Apply starting resources
 and permanent upgrades through the existing match components, once per
 unit. Check generated data, rejected code, and repeated delivery of events.
 See [Wizard upgrades](../agent-handoffs/fledge-world-wizard-bonus.md).
+
+### Race saves before the first tick
+
+Check the archive written between race setup and the first vehicle tick.
+Verify shared snapshots, disk state and fresh loads against the first three
+ticks and reject malformed sessions. See [Race restore](../agent-handoffs/fledge-world-race-restore.md).

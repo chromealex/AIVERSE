@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/persistence.fdg",
+    "tests/fledge/modules/race_restore_test.fdg",
+    "docs/agent-handoffs/fledge-world-race-restore.md",
     "engine/fledge/game/wizard_data.fdg",
     "engine/fledge/game/wizard_bonus.fdg",
     "tests/fledge/modules/wizard_bonus_test.fdg",
