@@ -60,7 +60,7 @@ fn _message(s:Server,p:Peer,bytes:[u8]) -> bool {
 		p.ready = true
 		return true
 	}
-	if !p.ready&&(kind==wire.HELLO||kind==5) {
+	if !p.ready&&(kind==wire.HELLO||kind==wire.WORLD_HELLO) {
 		let id = io.unsigned(a,0)
 		if kind!=wire.HELLO||!a.ok||io.left(a)!=0||id!=s.content { p.conn.close(); return false }
 		p.ready = true
@@ -81,7 +81,7 @@ fn _message(s:Server,p:Peer,bytes:[u8]) -> bool {
 
 fn _give(s:Server,c:command.Command) {
 	c.tick = s.m.g.tick
-	if let f = s.feed { push(f.staged,command.clone_command(c)) }
+	if let f = s.feed { commander.staged(f,c) }
 	run.inject(s.m,c)
 }
 
@@ -126,7 +126,7 @@ fn broadcast(s:Server) {
 		if !p.ready||p.observer!=none { continue }
 		if let records = wire.view(s.h,all_,p.slot,winner) {
 			let bytes = delta.packet(p.sender,s.m.g.tick,records)
-			if len(bytes)==0||len(bytes)+9>wire.MAX_BYTES { continue }
+			if len(bytes)==0||len(bytes)+wire.HEADER_BYTES>wire.MAX_BYTES { continue }
 			let a = io.writer()
 			wire.header(a,wire.SNAPSHOT_DELTA)
 			for b in bytes { push(a.data,b) }
@@ -168,7 +168,7 @@ fn step(s:Server) -> bool {
 		commander.executed(f,s.m,before,any(s.peers,p=>p.observer!=none))
 		for p in s.peers {
 			if let seat = p.observer {
-				if tick-seat.confirmed>commander.SILENCE*s.m.g.tick_rate { p.conn.close() }
+				if ((tick-seat.confirmed)&4294967295)>commander.SILENCE*s.m.g.tick_rate { p.conn.close() }
 			}
 		}
 	}

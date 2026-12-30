@@ -3,6 +3,11 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/actor_commander.fdg",
+    "engine/fledge/game/actor_authority.fdg",
+    "engine/fledge/game/actor_wire.fdg",
+    "tests/fledge/modules/actor_feed_test.fdg",
+    "docs/agent-handoffs/fledge-media-commander-feed.md",
     "engine/fledge/game/lockstep_reports.fdg",
     "engine/fledge/game/time_travel.fdg",
     "engine/fledge/game/headless_desync.fdg",

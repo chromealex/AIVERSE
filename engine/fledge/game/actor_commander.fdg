@@ -9,15 +9,16 @@ use game/live_command
 use game/match_run as run
 use game/pairs
 use game/replay
+use game_data as data
 use lockstep_mode
 use net_conn as net
 
-const HELLO = 6
-const MATCH = 7
-const PART = 8
-const FRAMES = 9
-const ORDER = 10
-const CONFIRM = 11
+const HELLO = wire.COMMANDER_HELLO
+const MATCH = wire.MATCH
+const PART = wire.MATCH_PART
+const FRAMES = wire.FRAMES
+const ORDER = wire.ORDER
+const CONFIRM = wire.CONFIRM
 const MAX_ORDER = 32768
 const PER_TICK = 16
 const QUEUE = 64
@@ -45,17 +46,28 @@ fn _packet(kind:int) -> file.Archive {
 
 fn _body(packet:[u8]) -> file.Archive {
 	let a = file.reader(packet)
-	a.at = 9
+	a.at = wire.HEADER_BYTES
 	return a
 }
 
 fn decode_order(packet:[u8]) -> command.Command? {
-	if len(packet)<=9||len(packet)>MAX_ORDER { return none }
+	if len(packet)<=wire.HEADER_BYTES||len(packet)>MAX_ORDER { return none }
 	let a = _body(packet)
 	let c = command.new_command()
 	replay.command_io(a,c)
 	if !a.ok||file.left(a)!=0||len(c.units)>2000||len(c.args_)>32||c.type_==command.SET_SEAT_CONTROLLER||c.type_==live_command.EDIT||actor.owns(c) { return none }
 	return c
+}
+
+enum Verdict { Ok, Differs, Unknown }
+
+fn staged(f:Feed,c:command.Command) {
+	push(f.staged,command.clone_command(c))
+}
+
+fn confirm(f:Feed,tick,sum:long) -> Verdict {
+	if !has(f.sums,tick) { return Verdict.Unknown }
+	return f.sums[tick]==sum ? Verdict.Ok : Verdict.Differs
 }
 
 fn executed(f:Feed,r:run.Run,tick:long,watched:bool) {
@@ -79,31 +91,36 @@ fn take_frames(f:Feed) -> [[u8]] {
 		file.half(a,frame.tick)
 		file.half(a,len(frame.commands))
 		for c in frame.commands { replay.command_io(a,c) }
-		if len(a.data)>CHUNK+9 { push(packets,a.data); a = _packet(FRAMES) }
+		if len(a.data)>CHUNK+wire.HEADER_BYTES { push(packets,a.data); a = _packet(FRAMES) }
 	}
-	if len(a.data)>9 { push(packets,a.data) }
+	if len(a.data)>wire.HEADER_BYTES { push(packets,a.data) }
 	f.frames = []
 	return packets
 }
 
-fn send_match(r:run.Run,conn:net.Conn,slot,rate:int) -> bool {
+// Render the same ordered packets for a recorder or a connection. Sending
+// directly keeps only one extra chunk live during a large state transfer.
+fn match_packets(r:run.Run,slot,rate:int,emit:fn([u8])) -> bool {
 	let state = run.write(r)
 	if len(state)==0||len(state)>MAX_MATCH { return false }
 	let a = _packet(MATCH)
 	file.unsigned(a,r.seed)
 	for x in [r.g.tick_rate,long(rate),r.g.tick,long(len(state))] { file.half(a,x) }
 	file.small(a,slot,1)
-	net.say(conn,a.data)
+	emit(a.data)
 	var at = 0
 	while at<len(state) {
 		let b = _packet(PART)
 		let end = min(at+CHUNK,len(state))
 		for i in at..end { push(b.data,state[i]) }
-		net.say(conn,b.data)
+		emit(b.data)
 		at = end
 	}
 	return true
 }
+
+fn send_match(r:run.Run,conn:net.Conn,slot,rate:int) -> bool =
+	match_packets(r,slot,rate,packet=>net.say(conn,packet))
 
 fn message(f:Feed,r:run.Run,conn:net.Conn,s:Seat,slot,rate,kind:int,packet:[u8]) -> bool {
 	if kind==ORDER {
@@ -123,7 +140,7 @@ fn message(f:Feed,r:run.Run,conn:net.Conn,s:Seat,slot,rate,kind:int,packet:[u8])
 	let sum = file.wide(a,0,8)
 	if !a.ok||file.left(a)!=0||tick>r.g.tick||tick<=s.confirmed { return false }
 	s.confirmed = tick
-	if has(f.sums,tick)&&f.sums[tick]!=sum {
+	if confirm(f,tick,sum)==Verdict.Differs {
 		s.restarts+=1
 		if s.restarts>5||!send_match(r,conn,slot,rate) { conn.close() }
 		else { s.confirmed = r.g.tick }
@@ -143,6 +160,11 @@ fn client(conn:net.Conn,content:u64) -> Commander! {
 		header:Header {seed:0,rate:0,snapshots:0,tick:0,bytes:0,slot:0},state:[],frames:[],view:none,clock:0.0,alpha:0.0,restarts:0}
 }
 
+fn open(conn:net.Conn,rules,map_:data.Node) -> Commander! =
+	client(conn,wire.content(rules,map_))?
+
+fn connected(c:Commander) -> bool = c.conn.state()!=net.ConnState.Closed
+
 fn _accept(c:Commander,packet:[u8]) -> bool {
 	let head = io.reader(packet)
 	let kind = wire.header(head,0)
@@ -161,8 +183,8 @@ fn _accept(c:Commander,packet:[u8]) -> bool {
 		c.frames = []
 		c.receiving = true
 	} else if kind==PART&&c.receiving {
-		if len(packet)-9>c.header.bytes-len(c.state) { return false }
-		for i in 9..len(packet) { push(c.state,packet[i]) }
+		if len(packet)-wire.HEADER_BYTES>c.header.bytes-len(c.state) { return false }
+		for i in wire.HEADER_BYTES..len(packet) { push(c.state,packet[i]) }
 		if len(c.state)==c.header.bytes { c.receiving = false; c.reload = c.ready; c.ready = true }
 	} else if kind==FRAMES {
 		while file.left(a)>0 {
@@ -178,7 +200,7 @@ fn _accept(c:Commander,packet:[u8]) -> bool {
 			}
 			var next = c.header.tick
 			if let r = c.view { if !c.receiving&&!c.reload { next = r.g.tick } }
-			if len(c.frames)>0 { next = c.frames[len(c.frames)-1].tick+1 }
+			if len(c.frames)>0 { next = (c.frames[len(c.frames)-1].tick+1)&4294967295 }
 			if tick>next { return false }
 			if tick==next { push(c.frames,Frame {tick,commands}) }
 		}
@@ -211,7 +233,7 @@ fn _load(c:Commander,r:run.Run) -> str {
 }
 
 fn _order(c:Commander,r:run.Run,cmd:command.Command) -> long {
-	if c.conn.state()==net.ConnState.Closed { return 0 }
+	if !connected(c) { return 0 }
 	let copy = command.clone_command(cmd)
 	copy.player = c.header.slot
 	copy.tick = 0

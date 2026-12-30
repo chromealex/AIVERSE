@@ -1,5 +1,9 @@
 # Fledge in the engine: media
 
+The [authority commander feed](../agent-handoffs/fledge-media-commander-feed.md)
+uses the C++ packet sequence for a running match. Tests cover tick wrap,
+value ownership, confirmations and resynchronization.
+
 The [lockstep diagnostics](../agent-handoffs/fledge-media-lockstep-diagnostics.md)
 reuse the desync codec, checksum sections, match snapshots and replay
 keyframes. Tests cover explicit numeric mode admission, seek, trace
@@ -473,6 +477,9 @@ The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-m
 - `engine/net/NetClient.cpp`: `match_client.fdg`
 - `engine/net/Rollback.h`: `match_peer.fdg`
 - `engine/net/Rollback.cpp`: `match_peer.fdg`
+- `engine/net/authority/Commander.h`: `game/actor_commander.fdg`, `game/actor_authority.fdg`
+- `engine/net/authority/Commander.cpp`: `game/actor_commander.fdg`, `game/actor_authority.fdg`, `game/actor_wire.fdg`
+- `engine/net/authority/Wire.h`: `game/actor_wire.fdg` (protocol 6)
 - `engine/net/lockstep/Lockstep.h`: `lockstep_mode.fdg`, `project_multiplayer.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `game/replay.fdg`, `game/lockstep_reports.fdg` (include-only header)
 - `engine/net/lockstep/ProjectMultiplayer.h`: `project_multiplayer.fdg`
 - `engine/net/lockstep/Desync.h`: `game/lockstep_reports.fdg`, `desync.fdg`
