@@ -40,6 +40,15 @@ struct ScriptCommandDef {
 	card_slot: str // as JSON
 }
 
+// Typed module callbacks receive the equivalent of a const definition.
+// Clone nested records too, including the prices used after acceptance.
+fn detached(d:ScriptCommandDef) -> ScriptCommandDef = ScriptCommandDef {
+	id:d.id,label:d.label,icon:d.icon,hotkey:d.hotkey,tip:d.tip,
+	args_:map(d.args_,x=>ScriptArgDef {name:x.name,kind:x.kind,min_:x.min_,max_:x.max_,other:x.other,values:x.values[..],own:x.own}),
+	cost:map(d.cost,p=>pairs.Pair {a:p.a,b:p.b}),cooldown:d.cooldown,types:d.types[..],tags:d.tags,
+	need_units:d.need_units,fn_:d.fn_,native:d.native,pick:d.pick,map_click:d.map_click,card:d.card,card_slot:d.card_slot
+}
+
 fn slots(a: ScriptArgDef) -> int = a.kind==ArgKind.Point ? 2 : 1
 
 fn all_slots(d: ScriptCommandDef) -> int {

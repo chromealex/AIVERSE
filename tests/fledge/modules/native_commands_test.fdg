@@ -1,0 +1,122 @@
+// tests/game/native_system.cpp, Accounting and exercise().
+use data_fields
+use game/archive as ar
+use game/command
+use game/components
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_registry as reg
+use game/native_system as system
+use game/num
+use game/pairs
+use game/project_modules as mods
+use game/rule_scripts as scripts
+use game/script_commands as cards
+use game/sides
+use game/system_access as access
+use game_data as data
+
+struct Ledger { ticks,direct,accepted:int }
+fn _empty() -> Ledger = Ledger {ticks:0,direct:0,accepted:0}
+fn _io(a:ar.Archive,l:Ledger) -> Ledger = Ledger {
+	ticks:ar.signed(a,l.ticks,4),direct:ar.signed(a,l.direct,4),accepted:ar.signed(a,l.accepted,4)
+}
+fn _tick(g:game.Game,v:Ledger) { v.ticks++ }
+fn _direct(g:game.Game,v:Ledger,c:command.Command) { v.direct += int(c.param) }
+fn _card(g:game.Game,v:Ledger,d:cards.ScriptCommandDef,c:command.Command) -> bool {
+	if d.id!="accept" { return false }
+	v.accepted++
+	// Fledge callbacks must not be able to waive the payment or cooldown.
+	d.cost[0].b = num.zero()
+	d.cooldown = num.zero()
+	d.id = "changed"
+	return true
+}
+fn _install(x:reg.Context,slots:[system.Slot[Ledger]]) -> native.Entry! {
+	let v = _empty()
+	v.direct = int(data_fields.whole_in(x.config,"initial",0)?)
+	let slot = system.create(x.r,x.id,"Ledger","test."+x.id,1,v,_empty,_io,l=>l.ticks>=0 ? "" : "negative tick count")?
+	system.step(slot,access.named(""),_tick)
+	let a = access.named("")
+	system.bind_commands(slot,a,_direct,_card)?
+	assert len(a.world_writes)==0
+	push(slots,slot)
+	return native.Entry {id:x.id,version:1,command:x.command,config:data.write(x.config),fields:{},valid:(a,b)=>len(b)==0}
+}
+
+fn _match(slots:[system.Slot[Ledger]],duplicate:bool) -> run.Run! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}")
+	let second = duplicate ? @",{""id"":""other""}" : ""
+	wish.rules = @"{""victory"":{""mode"":""survive"",""seconds"":600},""movement"":{""avoidance"":""none""},""types"":{""pawn"":{""move"":{""speed"":1}}},""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""commands"":{""accept"":{""native"":""balance"",""cooldown"":2,""cost"":{""gold"":3}},""refuse"":{""native"":""balance"",""cooldown"":2,""cost"":{""gold"":3}}},""nativeModules"":[{""id"":""balance"",""command"":32768,""config"":{""initial"":7}}"+second+"]}"
+	let defs:[reg.Definition] = []
+	for id in ["balance","other"] { push(defs,reg.Definition {id,version:1,create:x=>_install(x,slots)}) }
+	return setup.begin_with(wish,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,defs))?.run
+}
+
+fn _inject(r:run.Run,tick:long,player,seq,type_,param:int) {
+	let c = command.new_command()
+	c.tick = tick
+	c.seq = seq
+	c.player = player
+	c.type_ = type_
+	c.param = param
+	run.inject(r,c)
+}
+
+test "native commands Accounting charges once, refuses and restores the current owner" {
+	let slots:[system.Slot[Ledger]] = []
+	let r = _match(slots,false)?
+	let slot = slots[0]
+	let first = system.current(slot)
+	assert first.direct==7&&access.may_write_world(pairs.the(r.command_access),"Ledger")
+	let ticks = filter(r.systems,t=>t.name=="native.balance")
+	assert len(ticks)==1
+	let a = pairs.the(ticks[0].access)
+	assert access.may_write_world(a,"Ledger")&&!access.may_write_world(a,"NativeStore")
+	let s = pairs.the(scripts.of(r.g))
+	let accept = cards.index_of(s.commands,"accept")
+	let refuse = cards.index_of(s.commands,"refuse")
+	assert accept>=0&&refuse>=0&&accept!=refuse
+	_inject(r,1,1,1,32768,6)
+	_inject(r,1,1,2,components.CMD_SCRIPT,refuse)
+	_inject(r,1,1,3,components.CMD_SCRIPT,accept)
+	_inject(r,1,1,4,components.CMD_SCRIPT,accept)
+	assert run.step(r)&&run.step(r)
+	assert first.ticks==2&&first.direct==13&&first.accepted==1
+	assert s.commands[accept].id=="accept"&&s.ready[0][accept]>r.g.tick&&s.ready[1][accept]==0&&s.ready[0][refuse]==0
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(14)
+	let sum = run.checksum(r)
+	s.ready[0][accept]++
+	assert run.checksum(r)!=sum
+	s.ready[0][accept] -= 1
+	let bytes = run.write(r)
+	let moment = run.share_moment(r)
+	for i in 0..10 { assert run.step(r) }
+	run.go_back(r,moment)
+	assert run.checksum(r)==sum&&str(run.write(r))==str(bytes)
+	let next:[system.Slot[Ledger]] = []
+	let restored = _match(next,false)?
+	let stale = system.current(next[0])
+	assert run.read(restored,bytes)==""&&run.checksum(restored)==sum&&str(run.write(restored))==str(bytes)
+	for m in [r,restored] {
+		_inject(m,2,2,5,32768,9)
+		_inject(m,2,2,6,components.CMD_SCRIPT,accept)
+		assert run.step(m)
+	}
+	let active = system.current(next[0])
+	assert active.direct==22&&active.accepted==2&&active.ticks==3&&run.checksum(restored)==run.checksum(r)
+	assert stale.ticks==0&&stale.direct==7&&stale.accepted==0
+}
+
+test "native commands reject duplicate resource ownership and a missing command system" {
+	if let _ = _match([],true) { assert false }
+	else why { assert contains(why,"already owns this resource type") }
+	let r = run.new_run(1,20,2,true,run.Role.Offline)
+	let slot = system.create(r,"balance","Ledger","test.balance",1,_empty(),_empty,_io,l=>"")?
+	r.command_access = none
+	if let _ = system.bind_commands(slot,access.named(""),_direct,none) { assert false }
+	else why { assert contains(why,"no command system") }
+	assert !has(r.g.core.native.commands,"balance")
+}

@@ -2,6 +2,9 @@
 // legacy modules always write NativeStore. A setup-only installer has
 // no implicit tick. GPU-TWIN and SIMD exempt for serial setup metadata.
 use game/archive as ar
+use game/command as orders
+use game/rule_scripts as scripts
+use game/script_commands as cards
 use game/core_access as ops
 use game/crossing
 use game/digest
@@ -62,7 +65,24 @@ fn tick(id:str,configured,waves:bool) -> access.Access! {
 }
 
 // Always fetch the current owner. Persistent ECS replaces it on load.
-struct Slot[T] { value:T? }
+struct Slot[T] { r:run.Run, id,key:str, value:T? }
+
+// The access label names the State type, separately from its wire schema.
+// The slot retains the match it belongs to across ECS replacements.
+fn _claim[T](r:run.Run,id,key:str,initial:T) -> Slot[T]! {
+	let me = r.g.core.native
+	if r.ready||id==""||key==""||has(me.resources,key)||has(me.persistent,id)||has(me.encoded,id) {
+		fail("native system already owns this resource type")
+	}
+	me.resources[key] = true
+	return Slot {r,id,key,value:initial}
+}
+
+fn current[T](slot:Slot[T]) -> T {
+	if let x = slot.value { return x }
+	pairs.stop("missing native system state")
+	return pairs.the(slot.value)
+}
 
 fn _assign[T](slot:Slot[T],v:T?) { slot.value = v }
 
@@ -71,32 +91,52 @@ fn _validate[T](slot:Slot[T],check:fn(T)->str) -> str {
 	return "missing native system state"
 }
 
-fn create[T](r:run.Run,id,schema:str,version:long,initial:T,fresh:fn()->T,
+fn create[T](r:run.Run,id,key,schema:str,version:long,initial:T,fresh:fn()->T,
 		io:fn(ar.Archive,T)->T,check:fn(T)->str) -> Slot[T]! {
 	let me = r.g.core.native
-	if has(me.persistent,id)||has(me.encoded,id)||any(r.parts.all,s=>s.id==schema) {
+	if any(r.parts.all,s=>s.id==schema) {
 		fail("native system already owns this resource type")
 	}
-	let slot = Slot {value:initial}
+	let slot = _claim(r,id,key,initial)?
 	saved.resource(r.parts,schema,version,()=>slot.value,x=>_assign(slot,x),fresh,io)
 	saved.validator(r.parts,schema,()=>_validate(slot,check))
 	me.persistent[id] = true
 	return slot
 }
 
-fn step[T](r:run.Run,id,key:str,a:access.Access,slot:Slot[T],tick_:fn(game.Game,T)) {
-	let label = "native."+id
+fn step[T](slot:Slot[T],a:access.Access,tick_:fn(game.Game,T)) {
+	let label = "native."+slot.id
 	let declared = access.named(label)
 	access.include(declared,a)
-	access.write_world(declared,[key])
-	push(r.systems,run.System {name:label,always:false,access:declared,run:g=>tick_(g,pairs.the(slot.value))})
+	access.write_world(declared,[slot.key])
+	push(slot.r.systems,run.System {name:label,always:false,access:declared,run:g=>tick_(g,current(slot))})
+}
+
+// Both routes share commandAccess. The regular dispatchers already
+// isolate the command and own script validation, cooldown and payment.
+fn bind_commands[T](slot:Slot[T],a:access.Access,direct:(fn(game.Game,T,orders.Command))?,
+		scripted:(fn(game.Game,T,cards.ScriptCommandDef,orders.Command)->bool)?) -> ! {
+	let r = slot.r
+	let id = slot.id
+	let me = r.g.core.native
+	let rules = scripts.of(r.g)
+	if r.ready||has(me.commands,id) { fail("invalid native command registration") }
+	if scripted!=none {
+		if rules==none||has(pairs.the(rules).native_orders,id) { fail("invalid native script command registration") }
+	}
+	let declared = access.include(access.named(""),a)
+	command(r,access.write_world(declared,[slot.key]))?
+	if let call = direct { me.commands[id] = c=>call(r.g,current(slot),c) }
+	if let call = scripted {
+		pairs.the(rules).native_orders[id] = (d,c)=>call(r.g,current(slot),cards.detached(d),c)
+	}
 }
 
 // The decoder builds a detached candidate. Pass it its own maps so even
 // a decoder that consumes its input cannot erase unrecognized wire fields.
 fn _stage[T](slot:Slot[T],v:wire.Projection,clone:fn(T)->T,encode:fn(T)->wire.Projection,
 		decode:fn(wire.Projection,T)->bool) -> (fn())? {
-	let candidate = clone(pairs.the(slot.value))
+	let candidate = clone(current(slot))
 	if decode(wire.clone(v),candidate)&&wire.same(v,encode(candidate)) { return ()=>_assign(slot,candidate) }
 	return none
 }
@@ -119,15 +159,14 @@ fn _restore(c:wire.Codec,row:crossing.Row) {
 	pairs.stop("invalid native snapshot")
 }
 
-fn encoded[T](r:run.Run,id:str,initial:T,clone:fn(T)->T,encode:fn(T)->wire.Projection,
+fn encoded[T](r:run.Run,id,key:str,initial:T,clone:fn(T)->T,encode:fn(T)->wire.Projection,
 		decode:fn(wire.Projection,T)->bool,hash_encoded:(fn(T,digest.Hasher))?) -> Slot[T]! {
 	let me = r.g.core.native
-	if has(me.persistent,id)||has(me.encoded,id) { fail("native system already owns this resource type") }
-	let slot = Slot {value:initial}
+	let slot = _claim(r,id,key,initial)?
 	let codec = wire.Codec {
-		project:()=>encode(pairs.the(slot.value)),stage:v=>_stage(slot,v,clone,encode,decode),hash_encoded:none
+		project:()=>encode(current(slot)),stage:v=>_stage(slot,v,clone,encode,decode),hash_encoded:none
 	}
-	if let custom = hash_encoded { codec.hash_encoded = h=>custom(pairs.the(slot.value),h) }
+	if let custom = hash_encoded { codec.hash_encoded = h=>custom(current(slot),h) }
 	me.encoded[id] = codec
 	run.add_snapshot(r,words=>_keep(codec,words),row=>_restore(codec,row))
 	return slot

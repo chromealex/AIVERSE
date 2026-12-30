@@ -60,8 +60,8 @@ fn _decode(x:wire.Projection,h:History) -> bool {
 	return len(h.samples)<=h.limit
 }
 fn _history(x:reg.Context) -> native.Entry! {
-	let h = system.encoded(x.r,x.id,History {samples:[],limit:10},_copy,_encode,_decode,none)?
-	system.step(x.r,x.id,"History",access.named(""),h,(g,v)=>push(v.samples,g.tick))
+	let h = system.encoded(x.r,x.id,"History",History {samples:[],limit:10},_copy,_encode,_decode,none)?
+	system.step(h,access.named(""),(g,v)=>push(v.samples,g.tick))
 	return _entry(x)
 }
 
@@ -120,15 +120,14 @@ fn _io(a:ar.Archive,l:Ledger) -> Ledger = Ledger {
 	ticks:ar.signed(a,l.ticks,4),direct:ar.signed(a,l.direct,4),accepted:ar.signed(a,l.accepted,4)
 }
 fn _tick(g:game.Game,v:Ledger) { v.ticks++ }
-fn _direct(slot:system.Slot[Ledger],c:command.Command) { pairs.the(slot.value).direct += int(c.param) }
+fn _direct(g:game.Game,v:Ledger,c:command.Command) { v.direct += int(c.param) }
 
 fn _balance(x:reg.Context,slots:[system.Slot[Ledger]]) -> native.Entry! {
 	let v = _empty()
 	v.direct = 7
-	let owner = system.create(x.r,x.id,"test.accounting",1,v,_empty,_io,l=>l.ticks>=0 ? "" : "negative tick count")?
-	system.step(x.r,x.id,"Ledger",access.named(""),owner,_tick)
-	system.command(x.r,access.write_world(access.named(""),["Ledger"]))?
-	x.r.g.core.native.commands[x.id] = c=>_direct(owner,c)
+	let owner = system.create(x.r,x.id,"Ledger","test.accounting",1,v,_empty,_io,l=>l.ticks>=0 ? "" : "negative tick count")?
+	system.step(owner,access.named(""),_tick)
+	system.bind_commands(owner,access.named(""),_direct,none)?
 	push(slots,owner)
 	return _entry(x)
 }

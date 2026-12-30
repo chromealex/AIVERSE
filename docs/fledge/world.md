@@ -840,3 +840,10 @@ the configured count. See [repeated games](../agent-handoffs/fledge-world-netbot
 Allow a legacy project factory to declare its object fields in the
 current match. Reuse the built-in edit and trace paths, including
 validation, replay and rollback. See [field registration](../agent-handoffs/fledge-world-native-edit.md).
+
+### Typed module commands
+
+Bind direct and script commands to the module resource used by the
+tick. Check access declarations, refusal, cost and cooldown on the
+Accounting example and route Strategy commands through the same owner.
+See [typed commands](../agent-handoffs/fledge-world-native-commands.md).

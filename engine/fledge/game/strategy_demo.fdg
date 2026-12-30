@@ -5,7 +5,6 @@ use game/match_run as run
 use game/native
 use game/num
 use game/native_system as system
-use game/pairs
 use game/strategy_state as state
 use game/strategy_wire as saved
 use game/system_access as access
@@ -22,14 +21,13 @@ fn rate(cfg:data.Node) -> long! {
 
 fn install(r:run.Run,cfg:data.Node,command:int) -> native.Entry! {
 	let initial = state.start(rate(cfg)?,r.g.chance)?
-	let slot = system.encoded(r,ID,initial,saved.candidate,saved.encode,saved.decode,none)?
 	let key = "native."+ID+".State"
+	let slot = system.encoded(r,ID,key,initial,saved.candidate,saved.encode,saved.decode,none)?
 	let declaration = access.named("")
 	declaration.ordered = true
-	system.step(r,ID,key,declaration,slot,(g,s)=>state.tick(s,g.tick))
-	system.command(r,access.write_world(declaration,[key]))?
+	system.step(slot,declaration,(g,s)=>state.tick(s,g.tick))
 	if command!=0 {
-		r.g.core.native.commands[ID] = c=>state.command(pairs.the(slot.value),r.g.tick,c.player,c.param)
-	}
+		system.bind_commands(slot,declaration,(g,s,c)=>state.command(s,g.tick,c.player,c.param),none)?
+	} else { system.bind_commands(slot,declaration,none,none)? }
 	return native.Entry {id:ID,config:data.write(cfg),version:4,command,fields:{},valid:(a,b)=>len(b)==0}
 }
