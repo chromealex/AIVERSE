@@ -1,5 +1,6 @@
 // The normal simulation loop of apps/headless/main.cpp. GPU-TWIN and SIMD exempt
 // for command dispatch, serial tick scheduling, file access and report text.
+use game/headless_script_log as script_log
 use game/components as ev
 use game/game_core
 use game/vision
@@ -190,6 +191,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	let project = projects.open(a, text)?
 	let lines: [str] = []
 	let r = project.run
+	script_log.attach(r,a.quiet,lines)
 	if !a.quiet&&(a.bench_paths>0||data.member(data.parse(text(project.map_path)?)?, "world").kind==data.OBJECT) {
 		let cost = places.fixed(f64(time.monotonic()-setup)/1000000.0, 0)
 		push(lines, $"Setup: {cost} ms")

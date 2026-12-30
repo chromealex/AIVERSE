@@ -3,6 +3,7 @@
 use amounts
 use c
 use fs
+use game/headless_script_log as script_log
 use game/game_core
 use game/headless_generate as generate
 use game/headless_project as projects
@@ -108,6 +109,7 @@ fn _result(run: data.Node, id, path: str) -> Reply {
 fn _launch(a:cli.Args,p:projects.Prepared,map_:data.Node,setup:long,lines:[str],read:fn(str)->str!,write:fn(str,[u8])->bool)->match_run.Run! {
 	let launched = projects._launch(p.wish,name=>read(a.project+"/"+name))?
 	let r = launched.run
+	script_log.attach(r,a.quiet,lines)
 	r.g.core.vision_debug = a.vision_debug
 	if !a.quiet&&(a.bench_paths>0||data.member(map_, "world").kind==data.OBJECT) {
 		let cost = places.fixed(f64(clock.monotonic()-setup)/1000000.0,0)

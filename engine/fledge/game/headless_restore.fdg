@@ -1,4 +1,5 @@
 // apps/headless/main.cpp verifyRestore. GPU-TWIN and SIMD exempt for serial replay and comparison.
+use game/headless_script_log as script_log
 use game/command
 use game/computer_player_host as host
 use game/headless_save as disk
@@ -41,14 +42,14 @@ fn _errors(r:run.Run) -> bool {
 	return false
 }
 
-fn _verify(c:Check, r:run.Run, name:str, commands:[command.Command], final_bots,final_extra:[str]) -> ! {
+fn _verify(c:Check, r:run.Run, name:str, commands:[command.Command], final_bots,final_extra,lines:[str]) -> ! {
 	let failure=$"Restore FAILED ({name}): "
 	let desync=$"Restore DESYNC ({name})"
 	var target=r
 	if name=="snapshot" { run.go_back(r,c.snapshot) }
 	else {
 		if name=="fresh serialized" {
-			if let other=c.fresh() { target=other } else why { fail(failure+why) }
+			if let other=c.fresh() { target=other; script_log.attach(target,true,lines) } else why { fail(failure+why) }
 		}
 		let why=run.read(target,c.bytes)
 		if why!="" { fail(failure+why) }
@@ -83,7 +84,7 @@ fn after(c:Check,r:run.Run,lines:[str]) -> bool {
 	let final_bots=map(c.players,p=>_memory(r,p))
 	let final_extra=map(c.players,p=>host.continuation(r.g,disk._bot(r,p))??"")
 	for name in ["snapshot","serialized","fresh serialized"] {
-		if let _=_verify(c,r,name,commands,final_bots,final_extra) {
+		if let _=_verify(c,r,name,commands,final_bots,final_extra,lines) {
 			push(lines,$"Restore OK ({name}): {len(c.expected)} per-tick checks, from tick {c.at}")
 		} else why {
 			push(lines,why)

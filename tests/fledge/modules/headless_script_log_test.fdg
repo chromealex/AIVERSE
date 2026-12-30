@@ -1,0 +1,41 @@
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/headless_script_log as output
+use game/rule_scripts as scripts
+
+test "headless script log separates setup and timed output" {
+	for quiet in [false,true] {
+		let s = scripts.scripts()
+		let lines:[str] = []
+		scripts._say(s,false,0,"setup")
+		scripts.wrong(s,0,"bad setup")
+		output.listen(s,quiet,lines)
+		scripts._say(s,false,10,"step")
+		scripts.wrong(s,11,"bad command")
+		scripts.wrong(s,12,"bad command")
+		if quiet {
+			assert join(lines,"|")=="[script error] bad setup|[script error t=11] bad command"
+		} else {
+			assert join(lines,"|")=="[script] setup|[script error] bad setup|[script t=10] step|[script error t=11] bad command"
+		}
+	}
+}
+
+// C++: print("setup") then every(fx("0.5"), function() print("step") end).
+test "headless script log matches Lua messages across twenty ticks" {
+	for quiet in [false,true] {
+		let s = scripts.scripts()
+		scripts._say(s,false,0,"setup")
+		scripts.every(s,num.ratio(1,2),(g,e)=>scripts.say(g,"step"))
+		let m = setup.begin(setup.Wish {
+			rules:@"{""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600}}",
+			map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}",
+			seed:1,rate:20,ways:-1,host:none,script:s,delay:0,record:true,role:run.Role.Offline
+		})?
+		let lines:[str] = []
+		output.attach(m.run,quiet,lines)
+		for i in 0..20 { assert run.step(m.run) }
+		assert join(lines,"|")==(quiet ? "" : "[script] setup|[script t=10] step")
+	}
+}

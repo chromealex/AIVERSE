@@ -225,6 +225,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `engine/livepatch/LuaTwinParity.h`: `game/headless_twins.fdg` discovers sources, drives two independent matches, compares state and reports diagnostics. The Lua interpreter and native factories are separate dependencies.
 
+- `apps/headless/main.cpp`: `apps/headless/fledge/main.fdg`, `headless_options.fdg`, `game/headless_cli.fdg` and `game/headless_script_log.fdg` own command dispatch, project setup, script output, the match loop and all 49 options. The compatibility target still needs the C++ entry point for arbitrary Lua and native modules, protected content and builds without the Fledge toolchain. See [comparison and limits](../agent-handoffs/fledge-apps-script-log.md).
+
 - `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 and x86_64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
 
 - `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
@@ -1044,3 +1046,7 @@ Pulse C++ factory and test reconfiguration when other sources appear.
 Community host on Intel macOS. Match the SDK inode ABI for opened jobs
 and compare live and offline behavior with CommunityLlmHost.cpp before
 enabling the deterministic default. Keep explicit overrides.
+
+Headless script output. Mirror attachScriptLog at setup and on each live
+message, including errors under --quiet. Check the original Lua runner and
+test ordinary, playtest and fresh restore log attachment.
