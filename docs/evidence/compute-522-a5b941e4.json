@@ -1,0 +1,11 @@
+{
+  "sha": "a5b941e434aff965d3aca5a7b6d9730732236773",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; cd \"$BUILD_ROOT/all-tests\"; ctest -R \"^compute_(profile|policy|twin_catalog)$\" --no-tests=error | grep -E \"Test +#|tests passed|Total Test time\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/compute-522-a5b941e4.log.txt",
+  "sha256": "18a901424f0c1507047173b1d681580c944b6815c0d7c3cd344941d68cd92f7e"
+}

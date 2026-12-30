@@ -1,3 +1,6 @@
+#ifdef __ANDROID__
+#include "engine/platform/android/StartupTrace.h"
+#endif
 // Lua for the client UI: one sandboxed Lua 5.4 state that RmlUi documents run their <script> and
 // onclick="..." code in, plus the tables scripts drive the client with:
 //   game.*     client: language, maps, match start / pause / menu, events (game.on in ui/lib/meta.lua)
@@ -635,11 +638,33 @@ void GameClient::runGameScript() {
         lua_pushcfunction(lua_, pulse::uiEventCall);
         lua_setglobal(lua_, "_aiversePulseEvent");
     }
+#ifdef __ANDROID__
+    platform::startup::trace().mark("ui_script");
+    lua_pushcclosure(lua_, [](lua_State* L) -> int {
+        auto& t = platform::startup::trace();
+        const int phase = int(luaL_checkinteger(L, 1));
+        const char* name = luaL_checkstring(L, 2);
+        // Only static UI document identifiers. No parameters or error text.
+        t.screen = t.token(name) ? name : "other";
+        static const char* phases[] = {"screen_load","screen_open","screen_ready","screen_error","screen_retry"};
+        if (phase >= 0 && phase < 5) {
+            t.awaitingRender = phase == 2;
+            t.awaitingPresent = false;
+            t.mark(phases[phase], int(luaL_optinteger(L, 3, 0)));
+        }
+        return 0;
+    }, 0);
+    lua_setglobal(lua_, "_aiverseStartup");
+#endif
     if (!ui::luaRunFile(lua_, readContent, "engine/ui/lib/meta.lua", &err)) std::fprintf(stderr, "[lua] %s\n", err.c_str());
     if (pulse_) {
         lua_pushnil(lua_);
         lua_setglobal(lua_, "_aiversePulseEvent");
     }
+#ifdef __ANDROID__
+    lua_pushnil(lua_);
+    lua_setglobal(lua_, "_aiverseStartup");
+#endif
     initScriptUi();   // ClientScriptUi.cpp: data model "script" for view scripts (before ui/main.lua: games may extend it)
     std::string text;
     if (platform::readContentFile("ui/main.lua", text) && !ui::luaRunString(lua_, text, "@ui/main.lua", &err))

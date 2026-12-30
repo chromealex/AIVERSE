@@ -1,0 +1,11 @@
+{
+  "sha": "59cfdd388814169c1e250f37070728b47c5f595e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; cd \"$BUILD_ROOT/metal\"; ctest -R \"^(lighting_animated_host|strata_metal_two_pass_hiz)$\" --no-tests=error | grep -E \"Test #|tests passed|Total Test time\"; python3 -c \"import json; d=json.load(open(\\\"lighting-animated-host/auto-report.json\\\")); print(d[\\\"dynamicGiBackend\\\"], d[\\\"dynamicGiConvergenceMs\\\"], \\\"ms to converge\\\")\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/mac-metal-522-59cfdd38.log.txt",
+  "sha256": "6f2589184a3e3ce60a220132f817fa14c09cc9fbf468043f7ebda3b17b567da1"
+}
