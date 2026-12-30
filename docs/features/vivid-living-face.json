@@ -165,7 +165,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "03169326cd records Chrome cold and warm age, gaze and cheek input for both actors. Full platform coverage pending.",
+      "note": "c08060060a records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -185,7 +185,8 @@
         "docs/evidence/vivid-living-face-surface.json",
         "docs/evidence/vivid-living-face-hairflow.json",
         "docs/evidence/vivid-living-face-sculpts.json",
-        "docs/evidence/vivid-living-face-transfer-runtime.json"
+        "docs/evidence/vivid-living-face-transfer-runtime.json",
+        "docs/evidence/vivid-living-face-pigment.json"
       ]
     },
     "platforms": {
@@ -210,7 +211,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Bake separate Iris and Omar demo packs with transfer_age.py. Only geometry motion transfers. The full Nobody head still uses the measured demo pack.",
+      "note": "Use transfer_age.py then transfer_pigment.py per catalog portrait. The HTML5 target offers the measured key, fill and strip lights. Normal and oil maps, eyes and hair are still catalog assets.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -237,12 +238,13 @@
         "docs/evidence/vivid-living-face-surface.json",
         "docs/evidence/vivid-living-face-hairflow.json",
         "docs/evidence/vivid-living-face-sculpts.json",
-        "docs/evidence/vivid-living-face-transfer-runtime.json"
+        "docs/evidence/vivid-living-face-transfer-runtime.json",
+        "docs/evidence/vivid-living-face-pigment.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "03169326cd validated six surfaces per catalog actor, 30 reproduced Chrome frames and nine Mac tests.",
+      "note": "c08060060a verified the projected forehead maps, protected lips and brows, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -261,7 +263,8 @@
         "docs/evidence/vivid-living-face-hairflow.json",
         "docs/evidence/vivid-living-face-sculpts.json",
         "docs/evidence/vivid-living-face-transfer.json",
-        "docs/evidence/vivid-living-face-transfer-runtime.json"
+        "docs/evidence/vivid-living-face-transfer-runtime.json",
+        "docs/evidence/vivid-living-face-pigment.json"
       ]
     },
     "handoff": {
@@ -304,7 +307,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-transfer.json",
-    "docs/evidence/vivid-living-face-transfer-runtime.json"
+    "docs/evidence/vivid-living-face-pigment.json"
   ]
 }

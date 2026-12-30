@@ -7699,3 +7699,29 @@ vivid-living-face-transfer-runtime under docs/evidence.
 These heads still use catalog skin, lashes and hair. Next transfer
 surface detail, verify the new packs in Studio and MCP and complete
 platform, performance and release checks. No new portraits published.
+
+### 2026-12-31 · Catalog pigmentation and light · c08060060a
+
+tools/vivid-creator/transfer_pigment.py transfers local contrast from
+four Nobody age anchors and keeps the catalog base colour. The first
+Iris pass had an overly bright forehead and excess under-eye contrast.
+Reduced exposure by 0.55 stops and eased the lid and jaw masks.
+HumanMaterials.cpp samples adjacent tiles in both runtime and portable
+graphs. Keep the original UV coordinates for contact and expression.
+The HTML5 demo shares the measured studio lights, camera orbit and
+shadow pass, with a tighter crop on catalog heads.
+
+Initial 63fee7ca7f verification passed all 38 image comparisons and
+Studio profile checks but the native session test failed at line 120.
+An isolated retry failed at line 169. The poll loop could return a
+running operation as successful after 500 sleeps. c08060060a requires
+a terminal status with a 90 second deadline and validates the reply.
+Two consecutive isolated passes followed before the full rerun.
+
+docs/evidence/vivid-living-face-pigment.json covers eight projected
+forehead patches, 38 reproduced Chrome captures, cold and warm edits,
+nine Mac tests and both actors in signed Studio via linked MCP.
+Age edits still link two shaders. Eyes, normal maps, regional oil and
+hair remain catalog assets. The neck ends above the frame edge.
+Next integrate the bust, improve eyes and groom and finish outstanding
+release checks. Generated packs and captures remain local.

@@ -1,0 +1,11 @@
+{
+  "sha": "c08060060af0ab2c8ae5a09775a9aae081ec2bd3",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 tests/vivid/portrait_pigment.py build/nb-flow3/live build/age2-iris build/tone-iris build/age2-omar build/tone-omar; export VIVID_REQUIRE_LIGHT=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-skin\" \"build/output/playwright/$actor-tone-check\"; n=0; for img in build/output/playwright/\"$actor-tone\"/*.png;do cmp \"$img\" \"build/output/playwright/$actor-tone-check/${img##*/}\";n=$((n+1));done; echo \"$n matching captures $actor\";done; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/tone-iris/VividHeads/Female/iris-short.gltf --look build/tone-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/tone-omar/VividHeads/Male/omar-short.gltf --look build/tone-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-pigment.log.txt",
+  "sha256": "dc6295554d8902233445f09287bea2899c058094eebde5f68dd7b5efbc2522f8"
+}
