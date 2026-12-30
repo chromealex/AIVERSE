@@ -947,3 +947,10 @@ limits in [the syntax handoff](../agent-handoffs/fledge-clients-twin-syntax.md).
 Represent `s.a` reads, indexed expressions, length, list literals and
 whole-array assignments in the tick tree. Keep key limits and reject
 unsupported writes as covered by [the array syntax checks](../agent-handoffs/fledge-clients-twin-arrays.md).
+
+### Read twin command hooks
+
+Accept the four current NativeLua hook signatures in one bounded source.
+Resolve parameter names per function and check the command fields against
+`pushCommand`. Preserve the strict single-tick parser. See
+[the command hook checks](../agent-handoffs/fledge-clients-twin-hooks.md).

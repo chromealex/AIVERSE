@@ -121,3 +121,73 @@ test "twin syntax limits array keys nesting and unsupported mutations" {
 	_reject("function tick(s) s.a.x="+join(array(50,"{"),"")+"1"+join(array(50,"}"),"")+" end")
 	_reject("function tick(s) s.v.x="+join(array(50,"s.a.x["),"")+"1"+join(array(50,"]"),"")+" end")
 }
+
+test "twin syntax resolves hook parameters independently in source order" {
+	let all = syntax.hooks("function filter_command(st,order) if order.player==1 then return false else return true end end\n"+
+		"function tick(world) world.v.total=world.v.total+1 end\n"+
+		"function script_command(data,action,cmd) if action=='go' then return cmd.type==3 end return end\n"+
+		"function command(c,s) c.a.log={s.param,fx.rawof(s.x),s.units[1]} end")?
+	assert len(all)==4
+	let guard = all["filter_command"].args[0]
+	let player = guard.args[0].args[0]
+	assert player.op=="cmd"&&player.text=="player"
+	assert guard.args[1].args[0].op=="return"&&guard.args[1].args[0].args[0].op=="bool"
+	assert guard.args[1].args[0].args[0].text=="false"&&guard.args[2].args[0].args[0].text=="true"
+	let tick = all["tick"].args[0]
+	assert tick.op=="set"&&tick.text=="total"&&tick.args[0].args[0].op=="field"
+	let script = all["script_command"]
+	let id = script.args[0].args[0].args[0]
+	assert id.op=="var"&&id.text=="id"
+	assert script.args[0].args[1].args[0].args[0].args[0].text=="type"
+	assert script.args[1].op=="return"&&len(script.args[1].args)==0
+	let write = all["command"].args[0]
+	assert write.op=="store"&&write.text=="log"
+	let values = write.args[0].args
+	assert values[0].op=="cmd"&&values[0].text=="param"
+	assert values[1].op=="call"&&values[1].text=="fx.rawof"&&values[1].args[0].text=="x"
+	assert values[2].op=="cmd_item"&&values[2].text=="units"&&values[2].args[0].text=="1"
+}
+
+test "twin syntax accepts each command field and both list lengths" {
+	for field in ["type","player","param","flags","tick","seq","target","x","y","z","args","units"] {
+		let all = syntax.hooks("function command(state,order) local value=order."+field+" end")?
+		let n = all["command"].args[0].args[0]
+		assert len(all)==1&&n.op=="cmd"&&n.text==field&&len(n.args)==0
+	}
+	for field in ["args","units"] {
+		let all = syntax.hooks("function filter_command(s,c) return c."+field+"[#c."+field+"-1] end")?
+		let n = all["filter_command"].args[0].args[0]
+		assert n.op=="cmd_item"&&n.text==field&&len(n.args)==1
+		assert n.args[0].op=="-"&&n.args[0].args[0].op=="cmd_size"&&n.args[0].args[0].text==field
+	}
+	let script = syntax.hooks("function script_command(s,id,c) return id end")?
+	assert script["script_command"].args[0].args[0].text=="id"
+}
+
+test "twin syntax keeps the single tick entry strict" {
+	for source in ["function tick(state) end","function tick(s) return 1 end","function tick(s) local allowed=true end",
+		"function tick(s) s.v.x=fx.rawof(fx.raw(1)) end","function tick(s) end function command(s,c) end"] {
+		_reject(source)
+		assert len(syntax.hooks(source)?)>=1
+	}
+}
+
+fn _reject_hooks(source: str) {
+	if let _ = syntax.hooks(source) { assert false } else e { assert starts_with(e,"twin:") }
+}
+
+test "twin syntax rejects malformed hook signatures aliases and unknown fields" {
+	for source in ["","-- no hooks","function damage(s) end","function command(s) end",
+		"function script_command(s,c) end","function filter_command(s,c,c2) end","function tick(s,s2) end",
+		"function tick(s) end function tick(x) end","function command(s,s) end","function script_command(s,i,i) end",
+		"function command(s,c) end local extra=1","function command(s,c) end function tick(state) s.v.x=c.type end",
+		"function command(st,cmd) local cmd=0 end","function script_command(st,name,c) return id end",
+		"function filter_command(s,c) return true,false end","function command(s,c) return false s.v.x=1 end",
+		"function command(s,c) s.v.x=c.unknown end","function command(s,c) s.v.x=c.player[1] end",
+		"function command(s,c) s.v.x=#c.z end","function command(s,c) s.v.x=c.args[] end",
+		"function command(s,c) c.param=1 end","function command(s,c) c.args[1]=0 end",
+		"function tick(s) s.v.x=fx.rawof() end","function command(s,c) s.v.x=fx.rawof(c.x,c.y) end"] {
+		_reject_hooks(source)
+	}
+	_reject_hooks("function command(s,c) s.v.x="+join(array(50,"c.args["),"")+"1"+join(array(50,"]"),"")+" end")
+}

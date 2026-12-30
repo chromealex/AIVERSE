@@ -1,9 +1,16 @@
-// The small tick(s) language used by the legacy income and pulse twins.
+// The supported subset of NativeLua.cpp hooks, including the income and pulse twins.
 // Only a complete function produces a tree. No expression runs during parsing.
 struct Node { op: str, text: str, args: [Node] }
 
 const _DEPTH = 32
-struct _Reader { tokens: [str], at: int }
+struct _Reader {
+	tokens: [str]
+	at: int
+	extended: bool
+	state, command, definition: str
+}
+
+fn _parameter(r: _Reader, name: str) -> bool = name==r.state||name==r.command||name==r.definition
 
 fn _digit(c: int) -> bool = c>='0'&&c<='9'
 fn _letter(c: int) -> bool = c=='_'||c>='a'&&c<='z'||c>='A'&&c<='Z'
@@ -77,7 +84,7 @@ fn _name(r: _Reader) -> str! {
 
 fn _local(r: _Reader) -> str! {
 	let name = _name(r)?
-	if contains(["s","_","_ENV","_G","tick","game","fx","twin","ipairs","error"],name) {
+	if _parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","ipairs","error"],name) {
 		fail("twin: reserved name "+name)
 	}
 	return name
@@ -96,11 +103,30 @@ fn _key(r: _Reader) -> str! {
 }
 
 fn _state(r: _Reader) -> Node! {
-	_need(r,"s")?
+	_need(r,r.state)?
 	_need(r,".")?
 	let arrays = _take(r,"a")
 	if !arrays { _need(r,"v")? }
 	return Node { op:arrays ? "array" : "field",text:_key(r)?,args:[] }
+}
+
+// NativeLua.cpp pushCommand creates a fresh table. Units and args are
+// one-based lists. Preserve the index expression for the evaluator.
+fn _command(r: _Reader, depth: int, size: bool) -> Node! {
+	_need(r,r.command)?
+	_need(r,".")?
+	let key = _name(r)?
+	if key=="args"||key=="units" {
+		if size { return Node { op:"cmd_size",text:key,args:[] } }
+		if _take(r,"[") {
+			let index = _expr(r,1,depth+1)?
+			_need(r,"]")?
+			return Node { op:"cmd_item",text:key,args:[index] }
+		}
+	} else if size||!contains(["type","player","param","flags","tick","seq","target","x","y","z"],key) {
+		fail("twin: unsupported command field or length "+key)
+	}
+	return Node { op:"cmd",text:key,args:[] }
 }
 
 fn _power(op: str) -> int {
@@ -125,6 +151,10 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 		r.at++
 		return Node { op:"int",text:word,args:[] }
 	}
+	if r.extended&&(word=="true"||word=="false") {
+		r.at++
+		return Node { op:"bool",text:word,args:[] }
+	}
 	if _take(r,"nil") { return Node { op:"nil",text:"",args:[] } }
 	if _take(r,"{") {
 		let items: [Node] = []
@@ -136,11 +166,13 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 		return Node { op:"list",text:"",args:items }
 	}
 	if _take(r,"#") {
+		if r.command!=""&&_peek(r)==r.command { return _command(r,depth,true)? }
 		let state = _state(r)?
 		if state.op!="array" { fail("twin: length requires an array") }
 		return Node { op:"size",text:state.text,args:[] }
 	}
-	if word=="s" {
+	if r.command!=""&&word==r.command { return _command(r,depth,false)? }
+	if word==r.state {
 		let state = _state(r)?
 		if state.op=="array"&&_take(r,"[") {
 			let index = _expr(r,1,depth+1)?
@@ -148,6 +180,10 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			return Node { op:"item",text:state.text,args:[index] }
 		}
 		return state
+	}
+	if r.definition!="" {
+		if _take(r,r.definition) { return Node { op:"var",text:"id",args:[] } }
+		if word=="id" { fail("twin: unbound id") }
 	}
 	var name = _name(r)?
 	if _take(r,".") { name = name+"."+_name(r)? }
@@ -157,7 +193,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	}
 	var count = 0
 	if name=="game.give" { count = 3 }
-	else if contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
+	else if r.extended&&name=="fx.rawof"||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
 	else if name!="game.tick"&&name!="game.tick_rate" { fail("twin: unsupported call "+name) }
 	let args: [Node] = []
 	for i in 0..count {
@@ -190,6 +226,9 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		return Node { op:"if",text:"",args }
 	}
 	if _take(r,"for") {
+		if _parameter(r,"game")||_parameter(r,"ipairs")||_parameter(r,"_") {
+			fail("twin: player loop conflicts with a parameter")
+		}
 		_need(r,"_")?
 		_need(r,",")?
 		let name = _local(r)?
@@ -199,15 +238,17 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		return Node { op:"for",text:name,args:[body] }
 	}
 	if _take(r,"return") {
-		if _peek(r)!="end"&&_peek(r)!="else" { fail("twin: return must end the block without a value") }
-		return Node { op:"return",text:"",args:[] }
+		let args: [Node] = []
+		if r.extended&&_peek(r)!="end"&&_peek(r)!="else" { push(args,_expr(r,1,depth+1)?) }
+		if _peek(r)!="end"&&_peek(r)!="else" { fail("twin: return must end the block") }
+		return Node { op:"return",text:"",args }
 	}
 	if _take(r,"local") {
 		let name = _local(r)?
 		_need(r,"=")?
 		return Node { op:"local",text:name,args:[_expr(r,1,depth+1)?] }
 	}
-	if _peek(r)=="s" {
+	if _peek(r)==r.state {
 		// NativeLua returns a copy. Only a whole-array store changes state.
 		let state = _state(r)?
 		_need(r,"=")?
@@ -235,12 +276,48 @@ fn _check(n: Node, depth: int) -> ! {
 	for child in n.args { _check(child,depth+1)? }
 }
 
-fn parse(source: str) -> Node! {
-	let r = _Reader { tokens:_lex(source)?,at:0 }
-	for word in ["function","tick","(","s",")"] { _need(r,word)? }
+fn _body(r: _Reader) -> Node! {
 	let root = _block(r,1)?
 	_need(r,"end")?
-	if _peek(r)!="" { fail("twin: trailing input") }
 	_check(root,1)?
 	return root
+}
+
+fn parse(source: str) -> Node! {
+	let r = _Reader { tokens:_lex(source)?,at:0,extended:false,state:"s",command:"",definition:"" }
+	for word in ["function","tick","(","s",")"] { _need(r,word)? }
+	let root = _body(r)?
+	if _peek(r)!="" { fail("twin: trailing input") }
+	return root
+}
+
+// The state and command parameters resolve directly to their field
+// operations. The evaluator binds script_command's second argument as id.
+fn hooks(source: str) -> {str:Node}! {
+	let r = _Reader { tokens:_lex(source)?,at:0,extended:true,state:"",command:"",definition:"" }
+	let out: {str:Node} = {}
+	while _peek(r)!="" {
+		_need(r,"function")?
+		let name = _name(r)?
+		if !contains(["tick","command","script_command","filter_command"],name) { fail("twin: unsupported hook "+name) }
+		if has(out,name) { fail("twin: duplicate hook "+name) }
+		_need(r,"(")?
+		r.state = _name(r)?
+		r.definition = ""
+		r.command = ""
+		if name=="script_command" {
+			_need(r,",")?
+			r.definition = _name(r)?
+			if r.definition==r.state { fail("twin: repeated parameter") }
+		}
+		if name!="tick" {
+			_need(r,",")?
+			r.command = _name(r)?
+			if r.command==r.state||r.command==r.definition { fail("twin: repeated parameter") }
+		}
+		_need(r,")")?
+		out[name] = _body(r)?
+	}
+	if len(out)==0 { fail("twin: expected a hook") }
+	return out
 }
