@@ -485,17 +485,31 @@ fn _retired(name:str) -> bool = contains(["unit_speed","allow_send","damage","un
 
 fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","filter_command"],name)
 
-fn _constant(r:_Reader,local:bool) -> Node! {
-	let name = _local(r)?
-	if _hook_name(name) { fail("twin: reserved hook name "+name) }
-	if local&&_take(r,"<") {
-		_need(r,"const")?
-		_need(r,">")?
+// Keep one file binding per name for closure capture. Attach the complete
+// expression list to the first binding so checks run before adding any local.
+fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
+	let start = len(declarations)
+	while true {
+		let name = _local(r)?
+		if _hook_name(name) { fail("twin: reserved hook name "+name) }
+		if has(names,name) { fail("twin: duplicate declaration "+name) }
+		if local&&_take(r,"<") {
+			_need(r,"const")?
+			_need(r,">")?
+		}
+		names[name] = false
+		push(declarations,Node {op:local ? "constant" : "global_constant",text:name,args:[]})
+		if !_take(r,",") { break }
 	}
-	_need(r,"=")?
-	let value = _expr(r,1,1)?
-	_check(value,1)?
-	return Node {op:local ? "constant" : "global_constant",text:name,args:[value]}
+	let values:[Node] = []
+	if !local||_peek(r)=="=" {
+		_need(r,"=")?
+		for v in _values(r,0)? {
+			_check(v,1)?
+			push(values,v)
+		}
+	}
+	push(declarations[start].args,Node {op:"initializers",text:str(len(declarations)-start),args:values})
 }
 
 // Global functions are resolved after loading the chunk. A file-local
@@ -512,10 +526,7 @@ fn hooks(source: str) -> {str:Node}! {
 		r.command = ""
 		let local = _take(r,"local")
 		if !_take(r,"function") {
-			let constant = _constant(r,local)?
-			if has(names,constant.text) { fail("twin: duplicate declaration "+constant.text) }
-			names[constant.text] = false
-			push(declarations,constant)
+			_constants(r,local,names,declarations)?
 			continue
 		}
 		let name = _peek(r)

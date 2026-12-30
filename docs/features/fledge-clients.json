@@ -7,6 +7,8 @@
     "engine/fledge/game/twin_hook.fdg",
     "docs/agent-handoffs/fledge-clients-income-callback.md",
     "engine/fledge/game/lua_tokens.fdg",
+    "tests/fledge/modules/twin_groups_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-groups.md",
     "tests/fledge/modules/twin_varargs_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-varargs.md",
     "tests/fledge/modules/twin_multiple_test.fdg",

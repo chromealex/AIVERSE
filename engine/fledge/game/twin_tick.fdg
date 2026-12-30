@@ -149,9 +149,16 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		let body = bodies[name]
 		_check(body,names,0)?
 		if len(body.args)>0&&body.args[0].op=="file" {
-			for f in body.args[0].args {
-				if _constant(f)&&!has(constants,f.text) {
-					constants[f.text] = _initializer(f.args[0],constants)?
+			let declarations = body.args[0].args
+			for i in 0..len(declarations) {
+				let f = declarations[i]
+				if !_constant(f)||has(constants,f.text) { continue }
+				// Lua evaluates even discarded expressions in the old scope.
+				let init = f.args[0]
+				let values:[Value] = []
+				for expr in init.args { push(values,_initializer(expr,constants)?) }
+				for j in 0..int(init.text) {
+					constants[declarations[i+j].text] = _at(values,j)
 				}
 			}
 		}

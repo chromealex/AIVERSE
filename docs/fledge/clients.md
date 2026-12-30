@@ -1108,6 +1108,12 @@ Support a final `...` parameter with a separate argument list for each call.
 Check nil preservation, `select`, nested calls and the instruction budget
 against [the variable argument tests](../agent-handoffs/fledge-clients-twin-varargs.md).
 
+### Load groups of immutable file constants
+
+Evaluate all initializers before publishing a group of local or global
+bindings. Check missing values, discarded expressions and visibility in
+[the grouped constant tests](../agent-handoffs/fledge-clients-twin-groups.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.
