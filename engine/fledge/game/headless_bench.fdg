@@ -89,9 +89,10 @@ fn _planet(g: grid.MapGrid, s: surface.Surface, body, n: int, rng: chance.Random
 fn _sample(g: grid.MapGrid, q: [Pair], limit, clear: int) -> Stats {
 	let a = Stats { found: 0, points: 0, total: 0.0, worst: 0.0, good: 0.0, distance: 0.0 }
 	let path: [vec.V3] = []
+	let job = grid.new_map_path_job()
 	for p in q {
 		let t = time.monotonic()
-		let ok = grid.find_path(g, p.from, p.to, GROUND, path, limit, clear, false)
+		let ok = grid.find_with_job(g, job, p.from, p.to, GROUND, path, limit, clear, false)
 		let ms = _ms(t)
 		if ok { a.found += 1; a.good += ms }
 		a.total += ms
@@ -174,6 +175,7 @@ fn _rows(g: grid.MapGrid, rng: chance.Random) -> str {
 	let counts: [long] = array(18, 0)
 	let times: [f64] = array(18, 0.0)
 	let path: [vec.V3] = []
+	let job = grid.new_map_path_job()
 	let stride = max(1, len(m.tiles)/512)
 	var i = 0
 	while i<len(m.tiles) {
@@ -187,7 +189,7 @@ fn _rows(g: grid.MapGrid, rng: chance.Random) -> str {
 			var found_grid = false
 			var found_mesh = false
 			let start = time.monotonic()
-			for _ in 0..20 { found_grid = grid.find_path(g, p.from, p.to, GROUND, path, LOCAL_LIMIT, 0, false) }
+			for _ in 0..20 { found_grid = grid.find_with_job(g, job, p.from, p.to, GROUND, path, LOCAL_LIMIT, 0, false) }
 			let gt = _ms(start)/20.0
 			let t = time.monotonic()
 			for _ in 0..20 { found_mesh = mesh.find_path(m, p.from, p.to, nq, path, none, none) }

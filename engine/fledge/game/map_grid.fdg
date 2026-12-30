@@ -1805,8 +1805,19 @@ fn link_(me: GridNavSource, x0: int, z0: int, unused: long, x1: int, z1: int, un
 }
 
 fn find_path(me: MapGrid, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], max_nodes: int, clear: int, use_soft: bool) -> bool {
+	return find_with_job(me, none, from, to, layer, out, max_nodes, clear, use_soft)
+}
+
+// Serial callers may supply a private job between completed queries. Never
+// recycle a deferred job here. open_job fills the remaining inputs on demand.
+fn find_with_job(me: MapGrid, scratch: MapPathJob?, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], max_nodes: int, clear: int, use_soft: bool) -> bool {
 	let start = _start_path(me)
-	let j = new_map_path_job()
+	let j = scratch??new_map_path_job()
+	j.aside = false
+	j.hpa = -1
+	j.route = -1
+	j.route_hpa = false
+	j.stage = Stage.Cells
 	j.from = from
 	j.to = to
 	j.layer = layer

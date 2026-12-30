@@ -189,3 +189,23 @@ test "headless native grid cache distinguishes signed coordinates and clears onl
 	assert len(c.map_)==6&&!has(c.map_,planner.key(1,a,b))
 	assert has(c.map_,planner.key(257,a,b))&&has(c.map_,planner.key(0,b,a))
 }
+
+test "headless native grid reuses only completed synchronous jobs" {
+	let a = _args("paths","off")?
+	let p = project.open(a,_read)?
+	let g = game_core.state(p.run.g).grid
+	let job = grid.new_map_path_job()
+	let path:[vec.V3] = []
+	let left = grid.cell_center(g,2,2)
+	let right = grid.cell_center(g,12,2)
+	job.aside = true
+	job.hpa = 1
+	job.route = 9
+	job.route_hpa = true
+	let before = g.hpa_stats[0]
+	assert grid.find_with_job(g,job,left,right,bench.GROUND,path,40000,0,false)
+	assert !job.aside&&job.hpa<0&&job.route<0&&!job.route_hpa
+	assert g.hpa_stats[0]==before&&len(path)>1
+	assert grid.find_with_job(g,job,right,right,bench.GROUND,path,40000,0,false)
+	assert len(path)==1
+}
