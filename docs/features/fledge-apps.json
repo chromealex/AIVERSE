@@ -39,6 +39,7 @@
     "engine/fledge/game/script_actions.fdg",
     "tests/fledge/modules/script_std_test.fdg",
     "docs/agent-handoffs/fledge-apps-script-std.md",
+    "docs/agent-handoffs/fledge-apps-battle-acceptance.md",
     "tests/fledge/modules/headless_derived_test.fdg",
     "tests/fledge/modules/headless_project_test.fdg",
     "docs/agent-handoffs/fledge-apps-script-ieee.md",

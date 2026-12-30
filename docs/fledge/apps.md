@@ -803,3 +803,8 @@ relations, owner changes, and entry and exit order against ScriptStd.cpp.
 Standard script surface. Audit all 88 operations and the 27 library
 identifiers. Preserve string termination, optional types, and the static
 wave view without exposing runtime counters or routes.
+
+Standalone hosted battle acceptance. Keep the 21-case nemi_battle_tests
+CTest and build target when NEMI_FLEDGE_NETWORK is enabled. Run the Fledge
+suite without linking the removed native bot entry point. Leave the C++
+suite in place for configurations that do not request the network switch.
