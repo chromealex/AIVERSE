@@ -1,6 +1,7 @@
 use game/archive as ar
 use game/digest
 use game/pairs
+use game/native_fields
 
 const NATIVE_HOOK_COMMAND = 1
 
@@ -16,6 +17,8 @@ struct Entry {
 }
 
 struct NativeModules {
+	// Imported modules keep open scalar and array maps, unlike typed systems.
+	legacy: {str:{str:[long]}}
 	hooks: long
 	entries: [Entry]
 	// Opt-in validators for native:<id> owners. The expected configs exist
@@ -24,7 +27,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { hooks: 0, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, hooks: 0, entries: [], reload:{}, expected:{} }
 
 fn hash_state(me: NativeModules, h: digest.Hasher) {
 	if len(me.entries)==0 { return }
@@ -35,6 +38,10 @@ fn hash_state(me: NativeModules, h: digest.Hasher) {
 		digest.narrow(h, e.version)
 		digest.text(h, e.config)
 		digest.narrow(h, e.command)
+		if has(me.legacy,e.id) {
+			native_fields.hash(h,e.fields,me.legacy[e.id])
+			continue
+		}
 		digest.narrow(h, len(e.fields))
 		for key in pairs.in_order_of_keys(e.fields) {
 			digest.text(h, key)
@@ -48,12 +55,28 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 	if len(me.entries)==0 { return a.ok }
 	if ar.half(a, len(me.entries))!=len(me.entries) { return false }
 	let loaded: [{str: long}] = []
+	let arrays:{str:{str:[long]}} = {}
 	for e in me.entries {
 		let target = "native:"+e.id
 		let reload = !a.writing&&has(me.expected,target)&&has(me.reload,target)
 		let expected = reload ? me.expected[target] : e.config
 		if ar.text(a, e.id)!=e.id||ar.half(a, e.version)!=e.version||
 			ar.text(a, e.config)!=expected||ar.small(a, e.command, 2)!=e.command { return false }
+		if has(me.legacy,e.id) {
+			if a.writing {
+				if !native_fields.write(a,e.fields,me.legacy[e.id]) { return false }
+			} else {
+				let fields:{str:long} = {}
+				arrays[e.id] = {}
+				if !native_fields.read(a,fields,arrays[e.id]) { return false }
+				if reload {
+					let validate = me.reload[target]
+					if !validate(expected,fields) { return false }
+				}
+				push(loaded,fields)
+			}
+			continue
+		}
 		if ar.half(a, len(e.fields))!=len(e.fields) { return false }
 		let saved: {str: long} = {}
 		for key in pairs.in_order_of_keys(e.fields) {
@@ -71,7 +94,9 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 		}
 	}
 	for i in 0..len(loaded) {
-		for key in keys(loaded[i]) { me.entries[i].fields[key] = loaded[i][key] }
+		let e = me.entries[i]
+		pairs.become_map(e.fields,loaded[i])
+		if has(arrays,e.id) { pairs.become_map(me.legacy[e.id],arrays[e.id]) }
 	}
 	return a.ok
 }

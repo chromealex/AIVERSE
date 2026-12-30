@@ -623,3 +623,13 @@ state arrays require the native runner.
 Exercise the parity command with both Pulse versions and both number
 formats using `python3 tests/tools/fledge_headless_pulse.py --parity`.
 The test reads the original twins and expects failure on crossed versions.
+
+### Legacy native state
+
+Preserve scalar and array maps from NativeState when the game runs
+imported module logic. Keep the existing stricter validation of ordinary
+compiled modules. Verify atomic load before connecting the mod loader.
+
+Support legacy s.a reads, whole-list replacement, deletion, and array
+differences in parity reports. Check one-based indexing and distinguish
+an empty list from an absent key.
