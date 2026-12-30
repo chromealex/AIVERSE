@@ -1,0 +1,87 @@
+"""CMake automatic selection for projects outside the engine repository."""
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def fixture(root):
+    root.mkdir()
+    (root / "maps").mkdir()
+    (root / "game.json").write_text('// player project\n' + json.dumps({
+        "rules": "my rules.json", "maps": [{"file": "maps/a.json"}, {"file": "maps/b.json"}]}))
+    (root / "my rules.json").write_text(json.dumps({
+        "types": {"hall": {"structure": {"footprint": [2, 2]}, "health": {"max": 500}}}}))
+    for name in ("a", "b"):
+        (root / f"maps/{name}.json").write_text(json.dumps({
+            "size": [32, 32], "players": [{"team": 1}, {"team": 2}],
+            "entities": [{"type": "hall", "pos": [3, 3], "owner": 1},
+                         {"type": "hall", "pos": [20, 10], "owner": 2}]}))
+
+
+def exercise(base, source):
+    project, build = base / "custom game", base / "build"
+    fixture(project)
+
+    def verify(expected, *args):
+        p = subprocess.run(["cmake", *args], text=True, capture_output=True, timeout=90)
+        if p.returncode:
+            raise AssertionError(p.stderr[-500:])
+        actual = (build / "selection.txt").read_text()
+        if actual != expected:
+            raise AssertionError((expected, actual))
+
+    def configure(expected, *extra):
+        verify(expected, "-S", Path(__file__).with_name("fledge_headless_targets"), "-B", build,
+               "-DEXPECT=TRACK", f"-DNEMI_CONTENT_DIR={project}", f"-DNEMI_FLEDGE_SOURCE={source}", *extra)
+
+    configure("ON")
+    configure("ON", "-DNEMI_NUMERIC_MODE=float")
+    configure("OFF", "-DNEMI_NATIVE_DIR=custom")
+    configure("ON", "-DNEMI_NATIVE_DIR=", "-DNEMI_NUMERIC_MODE=deterministic")
+    # The second map changes after configuration. Even a normal build must
+    # reconsider the target before the first run with the new Lua rules.
+    second = project / "maps/b.json"
+    original = second.read_text()
+    stamp = second.stat().st_mtime_ns
+    second.write_text('{"scripts":["logic.lua"]}')
+    os.utime(second, ns=(stamp, stamp))
+    stale = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                           capture_output=True, text=True, timeout=90)
+    if stale.returncode == 0 or "Project inputs changed" not in stale.stderr:
+        raise AssertionError("same-time Lua edit escaped the build check")
+    # Give a normal edit a distinct modification time even on two-second filesystems.
+    time.sleep(2.1)
+    second.touch()
+    verify("OFF", "--build", build, "--target", "selection_check")
+    second.write_text(original)
+    configure("ON")
+    rules = project / "my rules.json"
+    for text in ('{"include":"more.json"}', '{"nativeModules":[{"id":"extra"}]}',
+                 '{"viewScripts":["logic.lua"]}', '{'):
+        rules.write_text(text)
+        configure("OFF")
+    rules.write_text("{}")
+    manifest = project / "game.json"
+    original = manifest.read_text()
+    for entry in ("../outside.json", "maps/missing.json", "x;y.json"):
+        manifest.write_text(json.dumps({"rules": "my rules.json", "maps": [{"file": entry}]}))
+        configure("OFF")
+    manifest.write_text(original)
+    configure("ON")
+    time.sleep(2.1)
+    (project / "native").mkdir()
+    (project / "native/CMakeLists.txt").write_text("# custom factory\n")
+    verify("OFF", "--build", build, "--target", "selection_check")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), args.source)
+    print("custom project AUTO and input changes OK")

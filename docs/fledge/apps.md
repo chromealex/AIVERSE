@@ -1008,3 +1008,10 @@ same-architecture saves and checksums for both modes, adding turn-based.
 Compiled demo factories. Compare original project registrations with the
 standalone registry using saves in both directions. Select only exact content
 and native pairs for the matching deterministic demos and mechanics workshop.
+
+Automatic selection for user data projects. Check the manifest, rules and
+every declared map before using the generic runner. Reconsider the choice
+when simulation inputs change. Reject unverified modules and scripted projects.
+
+Compiled fx method dispatch. Compare a payout using the original simulation
+API for ratios, decimal construction, interpolation and chained fx methods.

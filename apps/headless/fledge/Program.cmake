@@ -35,6 +35,15 @@ endif()
 string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
 file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
 nemi_fledge_standalone_program(nemi_headless headless headless/main program)
+get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
+if(_data_only)
+    # A same-timestamp edit can escape CMake's reconfigure check on
+    # coarse filesystems. Do not silently build with the wrong runner.
+    add_custom_target(nemi_headless_data_check
+        COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" --check
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
+    add_dependencies(nemi_headless nemi_headless_data_check)
+endif()
 if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     # Do not cache a platform-dependent default when reusing a build tree.
     set(_community_host OFF)
@@ -59,6 +68,8 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_headless_auto COMMAND "${CMAKE_COMMAND}"
         "-DSOURCE=${NEMI_FLEDGE_SOURCE}" "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/headless-auto-test"
         -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
+    add_test(NAME fledge_headless_data COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_data.py" "${NEMI_FLEDGE_SOURCE}")
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_default.cmake")
     if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge)

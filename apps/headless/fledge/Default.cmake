@@ -65,6 +65,31 @@ function(nemi_headless_default result)
             set(supported ON)
         endif()
     endif()
+    # A user project can share the generic program if all its simulation
+    # documents are self-contained. Track every map, not only the first.
+    if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
+       AND NEMI_FLEDGE_SOURCE AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP
+       AND (NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")
+       AND NOT NEMI_NATIVE_DIR AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json"
+       AND NOT EXISTS "${_native_dir}")
+        file(GLOB extensions CONFIGURE_DEPENDS "${_native_dir}" "${NEMI_CONTENT_DIR}/scripts"
+            "${NEMI_CONTENT_DIR}/content.rpak")
+        if(NOT extensions)
+            execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}"
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RESULT_VARIABLE status
+                OUTPUT_VARIABLE inputs OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT 15 ERROR_QUIET)
+            if(status STREQUAL "0" AND inputs)
+                set_property(DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT TRUE)
+                list(TRANSFORM inputs PREPEND "${NEMI_CONTENT_DIR}/")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${inputs}
+                    "${PROJECT_SOURCE_DIR}/tools/fledge/headless_data.py"
+                    "${PROJECT_SOURCE_DIR}/tools/fledge/build_battle.py"
+                    "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
+                set(supported ON)
+            endif()
+        endif()
+    endif()
     list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
     if(NEMI_DESKTOP AND NEMI_FLEDGE_SOURCE AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC
        AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND arch_count LESS 2
