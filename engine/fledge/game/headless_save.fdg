@@ -3,7 +3,6 @@
 use encoding
 use game/computer_player as bot
 use game/computer_player_host as host
-use game/game_core
 use game/match_run
 use game_data as data
 use match_bytes
@@ -14,7 +13,6 @@ fn _bot(r: match_run.Run, player: int) -> bot.ComputerPlayer = bot.ComputerPlaye
 }
 
 fn _sidecar(r: match_run.Run) -> str! {
-	if game_core.ai_kind(r.g)!=none { fail("Save failed: registered bot archive unavailable") }
 	let st = data.new_object()
 	for p in match_run.seats(r) {
 		let raw = host.save_state(r.g, _bot(r, p.slot))
@@ -41,7 +39,7 @@ fn _restore(r: match_run.Run, bytes: [u8]) -> ! {
 		let text = data.text_in(st, str(p.slot), "")
 		if text=="" { continue }
 		if let raw = encoding.from_hex(text) {
-			if game_core.ai_kind(r.g)!=none||!host.load_state(r.g, _bot(r, p.slot), raw) {
+			if !host.load_state(r.g, _bot(r, p.slot), raw) {
 				fail($"Load failed: bot {p.slot} state")
 			}
 		} else { fail($"Load failed: bot {p.slot} encoding") }

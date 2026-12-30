@@ -1,7 +1,6 @@
 // apps/headless/main.cpp verifyRestore. GPU-TWIN and SIMD exempt for serial replay and comparison.
 use game/command
 use game/computer_player_host as host
-use game/game_core
 use game/headless_save as disk
 use game/match_run as run
 use game/rule_scripts
@@ -28,11 +27,11 @@ fn _memory(r:run.Run, player:int) -> str = host.save_state(r.g,disk._bot(r,playe
 
 fn before(c:Check,r:run.Run) -> ! {
 	if !c.enabled||c.started||r.g.tick!=c.at { return }
-	if game_core.ai_kind(r.g)!=none { fail("Restore failed: registered bot archive unavailable") }
 	if c.cow { c.snapshot = run.share_moment(r) } else { run.take_moment(r, c.snapshot) }
 	c.bytes=run.write(r)
 	c.initial=run.checksum(r)
 	c.saved=map(c.players,p=>_memory(r,p))
+	if any(c.saved,x=>x=="") { fail("Restore failed: cannot archive bot state") }
 	c.started=true
 }
 

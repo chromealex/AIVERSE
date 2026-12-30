@@ -682,3 +682,10 @@ the grid alongside actors when both kinds of content are present.
 Preserve the C++ game.hostSystems boundary for both types of actor
 matches. Compare the section digest with the direct actor checksum
 after a tick and check that changing only actor health is visible.
+
+### Registered bot controllers
+
+Match AIControllers.cpp and ComputerPlayerHost.cpp for project policies.
+Keep controller state local to a seat. Verify the v4 sidecar, seat
+identity, update clock, rollback and error handling. The controller
+factory is fixed at match setup and stays outside the saved world.

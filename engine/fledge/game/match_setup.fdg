@@ -1,5 +1,6 @@
 // The start of a match: the rules and the map as texts become a match that is ready for its first step, and the list of what runs in a step.
 // The order of the parts is a rule of the game: it changes numbers of entities and so what a match does.
+use game/ai_controllers
 use game/chance
 use game/commerce
 use game/deformation_collision
@@ -58,6 +59,7 @@ use game/weather_setup
 use game/world
 use game_data as data
 use game_rows as doc
+use project_ai
 use rules_data
 use rules_doc
 use rules_game
@@ -104,10 +106,12 @@ fn _recipes(b: rules_doc.Book[num.Num], rules_: doc.At) -> ! {
 }
 
 // All rules out of their document, whose entries are whole and whose map has had its say.
-fn rules_of(rules_: data.Node) -> _Rules! {
+fn rules_of(rules_: data.Node) -> _Rules! = _rules_with(rules_,project_ai.policies())?
+
+fn _rules_with(rules_: data.Node, policies: [ai_controllers.Policy]) -> _Rules! {
 	let b = _book(data.write(rules_ready.whole(rules_)?))?
 	let top = doc.At { row: 0 }
-	let read = rules_game.load_rules(b, top, [])?
+	let read = rules_game.load_rules(b, top, ai_controllers.names(policies))?
 	_recipes(b, top)?
 	if !rules_doc.is_null(b, rules_doc.at(b, top, "raid")) { rules_raid.load_raid_rules(b, read, top)? }
 	let whole = rules_match.rules(b, read)
@@ -236,9 +240,9 @@ fn _node(text, what: str) -> data.Node! {
 }
 
 // The game has its seats and nothing else.
-fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node,
+fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controllers.Policy],
 	attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
-	let made = rules_of(rules_)?
+	let made = _rules_with(rules_,policies)?
 	g.core.rules = made.whole
 	g.core.grid = true
 	g.core.gameplay_run = true
@@ -247,12 +251,14 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node,
 	var whole = map_
 	if map_made.wanted(map_) {
 		if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
-		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text))?
+		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text, policies))?
 		if own.kind!=data.NOTHING {
 			both = _both(rules_, own)?
 			whole = own
 		}
 	}
+	// GameCore loads the controller against the final generated map before setupMap.
+	ai_controllers.attach(g,policies,data.member(rules_,"ai"),whole)?
 	let names = book.names_of(made.whole)
 	let top = doc.At { row: 0 }
 	let s = start.Start { g, r: book.Reader { b: both, names, rate: w.rate }, rules: rules_doc.at(both, top, "rules"), map_: rules_doc.at(both, top, "map"), seed: w.seed, read: made.read }
@@ -326,20 +332,25 @@ fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
 }
 
 // A match for the makers of maps: on a planet that they ask about.
-fn _planet(rules_: data.Node, text: str) -> map_made.Begun! {
+fn _planet(rules_: data.Node, text: str, policies: [ai_controllers.Policy]) -> map_made.Begun! {
 	let map_ = _node(text, "map")?
 	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
-	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, project_modules.attach)?
+	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, project_modules.attach)?
 	let grid = pairs.the(m.g.state).grid
 	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
 }
 
-fn begin(w: Wish) -> Played! = begin_with(w,project_modules.attach)
+fn begin(w: Wish) -> Played! = begin_with_policies(w,project_ai.policies())
 
-fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
+fn begin_with_policies(w: Wish, policies: [ai_controllers.Policy]) -> Played! = _play(w,policies,project_modules.attach)
+
+fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! =
+	_play(w,project_ai.policies(),attach)
+
+fn _play(w: Wish, policies: [ai_controllers.Policy], attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
 	let map_ = _node(w.map_, "map")?
 	let rules_ = rules_ready.for_map(data.resolve(_node(w.rules, "rules")?)?, map_)?
-	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, attach)
+	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, attach)
 }
 
 fn _small(map_: str) -> Wish = Wish {

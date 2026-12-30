@@ -1,0 +1,84 @@
+// GameCore::setup selects a controller once, after resolving rules and
+// before placing units. Local seat updates and archives have separate tests.
+use game/ai_controllers as ai
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game_data as data
+
+fn _wish(block:str) -> setup.Wish = setup.Wish {
+	rules:"{\"types\":{\"pawn\":{\"hp\":40}},\"ai\":"+block+"}",
+	map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]}]}",
+	seed:7,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+}
+
+fn _seat() -> ai.Seat = ai.Seat {update:g=>pairs.stop("unexpected seat update"),through:a=>true,copy:_seat}
+
+fn _load(g:game.Game,block,map_:data.Node,calls:[str],tag:str) -> ai.Factory! {
+	push(calls,tag)
+	assert pairs.the(g.core.rules).ai_controller=="scout"
+	assert pairs.the(g.core.ai_kind).name=="scout"
+	assert len(g.unit.owner)==0&&len(g.player_info.owner)==2
+	if tag=="generated" {
+		assert data.member(map_,"generated").kind==data.OBJECT&&data.member(map_,"terrain").kind==data.OBJECT
+	} else { assert len(data.member(map_,"entities").items)==1 }
+	if data.text_in(data.member(block,"scout"),"plan","")!="guard" { fail("scout needs a plan") }
+	return ai.Factory { create:(slot,seed)=>_seat() }
+}
+
+fn _policy(calls:[str],tag:str) -> ai.Policy = ai.Policy {
+	kind:ai.AIControllerKind {name:"scout",point_stats:tag=="chosen"},
+	load:(g,block,map_)=>_load(g,block,map_,calls,tag)
+}
+
+test "project AI selects the replacement once before map setup and retains its own kind" {
+	let calls:[str] = []
+	let all_:[ai.Policy] = []
+	ai.register_ai_controller(all_,_policy(calls,"old"))
+	ai.register_ai_controller(all_,_policy(calls,"chosen"))
+	let w = _wish(@"{""controller"":""scout"",""scout"":{""plan"":""guard""}}")
+	let m = setup.begin_with_policies(w,all_)?
+	assert len(calls)==1&&calls[0]=="chosen"&&len(m.placed)==1
+	assert m.g.core.ai_factory!=none&&pairs.the(m.g.core.ai_kind).point_stats
+	all_[0].kind.point_stats = false
+	assert pairs.the(m.g.core.ai_kind).point_stats
+	if let _ = setup.begin(w) { assert false } else why {
+		assert contains(why,"unknown 'scout'")&&contains(why,"builtin, scripted")
+	}
+}
+
+test "project AI validates settings before loading and propagates loader errors" {
+	let calls:[str] = []
+	let policies = [_policy(calls,"chosen")]
+	for bad in [@"{""controller"":""other""}",@"{""controller"":false}",@"{""controller"":""builtin"",""scout"":{}}"] {
+		if let _ = setup.begin_with_policies(_wish(bad),policies) { assert false } else why {
+			assert starts_with(why,"ai.")
+			if contains(bad,"other") { assert contains(why,"builtin, scripted, scout") }
+			if contains(bad,"builtin") { assert contains(why,"ai.scout") }
+		}
+	}
+	assert len(calls)==0
+	if let _ = setup.begin_with_policies(_wish(@"{""controller"":""scout""}"),policies) { assert false } else why {
+		assert why=="scout needs a plan"
+	}
+	assert len(calls)==1
+}
+
+test "project AI leaves builtin and scripted matches on the engine controllers" {
+	let calls:[str] = []
+	for name in ["builtin","scripted"] {
+		let m = setup.begin_with_policies(_wish("{\"controller\":\""+name+"\"}"),[_policy(calls,"unused")])?
+		assert m.g.core.ai_kind==none&&m.g.core.ai_factory==none
+		assert pairs.the(m.g.core.rules).scripted_ai==(name=="scripted")
+	}
+	assert len(calls)==0
+}
+
+test "project AI sees the generated terrain before grid setup" {
+	let w = _wish(@"{""controller"":""scout"",""scout"":{""plan"":""guard""}}")
+	w.map_ = @"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],""generate"":{""params"":{""shape"":""classic"",""connect"":""none""}}}"
+	let calls:[str] = []
+	let m = setup.begin_with_policies(w,[_policy(calls,"generated")])?
+	assert len(calls)==1&&pairs.the(m.g.state).grid.w==16
+}

@@ -714,7 +714,7 @@ fn take_computer_player_computer_player_state(r: Row) -> computer_player.Compute
 	let a69 = next(r)
 	let a70 = next(r)!=0
 	let a71 = take_str(r)
-	return computer_player.ComputerPlayerState { rng: a0, cfg: a1, next: a2, wave: a3, last_build_tick: a4, last_tech_tick: a5, save_for_workers: a6, save_for_siege: a7, last_dungeon_tick: a8, last_skill_tick: a9, saving_for: a10, saving_until: a11, last_settlers_tick: a12, last_mech_tick: a13, turn_acted: a14, configured: a15, retreat_pct: a16, hold_sec: a17, crowd_free: a18, crowd_cost: a19, rally_tick: a20, last_site_tick: a21, all_in_tick: a22, spot_retry_tick: a23, expand_tick: a24, rebalance_tick: a25, raided: a26, enemy_defenceless: a27, had_structure: a28, terr: a29, saved_pass: a30, home: a31, enemy_home: a32, has_home: a33, has_enemy: a34, home_cell: a35, enemy_cell: a36, main_route: a37, alt_route: a38, route_tick: a39, route_enemy_cell: a40, rally: a41, has_rally: a42, choke_cell: a43, watch_cell: a44, wave_units: a45, scouts: a46, waypoints: a47, wp: a48, wp_tick: a49, wave_tick: a50, hold_until: a51, wave_move_tick: a52, wave_centre: a53, wave_start: a54, wave_enemy_structs: a55, wave_target: a56, escalation: a57, failed_waves: a58, last_kill_tick: a59, last_escalate_tick: a60, scout_tick: a61, enemy_structs_seen: a62, build_watch: a63, bad_spots: a64, no_spot: a65, invaders: a66, invade_body: a67, invasions: a68, invade_tick: a69, enemy_off_body: a70, ctl_kind: a71 }
+	return computer_player.ComputerPlayerState { rng: a0, cfg: a1, next: a2, wave: a3, last_build_tick: a4, last_tech_tick: a5, save_for_workers: a6, save_for_siege: a7, last_dungeon_tick: a8, last_skill_tick: a9, saving_for: a10, saving_until: a11, last_settlers_tick: a12, last_mech_tick: a13, turn_acted: a14, configured: a15, retreat_pct: a16, hold_sec: a17, crowd_free: a18, crowd_cost: a19, rally_tick: a20, last_site_tick: a21, all_in_tick: a22, spot_retry_tick: a23, expand_tick: a24, rebalance_tick: a25, raided: a26, enemy_defenceless: a27, had_structure: a28, terr: a29, saved_pass: a30, home: a31, enemy_home: a32, has_home: a33, has_enemy: a34, home_cell: a35, enemy_cell: a36, main_route: a37, alt_route: a38, route_tick: a39, route_enemy_cell: a40, rally: a41, has_rally: a42, choke_cell: a43, watch_cell: a44, wave_units: a45, scouts: a46, waypoints: a47, wp: a48, wp_tick: a49, wave_tick: a50, hold_until: a51, wave_move_tick: a52, wave_centre: a53, wave_start: a54, wave_enemy_structs: a55, wave_target: a56, escalation: a57, failed_waves: a58, last_kill_tick: a59, last_escalate_tick: a60, scout_tick: a61, enemy_structs_seen: a62, build_watch: a63, bad_spots: a64, no_spot: a65, invaders: a66, invade_body: a67, invasions: a68, invade_tick: a69, enemy_off_body: a70, ctl_kind: a71, ctl:none }
 }
 fn give_computer_player_computer_player_state(o: [long], x: computer_player.ComputerPlayerState) {
 	give_random(o, x.rng)
@@ -863,6 +863,7 @@ fn fill_computer_player_computer_player_state(r: Row, x: computer_player.Compute
 	x.invade_tick = next(r)
 	x.enemy_off_body = next(r)!=0
 	x.ctl_kind = take_str(r)
+	x.ctl = none // local controller body follows in the standalone snapshot
 }
 
 fn take_components_construction(r: Row) -> components.Construction {

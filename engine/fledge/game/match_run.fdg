@@ -3,6 +3,7 @@
 use ecs
 use ecs_world
 use game/archive
+use game/ai_controllers
 use match_bytes
 use game/chance
 use game/clones
@@ -141,6 +142,8 @@ struct Run {
 
 // A moment of a match, to come back to.
 struct Moment {
+	// Controller closures are local inputs and never cross into the native ABI.
+	controllers: [ai_controllers.Seat?]
 	shared: bool // never reuse a buffer that another holder may still read
 	words: [long]
 	pending: {long: [command.Command]}
@@ -923,7 +926,7 @@ fn add_snapshot(r: Run, keep: fn([long]), restore: fn(crossing.Row)) {
 	push(r.snapshots, SnapshotPart { keep, restore })
 }
 
-fn new_moment() -> Moment = Moment { shared: false, words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
+fn new_moment() -> Moment = Moment { controllers:[], shared: false, words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
 
 fn moment(r: Run) -> Moment {
 	let m = new_moment()
@@ -1011,6 +1014,10 @@ fn _keep_world(r: Run, words: [long]) {
 }
 
 fn _keep_commands(r: Run, m: Moment) {
+	while len(m.controllers)>0 { pop(m.controllers) }
+	if r.g.core.ai_factory!=none {
+		for state in r.g.computer_player_state.data { push(m.controllers,ai_controllers.clone_seat(state.ctl)) }
+	}
 	_drop_pending(m.pending)
 	_copy_pending(r.pending, m.pending)
 	for p in keys(r.sequence) { m.sequence[p] = r.sequence[p] }
@@ -1030,6 +1037,9 @@ fn _put_back(r: Run, m: Moment) {
 	let row = crossing.Row { w: m.words, at: 0 }
 	crossing.refresh(r.g, row) // in place, in the same memory
 	script_moment.restore(r.g,row)
+	for i in 0..len(m.controllers) {
+		r.g.computer_player_state.data[i].ctl = ai_controllers.clone_seat(m.controllers[i])
+	}
 	for e in r.g.core.native.entries {
 		if has(r.g.core.native.legacy,e.id) {
 			_restore_legacy(row,e.fields,r.g.core.native.legacy[e.id])
