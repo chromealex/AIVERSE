@@ -138,6 +138,10 @@ struct Scripts {
 	effects: [_Pending]
 	said: [Said]
 	listen: (fn(Said))? // a log on the screen
+	// ScriptEngine::enter and pushData track work until the next flush.
+	state_dirty:bool
+	data_dirty:[pools.Entity]
+	data_seen:{u64:bool}
 	// what is saved and goes into the checksum
 	state: tables.Table
 	data: pools.Pool[tables.Table]
@@ -153,7 +157,7 @@ struct Scripts {
 fn scripts() -> Scripts {
 	return Scripts {
 		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
-		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state: tables.table(),
+		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state_dirty:false, data_dirty:[], data_seen:{}, state: tables.table(),
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
 }
@@ -237,9 +241,14 @@ fn state(g: game.Game) -> tables.Table = _of(g).state
 
 // The table of a unit, made when it is first asked for.
 fn data(g: game.Game, e: pools.Entity) -> tables.Table {
-	let p = _of(g).data
-	if let t = pools.find(p, e) { return t }
-	return pools.alive(g.living, e) ? pools.place(p, e, tables.table()) : tables.table()
+	let s = _of(g)
+	if !pools.alive(g.living,e) { return tables.table() }
+	if pairs.the(g.core.script).user&&!has(s.data_seen,pools.packed(e)) {
+		s.data_seen[pools.packed(e)] = true
+		push(s.data_dirty,e)
+	}
+	if let t = pools.find(s.data,e) { return t }
+	return pools.place(s.data,e,tables.table())
 }
 fn has_data(g: game.Game, e: pools.Entity, key: str) -> bool {
 	if !pools.alive(g.living,e) { return false }
@@ -424,6 +433,39 @@ fn event_of(g: game.Game, ev: simulation.SimEvent) -> Event {
 // --- a match
 
 // After the setup of the match: areas and fields are there. A mistake in the rules is said, and the handler stays silent.
+// Like ScriptEngine.cpp, report once per dirty table in access order.
+// Repeated callback entries can report the same path again. Diagnostics
+// are transient, outside the serialized state and hash.
+fn _clean(s:Scripts) {
+	s.state_dirty = false
+	for e in s.data_dirty { pairs.forget(s.data_seen,pools.packed(e)) }
+	pairs.clear(s.data_dirty)
+}
+
+fn restored(g:game.Game) {
+	if let s = of(g) { _clean(s) }
+}
+
+fn flush(g:game.Game) {
+	if let s = of(g) {
+		if !pairs.the(g.core.script).user { return }
+		if s.state_dirty {
+			let path = tables.omission(s.state)
+			if path!="" {
+				_say(s,true,g.tick,"state"+path+" can't be kept in state (integers, fx, strings, booleans, tables with integer/string keys only): left out of the saved state")
+			}
+		}
+		for e in s.data_dirty {
+			if !pools.alive(g.living,e) { continue }
+			if let t = pools.find(s.data,e) {
+				let path = tables.omission(t)
+				if path!="" { _say(s,true,g.tick,"game.data"+path+" can't be stored (left out)") }
+			}
+		}
+		_clean(s)
+	}
+}
+
 fn begin(g: game.Game, s: Scripts) {
 	let known = game_core.trigger_set(g)
 	for h in s.handlers {
@@ -444,6 +486,8 @@ fn begin(g: game.Game, s: Scripts) {
 		}
 	}
 	for c in s.commands { if !has(s.orders, _function(c))&&(c.native==""||!has(s.native_orders,c.native)) { wrong(s, g.tick, "command '"+c.id+"': no function "+_function(c)) } }
+	s.state_dirty = true
+	flush(g)
 }
 fn _function(c: script_commands.ScriptCommandDef) -> str = c.native=="" ? c.fn_ : c.native
 
@@ -463,6 +507,7 @@ fn _do(g: game.Game, h: _Handler, e: Event) {
 
 // A step: the start of the match, timers, handlers of time, events of the step, areas, fields, effects of abilities.
 fn tick(g: game.Game, s: Scripts) {
+	s.state_dirty = true
 	let many = len(s.handlers)
 	if !s.started {
 		s.started = true
@@ -624,12 +669,14 @@ fn has_value(list: [str], name: str) -> bool = any(list, x => x==name)
 
 fn run(g: game.Game, s: Scripts, name: str, c: Call) {
 	if has(s.actions, name) {
+		s.state_dirty = true
 		let f = s.actions[name]
 		f(g, c)
 	} else { _unknown(s, name, g.tick) }
 }
 fn holds(g: game.Game, s: Scripts, name: str, c: Call) -> bool {
 	if has(s.conditions, name) {
+		s.state_dirty = true
 		let f = s.conditions[name]
 		return f(g, c)
 	}
@@ -657,6 +704,7 @@ fn queue_effect(g: game.Game, s: Scripts, name: str, args: json_tree.Tree, ctx: 
 // What a rule does that is asked asks nothing itself.
 fn _ask[T](s: Scripts, other: T, question: fn() -> T) -> T {
 	if s.inside_hook { return other }
+	s.state_dirty = true
 	s.inside_hook = true
 	let x = question()
 	s.inside_hook = false
@@ -806,6 +854,7 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 			wrong(s, g.tick, "command '"+d.id+"': no function "+name)
 			return
 		}
+		s.state_dirty = true
 		let takes = s.orders[name]
 		if !takes(g, order_of(d, c)) { return }
 	}

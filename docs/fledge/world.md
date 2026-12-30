@@ -905,3 +905,9 @@ Check replacement and unavailable extension factories, configuration order,
 listener startup, the statistics clock and teardown against the native
 server. Compare the arbiter and its project loader with GameData.cpp.
 See [server checks](../agent-handoffs/fledge-world-server-extension.md).
+
+### Script persistence diagnostics
+
+Report the first omitted state value and each accessed entity's first
+omission on script flush, capture or save. Keep diagnostic effects out
+of hashing and access audits. See [flush checks](../agent-handoffs/fledge-world-script-flush.md).

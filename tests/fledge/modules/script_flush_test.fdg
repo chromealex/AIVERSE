@@ -1,0 +1,98 @@
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as script
+use game/tables as t
+
+const WHY = ": a table nested deeper than 32 levels (cycle?)"
+fn _global() -> str = "state"+join(array(33,"[\"a\"]"),"")+WHY+" can't be kept in state (integers, fx, strings, booleans, tables with integer/string keys only): left out of the saved state"
+fn _entity() -> str = "game.data"+join(array(33,"[false]"),"")+WHY+" can't be stored (left out)"
+
+fn _match(s:script.Scripts) -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}")
+	w.rules = @"{""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script = s
+	return setup.begin(w)?.run
+}
+fn _bad(g:game.Game) {
+	let state = script.state(g)
+	let e = g.transform.owner[0]
+	let d = script.data(g,e)
+	t.put_flag(d,false,t.Group(d))
+	t.set_whole(script.data(g,e),"count",4)
+	t.put(state,"a",t.Group(state))
+}
+fn _tick(g:game.Game) {
+	if g.tick==0 { _bad(g) }
+	if g.tick==2 { t.put(script.state(g),"a",t.Nothing) }
+}
+
+// Original on_tick in the fixed and float headless hosts emitted exactly
+// these three messages. The second game.data(h) is in the same epoch.
+test "script flush reports state before data with one report per dirty table" {
+	let s = script.scripts()
+	let heard:[script.Said] = []
+	s.listen = line=>push(heard,line)
+	script.on(s,"tick",(g,e)=>_tick(g))
+	let r = _match(s)?
+	assert run.step(r)&&run.step(r)&&run.step(r)
+	assert len(s.said)==3&&len(heard)==3
+	assert heard[0].wrong&&heard[0].tick==0&&heard[0].text==_global()
+	assert heard[1].wrong&&heard[1].tick==0&&heard[1].text==_entity()
+	assert heard[2].wrong&&heard[2].tick==1&&heard[2].text==_global()
+	script.clear_data(r.g,r.g.transform.owner[0])
+}
+
+test "script flush publishes on save and snapshots without logging during checksum or restore" {
+	for mode in 0..3 {
+		let s = script.scripts()
+		script.action(s,"bad",(g,c)=>_bad(g))
+		let r = _match(s)?
+		let base = run.write(r)
+		script.run(r.g,s,"bad",script.new_call(r.g))
+		let sum = run.checksum(r)
+		assert run.checksum(r)==sum&&len(s.said)==0
+		if mode==0 { assert len(run.write(r))>0 }
+		if mode==1 { run.moment(r) }
+		if mode==2 { run.share_moment(r) }
+		assert len(s.said)==2&&s.said[0].text==_global()&&s.said[1].text==_entity()
+		assert len(run.write(r))>0&&run.checksum(r)==sum&&len(s.said)==2
+		run.before_write(r)
+		script.run(r.g,s,"bad",script.new_call(r.g))
+		assert run.read(r,base)==""
+		assert len(run.write(r))>0&&len(s.said)==2
+	}
+}
+
+test "script flush ignores removed rows and reports the first offending branch at setup" {
+	let s = script.scripts()
+	let bad = t.table()
+	t.put(bad,"a",t.Group(bad))
+	t.put(s.state,"z",t.Group(bad))
+	t.put(s.state,"a",t.Group(bad))
+	script.on(s,"start",(g,e)=>t.put(s.state,"z",t.Nothing))
+	let r = _match(s)?
+	assert len(s.said)==1&&s.said[0].tick==0&&s.said[0].text==_global()
+	let e = r.g.transform.owner[0]
+	t.put(script.data(r.g,e),"bad",t.Group(bad))
+	script.clear_data(r.g,e)
+	assert len(run.write(r))>0&&len(s.said)==1
+	t.put(bad,"a",t.Nothing)
+}
+
+test "script flush reuses depth checks across scalar writes but follows edits below shared groups" {
+	let a = t.table()
+	let b = t.table()
+	let branch = t.group(a,"k")
+	t.put_flag(b,true,t.Group(branch))
+	assert t.omission(a)==""
+	for i in 0..500 {
+		t.set_whole(branch,"n",i)
+		assert t.omission(a)==""
+	}
+	assert t.omission(b)==""
+	t.put_at(branch,3,t.Group(branch))
+	assert starts_with(t.omission(a),"[\"k\"][3]")&&starts_with(t.omission(b),"[true][3]")
+	t.put_at(branch,3,t.Nothing)
+	assert t.omission(a)==""&&t.omission(b)==""
+}

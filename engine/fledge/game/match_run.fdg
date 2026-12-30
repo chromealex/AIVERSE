@@ -46,6 +46,7 @@ use game/raid
 use game/raid_queries
 use game/save
 use game/script_moment
+use game/rule_scripts
 use game/settlers
 use game/simulation
 use game/traffic
@@ -374,7 +375,7 @@ fn add_core(r: Run) -> ! {
 	add(r, "triggers", true, g => game_core.sys_script_triggers(g)) // sees all that happened in the step
 	if g.core.script!=none&&pairs.the(g.core.script).user {
 		add(r, "scripts", true, g => game_core.sys_scripts(g))
-		add(r, "scripts.flush", true, g => game_core.sys_scripts_flush(g))
+		add(r, "scripts.flush", true, g => _flush_scripts(g))
 	}
 	if modes_.any_&&modes_.stats {
 		let points = g.core.ai_kind!=none&&pairs.the(g.core.ai_kind).point_stats
@@ -1140,6 +1141,13 @@ fn add_snapshot(r: Run, keep: fn([long]), restore: fn(crossing.Row)) {
 
 fn new_moment() -> Moment = Moment { controllers:[], shared: false, words: [], staged: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
 
+// The compatibility engine also calls its flush hook from hash().
+// Keep typed script diagnostics at explicit publication boundaries.
+fn _flush_scripts(g:game.Game) {
+	game_core.sys_scripts_flush(g)
+	rule_scripts.flush(g)
+}
+
 fn _prepare_capture(r:Run) {
 	if let h = r.callbacks {
 		if let prepare = h.prepare {
@@ -1147,6 +1155,7 @@ fn _prepare_capture(r:Run) {
 			prepare()
 		}
 	}
+	rule_scripts.flush(r.g)
 }
 
 fn moment(r: Run) -> Moment {
@@ -1306,6 +1315,7 @@ fn _put_back(r: Run, m: Moment) {
 }
 
 fn _restored(r: Run, serial: long) {
+	rule_scripts.restored(r.g)
 	r.g.restored = serial+1
 	r.pause_asked = false
 	r.trace = none
@@ -1445,6 +1455,7 @@ fn _state(r: Run, a: archive.Archive) -> bool {
 // Empty when the match cannot be written.
 fn write(r: Run) -> [u8] {
 	if r.module!=none&&r.module_archive==none { return [] }
+	rule_scripts.flush(r.g)
 	let g = r.g
 	let nothing: [u8] = []
 	_take_sent(r)
