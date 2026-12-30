@@ -11,7 +11,7 @@ function(nemi_headless_default result)
     # Same-architecture save and resume checks cover actors in both modes.
     set(templates)
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")
-        list(APPEND templates skirmish fps_training fps_arena fps_tactical fps_survival racing)
+        list(APPEND templates skirmish fps_training fps_arena fps_tactical fps_survival racing voxel_sandbox)
     endif()
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic")
         list(APPEND templates
@@ -19,8 +19,7 @@ function(nemi_headless_default result)
             frostcrown hearthhaul holdtheline ironfront km2d laneclash lastcolony
             metaltide mushrooms perk_arena planets road_race scripted showcase
             shroomwars spellbunkers sporelanes starfall tiles2d topdown_arena
-            underlord wildfire
-            voxel_sandbox)
+            underlord wildfire)
     endif()
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
     list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
