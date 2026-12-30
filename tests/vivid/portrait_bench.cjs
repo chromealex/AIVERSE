@@ -143,7 +143,7 @@ async function run(browser) {
     console.log(visit,'portrait width',pixels,'DPR',deviceScaleFactor);
     assert.equal(coverage.requested, measured, 'unexpected canvas antialias request');
     const eyelids=await page.locator('#blink').isVisible();
-    if(!measured)assert(!eyelids,'Iris has no eyelid targets');
+    if(!measured)assert(!eyelids,'Catalog has no eyelid targets');
     if(measured && process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'measured eyelid targets missing');
     const key=await page.locator('#key').isVisible();
     assert.equal(key,measured);
@@ -174,7 +174,7 @@ async function run(browser) {
         await page.evaluate(edit,[id,0]);
         assert(neutral.equals(await canvas.screenshot()), id+' did not reset');
       }
-      console.log(visit, measured?'Nobody pupil, fold and gaze edits rendered and reset':'Iris gaze edits rendered and reset');
+      console.log(visit, measured?'Nobody pupil, fold and gaze edits rendered and reset':'Catalog gaze edits rendered and reset');
     }
     const samples = [];
     for (const [id, values] of [['age', [8, 90, 16, 24, 58, 45, 80, 34]],

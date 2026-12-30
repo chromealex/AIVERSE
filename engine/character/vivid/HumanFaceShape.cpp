@@ -220,7 +220,7 @@ std::vector<ModelVertex> blendIdentities(const Model& model,const HumanFaceShape
   for(const auto& [name,w]:shape.ageTargets){
    const auto& names=mesh.morphTargetNames;
    const auto it=std::find(names.begin(),names.end(),name);
-   require(it!=names.end() && std::isfinite(w) && w>=0 && w<=1,"Invalid age morph");
+   require(it!=names.end() && std::isfinite(w) && w>=(name.starts_with("VIVID_TRANSFER_")?-1.f:0.f) && w<=1,"Invalid age morph");
    channels.emplace_back(size_t(it-names.begin()),w);
   }
   for(const auto& part:mesh.primitives){
@@ -305,23 +305,30 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,
  if(look && !std::isfinite(look->get("portrait.age")))throw std::invalid_argument("Invalid portrait age");
  // Use measured shapes exclusively on heads declaring the complete set.
  // A missing anchor would silently mix two incompatible bind poses.
- bool measured=false;
+ bool measured=false,transferred=false;
  if(look && source && shape.isPortraitLibrary())for(const auto& mesh:source->meshes){
   if(mesh.name!="VividHead")continue;
   const auto& names=mesh.morphTargetNames;
-  int count=0;
-  for(int anchor:{8,24,90}){
-   const std::string name="VIVID_AGE_"+std::to_string(anchor);
-   if(std::find(names.begin(),names.end(),name)==names.end())continue;
-   ++count;
-   const float w=float(vivid_age_weight(anchor,look->get("portrait.age")));
-   if(w>0)shape.ageTargets[name]=w;
+  // Catalog deltas are relative to 24. Subtract the interpolated
+  // bind at 34 so switching to this asset preserves authored faces.
+  for(bool catalog:{false,true}){
+   int count=0;
+   for(int anchor:{8,catalog?58:24,90}){
+    const std::string name=(catalog?"VIVID_TRANSFER_":"VIVID_AGE_")+std::to_string(anchor);
+    if(std::find(names.begin(),names.end(),name)==names.end())continue;
+    ++count;
+    const auto bind=catalog?vivid_age_weight(anchor,34):0.;
+    const float w=float(vivid_age_weight(anchor,look->get("portrait.age"))-bind);
+    if(w!=0)shape.ageTargets[name]=w;
+   }
+   require(count==0 || count==3,"Incomplete VIVID age targets");
+   if(catalog)transferred=count==3;
+   else measured=count==3;
   }
-  require(count==0 || count==3,"Incomplete VIVID age targets");
-  measured=count==3;
+  require(!measured || !transferred,"Ambiguous VIVID age targets");
   break;
  }
- if(look && !measured && look->get("portrait.age")!=34.f){
+ if(look && !measured && !transferred && look->get("portrait.age")!=34.f){
   static constexpr struct {int index;const char* key;} controls[]={
    {0,"jawWidth"},{1,"chinLength"},{2,"cheekWidth"},{3,"cheekForward"},{4,"noseLength"},
    {5,"lipVolume"},{6,"browHeight"},{9,"height"},{10,"width"},{11,"noseWidth"},

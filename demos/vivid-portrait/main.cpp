@@ -93,6 +93,8 @@ void refresh(render::float3 viewer){
     selection.meshes={"VividHead"};
 #ifdef NEMI_PORTRAIT_MEASURED
     selection=contact.sculpts.at(settings.sculpt);
+#else
+    selection.identities[NEMI_PORTRAIT_ID]=1.f;
 #endif
     auto look=profile;
     look.values["portrait.age"]=settings.age;
@@ -119,6 +121,8 @@ void refresh(render::float3 viewer){
         const auto bounds=contact.brushes.sample(initial.landmarks,visible->vertices);
         visible->boundsMin=bounds.first;
         visible->boundsMax=bounds.second;
+#else
+        vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
 #endif
         if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing portrait sockets");
         vivid::applyHumanAppearance(*visible,look);
@@ -221,12 +225,6 @@ int nemiMain(int,char**){
 #endif
         original=render::loadModel("portrait.gltf",readFile);
         if(!original||!renderer.init(dev))throw std::runtime_error("Portrait initialization failed");
-#ifndef NEMI_PORTRAIT_MEASURED
-        vivid::HumanFaceShape identity;
-        identity.meshes={"VividHead"};
-        identity.identities["iris"]=1.f;
-        vivid::applyHumanFaceShape(*original,identity);
-#endif
         render::prepareModelUpload(*original);
         renderer.lighting.fogDensity=0;
 #ifdef NEMI_PORTRAIT_MEASURED

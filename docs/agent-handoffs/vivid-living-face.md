@@ -190,3 +190,10 @@ Use authored HumanFaceShape documents on the measured portrait in
 Creator, Studio and HTML5. Keep age, blink and pressure live. Exercise
 named variants across ages and check resets against the original.
 These are sculpts on one measured head, not additional scans.
+
+### Catalog age transfer
+
+Resample paired Nobody displacements onto Iris and Omar and their
+attachments offline. Keep the original bind at 34 and catalog contact
+coordinates. Check independent identities, neutral and extreme ages,
+cold and warm interactions and source attribution.

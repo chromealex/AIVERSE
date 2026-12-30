@@ -35,6 +35,8 @@
     "tests/vivid/portrait_pores.py",
     "tests/vivid/portrait_groom.py",
     "tests/vivid/portrait_identities.py",
+    "tools/vivid-creator/transfer_age.py",
+    "tests/vivid/portrait_transfer.py",
     "demos/vivid-portrait/roman.json",
     "demos/vivid-portrait/miron.json",
     "tests/vivid/human_face_shape.cpp",

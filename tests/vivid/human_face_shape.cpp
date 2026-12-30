@@ -138,6 +138,23 @@ int main(){try{
    }
    auto actor=portrait;
    actor.identities["actor"]=1;
+   {
+    auto catalog=source;
+    auto& names=catalog.meshes.front().morphTargetNames;
+    names={"VIVID_TRANSFER_90","VIVID_TRANSFER_8","VIVID_ID_actor","VIVID_TRANSFER_58"};
+    auto profile=look;
+    profile.values["portrait.age"]=34;
+    auto bind=vivid::resolveHumanAge(actor,&profile,&catalog);
+    check(bind.ageTargets.empty() && bind.values.empty(),"catalog neutral changed");
+    profile.values["portrait.age"]=24;
+    auto adult=vivid::resolveHumanAge(actor,&profile,&catalog);
+    check(adult.ageTargets.at("VIVID_TRANSFER_58")<0 && adult.identities==actor.identities,"catalog bind offset");
+    vivid::applyHumanFaceShape(catalog,adult);
+    names.pop_back();
+    bool rejected=false;
+    try{(void)vivid::resolveHumanAge(actor,&profile,&catalog);}catch(const std::invalid_argument&){rejected=true;}
+    check(rejected,"partial catalog anchors accepted");
+   }
    auto resolved=vivid::resolveHumanAge(actor,&look,&source);
    check(resolved.toJson()==actor.toJson() && resolved.ageTargets.size()==1,"age polluted sculpt");
    {

@@ -1,4 +1,4 @@
-# VIVID portrait · Iris and Nobody
+# VIVID portrait · Iris, Omar and Nobody
 
 One portrait entity using Renderer3D and the VIVID asset library. InputFlow routes
 normalized controls to individual settings. The original bind model remains
@@ -196,3 +196,27 @@ resulting captures with Pillow.
 ```sh
 python3 -B tests/vivid/portrait_identities.py "$FRAMES"
 ```
+
+## Age motion on Iris and Omar
+
+Use the paired Nobody export containing 8, 24, 58 and 90 subdirectories
+with head.gltf and head.bin, plus live/LICENSE. Use the original CC0
+VIVID Heads archive and Python 3.10+ with NumPy and SciPy.
+
+```sh
+python3 tools/vivid-creator/transfer_age.py "$ANCHORS" "$HEADS_ZIP" iris "$IRIS_PACK"
+python3 tools/vivid-creator/transfer_age.py "$ANCHORS" "$HEADS_ZIP" omar "$OMAR_PACK"
+python3 tests/vivid/portrait_transfer.py "$HEADS_ZIP" "$IRIS_PACK" "$OMAR_PACK"
+```
+
+Choose a fresh output directory for each. Configure the HTML5 portrait
+target with NEMI_VIVID_DEMO_ASSETS pointing to one output directory.
+Keep Nobody-LICENSE with the added buffer. The original catalog textures,
+indices and identity channels stay intact. The field is fitted to the
+named identity only. Blending other identities in that pack is uncalibrated.
+
+Each VIVID_TRANSFER channel stores motion from 24 to its named age in
+metres. VIVID subtracts the age curve at 34 so the original adult bind
+remains exact. Skin, lashes and hair sample one smoothed volume, with
+rigid eye regions. Only the motion transfers. Skin detail, hair density,
+eyelid animation and clothing remain those of the catalog.
