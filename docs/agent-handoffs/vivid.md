@@ -7725,3 +7725,26 @@ Age edits still link two shaders. Eyes, normal maps, regional oil and
 hair remain catalog assets. The neck ends above the frame edge.
 Next integrate the bust, improve eyes and groom and finish outstanding
 release checks. Generated packs and captures remain local.
+
+### 2026-12-31 · Catalog bust · 65da2f7dea
+
+tools/vivid-creator/transfer_bust.py fits the Nobody jersey to Iris
+and Omar. A straight bridge stretched the neck texture. The returned
+underlayer then clipped through the skin on the young Iris pose.
+Five rings now continue the skin to the inner collar lip with the
+hidden return trimmed. The first Omar fit placed the collar near
+the frame edge at 58. A smooth lower neck adjustment leaves all
+protected face coordinates and normals intact. Some angularity and
+shading bands remain on the neck. The drape uses baked age morphs.
+
+The initial silhouette test misclassified dark jersey pixels as
+background. Compare against the actual clear colour. The earlier
+untrimmed Omar build failed the new trimmed topology count as expected.
+tests/vivid/portrait_bust.py confirms one remaining boundary at the
+bottom hem on both final packs, coincident seam coefficients, 36
+interpolation samples per actor and full central bottom coverage.
+docs/evidence/vivid-living-face-bust.json covers 38 repeated frames,
+cold and warm interactions, both profiles via linked Studio MCP and
+nine Mac tests. Next improve the hairline, eye detail and neck shading.
+Platform, performance and release checks remain open. No new frames
+or generated packs uploaded.
