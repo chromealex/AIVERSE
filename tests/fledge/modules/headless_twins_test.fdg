@@ -111,7 +111,7 @@ test "imported income twin reports invalid inputs and runtime failures" {
 	assert len(data.member(refused,"refused").items)==1&&data.member(refused,"ticks").text=="0"
 	let bad = _compare_income("function tick(s) error('bad hook') end",2)?
 	let err = data.member(data.member(bad,"errors"),"income")
-	assert data.member(err,"count").text=="1"&&data.member(err,"last").text=="tick: bad hook"
+	assert data.member(err,"count").text=="1"&&data.member(err,"last").text=="tick: income.twin.lua:1: bad hook"
 	let changed = _compare_income("function tick(s) s.v.amount = s.v.amount + 1 end",2)?
 	let diff = data.member(changed,"differences").items
 	assert len(diff)==1&&data.member(diff[0],"key").text=="amount"

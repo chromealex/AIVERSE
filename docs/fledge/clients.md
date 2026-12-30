@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Locate runtime failures in imported Lua hooks
+
+Carry source lines through tokenization, parsing and invocation. Compare
+multiline failures, repeated diagnostics and headless parity output with
+the [C++ Lua runtime](../agent-handoffs/fledge-clients-twin-locations.md).
+
 ### Match the native hook boundary
 
 Check command copies, sparse local keys, array validation and deduplicated

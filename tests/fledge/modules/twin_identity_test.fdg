@@ -41,7 +41,7 @@ test "Twin identity diagnostics count every failure but allow 64 distinct messag
 	let r = _match(source)?
 	for _ in 0..66 { assert run.step(r) }
 	if let h = twin_hook.status(r.g,"income") {
-		assert h.errors==66&&h.last=="tick: next"&&len(h.logged)==2
+		assert h.errors==66&&h.last=="tick: income.twin.lua:1: next"&&len(h.logged)==2
 	} else { assert false }
 	assert _edit(r,"static")==run.EditResult.Ok
 	assert _edit(r,source)==run.EditResult.Ok
@@ -75,7 +75,7 @@ test "Twin identity limits reports separately from the total error count" {
 		}
 		assert len(h.logged)==64
 		assert has(h.logged,"tick: failure63")&&!has(h.logged,"tick: failure64")
-		assert run.step(r)&&h.errors==1&&h.last=="tick: again"
+		assert run.step(r)&&h.errors==1&&h.last=="tick: income.twin.lua:1: again"
 		assert len(h.logged)==64
 	} else { assert false }
 }

@@ -146,26 +146,46 @@ fn hex_integer(word:str) -> long! {
 	return n
 }
 
-fn scan(s: str, extended:bool) -> [str]! {
+fn scan(s: str, extended:bool) -> [str]! = located(s,extended,[])?
+
+// Count physical lines in the source, including skipped comments and
+// multiline literals. Decoded escapes do not advance the source line.
+fn located(s:str,extended:bool,lines:[int]) -> [str]! {
+	var physical = 1
+	var cursor = 0
 	if len(s)>16384 { fail("twin: source exceeds 16384 bytes") }
 	let out: [str] = []
 	var i = 0
-	while i<len(s) {
+	while i<=len(s) {
 		let from = i
-		let c = int(s[i])
-		i++
-		if c==' '||c>=9&&c<=13 { continue }
-		if c=='-'&&i<len(s)&&s[i]=='-' {
-			i++
-			let width = _width(s,i)
-			if width>0 {
-				if !extended { fail("twin: long comments are unsupported") }
-				i = _long(s,i,width)?.next
+		if i<len(s) {
+			let ch = int(s[i])
+			if ch==' '||ch>=9&&ch<=13 {
+				i++
 				continue
 			}
-			while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
-			continue
+			if ch=='-'&&i+1<len(s)&&s[i+1]=='-' {
+				i+=2
+				let width = _width(s,i)
+				if width>0 {
+					if !extended { fail("twin: long comments are unsupported") }
+					i = _long(s,i,width)?.next
+					continue
+				}
+				while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
+				continue
+			}
 		}
+		while cursor<from {
+			if _line(s[cursor]) {
+				physical++
+				cursor = _after_line(s,cursor)
+			} else { cursor++ }
+		}
+		push(lines,physical)
+		if i==len(s) { break }
+		let c = int(s[i])
+		i++
 		if len(out)>=(extended ? 4096 : 1024) { fail("twin: too many tokens") }
 		if _letter(c) {
 			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }

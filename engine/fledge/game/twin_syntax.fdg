@@ -2,11 +2,12 @@
 // Only a complete function produces a tree. No expression runs during parsing.
 use game/lua_tokens
 
-struct Node { op: str, text: str, args: [Node] }
+struct Node { line:int, op: str, text: str, args: [Node] }
 
 const _DEPTH = 32
 struct _Reader {
 	tokens: [str]
+	lines:[int]
 	at, loops: int
 	extended, helper, variadic: bool
 	state, command, definition: str
@@ -61,7 +62,7 @@ fn _key(r: _Reader) -> str! {
 fn _state(r: _Reader, depth: int) -> Node! {
 	_name(r)?
 	_need(r,".")?
-	if r.extended&&_take(r,"id") { return Node {op:"module",text:"",args:[]} }
+	if r.extended&&_take(r,"id") { return Node {line:0,op:"module",text:"",args:[]} }
 	let arrays = _take(r,"a")
 	if !arrays { _need(r,"v")? }
 	let op = arrays ? "array" : "field"
@@ -71,11 +72,11 @@ fn _state(r: _Reader, depth: int) -> Node! {
 		let key = _expr(r,1,depth+1)?
 		_need(r,"]")?
 		if key.op=="string"&&len(key.text)>0&&len(key.text)<=128 {
-			return Node {op,text:key.text,args:[]}
+			return Node {line:0,op,text:key.text,args:[]}
 		}
-		return Node {op,text:"",args:[key]}
+		return Node {line:0,op,text:"",args:[key]}
 	}
-	return Node {op,text:_key(r)?,args:[]}
+	return Node {line:0,op,text:_key(r)?,args:[]}
 }
 
 // NativeLua.cpp pushCommand creates a fresh table. Units and args are
@@ -85,16 +86,16 @@ fn _command(r: _Reader, depth: int, size: bool) -> Node! {
 	_need(r,".")?
 	let key = _name(r)?
 	if key=="args"||key=="units" {
-		if size { return Node { op:"cmd_size",text:key,args:[] } }
+		if size { return Node {line:0,op:"cmd_size",text:key,args:[] } }
 		if _take(r,"[") {
 			let index = _expr(r,1,depth+1)?
 			_need(r,"]")?
-			return Node { op:"cmd_item",text:key,args:[index] }
+			return Node {line:0,op:"cmd_item",text:key,args:[index] }
 		}
 	} else if size||!contains(["type","player","param","flags","tick","seq","target","x","y","z"],key) {
 		fail("twin: unsupported command field or length "+key)
 	}
-	return Node { op:"cmd",text:key,args:[] }
+	return Node {line:0,op:"cmd",text:key,args:[] }
 }
 
 fn _power(op: str) -> int {
@@ -123,7 +124,7 @@ fn _member(r:_Reader) -> str {
 
 fn _proxy(r:_Reader,owner,kind:str,operation:Node) -> Node {
 	if !r.helper { return operation }
-	return Node {op:"proxy",text:kind,args:[Node {op:"var",text:owner,args:[]},operation]}
+	return Node {line:0,op:"proxy",text:kind,args:[Node {line:0,op:"var",text:owner,args:[]},operation]}
 }
 
 fn _access(r:_Reader,depth:int,size:bool) -> Node! {
@@ -137,13 +138,13 @@ fn _access(r:_Reader,depth:int,size:bool) -> Node! {
 	let st = _state(r,depth)?
 	if size {
 		if st.op!="array" { fail("twin: length requires an array") }
-		return _proxy(r,name,"state",Node {op:"size",text:st.text,args:st.args})
+		return _proxy(r,name,"state",Node {line:0,op:"size",text:st.text,args:st.args})
 	}
 	if st.op=="array"&&_take(r,"[") {
 		let index = _expr(r,1,depth+1)?
 		_need(r,"]")?
 		push(st.args,index)
-		return _proxy(r,name,"state",Node {op:"item",text:st.text,args:st.args})
+		return _proxy(r,name,"state",Node {line:0,op:"item",text:st.text,args:st.args})
 	}
 	return _proxy(r,name,"state",st)
 }
@@ -160,11 +161,13 @@ fn _fx_call(r:_Reader,depth:int,name:str,receiver:Node?) -> Node! {
 		_need(r,")")?
 	}
 	if (name=="fx.rawof"||name=="fx.raw")&&len(args)!=1 { fail("twin: expected one argument to "+name) }
-	return Node {op:receiver==none ? "call" : "method",text:name,args}
+	return Node {line:0,op:receiver==none ? "call" : "method",text:name,args}
 }
 
 fn _atom(r: _Reader, depth: int) -> Node! {
+	let line = r.lines[r.at]
 	var node = _primary(r,depth)?
+	if node.line==0 { node.line = line }
 	var nested = depth
 	while r.extended {
 		if _take(r,":") {
@@ -173,19 +176,20 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			let name = _name(r)?
 			_need(r,"(")?
 			node = _fx_call(r,nested,"fx."+name,node)?
+			node.line = line
 			continue
 		}
 		if !contains(["call","apply","query","index","var","reference"],node.op) { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
 		if nested>_DEPTH { fail("twin: field chain too deep") }
-		node = Node {op:"index",text:"",args:[node,_index(r,nested)?]}
+		node = Node {line,op:"index",text:"",args:[node,_index(r,nested)?]}
 	}
 	return node
 }
 
 fn _index(r:_Reader,depth:int) -> Node! {
-	if _take(r,".") { return Node {op:"string",text:_name(r)?,args:[]} }
+	if _take(r,".") { return Node {line:0,op:"string",text:_name(r)?,args:[]} }
 	_need(r,"[")?
 	let key = _expr(r,1,depth+1)?
 	_need(r,"]")?
@@ -213,87 +217,87 @@ fn unit_control(name:str) -> bool = contains([
 fn _primary(r: _Reader, depth: int) -> Node! {
 	let word = _peek(r)
 	if r.extended&&(_take(r,"not")||_take(r,"-")||_take(r,"~")) {
-		return Node { op:word=="-" ? "neg" : (word=="~" ? "invert" : "not"),text:"",args:[_expr(r,12,depth+1)?] }
+		return Node {line:0,op:word=="-" ? "neg" : (word=="~" ? "invert" : "not"),text:"",args:[_expr(r,12,depth+1)?] }
 	}
 	if _take(r,"...") {
 		if !r.variadic { fail("twin: ... outside a variadic function") }
-		return Node {op:"rest",text:"",args:[]}
+		return Node {line:0,op:"rest",text:"",args:[]}
 	}
 	if _take(r,"(") {
 		let n = _expr(r,1,depth+1)?
 		_need(r,")")?
 		if n.op=="rest"||n.op=="apply"||n.op=="query"||n.op=="call"&&n.text=="game.give" {
-			return Node {op:"single",text:"",args:[n]}
+			return Node {line:0,op:"single",text:"",args:[n]}
 		}
 		return n
 	}
 	if _quoted(word) {
 		r.at++
-		return Node { op:"string",text:word[1..len(word)-1],args:[] }
+		return Node {line:0,op:"string",text:word[1..len(word)-1],args:[] }
 	}
 	if word!=""&&_digit(word[0]) {
 		r.at++
 		if starts_with(word,"0x")||starts_with(word,"0X") {
-			return Node {op:"int",text:str(lua_tokens.hex_integer(word)?),args:[]}
+			return Node {line:0,op:"int",text:str(lua_tokens.hex_integer(word)?),args:[]}
 		}
-		return Node { op:"int",text:word,args:[] }
+		return Node {line:0,op:"int",text:word,args:[] }
 	}
 	if r.extended&&(word=="true"||word=="false") {
 		r.at++
-		return Node { op:"bool",text:word,args:[] }
+		return Node {line:0,op:"bool",text:word,args:[] }
 	}
-	if _take(r,"nil") { return Node { op:"nil",text:"",args:[] } }
+	if _take(r,"nil") { return Node {line:0,op:"nil",text:"",args:[] } }
 	if _take(r,"{") {
 		let items: [Node] = []
 		if r.extended&&_peek(r)!=""&&(_peek(r)=="["||r.tokens[r.at+1]=="=") {
 			while _peek(r)!="}" {
-				let key = _peek(r)=="[" ? (_index(r,depth)?) : Node {op:"string",text:_name(r)?,args:[]}
+				let key = _peek(r)=="[" ? (_index(r,depth)?) : Node {line:0,op:"string",text:_name(r)?,args:[]}
 				_need(r,"=")?
 				push(items,key)
 				push(items,_expr(r,1,depth+1)?)
 				if !_take(r,",") { break }
 			}
 			_need(r,"}")?
-			return Node {op:"record",text:"",args:items}
+			return Node {line:0,op:"record",text:"",args:items}
 		}
 		while _peek(r)!="}" {
 			push(items,_expr(r,1,depth+1)?)
 			if !_take(r,",") { break }
 		}
 		_need(r,"}")?
-		return Node { op:"list",text:"",args:items }
+		return Node {line:0,op:"list",text:"",args:items }
 	}
 	if _take(r,"#") {
 		if r.extended&&_peek(r)!=r.state&&_peek(r)!=r.command&&_member(r)=="" {
-			return Node {op:"length",text:"",args:[_expr(r,12,depth+1)?]}
+			return Node {line:0,op:"length",text:"",args:[_expr(r,12,depth+1)?]}
 		}
 		return _access(r,depth,true)?
 	}
 	if word!=""&&(word==r.command||word==r.state) {
 		if r.extended&&r.tokens[r.at+1]!="." {
 			r.at++
-			return Node {op:"reference",text:word==r.state ? "state" : "command",args:[]}
+			return Node {line:0,op:"reference",text:word==r.state ? "state" : "command",args:[]}
 		}
 		return _access(r,depth,false)?
 	}
 	if _member(r)!="" { return _access(r,depth,false)? }
 	if r.definition!="" {
-		if _take(r,r.definition) { return Node { op:"var",text:"id",args:[] } }
+		if _take(r,r.definition) { return Node {line:0,op:"var",text:"id",args:[] } }
 		if word=="id" { fail("twin: unbound id") }
 	}
 	var name = _name(r)?
 	if r.extended&&_peek(r)=="."&&!contains(["fx","game","twin","math","f32","f64"],name) {
-		return Node {op:"var",text:name,args:[]}
+		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
 	if !_take(r,"(") {
-		if r.extended&&name=="fx.ONE_RAW" { return Node {op:"int",text:"65536",args:[]} }
+		if r.extended&&name=="fx.ONE_RAW" { return Node {line:0,op:"int",text:"65536",args:[]} }
 		if contains(name,".") { fail("twin: unsupported field") }
-		let value = Node {op:"var",text:name,args:[]}
+		let value = Node {line:0,op:"var",text:name,args:[]}
 		if r.extended&&_take(r,"[") {
 			let i = _expr(r,1,depth+1)?
 			_need(r,"]")?
-			return Node {op:"index",text:"",args:[value,i]}
+			return Node {line:0,op:"index",text:"",args:[value,i]}
 		}
 		return value
 	}
@@ -306,7 +310,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 			for arg in _values(r,depth)? { push(args,arg) }
 			_need(r,")")?
 		}
-		return Node {op:query ? "query" : "call",text:name,args}
+		return Node {line:0,op:query ? "query" : "call",text:name,args}
 	}
 	if r.extended&&(name=="fx"||starts_with(name,"fx.")) {
 		return _fx_call(r,depth,name=="fx" ? "fx.new" : name,none)?
@@ -316,7 +320,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	else if r.extended&&name=="twin.type_name"||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
 	else if r.extended&&!contains(name,".") {
 		// The binder must resolve this variable before installation.
-		let parts = [Node {op:"var",text:name,args:[]}]
+		let parts = [Node {line:0,op:"var",text:name,args:[]}]
 		if !_take(r,")") {
 			while true {
 				push(parts,_expr(r,1,depth+1)?)
@@ -324,7 +328,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 			}
 			_need(r,")")?
 		}
-		return Node {op:"apply",text:name,args:parts}
+		return Node {line:0,op:"apply",text:name,args:parts}
 	}
 	else if name!="game.tick"&&name!="game.tick_rate"&&!(r.extended&&name=="game.players") { fail("twin: unsupported call "+name) }
 	let args: [Node] = []
@@ -334,7 +338,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		if r.extended&&name=="game.give"&&(args[i].op=="apply"||args[i].op=="rest"||args[i].op=="query")&&_peek(r)==")" { break }
 	}
 	_need(r,")")?
-	return Node { op:"call",text:name,args }
+	return Node {line:0,op:"call",text:name,args }
 }
 
 fn _expr(r: _Reader, minimum, depth: int) -> Node! {
@@ -342,11 +346,12 @@ fn _expr(r: _Reader, minimum, depth: int) -> Node! {
 	var left = _atom(r,depth)?
 	while _power(_peek(r))>=minimum {
 		if !r.extended&&_power(_peek(r))<3 { break }
+		let line = r.lines[r.at]
 		let op = _peek(r)
 		r.at++
 		let right = _expr(r,_power(op)+(op==".." ? 0 : 1),depth+1)?
 		if op=="/"&&left.op=="int"&&right.op=="int" { fail("twin: division requires an fx operand") }
-		left = Node { op,text:"",args:[left,right] }
+		left = Node {line,op,text:"",args:[left,right] }
 	}
 	return left
 }
@@ -357,9 +362,9 @@ fn _branch(r: _Reader, depth: int) -> Node! {
 	_need(r,"then")?
 	let args = [condition,_block(r,depth+1)?]
 	if r.extended&&_take(r,"elseif") {
-		push(args,Node {op:"block",text:"",args:[_branch(r,depth+1)?]})
+		push(args,Node {line:0,op:"block",text:"",args:[_branch(r,depth+1)?]})
 	} else if _take(r,"else") { push(args,_block(r,depth+1)?) }
-	return Node { op:"if",text:"",args }
+	return Node {line:0,op:"if",text:"",args }
 }
 
 fn _end_block(r: _Reader) -> bool = _peek(r)=="end"||_peek(r)=="else"||r.extended&&(_peek(r)=="elseif"||_peek(r)=="until")
@@ -386,9 +391,9 @@ fn _loop(r: _Reader, depth: int) -> Node! {
 		let first = _expr(r,1,depth+1)?
 		_need(r,",")?
 		let last = _expr(r,1,depth+1)?
-		let step = _take(r,",") ? (_expr(r,1,depth+1)?) : Node {op:"int",text:"1",args:[]}
+		let step = _take(r,",") ? (_expr(r,1,depth+1)?) : Node {line:0,op:"int",text:"1",args:[]}
 		let body = _loop_body(r,depth)?
-		return Node {op:"range",text:index,args:[first,last,step,body]}
+		return Node {line:0,op:"range",text:index,args:[first,last,step,body]}
 	}
 	if _parameter(r,"ipairs") { fail("twin: ipairs conflicts with a parameter") }
 	let value = _take(r,",") ? (_loop_name(r)?) : ""
@@ -396,7 +401,7 @@ fn _loop(r: _Reader, depth: int) -> Node! {
 	let source = _expr(r,1,depth+1)?
 	_need(r,")")?
 	let body = _loop_body(r,depth)?
-	return Node {op:"each",text:index,args:[source,Node {op:"binding",text:value,args:[]},body]}
+	return Node {line:0,op:"each",text:index,args:[source,Node {line:0,op:"binding",text:value,args:[]},body]}
 }
 
 fn _function(r: _Reader, depth: int) -> Node! {
@@ -409,10 +414,10 @@ fn _function(r: _Reader, depth: int) -> Node! {
 		while true {
 			if _take(r,"...") {
 				r.variadic = true
-				push(args,Node {op:"rest",text:"",args:[]})
+				push(args,Node {line:0,op:"rest",text:"",args:[]})
 				break
 			}
-			push(args,Node {op:"binding",text:_local(r)?,args:[]})
+			push(args,Node {line:0,op:"binding",text:_local(r)?,args:[]})
 			if !_take(r,",") { break }
 		}
 		_need(r,")")?
@@ -424,7 +429,7 @@ fn _function(r: _Reader, depth: int) -> Node! {
 	r.loops = loops
 	r.variadic = outer
 	_need(r,"end")?
-	return Node {op:"function",text:name,args}
+	return Node {line:0,op:"function",text:name,args}
 }
 
 fn _values(r:_Reader,depth:int) -> [Node]! {
@@ -446,31 +451,31 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 	if local {
 		let name = r.extended ? (_loop_name(r)?) : (_local(r)?)
 		let immutable = _attribute(r)?
-		return Node {op:immutable ? "const" : "local",text:name,args:[]}
+		return Node {line:0,op:immutable ? "const" : "local",text:name,args:[]}
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
 		let owner = _peek(r)
 		let state = _state(r,depth)?
 		if state.op=="module" { fail("twin: module id is read-only") }
 		let op = state.op=="array" ? "store" : "set"
-		return _proxy(r,owner,"state",Node {op,text:state.text,args:state.args})
+		return _proxy(r,owner,"state",Node {line:0,op,text:state.text,args:state.args})
 	}
 	let command = r.extended&&r.command!=""&&_peek(r)==r.command
 	let name = command ? (_name(r)?) : (r.extended ? (_loop_name(r)?) : (_local(r)?))
 	if _peek(r)=="["||_peek(r)=="." {
-		var row = Node {op:command ? "reference" : "var",text:command ? "command" : name,args:[]}
+		var row = Node {line:0,op:command ? "reference" : "var",text:command ? "command" : name,args:[]}
 		var index = _index(r,depth)?
 		var nested = depth
 		while r.extended&&(_peek(r)=="["||_peek(r)==".") {
 			nested++
 			if nested>_DEPTH { fail("twin: field chain too deep") }
-			row = Node {op:"index",text:"",args:[row,index]}
+			row = Node {line:0,op:"index",text:"",args:[row,index]}
 			index = _index(r,nested)?
 		}
-		return Node {op:"edit",text:"",args:[row,index]}
+		return Node {line:0,op:"edit",text:"",args:[row,index]}
 	}
 	if command { fail("twin: cannot replace a command parameter") }
-	return Node {op:"assign",text:name,args:[]}
+	return Node {line:0,op:"assign",text:name,args:[]}
 }
 
 fn _assignment(r:_Reader,depth:int,local:bool) -> Node! {
@@ -491,8 +496,8 @@ fn _assignment(r:_Reader,depth:int,local:bool) -> Node! {
 		push(place.args,values[0])
 		return t
 	}
-	return Node {op:local ? "declare" : "parallel",text:"",args:[
-		Node {op:"targets",text:"",args:targets},Node {op:"values",text:"",args:values}
+	return Node {line:0,op:local ? "declare" : "parallel",text:"",args:[
+		Node {line:0,op:"targets",text:"",args:targets},Node {line:0,op:"values",text:"",args:values}
 	]}
 }
 
@@ -510,7 +515,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	if r.extended&&_take(r,"while") {
 		let condition = _expr(r,1,depth+1)?
 		let body = _loop_body(r,depth)?
-		return Node {op:"while",text:"",args:[condition,body]}
+		return Node {line:0,op:"while",text:"",args:[condition,body]}
 	}
 	if r.extended&&_take(r,"repeat") {
 		r.loops++
@@ -520,12 +525,12 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		// Lua 5.4 repeatstat tests the condition inside the body's scope.
 		// Keep it last so a break or return skips the test entirely.
 		let condition = _expr(r,1,depth+1)?
-		push(body.args,Node {op:"until",text:"",args:[condition]})
-		return Node {op:"repeat",text:"",args:[body]}
+		push(body.args,Node {line:condition.line,op:"until",text:"",args:[condition]})
+		return Node {line:0,op:"repeat",text:"",args:[body]}
 	}
 	if r.extended&&_take(r,"break") {
 		if r.loops==0 { fail("twin: break outside loop") }
-		return Node {op:"break",text:"",args:[]}
+		return Node {line:0,op:"break",text:"",args:[]}
 	}
 	if _take(r,"for") {
 		if r.extended { return _loop(r,depth)? }
@@ -538,7 +543,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		for word in ["in","ipairs","(","game",".","players","(",")",")","do"] { _need(r,word)? }
 		let body = _block(r,depth+1)?
 		_need(r,"end")?
-		return Node { op:"for",text:name,args:[body] }
+		return Node {line:0,op:"for",text:name,args:[body] }
 	}
 	if _take(r,"return") {
 		let args: [Node] = []
@@ -546,7 +551,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 			for arg in _values(r,depth)? { push(args,arg) }
 		}
 		if !_end_block(r) { fail("twin: return must end the block") }
-		return Node { op:"return",text:"",args }
+		return Node {line:0,op:"return",text:"",args }
 	}
 	if _take(r,"local") {
 		if r.extended&&_take(r,"function") { return _function(r,depth)? }
@@ -569,9 +574,16 @@ fn _block(r: _Reader, depth: int) -> Node! {
 	if depth>_DEPTH { fail("twin: block too deep") }
 	let args: [Node] = []
 	while !_end_block(r) {
-		push(args,_statement(r,depth+1)?)
+		let start = r.lines[r.at]
+		let statement = _statement(r,depth+1)?
+		// Lua emits the assignment after its RHS. A call retains the
+		// position of the callee even when arguments span several lines.
+		if statement.line==0 {
+			statement.line = contains(["set","store","parallel","edit","assign","proxy"],statement.op) ? r.lines[r.at-1] : start
+		}
+		push(args,statement)
 	}
-	return Node { op:"block",text:"",args }
+	return Node {line:0,op:"block",text:"",args }
 }
 
 // A long left-associative chain need not have nested parentheses. Bound
@@ -589,7 +601,8 @@ fn _body(r: _Reader) -> Node! {
 }
 
 fn parse(source: str) -> Node! {
-	let r = _Reader { tokens:lua_tokens.scan(source,false)?,at:0,loops:0,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
+	let lines:[int] = []
+	let r = _Reader { lines,tokens:lua_tokens.located(source,false,lines)?,at:0,loops:0,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
@@ -622,7 +635,7 @@ fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
 		if has(names,name) { fail("twin: duplicate declaration "+name) }
 		if local { _attribute(r)? }
 		names[name] = false
-		push(declarations,Node {op:local ? "constant" : "global_constant",text:name,args:[]})
+		push(declarations,Node {line:0,op:local ? "constant" : "global_constant",text:name,args:[]})
 		if !_take(r,",") { break }
 	}
 	let values:[Node] = []
@@ -633,13 +646,14 @@ fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
 			push(values,v)
 		}
 	}
-	push(declarations[start].args,Node {op:"initializers",text:str(len(declarations)-start),args:values})
+	push(declarations[start].args,Node {line:0,op:"initializers",text:str(len(declarations)-start),args:values})
 }
 
 // Global functions are resolved after loading the chunk. A file-local
 // helper is visible only to itself and declarations that follow it.
 fn hooks(source: str) -> {str:Node}! {
-	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
+	let lines:[int] = []
+	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
@@ -662,7 +676,7 @@ fn hooks(source: str) -> {str:Node}! {
 			r.helper = false
 			_check(fn_,1)?
 			names[name] = true
-			push(declarations,Node {op:local ? "function" : "global",text:name,args:fn_.args})
+			push(declarations,Node {line:0,op:local ? "function" : "global",text:name,args:fn_.args})
 			continue
 		}
 		if local { fail("twin: hook must be global") }
@@ -698,9 +712,9 @@ fn hooks(source: str) -> {str:Node}! {
 		for name in keys(out) {
 			if name=="script_command"&&has(names,"id") { fail("twin: reserved name id") }
 			_frozen(out[name],names)?
-			let args = [Node {op:"file",text:str(before[name]),args:declarations}]
+			let args = [Node {line:0,op:"file",text:str(before[name]),args:declarations}]
 			for statement in out[name].args { push(args,statement) }
-			out[name] = Node {op:"block",text:"",args}
+			out[name] = Node {line:0,op:"block",text:"",args}
 		}
 	}
 	return out

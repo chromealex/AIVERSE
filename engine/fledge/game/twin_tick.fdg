@@ -62,7 +62,7 @@ struct Hook {
 	locals:[Local]
 	closures:[Closure]
 	constants:{str:Value}
-	depth:int
+	depth,line:int
 	budget:int
 	strings:Strings
 	available:int
@@ -114,7 +114,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 			if place.op=="proxy" { _check(place.args[0],names,depth+1)? }
 			if target.op=="store"||target.op=="set" {
 				// A destination has the same key as a read without a RHS.
-				_check(syntax.Node {op:"field",text:target.text,args:target.args},names,depth+1)?
+				_check(syntax.Node {line:0,op:"field",text:target.text,args:target.args},names,depth+1)?
 			} else { _check(target,names,depth+1)? }
 		}
 		return
@@ -193,7 +193,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -456,7 +456,7 @@ fn _copy(h:Hook,g:game.Game) -> Value! {
 	if let c = h.cmd {
 		let fields:{str:Value} = {}
 		for key in ["type","player","param","flags","tick","seq","target","x","y","z","units","args"] {
-			fields[key] = _command(h,g,syntax.Node {op:"cmd",text:key,args:[]},c)?
+			fields[key] = _command(h,g,syntax.Node {line:0,op:"cmd",text:key,args:[]},c)?
 		}
 		let copy = _record(h,fields)
 		h.copy = copy
@@ -593,6 +593,8 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 	let values:[Value] = []
 	for i in start..len(nodes) {
 		let n = nodes[i]
+		let previous = h.line
+		if n.line>0 { h.line = n.line }
 		if i==len(nodes)-1&&n.op=="rest" {
 			_slots(h,1+len(h.extra))?
 			for v in h.extra { push(values,v) }
@@ -604,9 +606,9 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 			for v in _apply(h,g,n)? { push(values,v) }
 		} else {
 			let v = _expr(h,g,n)?
-			if i==len(nodes)-1&&n.op=="call"&&n.text=="game.give" { continue }
-			push(values,v)
+			if !(i==len(nodes)-1&&n.op=="call"&&n.text=="game.give") { push(values,v) }
 		}
+		h.line = previous
 	}
 	return values
 }
@@ -776,7 +778,17 @@ fn _game(h:Hook,g:game.Game,name:str,args:[Value]) -> Value! {
 	fail("unsupported game call "+name)
 }
 
+// Keep the innermost source position on failure. A successful child
+// restores its caller, including a helper returning into an assignment.
 fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
+	let previous = h.line
+	if node.line>0 { h.line = node.line }
+	let result = _evaluate(h,g,node)?
+	h.line = previous
+	return result
+}
+
+fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
@@ -1057,6 +1069,7 @@ fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	let mark = len(h.locals)
 	for statement in body.args {
+		if statement.line>0 { h.line = statement.line }
 		_spend(h)?
 		if statement.op=="file" { _file(h,statement)?; continue }
 		let node = statement.op=="proxy" ? (_proxy(h,g,statement)?) : statement
@@ -1116,6 +1129,7 @@ fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
+	h.line = 0
 	let default_ = name=="filter_command"
 	h.budget = 100000
 	h.strings.left = h.available
@@ -1135,7 +1149,13 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {
 		h.errors++
-		h.last = name+": "+why
+		var location = ""
+		if h.module_id!=""&&h.line>0 {
+			// luaO_chunkid drops '@' and keeps the suffix in LUA_IDSIZE.
+			let file = h.module_id+".twin.lua"
+			location = (len(file)>59 ? "..."+file[len(file)-56..] : file)+":"+str(h.line)+": "
+		}
+		h.last = name+": "+location+why
 	}
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }
