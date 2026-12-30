@@ -36,6 +36,8 @@
     "docs/agent-handoffs/fledge-apps-headless-compiler.md",
     "docs/agent-handoffs/fledge-apps-actor-objects.md",
     "docs/agent-handoffs/fledge-apps-community-pending.md",
+    "docs/agent-handoffs/fledge-apps-community-intel.md",
+    "tests/fledge/modules/ai_llm_spool_test.fdg",
     "docs/agent-handoffs/fledge-apps-auto-installers.md",
     "docs/agent-handoffs/fledge-apps-actor-probe.md",
     "apps/actor/fledge/probe.fdg",

@@ -22,7 +22,7 @@ test "spool limits are enforced before making a directory" {
 	}
 }
 
-if target.os=="macos"&&target.arch=="arm64"||target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64") {
+if target.os=="macos"&&(target.arch=="arm64"||target.arch=="x86_64")||target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64") {
 	extern fn _symlink(target,path: str) -> int = "symlink"
 	if target.os=="macos" {
 		extern fn _fifo(path: str, mode: u16) -> int = "mkfifo"

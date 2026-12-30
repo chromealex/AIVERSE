@@ -225,7 +225,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `engine/livepatch/LuaTwinParity.h`: `game/headless_twins.fdg` discovers sources, drives two independent matches, compares state and reports diagnostics. The Lua interpreter and native factories are separate dependencies.
 
-- `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
+- `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 and x86_64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
 
 - `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
 - `engine/game/ComputerPlayer.h`: `game/computer_player.fdg` and `game/computer_player_host.fdg` for configured descriptors, seat state and sidecars.
@@ -1040,3 +1040,7 @@ per-player payments through the native and standalone match runner.
 Project-local Fledge installer. Select standalone AUTO for self-contained
 projects whose only native input is project_native.fdg. Compare against the
 Pulse C++ factory and test reconfiguration when other sources appear.
+
+Community host on Intel macOS. Match the SDK inode ABI for opened jobs
+and compare live and offline behavior with CommunityLlmHost.cpp before
+enabling the deterministic default. Keep explicit overrides.

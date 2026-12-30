@@ -9,7 +9,7 @@ use game/ai_llm_host as host
 use game/pools
 use time
 
-const SUPPORTED = target.os=="macos"&&target.arch=="arm64"||
+const SUPPORTED = target.os=="macos"&&(target.arch=="arm64"||target.arch=="x86_64")||
 	target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64")
 
 struct Pending { name: str, folder: int, deadline: long, job: host.Job }
@@ -21,7 +21,7 @@ struct Spool {
 	jobs: [Pending]
 }
 
-if target.os=="macos"&&target.arch=="arm64"||target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64") {
+if target.os=="macos"&&(target.arch=="arm64"||target.arch=="x86_64")||target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64") {
 	// openat is only used for reading. Never pass an optional mode argument
 	// through the FFI. mkstemp creates the sole writable file exclusively.
 	extern fn _open_at(dir: int, name: str, flags: int) -> int = "openat"
@@ -30,8 +30,14 @@ if target.os=="macos"&&target.arch=="arm64"||target.os=="linux"&&(target.arch=="
 	extern fn _write(fd: int, bytes: [u8], size: u64) -> long = "write"
 	extern fn _temp(name: [u8]) -> int = "mkstemp"
 	extern fn _user() -> u32 = "geteuid"
-	extern fn _stat(fd: int, out: [long]) -> int = "fstat"
-	extern fn _at(dir: int, name: str, out: [long], flags: int) -> int = "fstatat"
+	// Darwin x86_64 exposes the 64-bit inode layout through explicit 64-bit entry points.
+	if target.os=="macos"&&target.arch=="x86_64" {
+		extern fn _stat(fd: int, out: [long]) -> int = "fstat64"
+		extern fn _at(dir: int, name: str, out: [long], flags: int) -> int = "fstatat64"
+	} else {
+		extern fn _stat(fd: int, out: [long]) -> int = "fstat"
+		extern fn _at(dir: int, name: str, out: [long], flags: int) -> int = "fstatat"
+	}
 	extern fn _link(dir: int, name: str, dest: int, ready: str, flags: int) -> int = "linkat"
 	extern fn _unlink(dir: int, name: str, flags: int) -> int = "unlinkat"
 	if target.os=="macos" {
