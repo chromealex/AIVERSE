@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-actor-pack-mount.md",
+    "tests/fledge/modules/actor_pack_mount_test.fdg",
+    "tests/fledge/compare/old_sums/actor_pack_mount.cpp",
     "docs/agent-handoffs/fledge-core-pack-reader.md",
     "engine/fledge/pack_reader.fdg",
     "engine/fledge/game/actor_content.fdg",

@@ -31,7 +31,7 @@ fn _memory(read:fn(str)->[u8]!,path:str) -> Source? {
 fn memory(read:fn(str)->[u8]!) -> Files = Files {open:path=>_memory(read,path)}
 
 fn _read(s:Source,at,n:long) -> str! {
-	if at<0||at>s.size||n<0||n>s.size-at||n>_STORED { fail("world: invalid content range") }
+	if at<0||at>s.size||n<0||n>s.size-at||n>packs.MAX_BYTES { fail("world: invalid content range") }
 	let value = s.read(at,n)?
 	if len(value)!=n { fail("world: short content read") }
 	return value
@@ -45,35 +45,63 @@ fn _part(files:Files,root:str,index:packs.Pack,chunk:int) -> packs.Source! {
 	fail("world: missing content chunk")
 }
 
-fn _asset(files:Files,root:str,index:packs.Pack?,name:str) -> str! {
+// ContentReader.cpp takes a snapshot of which adjacent sources are usable.
+// Failed attachments stay unavailable until the project is reopened.
+fn _adjacent(files:Files,root:str,p:packs.Pack) -> {int:str} {
+	let errors:{int:str} = {}
+	for i in 0..len(p.mount.parts) {
+		let chunk = i+1
+		if let s = _part(files,root,p,chunk) {
+			if let _ = packs.attach(p,chunk,s) { continue } else why { errors[chunk] = why }
+		} else why { errors[chunk] = why }
+	}
+	return errors
+}
+
+fn _asset(files:Files,root:str,index:packs.Pack?,name:str,limit:long,errors:{int:str}) -> str! {
 	if !world_papers.safe_path(name) { fail("world: invalid content path") }
 	if let p = index {
 		if has(p.entries,name) {
 			let e = p.entries[name]
-			if e.size>LIMIT { fail("world: oversized content") }
-			if e.stored>_STORED { fail("world: invalid content range") }
+			if e.size>limit { fail("world: oversized content") }
+			if e.stored>max(_STORED,limit+1024*1024) { fail("world: invalid content range") }
+			if has(errors,e.chunk) { fail(errors[e.chunk]) }
+			if packs.attached(p,e.chunk) {
+				return packs.read_current(p,name,chunk=>p.attached[chunk])?
+			}
 			return packs.read_current(p,name,chunk=>_part(files,root,p,chunk))?
 		}
 	}
 	if let s = files.open(root+name) {
-		if s.size>LIMIT { fail("world: oversized content") }
+		if s.size>limit { fail("world: oversized content") }
 		return _read(s,0,s.size)?
 	}
 	fail("world: missing content")
 }
 
 fn reader(files:Files,project:str) -> fn(str)->str! {
-	return reader_with_cache(files,project,none)
+	return limited(files,project,LIMIT)
+}
+
+// The file cap is independent of the directory size (makeContentReader).
+fn limited(files:Files,project:str,max_bytes:long) -> fn(str)->str! {
+	return _reader(files,project,none,max(long(0),min(max_bytes,packs.MAX_BYTES)))
 }
 
 // A host can mount a cache before advancing its existing transfer loop.
 // Opening the reader alone never fetches a chunk or blocks the frame.
 fn reader_with_cache(files:Files,project:str,cache:chunks.Manager?) -> fn(str)->str! {
+	return _reader(files,project,cache,LIMIT)
+}
+
+fn _reader(files:Files,project:str,cache:chunks.Manager?,limit:long) -> fn(str)->str! {
 	let root = project+"/"
 	if let s = files.open(root+_BASE) {
 		if let index = packs.directory(_pack_source(s),LIMIT,_STORED) {
+			var errors:{int:str} = {}
 			if let manager = cache { chunks.add(manager,index.mount) }
-			return name=>_asset(files,root,index,name)
+			else { errors = _adjacent(files,root,index) }
+			return name=>_asset(files,root,index,name,limit,errors)
 		}
 		else why {
 			// A failed open of an ordinary pack leaves the loose reader active.
@@ -81,7 +109,8 @@ fn reader_with_cache(files:Files,project:str,cache:chunks.Manager?) -> fn(str)->
 			if why==packs.SEALED { return name=>_unavailable(why) }
 		}
 	}
-	return name=>_asset(files,root,none,name)
+	let empty:{int:str} = {}
+	return name=>_asset(files,root,none,name,limit,empty)
 }
 
 fn _unavailable(why:str) -> str! { fail(why) }
