@@ -689,3 +689,9 @@ See [Wizard upgrades](../agent-handoffs/fledge-world-wizard-bonus.md).
 Check the archive written between race setup and the first vehicle tick.
 Verify shared snapshots, disk state and fresh loads against the first three
 ticks and reject malformed sessions. See [Race restore](../agent-handoffs/fledge-world-race-restore.md).
+
+### Planet demo executable
+
+Check the compiled project installer through the saved PHYSIS baseline
+and real process state, then compare a second process, a resumed save and
+replay. See [Planet runner](../agent-handoffs/fledge-world-planet-runner.md).

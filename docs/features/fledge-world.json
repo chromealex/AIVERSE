@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_planet.py",
+    "docs/agent-handoffs/fledge-world-planet-runner.md",
     "engine/fledge/game/persistence.fdg",
     "tests/fledge/modules/race_restore_test.fdg",
     "docs/agent-handoffs/fledge-world-race-restore.md",
