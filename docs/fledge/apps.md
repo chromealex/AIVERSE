@@ -744,3 +744,5 @@ Planet path settings. Preserve the environment override and explicit argument pr
 Traffic signal dependencies. Replace the stale Traffic.cpp include with its direct dependencies and check disabled driving hosts against the native priority rules.
 
 Actor grid overrides. Use the same planet routing settings for the original and verification instances of a world-space map with grid content.
+
+Script arithmetic. Expose the ScriptIeee bit operations to compiled Fledge rules using the existing script_float kernels. Check the original tests_world vectors including rounding, subnormals and invalid inputs.

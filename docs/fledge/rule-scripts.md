@@ -61,3 +61,14 @@ More of Lua's tables:
 `python3 tools/fledge/run.py tests/fledge/rules/rule_lab.fdg RULES MAP SEED SECONDS lab` runs a match with computer players and without any C++ and writes the
 checksum of every 20th step, as `nemi_headless --checksum-log` does. With `TICK SAVE` after it, it stops at that step, reads the save
 of the other engine (`--save FILE --save-at SECONDS`) and names the parts of the state that differ.
+
+### Floating-point bits
+
+For rules that keep binary32 or binary64 bit patterns in integer save fields,
+use `script_ieee`. Call `require_environment()?` on each executing thread before
+the first operation. The integer argument to `from_int32` or `from_int64` is a
+numeric value to convert to that precision. The other operations consume bit
+patterns. Binary32 uses a nonnegative long up to 4294967295. Binary64 uses a
+signed long with the same bits. `segment` takes a cell predicate for the
+game's walkability, burning and ownership checks. `sincos` returns the sine
+in x and cosine in y.
