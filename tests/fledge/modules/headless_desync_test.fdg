@@ -3,6 +3,7 @@ use desync
 use encoding
 use game/headless_desync as tool
 use game/headless_replay as files
+use game/command
 use game/replay
 use game/digest
 use game/num
@@ -125,4 +126,30 @@ test "headless desync comparison formats the first differing debugger value" {
 	fs["two"] = _values(fs, 2)?
 	let answer = _diff(fs, "one", "two")?
 	assert answer.code==1&&ends_with(answer.out, "1 section(s) differ (in hashing order):\n  changed   sim.tick\n            time value 0: 1 vs 2")
+}
+
+test "headless desync schedules unstamped commands using the recorded input delay" {
+	let fs = _fixture()
+	let path = "demo/sample.rpl"
+	if let rep = replay.decode(fs[path]).replay {
+		rep.end = 4
+		rep.delay = 3
+		let c = command.seat_controller_command(1,command.SeatController.Computer,false)
+		assert c.tick==0&&c.seq==0
+		push(rep.commands,c)
+		fs[path] = replay.encode(rep)
+		assert _capture(fs,"raw","2","4")?.code==0
+		assert _capture(fs,"early","2","1")?.code==0
+		c.tick = rep.delay
+		c.seq = 1
+		fs[path] = replay.encode(rep)
+		assert _capture(fs,"stamped","2","4")?.code==0
+		assert _diff(fs,"raw","stamped")?.code==0
+		rep.commands = []
+		fs[path] = replay.encode(rep)
+		assert _capture(fs,"empty","2","4")?.code==0
+		assert _capture(fs,"before","2","1")?.code==0
+		assert _diff(fs,"early","before")?.code==0
+		assert _diff(fs,"raw","empty")?.code==1
+	} else { fail("missing fixture replay") }
 }

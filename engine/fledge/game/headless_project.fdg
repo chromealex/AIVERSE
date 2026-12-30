@@ -97,8 +97,11 @@ fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restor
 fn restore_configured(rep: replay.Replay, read: fn(str) -> str!, workers, ways: int) -> match_run.Run! =
 	restore_diagnostic(rep, read, workers, ways, 0)
 
-fn restore_diagnostic(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int) -> match_run.Run! {
-	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, ways)?
+fn restore_diagnostic(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int) -> match_run.Run! =
+	restore_role(rep,read,workers,ways,debug,match_run.Role.Replay)
+
+fn restore_role(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int, role: match_run.Role) -> match_run.Run! {
+	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, role, -1, ways)?
 	let root = data.folder_of(rep.rules_path)
 	let run = start(wish,name=>read(root+name))?
 	run.g.core.vision_debug = debug

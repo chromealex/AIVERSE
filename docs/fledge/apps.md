@@ -441,6 +441,8 @@ and cold restore until the host persists the collision resource in Fledge.
 
 ## Headless match recordings
 
+Compare offline report command scheduling against Simulation::submit, including unstamped commands. Keep normal playback on the replay role. See [report checks](../agent-handoffs/fledge-apps-report-submit.md).
+
 Port the recording and playback paths of `apps/headless/main.cpp` to
 `game/headless_replay.fdg`. Reuse the composed rules, versioned replay codec
 and match runner. Compare checkpoints, final status and changed-file rejection

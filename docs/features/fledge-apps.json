@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-report-submit.md",
+    "tests/fledge/modules/headless_desync_test.fdg",
     "docs/agent-handoffs/fledge-apps-income-text.md",
     "docs/agent-handoffs/fledge-apps-sparse-cli.md",
     "docs/agent-handoffs/fledge-apps-strategy-float.md",

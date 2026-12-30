@@ -18,15 +18,12 @@ fn _sections(words:[long],detail:int,names:[u8])->[d.DesyncPart] =
 	hash_sections.collect(words,detail,false,names).parts
 
 fn capture(a: options.Args, rep: replay.Replay, build: str, with_values:bool, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> files.Reply! {
-	let why = replay.why_not_here(rep,build)
-	if why!="" { fail(why) }
-	let r = projects.restore_diagnostic(rep, read, -1, a.planet_hpa, a.vision_debug)?
-	for c in rep.commands { sim.inject(r, c) }
-	let target = min(a.desync_at, rep.end)
-	while r.g.tick<target { if !sim.step(r) { fail("cannot step match") } }
+	// Native replaySimulation uses the default offline role and submits each
+	// command by value, assigning missing ticks and sequence numbers.
 	let pieces = split(a.replay, "/")
-	let report = reports.capture(r,build,pieces[len(pieces)-1],a.desync_detail,a.desync_state,with_values)
-	reports.identify(report,rep)
+	let report = reports.from_named_replay(rep,build,pieces[len(pieces)-1],a.desync_at,
+		record => projects.restore_role(record,read,-1,a.planet_hpa,a.vision_debug,sim.Role.Offline),
+		a.desync_detail,a.desync_state,with_values)?
 	let h = report.head
 	if !reports.save(report,a.desync_report,write) { fail("cannot write "+a.desync_report) }
 	return files.Reply { code: 0, out: $"Desync report: tick {h.tick}, checksum {_sum(h)}, {h.entries} sections -> {a.desync_report}", error: "" }
