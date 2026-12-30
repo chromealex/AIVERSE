@@ -5,6 +5,7 @@ use game/battle_map
 use game/battle_project
 use game/headless_rules
 use game/headless_project
+use game/headless_hosts
 use game/match_judge as judge
 use game/match_run as run
 use game/match_setup as setup
@@ -44,8 +45,13 @@ fn _files(d: MatchData) -> judge.Files! {
 }
 
 fn create(d: MatchData, seed: u64, rate, delay: long, record: bool, role: run.Role) -> run.Run! {
+	return start(d,seed,rate,delay,record,role)?.run
+}
+
+// A network client owns the launched host until its session is detached.
+fn start(d: MatchData, seed: u64, rate, delay: long, record: bool, role: run.Role) -> headless_hosts.Started! {
 	let f = _files(d)?
-	return headless_project.start(setup.Wish { rules: f.rules, map_: f.map_, seed, rate, delay, record, role, script: f.script, ways: -1, host: none },f.asset)?
+	return headless_project._launch(setup.Wish { rules: f.rules, map_: f.map_, seed, rate, delay, record, role, script: f.script, ways: -1, host: none },f.asset)?
 }
 
 fn _checked(c: host.Case, dirs: {str:str}, read: fn(str) -> str!) -> judge.Files! {

@@ -1,9 +1,12 @@
 // apps/netbot/main.cpp. GPU-TWIN and SIMD exempt for CLI and serial session scheduling.
 use fs
+use game/actor_land
 use game/computer_player as ai
 use game/computer_player_host as brain
+use game/headless_actor
 use game/match_client as client
 use game/match_letters as letters
+use game/match_peer as peer
 use game/match_run as simulation
 use game/server_data as projects
 use game_data as data
@@ -81,7 +84,12 @@ fn _event(s: State, b: Bot, e: client.Event) {
 	let k = e.kind
 	if k==client.Happened.Connected||k==client.Happened.Chat||k==client.Happened.PlayerStatus||k==client.Happened.RatingChanged {
 		_say(s,b,msg)
+	} else if k==client.Happened.Reconnecting {
+		// NetClient retains the session for a delta resume. Connection
+		// downtime does not count towards a collision read deadline.
+		if let p = b.net.peer { if let stream = p.stream { stream.deadline = 0 } }
 	} else if k==client.Happened.Disconnected {
+		client.close(b.net)
 		_say(s,b,msg)
 		b.done = s.a.matches
 		s.code = 1
@@ -99,13 +107,21 @@ fn _event(s: State, b: Bot, e: client.Event) {
 	}
 }
 
-fn _lobby(s: State, b: Bot) {
+fn _lobby(s: State, b: Bot) -> ! {
 	let a = s.a
 	let c = b.net
 	if !b.requested&&!client.is_in_match(c) {
 		b.requested = true
 		if a.queue!="" { client.join_queue(c,a.queue,s.maps) }
-		else if a.create!="" { client.create_room(c,a.create,s.chosen,host.usual_rules()) }
+		else if a.create!="" {
+			// A world-space map refuses a room clock different from its actor rate.
+			var rules = host.usual_rules()
+			if s.chosen.file!="" {
+				let d = projects.load(a.project,s.chosen.file,s.read)?
+				rules.ticks = headless_actor.match_tick_rate(true,data.write(d.rules),d.map_)?
+			}
+			client.create_room(c,a.create,s.chosen,rules)
+		}
 		else if a.join!=0 { client.join_room(c,a.join,s.chosen.sum,false) }
 		else { client.join_room(c,a.spectate,s.chosen.sum,true) }
 	}
@@ -144,8 +160,15 @@ fn _players(s: State, slots: [int]) -> [ai.ComputerPlayer] {
 
 fn _attach(s: State, b: Bot, m: letters.Start) -> ! {
 	let d = projects.load(s.a.project,m.chart.file,s.read)?
-	let r = projects.create(d,m.seed,m.rules.ticks,m.rules.delay,true,simulation.Role.LockstepPeer)?
-	client.attach(b.net,r)
+	let started = projects.start(d,m.seed,m.rules.ticks,m.rules.delay,true,simulation.Role.LockstepPeer)?
+	client.attach(b.net,started.run)
+	if let h = started.actor {
+		if h.land!=none {
+			if let p = b.net.peer {
+				p.stream = peer.Stream { release:()=>actor_land.close_land(h), blocked:false, deadline:0 }
+			} else { actor_land.close_land(h); return }
+		}
+	}
 	b.players = _players(s,m.slots)
 	let action = m.goes_on ? "resumed" : "match started"
 	let title = texts.data_text(s.loc,m.chart.title,texts.no_values())
@@ -170,6 +193,16 @@ fn _advance(s: State, b: Bot, now: long, seconds: f64) {
 			for bot in b.players { simulation.update_bot(p.run,bot.player,unchecked(long(bot.seed))) }
 		}
 		client.advance(b.net,seconds)
+		if let stream = p.stream {
+			if stream.blocked&&stream.deadline==0 { stream.deadline = now+30000 }
+			if p.now[0].broken||stream.blocked&&now>stream.deadline {
+				_say(s,b,p.now[0].broken ? "error: rollback failed" : "error: world: collision loading stalled (budget, missing/corrupt asset or incompatible terrain seam)")
+				client.close(b.net)
+				b.done = s.a.matches
+				s.code = 1
+				return
+			}
+		}
 		if now-b.last_status>30000&&!s.a.quiet {
 			b.last_status = now
 			let st = p.counts[0]
@@ -188,7 +221,7 @@ fn update(s: State, now: long) -> bool! {
 		client.update(b.net,now)
 		for e in client.take_events(b.net) { _event(s,b,e) }
 		if client.phase(b.net)!=client.Phase.Online { continue }
-		_lobby(s,b)
+		_lobby(s,b)?
 		if client.is_match_ready(b.net) {
 			if let m = b.net.start { _attach(s,b,m)? }
 		}

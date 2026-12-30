@@ -42,7 +42,12 @@ struct Wire {
 
 struct _Kept { tick: long, moment: match_run.Moment }
 
+// A streamed match can wait for assets before admitting a frame. The
+// prediction window and a server pause are independent of this gate.
+struct Stream { release: fn(), blocked: bool, deadline: long }
+
 struct Peer {
+	stream: Stream?
 	run: match_run.Run
 	setup: Setup
 	wire: Wire
@@ -76,7 +81,7 @@ fn join(r: match_run.Run, setup: Setup, slots: [int], wire: Wire) -> Peer! {
 	let window = len(slots)==0 ? long(0) : setup.window
 	let ring: [match_run.Moment?] = array(int(window)+2, none)
 	let p = Peer {
-		run: r, setup, wire, slots, now: [_facts(r.g.tick, slots)], counts: [net_rollback.PeerCounts { rollbacks: 0, again: 0, longest: 0, stalls: 0, predicted: 0 }],
+		stream: none, run: r, setup, wire, slots, now: [_facts(r.g.tick, slots)], counts: [net_rollback.PeerCounts { rollbacks: 0, again: 0, longest: 0, stalls: 0, predicted: 0 }],
 		tell: (op, x, y, z) => 0, corrected: b => _nothing(b), waiting: [], next: r.g.tick+setup.delay, arrived: {}, mine: {}, confirmed: {}, guessed: {}, sums: [], ring,
 		kept: [none, none], spare: pools.pool(() => computer_player.new_computer_player_state())
 	}
@@ -96,6 +101,10 @@ fn leave(p: Peer) {
 	p.run.sink = c => 0
 	p.run.session_edits = false
 	p.run.edits_held = false
+	if let stream = p.stream {
+		p.stream = none
+		stream.release()
+	}
 }
 
 fn set_slots(p: Peer, slots: [int]) {
@@ -196,7 +205,12 @@ fn _send_frame(p: Peer, tick: long) {
 
 fn _step(p: Peer, leaves: bool, tick: long, known: bool, place: int) -> bool {
 	let r = p.run
-	if !match_run.is_ready_to_step(r) { return false }
+	let ready = match_run.is_ready_to_step(r)
+	if let stream = p.stream {
+		stream.blocked = !ready
+		if ready { stream.deadline = 0 }
+	}
+	if !ready { return false }
 	let began = match_run._before_input(r)
 	let s = r.g.tick
 	if leaves { _send_frame(p, tick) } // all that was wished until now

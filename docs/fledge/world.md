@@ -820,3 +820,11 @@ with GameData.cpp, including command playback and checkpoint checks.
 [Judge streaming](../agent-handoffs/fledge-world-server-stream.md) retries
 a paused actor step without taking the server loop hostage. Exercise a
 real streamed map, the per-tick timeout and cancellation.
+
+### Streamed network peer
+
+[Netbot stream lifetime](../agent-handoffs/fledge-world-netbot-stream.md)
+checks input admission on the first frame, resending unconfirmed commands,
+reconnection and ownership of streamed collisions when the peer leaves.
+For a room created by the bot, derive the actor clock from its map and
+rules. Preserve the server's clock on joins, queues and resumption.
