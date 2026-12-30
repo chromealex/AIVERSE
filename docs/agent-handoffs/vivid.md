@@ -7806,3 +7806,23 @@ captures, opposite age 90 key directions and reset, nine Mac tests
 and signed Studio persistence through MCP. Next address neck bands
 and the angular collar, fine skin shading and per-identity eyelids.
 Full release and platform checks remain open. No new frames uploaded.
+
+### 2026-12-31 · Neck and shoulder registration · 54e7783b17
+
+tools/vivid-creator/transfer_bust.py registers the measured neck by
+azimuth and height. The first radial pass overcorrected two child
+triangles. A uniform early side adjustment then broke the Iris collar
+orientation check. The final fit uses the recipient flare and fades the
+early correction before reaching the garment. Thirteen intermediate
+rings replace five. The drape remains baked.
+
+tests/vivid/portrait_neck.py compares the result with 275f8b52ff.
+Across 39 samples per actor the minimum orientation cosines were 0.892
+for Iris and 0.698 for Omar. The central strip is a local banding metric,
+not a whole-image quality score. tests/vivid/portrait_bust.py checks
+the closed seam and interpolated garment. See
+docs/evidence/vivid-living-face-catalog-neck.json for 38 repeat frames,
+key light reversal, linked Studio MCP persistence and nine Mac tests.
+Next address age-specific brows and youthful skin. Some jaw shadow
+boundaries remain. Platform and release checks are open. No new
+generated packs or captures uploaded.

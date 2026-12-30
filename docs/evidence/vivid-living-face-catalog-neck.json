@@ -1,0 +1,11 @@
+{
+  "sha": "54e7783b17f38a6118fa87697cae6af1441f054d",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 tests/vivid/portrait_pigment.py build/nb-flow3/live build/age2-iris build/tone-iris build/age2-omar build/tone-omar; export VIVID_REQUIRE_RELIEF=1 VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-slope\" \"build/output/playwright/$actor-slope-check\"; python3 -B tests/vivid/portrait_neck.py \"build/folds-$actor\" \"build/slope-$actor\" \"build/output/playwright/$actor-folds\" \"build/output/playwright/$actor-slope-check\"; python3 -B tests/vivid/portrait_eyes.py build/nb-flow3/live \"build/neckhair5-$actor\" \"build/neckeye5-$actor\" \"build/output/playwright/$actor-slope-check\"; python3 -B tests/vivid/portrait_strands.py \"build/neckhair5-$actor\" \"build/neck5-$actor\"; python3 -B tests/vivid/portrait_bust.py \"build/tone-$actor\" \"build/neck5-$actor\" \"build/output/playwright/$actor-slope-check\"; n=0; for img in build/output/playwright/\"$actor-slope\"/*.png;do cmp \"$img\" \"build/output/playwright/$actor-slope-check/${img##*/}\";n=$((n+1));done; echo \"$n matching captures $actor\";done; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/slope-iris/VividHeads/Female/iris-short.gltf --look build/slope-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/slope-omar/VividHeads/Male/omar-short.gltf --look build/slope-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-catalog-neck.log.txt",
+  "sha256": "65dfed4c97727bdb387a98ed651e3f1ed3eb5497a4b51825dc919cb8f03e5aa3"
+}
