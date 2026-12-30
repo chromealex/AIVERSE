@@ -1,0 +1,105 @@
+use game/components as c
+use game/game_core as core
+use game/sides
+use game/twin_orders as orders
+use game/match_setup as setup
+use game/rule_api as rules
+use game/rule_scripts
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""areas"":{""west"":[0,0,4,4]},""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2},{""type"":""hall"",""pos"":[9,9],""owner"":1}]}"
+const RULES = @"{""types"":{""pawn"":{""name"":""Pawn"",""health"":{""max"":40,""armor"":0},""move"":{""speed"":4},""abilities"":[{""id"":""dash"",""target"":""point""}],""energy"":{""max"":15,""start"":8},""upgrades"":[""hall""],""tags"":[""guard""]},""scout"":{""move"":{""speed"":5}},""hall"":{""hp"":90,""structure"":{""footprint"":[2,2]}}},""playerAbilities"":[{""id"":""storm"",""cooldown"":5}],""techs"":{""armor"":{}},""statuses"":{""slow"":{""duration"":2}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	w.script=rule_scripts.scripts()
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin orders validate commands and failed casts under native Income" {
+	let h=_hook(@"function tick(s)
+		local e=game.units({owner=1,kind='unit'})[1]
+		if game.cast(nil,false) or game.cast(e,'missing',false) or game.cast(e,5) then error('cast') end
+		if game.set_ability_cooldown(1,'unknown',3) then error('unknown') end
+		if select('#',game.order(e,'attack',0))~=0 then error('order') end
+		if select('#',game.command(1,{type='move',units={0},x=4,z=3}))~=0 then error('command') end
+		if not game.idle(e) then error('idle') end
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+	end")?
+	let m=_match()?
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { m.g.tick=i; twin.tick(h,m.g) }
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin orders group owners and queue only the boolean flag" {
+	let h=_hook(@"function tick(s)
+		local list=game.units({kind='unit'})
+		local a,b=list[1],list[2]
+		game.order(list,'move',4,4)
+		if game.idle(a) or game.idle(b) then error('owners') end
+		game.command(1,{type='move',units={a,b},queue=true,x=6,z=6})
+		if #game.orders(a)~=2 or #game.orders(b)~=1 then error('queue') end
+		game.command(1,{type='move',units=a,queue=1,x=7,z=7})
+		if #game.orders(a)~=1 then error('flag') end
+		game.order(a,'stop')
+		if not game.idle(a) then error('stop') end
+		if not game.cast(a,'dash',3,4) then error('cast') end
+		if not game.set_ability_cooldown(1,'storm',3) then error('cooldown') end
+		if game.player_ability(1,'storm',4,4) or not game.player_ability(1,'storm',4,4,true) then error('free') end
+		game.research(1,'armor')
+		game.enable_type(1,'pawn',false)
+		game.message(0,fx(3),4,5,2,'info')
+		game.defeat(2)
+		if game.player_alive(2) then error('defeat') end
+		game.victory(1)
+	end")?
+	let m=_match()?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	let economy=sides.of(m.g,m.g.player_economy,1)
+	assert economy.researched[0]==1
+	assert economy.type_disabled[rules.unit_type(m.g,"pawn")]==1
+	assert core.state(m.g).winner_team==1
+}
+
+test "twin orders pack named fields with native masks and precedence" {
+	let m=_match()?
+	let r=core.rules(m.g)
+	let raw=twin._number(17)
+	let gold=twin._text("gold")
+	assert orders.param(r,c.CMD_DIG,{"w":twin._number(2),"h":twin._number(3),"extra":raw})?==3298568437777
+	assert orders.param(r,c.CMD_BUILD_ROAD,{"w":raw,"param":raw})?==17
+	assert orders.param(r,c.CMD_PAINT_ROOM,{})?==1099528404992
+	assert orders.param(r,c.CMD_BUILD_LINE,{"param":raw,"end_x":twin._number(-1),"end_z":twin._number(1)})?==8589869073
+	assert orders.param(r,c.CMD_TRADE,{"resource":gold,"param":raw,"sell":twin._number(0)})?==256
+	assert orders.param(r,c.CMD_TRIBUTE,{"resource":gold,"to":twin._number(2),"amount":raw})?==1114624
+	assert orders.param(r,c.CMD_DIPLOMACY,{"other":raw,"ally":twin._bool(true)})?==273
+	assert orders.param(r,c.CMD_BOUNTY,{"resource":gold,"reward":raw})?==4352
+	assert orders.param(r,c.CMD_STANCE,{"param":twin._text("passive")})?==3
+	assert orders.param(r,c.CMD_FORMATION,{"param":twin._text("none")})?== -1
+	assert orders.param(r,c.CMD_PROGRESSION,{"op":twin._text("open"),"card":twin._number(2),"revision":raw})?==1114372
+	assert orders.param(r,c.CMD_DIRECT_CONTROL,{"angle":twin._number(-1),"magnitude":twin._number(1200),"aim_angle":raw,
+		"aim":twin._bool(true),"fire":twin._bool(true)})?==13195345985535
+}
+
+test "twin orders reject malformed arguments even with parameter overrides" {
+	let m=_match()?
+	for expr in ["game.command(0,{})","game.command(1,1)","game.command(1,{type='script'})","game.command(1,{type='dig',param=1,w=false})",
+		"game.command(1,{type='trade',resource='unknown'})","game.command(1,{type='stance',param='missing'})",
+		"game.command(1,{type='formation',param='bad'})","game.command(1,{type='progression',op='bad'})",
+		"game.command(1,{type='research',param='unknown'})","game.order({},'train')","game.order(nil,'move')",
+		"game.cast(game.units()[1],false)","game.player_ability(1,'bad',0,0)","game.enable_trigger('no',true)","game.victory(0)"] {
+		let h=_hook("function tick(s) "+expr+" end")?
+		twin.tick(h,m.g)
+		assert h.errors==1
+	}
+}

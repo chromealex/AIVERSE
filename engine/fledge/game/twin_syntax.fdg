@@ -192,6 +192,10 @@ fn _index(r:_Reader,depth:int) -> Node! {
 	return key
 }
 
+fn player_order(name:str) -> bool = contains([
+	"game.command","game.order","game.cast","game.player_ability","game.set_ability_cooldown","game.message","game.victory",
+	"game.defeat","game.draw","game.research","game.enable_type","game.add_score","game.enable_trigger","game.clear_data"],name)
+
 fn unit_control(name:str) -> bool = contains([
 	"game.spawn","game.attack_event","game.kill","game.damage","game.heal","game.set_owner","game.add_status","game.buff",
 	"game.orders","game.current_order","game.target","game.idle","game.path","game.velocity","game.facing","game.energy",
@@ -285,7 +289,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {

@@ -1,0 +1,230 @@
+// ScriptApi.cpp commandParam, commands, cast, side and match operations.
+// Serial argument validation, event emission and packet conversion are
+// SIMD/GPU-TWIN exempt. All orders enter existing gameplay operations.
+use game/combat
+use game/command
+use game/components as c
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/hero_input
+use game/num
+use game/pools
+use game/progression as prog
+use game/rule_api as rules
+use game/rule_scripts as scripts
+use game/script_command_names as names
+use game/skills
+use game/triggers
+use game/twin_actions as unit
+use game/twin_api as api
+use game/twin_tick as vm
+use game/twin_units as units
+use game/vec
+
+fn _field(f:{str:vm.Value},key:str) -> vm.Value = get(f,key,vm._nil())
+fn _num(f:{str:vm.Value},key:str,otherwise:long) -> long! {
+	if !has(f,key) { return otherwise }
+	return vm._arg_int(f[key])?
+}
+fn _res(r:defs.Rules,f:{str:vm.Value}) -> long! {
+	let value = _field(f,"resource")
+	if value.kind!=vm.STRING { return _num(f,"resource",0)? }
+	let id = units._key(value)
+	let k = defs.find_resource(r,id)
+	if k<0 { fail("unknown resource '"+id+"'") }
+	return k
+}
+fn _enum(x:str,options:[str],kind:str) -> long! {
+	for i in 0..len(options) { if options[i]==x { return i } }
+	fail("command: unknown "+kind+" '"+x+"'")
+}
+
+fn param(r:defs.Rules,k:int,f:{str:vm.Value}) -> long! {
+	let raw = _field(f,"param")
+	let given = raw.kind!=vm.NIL
+	var p:long = 0
+	if raw.kind==vm.STRING {
+		let id = units._key(raw)
+		if k==c.CMD_STANCE { return _enum(id,["aggressive","defensive","hold","passive"],"stance")? }
+		if k==c.CMD_FORMATION { return id=="none" ? -1 : (_enum(id,["line","box","wedge","loose"],"formation")?) }
+		p = k==c.CMD_RESEARCH ? defs.find_tech(r,id) : k==c.CMD_PLAYER_ABILITY ? defs.find_player_ability(r,id) : defs.find_type(r,id)
+		if p<0 { fail("command: unknown '"+id+"'") }
+	} else if given { p = vm._arg_int(raw)? }
+	// The native binding validates named fields even with an explicit param.
+	if k==c.CMD_DIG||k==c.CMD_PAINT_ROOM||k==c.CMD_BUILD_ROAD {
+		let w = _num(f,"w",1)?
+		let h = _num(f,"h",1)?
+		let extra = _num(f,"extra",0)?
+		if !given { return c.rect_param(int(w&65535),int(h&65535),int(extra&16777215)) }
+	} else if k==c.CMD_BUILD_LINE {
+		let x = _num(f,"end_x",0)?
+		let z = _num(f,"end_z",0)?
+		return (p&65535)|((x&65535)<<16)|((z&65535)<<32)
+	} else if k==c.CMD_TRADE {
+		let a = _res(r,f)?
+		if has(f,"sell") { return a|(vm._truth(f["sell"]) ? 256 : 0) }
+		if !given { return a }
+	} else if k==c.CMD_TRIBUTE {
+		let a = _res(r,f)?
+		let b = _num(f,"to",0)?
+		let d = _num(f,"amount",0)?
+		if !given { return unchecked(a|(b<<8)|(d<<16)) }
+	} else if k==c.CMD_DIPLOMACY {
+		let other = _num(f,"other",0)?
+		if !given { return other|(vm._truth(_field(f,"ally")) ? 256 : 0) }
+	} else if k==c.CMD_BOUNTY {
+		let a = _res(r,f)?
+		let reward = _num(f,"reward",0)?
+		if !given { return unchecked(a|(reward<<8)) }
+	} else if k==c.CMD_DIRECT_CONTROL {
+		let angle = _num(f,"angle",0)?
+		let mag = _num(f,"magnitude",0)?
+		let aim = _num(f,"aim_angle",0)?
+		if !given {
+			return hero_input.pack(hero_input.Input {move_angle:int(angle&65535),move_mag:int(max(0,min(mag,hero_input.MAG_MAX))),
+				aim_angle:int(aim&65535),aim:vm._truth(_field(f,"aim")),fire:vm._truth(_field(f,"fire"))})
+		}
+	} else if k==c.CMD_PROGRESSION {
+		let op = has(f,"op") ? units._key(f["op"]) : "choose"
+		let code = op=="choose" ? prog.PROG_CHOOSE : op=="reroll" ? prog.PROG_REROLL : op=="close" ? prog.PROG_CLOSE : op=="open" ? prog.PROG_OPEN : 0
+		if code==0 { fail("command: progression op must be choose, reroll, close or open") }
+		let card = _num(f,"card",1)?
+		let rev = _num(f,"revision",0)?
+		if !given { return prog.progression_param(code,int(card&255)-1,rev&4294967295) }
+	}
+	return p
+}
+
+fn _player(g:game.Game,v:vm.Value) -> int! {
+	let slot = vm._arg_int(v)?
+	if api.player(g,slot)==none { fail("unknown player "+str(slot)) }
+	return int(slot)
+}
+fn _who(h:vm.Hook,g:game.Game,v:vm.Value) -> [pools.Entity]! {
+	let out:[pools.Entity] = []
+	if v.kind==vm.INTEGER {
+		let e = unit._entity(v)
+		if rules.lives(g,e) { push(out,e) }
+	} else if v.kind==vm.LIST {
+		let row = vm._row(v)?
+		vm._slots(h,len(row.items))?
+		for id in row.items {
+			let e = pools.unpacked(unchecked(u64(id)))
+			if rules.lives(g,e) { push(out,e) }
+		}
+	} else if v.kind==vm.RECORD {
+		let seq = h.records[int(v.n)].sequence
+		var i:long = 1
+		while has(seq,i) {
+			vm._spend(h)?
+			let e = unit._entity(seq[i])
+			if rules.lives(g,e) { push(out,e) }
+			i++
+		}
+	} else { fail("unit handle or list of handles expected") }
+	return out
+}
+
+fn decode(h:vm.Hook,g:game.Game,player:int,v:vm.Value) -> command.Command! {
+	if v.kind!=vm.RECORD&&v.kind!=vm.LIST { fail("command: table expected") }
+	let f = vm._fields(h,v)?
+	let result = command.new_command()
+	result.player = player
+	result.tick = g.tick
+	let name = units._key(_field(f,"type"))
+	result.type_ = names.code(name)
+	if result.type_<0 { fail("command: unknown type '"+name+"'") }
+	if has(f,"units") { result.units = _who(h,g,f["units"])? }
+	let target = unit._entity(_field(f,"target"))
+	if rules.lives(g,target) { result.target_ = target }
+	result.point = rules.at(unit._optional(_field(f,"x"),num.zero())?,unit._optional(_field(f,"z"),num.zero())?)
+	let queue = _field(f,"queue")
+	if queue.kind==vm.BOOLEAN&&vm._truth(queue) { result.flags = command.CMD_QUEUE }
+	result.param = param(core.rules(g),result.type_,f)?
+	return result
+}
+
+// An integer without z denotes a handle. A stale target cancels an order,
+// whereas a cast still reaches the ability with no target and a zero point.
+fn _direct(h:vm.Hook,g:game.Game,cast:bool,args:[vm.Value]) -> [vm.Value]! {
+	let first = vm._at(args,0)
+	let kind = vm._at(args,1)
+	let x = vm._at(args,2)
+	let z = vm._at(args,3)
+	let actor = unit._entity(first)
+	var who:[pools.Entity] = []
+	var k = -1
+	if cast {
+		if !rules.lives(g,actor) { return [vm._bool(false)] }
+		k = kind.kind==vm.STRING ? rules.ability_of(g,actor,units._key(kind)) : unchecked(int(vm._arg_int(kind)?))
+		if k<0||k>=len(rules.type_of(g,actor).abilities)||!combat.can_cast(g,actor,k) { return [vm._bool(false)] }
+	} else {
+		who = _who(h,g,first)?
+		k = names.code(units._name(kind,"order")?)
+		if k<1||k>c.CMD_PATROL { fail("order: move, attack, patrol, stop or hold") }
+	}
+	var target = pools.nobody()
+	var p = vec.new_v3()
+	if x.kind==vm.INTEGER&&z.kind==vm.NIL {
+		let e = unit._entity(x)
+		if rules.lives(g,e) { target = e; p = rules.place(g,e) }
+		else if !cast { return [] }
+	} else if x.kind!=vm.NIL { p = rules.at(vm._amount(x)?,vm._amount(z)?) }
+	if cast { return [vm._bool(rules.cast(g,actor,k,target,p))] }
+	actions.order_units(g,who,k,p,target)
+	return []
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first = vm._at(args,0)
+	let second = vm._at(args,1)
+	let third = vm._at(args,2)
+	if name=="game.order"||name=="game.cast" { return _direct(h,g,name=="game.cast",args)? }
+	if name=="game.draw" { rules.draw(g); return [] }
+	if name=="game.clear_data" {
+		let e = unit._entity(first)
+		if rules.lives(g,e)&&scripts.of(g)!=none { scripts.clear_data(g,e) }
+		return []
+	}
+	if name=="game.enable_trigger" {
+		let id = units._name(first,"trigger")?
+		if triggers.find_trigger(core.trigger_set(g),id)<0 { fail("unknown trigger '"+id+"'") }
+		rules.enable_trigger(g,id,vm._truth(second))
+		return []
+	}
+	if name=="game.message" {
+		let slot = int(vm._arg_int(first)?&255)
+		var p = vec.new_v3()
+		if third.kind!=vm.NIL { p = rules.at(vm._amount(third)?,vm._amount(vm._at(args,3))?) }
+		var seconds:f32 = -1.0
+		let dur = vm._at(args,4)
+		if dur.kind!=vm.NIL { seconds = f32(num.float(num.most(num.zero(),vm._amount(dur)?))) }
+		let style = vm._at(args,5)
+		actions.post_message(g,slot,vm._display(second,false),p,seconds,style.kind==vm.STRING||style.kind==vm.INTEGER ? units._key(style) : "")
+		return []
+	}
+	let player = _player(g,first)?
+	if name=="game.command" { core.apply_command(g,decode(h,g,player,second)?) }
+	else if name=="game.victory" { actions.declare_victory(g,player) }
+	else if name=="game.defeat" { rules.defeat(g,player) }
+	else if name=="game.research" {
+		let id = units._name(second,"tech")?
+		let k = defs.find_tech(core.rules(g),id)
+		if k<0 { fail("unknown tech '"+id+"'") }
+		rules.research(g,player,k)
+	} else if name=="game.enable_type" { rules.enable_type(g,player,unit._type(g,second)?,vm._truth(third)) }
+	else if name=="game.add_score" { rules.add_score(g,player,vm._amount(second)?) }
+	else if name=="game.player_ability"||name=="game.set_ability_cooldown" {
+		let id = units._name(second,"ability")?
+		let k = defs.find_player_ability(core.rules(g),id)
+		if name=="game.set_ability_cooldown" { return [vm._bool(rules.set_ability_cooldown(g,player,k,vm._amount(third)?))] }
+		if k<0 { fail("unknown player ability '"+id+"'") }
+		let p = rules.at(vm._amount(third)?,vm._amount(vm._at(args,3))?)
+		if !vm._truth(vm._at(args,4)) { return [vm._bool(skills.cast_player_ability(g,player,k,p,pools.nobody()))] }
+		rules.cast_for_free(g,player,k,p)
+		return [vm._bool(true)]
+	} else { fail("unsupported order "+name) }
+	return []
+}
