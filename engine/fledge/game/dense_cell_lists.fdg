@@ -65,7 +65,8 @@ fn build(me: DenseCellLists, w: int, h: int, count_: int, cell_of: fn(int) -> in
 	pairs.clear(me.used)
 	me.w = w
 	me.h = h
-	pairs.assign(me.next, count_, -1)
+	// The insertion pass below overwrites every link, including empty tails.
+	pairs.resize(me.next, count_, -1)
 	var i = count_
 	while true {
 		let was = i

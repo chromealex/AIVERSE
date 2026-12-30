@@ -1307,6 +1307,17 @@ fn _step_sys_movement2(g: game.Game, e: pools.Entity, rules: game_data.Rules, t:
 	any_[0] = true
 }
 
+// Only used after the sphere path returns. Moving inside one cell is
+// always allowed. A waypoint may also leave a blocked cell, a push may not
+// bypass the edge check. Keep negative coordinates until can_step.
+fn _planar_step(grid:map_grid.MapGrid,old,next:vec.V3,layer:int,waypoint:bool) -> bool {
+	let x = map_grid.cell_x(grid,old.x)
+	let y = map_grid.cell_y(grid,old.z)
+	let u = map_grid.cell_x(grid,next.x)
+	let v = map_grid.cell_y(grid,next.z)
+	return x==u&&y==v||waypoint&&!map_grid.passable(grid,x,y,layer)||map_grid.can_step(grid,x,y,u,v,layer)
+}
+
 fn sys_movement(g: game.Game) {
 	let rules = pairs.the(g.core.rules)
 	let gs = pairs.the(g.state)
@@ -1378,13 +1389,7 @@ fn sys_movement(g: game.Game) {
 				let d = helpers.flat(wp-g.transform.data[tr].pos)
 				let len_ = vec.length(d)
 				let next = len_<=step ? vec.V3 { x: wp.x, y: g.transform.data[tr].pos.y, z: wp.z } : g.transform.data[tr].pos+d*(step/len_)
-				let cx0: [int] = [0]
-				let cy0: [int] = [0]
-				let cx: [int] = [0]
-				let cy: [int] = [0]
-				map_grid.cell_xy(g_, g.transform.data[tr].pos, cx0, cy0)
-				map_grid.cell_xy(g_, next, cx, cy)
-				if !ignore_grid&&(cx[0]!=cx0[0]||cy[0]!=cy0[0])&&map_grid.passable(g_, cx0[0], cy0[0], t.path_layer)&&!map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer) {
+				if !ignore_grid&&!_planar_step(g_,g.transform.data[tr].pos,next,t.path_layer,true) {
 					m.stuck += dt
 					break
 				}
@@ -1440,6 +1445,9 @@ fn sys_movement(g: game.Game) {
 		let work = game_core.core_scratch(g).separation
 		let weight = work.weight
 		let anchored = work.anchored
+		let dense = !g.core.generic_separation&&g.deformation_contacts==none
+		var max_r = num.zero()
+		if dense { pairs.clear(work.bodies) }
 		pairs.clear(weight)
 		pairs.clear(anchored)
 		for i in 0..len(g.mobile.owner) {
@@ -1473,10 +1481,17 @@ fn sys_movement(g: game.Game) {
 			let t = rules.types[g.unit.data[u].type_]
 			weight[e.index] = num.times(t.mass, anchor ? 8 : (m.moving ? 2 : 1))
 			anchored[e.index] = anchor ? 1 : 0
+			// This is also the mobile row order used by MechCrowd. Off-map
+			// units retain their weight but do not enter the collision grid.
+			if dense&&(g.unit.data[u].flags&components.UNIT_OFF_MAP)==0 {
+				let tr = g.transform.data[c]
+				mech_crowd.collect(work,gs.hash_,e,tr.prev_pos,tr.pos,t.radius,t.layer)
+				max_r = num.most(max_r,t.radius)
+			}
 		}
 		let dead_zone = num.ratio(3, 100)
-		if !g.core.generic_separation&&g.deformation_contacts==none {
-			mech_crowd.mech_separation(g, weight, anchored, dead_zone, len(pushes), (p1, p2) => _step_sys_movement(g, pushes, p1, p2))
+		if dense {
+			mech_crowd.mech_separation(g, work, max_r, dead_zone, (p1, p2) => _step_sys_movement(g, pushes, p1, p2))
 		} else {
 			// agent-mech BA: same pushes as the loop below, faster in crowds
 			for i in 0..len(g.mobile.owner) {
@@ -1514,13 +1529,8 @@ fn sys_movement(g: game.Game) {
 			let tr = pools.row(g.transform, p.e)
 			let t = rules.types[g.unit.data[pools.row(g.unit, p.e)].type_]
 			let np = g.transform.data[tr].pos+p.d
-			let cx0: [int] = [0]
-			let cy0: [int] = [0]
-			let cx: [int] = [0]
-			let cy: [int] = [0]
-			map_grid.cell_xy(g_, g.transform.data[tr].pos, cx0, cy0)
-			map_grid.cell_xy(g_, np, cx, cy)
-			let ok_ = (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid||gs.roads_only&&t.enters_garrison||(cx[0]==cx0[0]&&cy[0]==cy0[0] ? map_grid.passable(g_, cx[0], cy[0], t.path_layer)||!map_grid.passable(g_, cx0[0], cy0[0], t.path_layer) : map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer))
+			let ok_ = (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid||gs.roads_only&&t.enters_garrison||
+				_planar_step(g_,g.transform.data[tr].pos,np,t.path_layer,false)
 			if ok_ {
 				g.transform.data[tr].pos = np
 			}
@@ -1554,14 +1564,7 @@ fn sys_movement(g: game.Game) {
 					d = d*(max_push/len_)
 				}
 				let np = vec.V3 { x: g.transform.data[tr].pos.x+d.x, y: g.transform.data[tr].pos.y, z: g.transform.data[tr].pos.z+d.y }
-				let cx0: [int] = [0]
-				let cy0: [int] = [0]
-				let cx: [int] = [0]
-				let cy: [int] = [0]
-				map_grid.cell_xy(g_, g.transform.data[tr].pos, cx0, cy0)
-				map_grid.cell_xy(g_, np, cx, cy)
-				let ok_ = cx[0]==cx0[0]&&cy[0]==cy0[0] ? map_grid.passable(g_, cx[0], cy[0], t.path_layer)||!map_grid.passable(g_, cx0[0], cy0[0], t.path_layer) : map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer)
-				if ok_ {
+				if _planar_step(g_,g.transform.data[tr].pos,np,t.path_layer,false) {
 					g.transform.data[tr].pos = np
 				}
 			}

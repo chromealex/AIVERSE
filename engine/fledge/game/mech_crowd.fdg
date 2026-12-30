@@ -1,4 +1,3 @@
-use game/components
 use game/dense_buckets
 use game/dense_cell_lists
 use game/game
@@ -87,35 +86,21 @@ fn _step(g: game.Game, bodies: [Body], max_r: num.Num, cells: dense_cell_lists.D
 	}
 }
 
-fn mech_separation(g: game.Game, weight: [num.Num], anchored: [u8], dead_zone: num.Num, unused: int, push_: (fn(pools.Entity, vec.V3))?) {
-	let g_ = game_core.state(g).grid
-	let hs = game_core.state(g).hash_
-	// the generic loop's candidates: bucket of the position at insertion
-	let dt = g.dt
-	let work = game_core.core_scratch(g).separation
+fn collect(work:Workspace,hs:map_grid.SpatialHash,e:pools.Entity,previous,current:vec.V3,r:num.Num,layer:int) {
+	// Candidate admission uses the bucket before movement, separation uses the new position.
+	let bucket = dense_buckets.planar_cell(hs,num.floored(previous.x),num.floored(previous.z))
+	push(work.bodies,Body {e,pos:current,r,layer,bx:bucket.x,by:bucket.y})
+}
+
+fn mech_separation(g: game.Game, work:Workspace, max_r, dead_zone:num.Num, push_:fn(pools.Entity, vec.V3)) {
 	let bodies = work.bodies
-	pairs.clear(bodies)
-	for i in 0..len(g.mobile.owner) {
-		if i>=len(g.mobile.owner) { break }
-		let e = g.mobile.owner[i]
-		let u = pools.row_at(g.unit, e.index)
-		if u<0 { continue }
-		let tr = pools.row_at(g.transform, e.index)
-		if tr<0 { continue }
-		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
-			continue
-		}
-		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
-		let bucket = dense_buckets.planar_cell(hs, num.floored(g.transform.data[tr].prev_pos.x), num.floored(g.transform.data[tr].prev_pos.z))
-		push(bodies, Body { e: e, pos: g.transform.data[tr].pos, r: t.radius, layer: t.layer, bx: bucket.x, by: bucket.y })
-	}
-	if len(bodies)==0 {
-		return
-	}
-	var max_r = num.zero()
-	for b in bodies {
-		max_r = num.most(max_r, b.r)
-	}
+	if len(bodies)==0 { return }
+	let state = game_core.state(g)
+	let g_ = state.grid
+	let hs = state.hash_
+	let dt = g.dt
+	let weight = work.weight
+	let anchored = work.anchored
 	let gw = max(g_.w, 1)
 	let gh = max(g_.h, 1)
 	// SPATIUM one-cell grid: kept between calls and reset only at the cells used (a fresh map-sized array per call
@@ -133,8 +118,7 @@ fn mech_separation(g: game.Game, weight: [num.Num], anchored: [u8], dead_zone: n
 	// the generic loop's query radius
 	for i in 0..len(bodies) {
 		if pushed[i]!=0 {
-			let does = pairs.the(push_)
-			does(bodies[i].e, sums[i])
+			push_(bodies[i].e, sums[i])
 		}
 	}
 }

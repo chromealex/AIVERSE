@@ -146,6 +146,7 @@ struct Workspace {
 
 struct Neighbours {
 	reserved: [orca.Line[num.Num]]
+	projected: [orca.Line[num.Num]]
 	lines: [orca.Line[num.Num]]
 	out: [orca.Two[num.Num]]
 	others: [crowd.CrowdOther]
@@ -154,7 +155,7 @@ struct Neighbours {
 }
 
 fn _neighbours() -> Neighbours = Neighbours {
-	others: [], nb: [], orca_row: [], lines: [], reserved: [],
+	others: [], nb: [], orca_row: [], lines: [], reserved: [], projected: [],
 	out: [orca.Two { x:num.zero(), y:num.zero() }]
 }
 
@@ -204,7 +205,7 @@ fn steer(local_: Neighbours, a: Agent, ahead, step: num.Num) -> vec.V2 {
 			a.v.x-b.velocity.x,a.v.y-b.velocity.y,a.r+b.radius,ahead,step,b.share)
 		push(local_.lines,line)
 	}
-	let result = orca.nearest_velocity(local_.lines, a.speed, orca.Two { x:a.pref.x, y:a.pref.y }, local_.out)
+	let result = orca.nearest_into(local_.lines, a.speed, orca.Two { x:a.pref.x, y:a.pref.y }, local_.out,local_.projected)
 	return vec.V2 { x:result.x, y:result.y }
 }
 
@@ -656,7 +657,10 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 		pairs.clear(orca_row)
 		if len(nb)==0&&(air||colliders.static_colliders_empty(gs.colliders)) { continue }
 		if len(nb)>1 { order_for_agent(nb,agents,a.goal,air,k) }
-		let dir = normalize(a.pref)
+		// Only a static sweep or a due idle-ally request uses direction.
+		let sweep = !air&&!colliders.static_colliders_empty(gs.colliders)
+		let due = !air&&(tick+a.e.index)%5==0
+		let dir = sweep||due ? normalize(a.pref) : vec.new_v2()
 		var used = 0
 		for ni in 0..len(nb) {
 			if used>=k {
@@ -681,12 +685,13 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 				continue
 			}
 			if ally&&b.idle&&!air {
-				// idle ally in the way: ask it to step aside, push through meanwhile (separation)
+				// An idle ally never consumes a neighbour slot, even between requests.
+				if !due { continue }
 				let rel = b.p-a.p
 				let ahead = vec.dot2(rel, dir)
 				let side = num.size(det(dir, rel))
 				let clear = a.r+b.r
-				if ahead>num.zero()&&ahead<clear+num.most(helpers.half(), a.speed)&&side<clear&&(tick+a.e.index)%5==0 {
+				if ahead>num.zero()&&ahead<clear+num.most(helpers.half(), a.speed)&&side<clear {
 					push(yields2, YieldReq { who: b.e, mover: a.e, mover_pos: a.p, dir: dir, clear: clear })
 				}
 				continue
@@ -703,7 +708,7 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 		// static colliders (Colliders.h) on the swept path: obstacles that never move, so the walker takes the
 		// whole avoidance. The sweep (the "ray" along the wish over the time horizon, widened by both radii) skips
 		// the circles beside or behind the path; with none on it there is nothing to add.
-		if !colliders.static_colliders_empty(gs.colliders)&&!air {
+		if sweep {
 			let ray = a.pref*pairs.the(g.core.rules).movement.time_horizon
 			let ray_len_sq = vec.square2(ray)
 			let added: [int] = [0]
@@ -1246,16 +1251,15 @@ fn move_agents(g: game.Game) {
 		}
 		// settled flow-field crowd: a soft obstacle (pushed by separation), never yields
 		let p = g.transform.data[pools.row(g.transform, y.who)].pos
-		let cx: [int] = [0]
-		let cy: [int] = [0]
-		map_grid.cell_xy(g_, p, cx, cy)
+		let cx = map_grid.cell_x(g_, p.x)
+		let cy = map_grid.cell_y(g_, p.z)
 		let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, y.who)].type_]
 		var best = -1
 		var best_score = num.zero()
 		for dy in -2..2+1 {
 			for dx in -2..2+1 {
-				let x = cx[0]+dx
-				let z = cy[0]+dy
+				let x = cx+dx
+				let z = cy+dy
 				if dx==0&&dy==0||!map_grid.passable(g_, x, z, t.path_layer) {
 					continue
 				}

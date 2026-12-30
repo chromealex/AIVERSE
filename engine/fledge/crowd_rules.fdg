@@ -8,8 +8,6 @@ struct Two[T] {
 	x, y: T
 }
 
-fn _plus[T: real.Real](a, b: Two[T]) -> Two[T] = Two { x: a.x+b.x, y: a.y+b.y }
-fn _gap[T: real.Real](a, b: Two[T]) -> Two[T] = Two { x: a.x-b.x, y: a.y-b.y }
 fn _times[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x*k, y: a.y*k }
 fn _over[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x/k, y: a.y/k }
 fn _dot[T: real.Real](a, b: Two[T]) -> T = a.x*b.x+a.y*b.y
@@ -111,10 +109,10 @@ fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], fart
 	if farthest {
 		if zero<_dot(wish, l.along) { t = high }
 	} else {
-		t = _dot(l.along, _gap(wish, l.point))
+		t = l.along.x*(wish.x-l.point.x)+l.along.y*(wish.y-l.point.y)
 		if t<low { t = low } else if high<t { t = high }
 	}
-	out[0] = _plus(l.point, _times(l.along, t))
+	out[0] = Two {x:l.point.x+l.along.x*t,y:l.point.y+l.along.y*t}
 	return true
 }
 
@@ -125,46 +123,65 @@ fn _flat[T: real.Real](turn: T) -> bool {
 
 // The velocity in out[0] nearest to `wish`, or the farthest in its direction, on the allowed side of the lines. The first line for which
 // there is none, or how many there are.
-fn _solve[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], farthest: bool, out: [Two[T]]) -> int {
+fn _solve[T: real.Real](lines: [Line[T]], count_:int, speed: T, wish: Two[T], farthest: bool, out: [Two[T]]) -> int {
 	out[0] = wish
 	if farthest { out[0] = _times(wish, speed) } else if speed*speed<_dot(wish, wish) { out[0] = _times(_unit(wish), speed) }
 	let zero = real.whole(speed, 0)
-	for i in 0..len(lines) {
+	for i in 0..count_ {
 		if zero<_offset(lines[i].along, lines[i].point, out[0])&&!_on_line(lines, i, speed, wish, farthest, out) { return i }
 	}
-	return len(lines)
+	return count_
 }
 
 // If no velocity is allowed: that which breaks the lines from `first` on least.
-fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]]) {
-	var broken = real.whole(speed, 0)
+// A lane keeps the projected lines from its largest conflict. Each
+// projection writes the active prefix before _solve examines it. The
+// previous answer is a separate vector and survives an infeasible solve.
+fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]], projected:[Line[T]]) {
+	let zero = real.whole(speed,0)
+	let half = real.ratio(speed,1,2)
+	var broken = zero
 	for i in first..len(lines) {
 		let a = lines[i]
 		if !(broken<_offset(a.along, a.point, out[0])) { continue }
-		let others: [Line[T]] = []
+		var count_ = 0
 		for j in 0..i {
 			let b = lines[j]
 			let turn = _turn(a.along, b.along)
-			var p = _times(_plus(a.point, b.point), real.ratio(speed, 1, 2))
-			if _flat(turn) {
-				if real.whole(speed, 0)<_dot(a.along, b.along) { continue }
+			let flat = _flat(turn)
+			if flat&&zero<_dot(a.along,b.along) { continue }
+			if count_==len(projected) { push(projected,empty_line(zero)) }
+			let line = projected[count_]
+			if flat {
+				line.point.x = (a.point.x+b.point.x)*half
+				line.point.y = (a.point.y+b.point.y)*half
 			} else {
-				p = _plus(a.point, _times(a.along, _offset(b.along, a.point, b.point)/turn))
+				let t = _offset(b.along,a.point,b.point)/turn
+				line.point.x = a.point.x+a.along.x*t
+				line.point.y = a.point.y+a.along.y*t
 			}
-			push(others, Line { point: p, along: _unit(_gap(b.along, a.along)) })
+			let dx = b.along.x-a.along.x
+			let dy = b.along.y-a.along.y
+			let size = real.root(dx*dx+dy*dy)
+			line.along.x = zero<size ? dx/size : zero
+			line.along.y = zero<size ? dy/size : zero
+			count_ += 1
 		}
 		let old = out[0]
-		if _solve(others, speed, Two { x: real.minus(a.along.y), y: a.along.x }, true, out)<len(others) { out[0] = old }
+		if _solve(projected,count_,speed,Two {x:real.minus(a.along.y),y:a.along.x},true,out)<count_ { out[0] = old }
 		broken = _offset(a.along, a.point, out[0])
 	}
 }
 
-// One output slot per caller. Reuse it and the line buffer for the next agent.
-fn nearest_velocity[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]]) -> Two[T] {
-	let failed = _solve(lines, speed, wish, false, out)
-	if failed<len(lines) { _least(lines, failed, speed, out) }
+// One output slot and projected-line buffer per caller.
+fn nearest_into[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]], projected:[Line[T]]) -> Two[T] {
+	let failed = _solve(lines,len(lines),speed,wish,false,out)
+	if failed<len(lines) { _least(lines,failed,speed,out,projected) }
 	return out[0]
 }
+
+fn nearest_velocity[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]]) -> Two[T] =
+	nearest_into(lines,speed,wish,out,[])
 
 fn _two[T: real.Real](row: [T], i: int) -> Two[T] = Two { x: row[i], y: row[i+1] }
 
