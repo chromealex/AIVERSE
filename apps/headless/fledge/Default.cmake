@@ -31,8 +31,14 @@ function(nemi_headless_default result)
     set(${result} OFF PARENT_SCOPE)
     # TemplatesDir.h can fall back to a custom, compiled-in directory
     # without --project. Standalone binaries never embed local paths.
+    # Both hosts probe ./templates before any compiled fallback. An empty
+    # fallback cannot match, and probing the same relative folder twice
+    # cannot select a different project. Do not resolve against the build
+    # directory: the executable may run from a different working directory.
     if(NOT NEMI_PORTABLE_PATHS AND DEFINED _nemi_templates_default
-       AND NOT NEMI_TEMPLATES_DIR STREQUAL _nemi_templates_default)
+       AND NOT NEMI_TEMPLATES_DIR STREQUAL _nemi_templates_default
+       AND NOT NEMI_TEMPLATES_DIR STREQUAL ""
+       AND NOT NEMI_TEMPLATES_DIR MATCHES "^([.]/)?templates/?$")
         return()
     endif()
     # Same-architecture save and resume checks cover both numeric modes.
@@ -79,11 +85,12 @@ function(nemi_headless_default result)
                 # ordinary project_native installer and its rejection of forest physics.
                 OR (NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo"
                     AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
-                OR (NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
+                OR (NOT NEMI_TEMPLATES_DIR STREQUAL "" AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
                     AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"
                     AND NEMI_NATIVE_DIR STREQUAL _native_dir)))
         set(supported ON)
-    elseif(name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
+    elseif(NOT NEMI_TEMPLATES_DIR STREQUAL "" AND name IN_LIST templates
+           AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
         if(NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt")
             set(supported ON)
         elseif(name STREQUAL "skirmish" AND NEMI_NATIVE_DIR STREQUAL _native_dir

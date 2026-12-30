@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Runtime template lookup](../agent-handoffs/fledge-apps-runtime-templates.md) allows standalone selection for the relative templates fallback and an empty custom setting. Verify environment and project precedence against TemplatesDir.h. Keep other custom install paths on the native host.
+
 [Playtest CLI output](../agent-handoffs/fledge-apps-playtest-output.md) shares reproduction commands and terminal verdicts for observed matches and softlocks.
 
 [Playtest run documents](../agent-handoffs/fledge-apps-playtest-run.md) share player, incident and frame JSON between the standalone runner, native headless and editor. Verify counters, position flags and picture indices.
