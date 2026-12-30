@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Large CPU heat fields](../agent-handoffs/fledge-world-heat-speed.md) now reuse material spans across matching rows and prepare air only where a face can exchange heat. ARM64 release measurements and the original C++ results cover both heat and soft ground.
+
 [Soft ground and bodies](../agent-handoffs/fledge-world-ground-field.md) share construction, individual saves, step state and field observations with the headless ECS. Both trajectories match the seven original C++ material pairs.
 
 [Heat fields](../agent-handoffs/fledge-world-heat-field.md) expose single-cell edits, bulk observations, split steps and field saves on the same matter used in headless matches. All six original C++ digests match.

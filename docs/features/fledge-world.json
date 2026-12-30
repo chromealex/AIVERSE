@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/heat_conduction_test.fdg",
+    "docs/agent-handoffs/fledge-world-heat-speed.md",
     "engine/fledge/soft_ground.fdg",
     "engine/fledge/soft_body.fdg",
     "engine/fledge/ground_world.fdg",
