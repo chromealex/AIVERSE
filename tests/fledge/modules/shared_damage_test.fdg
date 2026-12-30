@@ -7,6 +7,8 @@ use game/game_core
 use game/game_data as kinds
 use game/headless_actor as fps
 use game/match_run as run
+use game/match_audit
+use game/actor_audit
 use game/num
 use game/pools
 use game/shared_match
@@ -58,6 +60,7 @@ fn _fire(m:fps.Match) {
 
 test "shared damage bullets hit the nearest body and record the killer" {
 	let m = _arena(false,false)?
+	actor_audit.watch(m.r,m.h)
 	let enemy = _place(m,"porter",2,10)
 	let behind = _place(m,"porter",2,13)
 	_fire(m)
@@ -70,6 +73,7 @@ test "shared damage bullets hit the nearest body and record the killer" {
 		for ev in m.r.g.events { if ev.type_==components.EV_DIED&&ev.a==enemy { died = true } }
 	}
 	assert died&&!pools.alive(m.r.g.living,enemy)&&_hp(m,behind)<num.of(100)
+	match_audit.check(m.r)
 }
 
 test "shared damage buildings and allies shield the next body" {
@@ -91,6 +95,7 @@ fn _steps(m:fps.Match,count:int) { for _ in 0..count { assert run.step(m.r) } }
 
 test "shared damage guard kills the character and the body returns on respawn" {
 	let m = _arena(false,false)?
+	actor_audit.watch(m.r,m.h)
 	let guard = _place(m,"guard",2,9)
 	_steps(m,15)
 	let p = m.h.people
@@ -106,6 +111,7 @@ test "shared damage guard kills the character and the body returns on respawn" {
 	assert died&&people.health(p,1)==0&&_body(m)==pools.nobody()
 	_steps(m,45)
 	assert people.health(p,1)>0&&people.life(p,1)==life+1&&_body(m)!=pools.nobody()
+	match_audit.check(m.r)
 }
 
 test "shared damage guards respect teams and actor walls" {

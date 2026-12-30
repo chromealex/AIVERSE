@@ -11,6 +11,8 @@ use game/game_data as kinds
 use game/game_state
 use game/headless_actor as arena
 use game/match_run as run
+use game/match_audit
+use game/actor_audit
 use game/match_setup as setup
 use game/num
 use game/pairs
@@ -103,6 +105,9 @@ test "shared triggerlab system order and separate host activation" {
 		if contains(["actor","orders","outcome"],s.name) { push(names,s.name) }
 	}
 	assert join(names,",")=="actor,orders,outcome"
+	let inputs = pairs.the(r.command_access)
+	assert contains(inputs.writes,"CharacterControl")&&contains(inputs.writes,"Orders")&&contains(inputs.world_reads,"CharacterIndex")
+	actor_audit.watch(r,a.h)
 	let worker = _worker(r,1)
 	let from = pools.get(r.g.transform,worker).pos
 	let body = people.pos(a.h.people,1)
@@ -110,6 +115,7 @@ test "shared triggerlab system order and separate host activation" {
 	for _ in 0..30 { _act(r,1000,0,0) }
 	assert vec.length(pools.get(r.g.transform,worker).pos-from)>num.one()
 	assert vec.length(people.pos(a.h.people,1)-body)>num.one()
+	match_audit.check(r)
 	data.put(c.doc,"size",data.nothing())
 	assert setup.world_space(c.doc)&&!setup.grid_content(c.rules,c.doc)
 	let only = arena.arena(_wish(c),c.doc,_read)?

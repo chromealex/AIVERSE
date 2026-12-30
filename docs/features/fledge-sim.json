@@ -3,6 +3,13 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/system_access.fdg",
+    "engine/fledge/game/match_audit.fdg",
+    "engine/fledge/game/actor_audit.fdg",
+    "tests/fledge/modules/headless_derived_test.fdg",
+    "tests/fledge/modules/shared_damage_test.fdg",
+    "tests/fledge/modules/match_audit_test.fdg",
+    "docs/agent-handoffs/fledge-sim-match-audit.md",
     "tests/tools/fledge_headless_actor_content.py",
     "docs/agent-handoffs/fledge-sim-actor-content-disk.md",
     "engine/fledge/game/actor_content.fdg",

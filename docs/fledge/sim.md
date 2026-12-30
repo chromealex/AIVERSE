@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Match write audit](../agent-handoffs/fledge-sim-match-audit.md) | `game/system_access.fdg`, `game/match_audit.fdg`, `game/actor_audit.fdg` | Check declared commands and systems against changes to live columns and resources in the derived and shared match scenarios |
 | [Strategy authority session](../agent-handoffs/fledge-sim-strategy-session.md) | `game/actor_authority.fdg`, `game/actor_wire.fdg` | Deathmatch admission, acknowledged inputs, private character views and reconnect across a server restore |
 | [Strategy demonstration](../agent-handoffs/fledge-sim-strategy-demo.md) | `examples/native/strategy/project_native.fdg`, `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg` | Opt-in strategy_demo v4 typed project combining ten strategy libraries with headless commands and saves |
 | [Script bit-pattern grids](../agent-handoffs/fledge-sim-script-ieee-grid.md) | `game/script_ieee_grid.fdg`, `script_ieee.fdg` | ScriptIeee point fields, walkability, burning and owner checks over the shared segment traversal |

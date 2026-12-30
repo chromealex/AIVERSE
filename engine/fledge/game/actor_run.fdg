@@ -21,19 +21,27 @@ const _KEYS = 1
 
 fn _declare_result(a: access.Access) { access.read_world(a,["State"]) }
 
-// ActorGridBodies.cpp. These are also touched by grid hits and the actor's
-// ordered projectile stages, which run inside the same actor tick here.
-fn _declare_characters(a: access.Access) {
+// ActorModule.cpp declares the input columns separately from the actor tick.
+fn _input_access(a: access.Access) {
 	access.write(a,["CharacterId","CharacterBody","CharacterHealth","CharacterWeapons","CharacterInventory",
-		"CharacterControl","CharacterAction","CharacterMelee","Projectile","Vehicle","Loot","lib::systems::GearLoadout"])
-	access.read(a,["GridBody"])
+		"CharacterControl","CharacterAction","CharacterMelee"])
 	access.read_world(a,["CharacterIndex"])
+}
+
+// ActorGridBodies.cpp also covers grid hits and ordered projectile stages.
+fn _declare_characters(a: access.Access) {
+	_input_access(a)
+	access.write(a,["Projectile","Vehicle","Loot","lib::systems::GearLoadout"])
+	access.read(a,["GridBody"])
 	access.write_world(a,["State","world::RegionDirtyQueue"])
 	a.structural = true
 	a.ordered = true
 }
 
 fn _actor_system(r: run.Run,h: host.Host) {
+	let commands = access.named("commands")
+	_input_access(commands)
+	r.command_access = commands
 	let a = access.named("actor")
 	_declare_characters(a)
 	if r.g.grid_hits!=none { access.write_world(a,["GridHits"]) }

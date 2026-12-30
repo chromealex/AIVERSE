@@ -1,0 +1,161 @@
+// The actor host stores a component across several dense lists. Read those
+// lists directly. Snapshot writers would normalize fields during the audit.
+use game/actor_host as host
+use game/crossing as io
+use game/match_audit
+use game/match_run as run
+use game/system_access as access
+
+fn watch(r:run.Run,h:host.Host) {
+	let a = match_audit.watch(r)
+	access.observe(a,"CharacterIndex",true,o=>io.give_list_entity(o,h.who))
+	access.observe(a,"CharacterId",false,o=>_character_id(o,h))
+	access.observe(a,"CharacterBody",false,o=>_character_body(o,h))
+	access.observe(a,"CharacterHealth",false,o=>_character_health(o,h))
+	access.observe(a,"CharacterWeapons",false,o=>_character_weapons(o,h))
+	access.observe(a,"CharacterInventory",false,o=>_character_inventory(o,h))
+	access.observe(a,"CharacterControl",false,o=>_character_control(o,h))
+	access.observe(a,"CharacterAction",false,o=>_character_action(o,h))
+	access.observe(a,"CharacterMelee",false,o=>_character_melee(o,h))
+	access.observe(a,"Projectile",false,o=>io.give_pool(o,h.shots,(w,s)=>_projectile(w,s)))
+	access.observe(a,"Loot",false,o=>io.give_pool(o,h.things,(w,t)=>_loot(w,t)))
+	access.observe(a,"Vehicle",false,o=>_vehicle(o,h))
+	access.observe(a,"lib::systems::GearLoadout",false,o=>_gear_loadout(o,h))
+	access.observe(a,"BotMemory",false,o=>_bot_memory(o,h))
+	access.observe(a,"LocomotionBody",false,o=>_locomotion_body(o,h))
+	access.observe(a,"State",true,o=>_state(o,h))
+}
+
+fn _character_id(o:[long],h:host.Host) {
+	io.give_list_int(o,h.people.id4)
+	io.give_list_u8(o,h.people.id1)
+}
+
+fn _character_body(o:[long],h:host.Host) {
+	io.give_list_num(o,h.people.body)
+	io.give_list_int(o,h.people.body4)
+	io.give_list_u8(o,h.people.body1)
+}
+
+fn _character_health(o:[long],h:host.Host) {
+	io.give_list_int(o,h.people.health)
+	io.give_list_u8(o,h.people.health1)
+}
+
+fn _character_weapons(o:[long],h:host.Host) {
+	io.give_list_num(o,h.people.arms)
+	io.give_list_int(o,h.people.arms4)
+	io.give_list_u8(o,h.people.arms1)
+}
+
+fn _character_inventory(o:[long],h:host.Host) {
+	io.give_list_int(o,h.people.money)
+	for bag in h.people.bags {
+		push(o,len(bag))
+		for item in bag {
+			push(o,item.kind)
+			push(o,item.count)
+		}
+	}
+}
+
+fn _character_control(o:[long],h:host.Host) {
+	io.give_list_num(o,h.people.keys)
+	io.give_list_int(o,h.people.keys4)
+	io.give_list_u8(o,h.people.keys1)
+}
+
+fn _character_action(o:[long],h:host.Host) {
+	io.give_list_num(o,h.people.act)
+	io.give_list_int(o,h.people.act4)
+	io.give_list_u8(o,h.people.act1)
+}
+
+fn _character_melee(o:[long],h:host.Host) {
+	io.give_list_num(o,h.people.blade)
+	io.give_list_int(o,h.people.blade4)
+	io.give_list_u8(o,h.people.blade1)
+	for b in h.people.strikes {
+		io.give_list_long(o,b.names)
+		io.give_list_long(o,b.when)
+		push(o,b.begun ? 1 : 0)
+		io.give_list_long(o,b.hit)
+	}
+}
+
+fn _projectile(w:[long],s:host.Shot) {
+	io.give_list_num(w,s.n)
+	io.give_list_int(w,s.w)
+	io.give_list_u8(w,s.b)
+	io.give_projectile_program_state(w,s.program)
+	io.give_list_num(w,s.speed)
+	io.give_entity(w,s.target)
+}
+
+fn _loot(w:[long],t:host.Lying) {
+	push(w,t.id)
+	io.give_v3(w,t.pos)
+	push(w,t.kind)
+	push(w,t.count)
+	push(w,t.ammo)
+	push(w,t.reserve)
+	push(w,t.extras)
+}
+
+fn _vehicle(o:[long],h:host.Host) {
+	io.give_list_entity(o,h.cars.owner)
+	io.give_list_num(o,h.cars.n)
+	io.give_list_int(o,h.cars.w)
+	io.give_list_u8(o,h.cars.b)
+}
+
+fn _gear_loadout(o:[long],h:host.Host) {
+	for gear in h.gear {
+		push(o,len(gear.pieces))
+		for p in gear.pieces {
+			push(o,p.slot)
+			push(o,p.def)
+			push(o,p.durability)
+		}
+	}
+}
+
+fn _bot_memory(o:[long],h:host.Host) {
+	if let bots = h.minds {
+		for mind in bots.minds {
+			io.give_list_long(o,mind.w)
+			io.give_v3(o,mind.known)
+			push(o,mind.lost ? 1 : 0)
+		}
+	}
+}
+
+fn _locomotion_body(o:[long],h:host.Host) {
+	if let modes = h.modes {
+		for x in modes.who {
+			io.give_list_num(o,x.speed)
+			io.give_list_num(o,x.n)
+			for v in x.m.mt { push(o,v) }
+			for v in x.m.t { push(o,v) }
+			io.give_list_u8(o,x.m.mf)
+			io.give_list_u8(o,x.m.f)
+			io.give_list_long(o,x.m.l)
+			io.give_v3(o,x.tied)
+			io.give_v3(o,x.ground)
+			push(o,x.keys)
+			push(o,x.life)
+			push(o,x.on_rope ? 1 : 0)
+			push(o,x.ceiling ? 1 : 0)
+		}
+	}
+}
+
+fn _state(o:[long],h:host.Host) {
+	io.give_list_int(o,h.state)
+	io.give_list_long(o,h.next)
+	io.give_list_num(o,h.round)
+	io.give_list_int(o,h.round4)
+	io.give_list_u8(o,h.round1)
+	io.give_list_u8(o,h.hurt_by)
+	io.give_list_u8(o,h.hurt_with)
+}

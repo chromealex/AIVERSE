@@ -121,6 +121,7 @@ struct Run {
 	edits_held: bool
 	systems: [System]
 	command_access: system_access.Access?
+	audit: system_access.Audit?
 	shared: {int: fn(command.Command)} // commands of parts that every game may have
 	parts: persistent_ecs.Registry
 	project_parts: persistent_ecs.Registry
@@ -186,7 +187,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	session_edits: false,
 	edits_held: false,
 	systems: [],
-	command_access: none,
+	command_access: none, audit: none,
 	shared: {},
 	parts: persistent_ecs.registry(), project_parts: persistent_ecs.registry(), moment_parts: persistent_ecs.registry(),
 	gates: [],
@@ -340,7 +341,9 @@ fn add_core(r: Run) -> ! {
 	if let host = g.core.systems {
 		if let declare = host.declare_result { declare(pairs.the(r.systems[outcome].access)) }
 	}
-	r.command_access = core_access.declared("commands")?
+	let commands = core_access.declared("commands")?
+	if g.core.systems!=none { if let host = r.command_access { system_access.include(commands,host) } }
+	r.command_access = commands
 	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true, access: core_access.declared("gameplayClock")? })
 }
 
@@ -490,7 +493,9 @@ fn _after_input(r: Run, began: long) -> bool {
 	if has(r.pending, g.tick) {
 		let all = r.pending[g.tick]
 		remove(r.pending, g.tick)
+		if let a = r.audit { system_access.begin_check(a,r.command_access) }
 		_run_commands(r, all)
+		if let a = r.audit { system_access.end_check(a,"commands",g.tick) }
 		game.flush(g)
 	}
 	while len(r.times)<len(r.systems) { push(r.times, 0) }
@@ -499,8 +504,10 @@ fn _after_input(r: Run, began: long) -> bool {
 		let before = len(r.clock)>0 ? _now(r) : long(0)
 		if let t = r.trace { execution_trace.begin_system(t, g.tick, s.name) }
 		if s.always||g.core.gameplay_run {
+			if let a = r.audit { system_access.begin_check(a,s.access) }
 			let run = s.run
 			run(g)
+			if let a = r.audit { system_access.end_check(a,s.name,g.tick) }
 		}
 		_take_sent(r)
 		game.flush(g)

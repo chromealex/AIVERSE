@@ -2,7 +2,6 @@
 use game/actor_wire as wire
 use shared_arena_fixture as scene
 use match_people as keys
-use game/system_access as access
 use game/actor_people as people
 use game/command
 use game/components
@@ -10,6 +9,8 @@ use game/game_core
 use game/game_data as kinds
 use game/headless_actor as fps
 use game/match_run as run
+use game/match_audit
+use game/actor_audit
 use game/num
 use game/pools
 use game/shared_match
@@ -134,7 +135,11 @@ fn _actor_access(a:fps.Match) {
 		if s.name!="actor" { continue }
 		let decl = pairs.the(s.access)
 		assert decl.ordered&&decl.structural
-		assert len(access.violations(decl,["CharacterBody","CharacterHealth","CharacterMelee","CharacterWeapons","Projectile"],["GridHits","State"],a.r.g.tick))==0
+		for name in ["CharacterBody","CharacterHealth","CharacterMelee","CharacterWeapons","Projectile"] {
+			assert contains(decl.writes,name)
+		}
+		assert contains(decl.world_writes,"GridHits")&&contains(decl.world_writes,"State")
+		match_audit.check(a.r)
 		return
 	}
 	assert false
@@ -144,6 +149,7 @@ test "shared crowd flying bullets and grenades damage units and structures" {
 	for config in [@"{""mechanics"":{""enabled"":true},""weapon"":{""damage"":25,""bulletSpeed"":60,""bulletGravity"":0}}",
 		@"{""weapon"":{""damage"":25,""bulletSpeed"":60,""flight"":{""gravity"":0}}}"] {
 		let a = _arena(config)?
+		actor_audit.watch(a.r,a.h)
 		let porter = _place(a,"porter",2,_ahead(12))
 		let keep = _place(a,"keep",2,_at(4,12))
 		for face in [0,92] {
@@ -157,6 +163,7 @@ test "shared crowd flying bullets and grenades damage units and structures" {
 		_actor_access(a)
 	}
 	let boom = _arena(@"{""mechanics"":{""enabled"":true}}")?
+	actor_audit.watch(boom.r,boom.h)
 	let crowd:[pools.Entity] = []
 	for i in 0..6 { push(crowd,_place(boom,"porter",2,_ahead(12+4*i))) }
 	_input(boom,1,0,num.zero(),0,keys.FRAG)
@@ -171,6 +178,7 @@ test "shared crowd flying bullets and grenades damage units and structures" {
 test "shared crowd a blade hits once and each frame of the swing reloads" {
 	let config = @"{""melee"":{""enabled"":true,""damage"":30}}"
 	let a = _arena(config)?
+	actor_audit.watch(a.r,a.h)
 	let porter = _place(a,"porter",2,_ahead(6))
 	for i in 0..12 {
 		_input(a,1,0,num.zero(),i==0 ? 1024 : 0,0)
@@ -201,6 +209,7 @@ test "shared crowd authored character type has a separate HP scale and cannot dr
 
 test "shared crowd a building blocks then clears and a porter walks around a character" {
 	let a = _arena("{}")?
+	actor_audit.watch(a.r,a.h)
 	let keep = _place(a,"keep",2,_at(8,9))
 	for i in 0..80 {
 		if i==40 {

@@ -9,6 +9,7 @@ use game/nereid_sphere_water as sea
 use game/pairs
 use game/game_core as core
 use game/match_run as run
+use game/match_audit
 use game/match_setup as setup
 use game/originals
 use game/pools
@@ -43,6 +44,7 @@ fn _busy(g:game.Game,e,node:pools.Entity) -> bool {
 fn _flat(cow:bool) -> ! {
 	let p = _match()?
 	let r = p.run
+	match_audit.watch(r)
 	let g = r.g
 	for name in ["fields","capture","creep","movement","matchstats","construction","neutrals","orders"] {
 		var count = 0
@@ -91,6 +93,7 @@ fn _flat(cow:bool) -> ! {
 	assert run.read(r,idle)==""&&originals.gatherers_at(g,node)==0
 	assert run.read(r,bytes)==""&&originals.gatherers_at(g,node)==1
 	let peer = _match()?.run
+	match_audit.watch(peer)
 	assert run.read(peer,bytes)==""&&run.checksum(peer)==run.checksum(r)
 	let m = cow ? run.share_moment(r) : run.moment(r)
 	for i in 0..12 {
@@ -101,6 +104,8 @@ fn _flat(cow:bool) -> ! {
 	run.go_back(r,m)
 	for i in 0..12 { assert run.step(r) }
 	assert run.checksum(r)==end&&str(run.write(r))==str(run.write(peer))
+	match_audit.check(r)
+	match_audit.check(peer)
 }
 
 test "derived flat match with eager snapshot" { _flat(false)? }
@@ -124,6 +129,7 @@ fn _planet(height:bool) -> setup.Played! {
 fn _drift(height:bool) -> ! {
 	let p = _planet(height)?
 	let r = p.run
+	match_audit.watch(r)
 	let g = r.g
 	let boat = p.placed[0]
 	let tr = pools.get(g.transform,boat)
@@ -149,12 +155,15 @@ fn _drift(height:bool) -> ! {
 	}
 	assert found==1
 	let peer = _planet(height)?.run
+	match_audit.watch(peer)
 	assert run.read(peer,run.write(r))==""&&run.checksum(peer)==run.checksum(r)
 	let snapshot = run.share_moment(r)
 	for i in 0..12 { assert run.step(r)&&run.step(peer)&&run.checksum(r)==run.checksum(peer) }
 	run.go_back(r,snapshot)
 	for i in 0..12 { assert run.step(r) }
 	assert run.checksum(r)==run.checksum(peer)&&str(run.write(r))==str(run.write(peer))
+	match_audit.check(r)
+	match_audit.check(peer)
 	assert core.state(g).vision_token!=0
 }
 
