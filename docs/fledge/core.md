@@ -4,6 +4,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Adjacent actor pack chunks](../agent-handoffs/fledge-core-actor-pack-mount.md) | `game/actor_content.fdg`, `pack_reader.fdg` | Attach local chunks at reader construction for the headless actor runner and actor authority. Keep cache-driven reads live |
 | [Open pack reader](../agent-handoffs/fledge-core-pack-reader.md) | `engine/fledge/pack_reader.fdg`, `game/actor_content.fdg` | Open validated directories, read and verify entries, attach chunks and resolve ordered mounts for open content |
 | [Open pack publication](../agent-handoffs/fledge-core-pack-publication.md) | `engine/fledge/pack_writer.fdg` | Publish an ordinary pack or a base and chunks with per-file replacement |
 | [Open pack writer](../agent-handoffs/fledge-core-pack-writer.md) | `engine/fledge/pack_writer.fdg` | Collect inputs and build ordinary or split packs. Compare bytes, budgets and compression across worker counts |

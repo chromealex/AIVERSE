@@ -1,0 +1,58 @@
+use game/actor_content as content
+use pack_writer as pw
+use fs
+
+// tests/fledge/compare/old_sums/actor_pack_mount.cpp reports
+// "0 0 1 packed" followed by "0 1" on the native project reader.
+test "actor pack mount snapshots missing and mismatched local chunks and enforces the file cap" {
+	let root = fs.temp_dir()?
+	let w = pw.writer()
+	pw.add_data(w,"map","packed")?
+	let b = pw.build(w,pw.options(),pw.split_options())?
+	fs.write(fs.join(root,"map"),"loose")?
+	fs.write(fs.join(root,"content.rpak"),str(b.base))?
+	let files = content.disk()
+	let missing = content.reader(files,root)
+	if let _ = missing("map") { assert false } else why { assert contains(why,"missing content chunk") }
+	let part = b.chunks[0].data
+	let path = fs.join(root,b.chunks[0].name)
+	part[16] = int(part[16])^1
+	fs.write(path,str(part))?
+	let invalid = content.reader(files,root)
+	part[16] = int(part[16])^1
+	fs.write(path,str(part))?
+	let fresh = content.reader(files,root)
+	if let _ = missing("map") { assert false } else why { assert contains(why,"missing content chunk") }
+	if let _ = invalid("map") { assert false } else why { assert contains(why,"another build") }
+	assert fresh("map")?=="packed"
+	let small = content.limited(files,root,5)
+	let exact = content.limited(files,root,6)
+	if let _ = small("map") { assert false } else why { assert contains(why,"oversized") }
+	assert exact("map")?=="packed"
+	fs.write(fs.join(root,"other"),"123456")?
+	if let _ = small("other") { assert false } else why { assert contains(why,"oversized") }
+	assert exact("other")?=="123456"
+	fs.remove(root)?
+}
+
+test "actor pack mount opens adjacent sources once and checks their data at read time" {
+	let w = pw.writer()
+	pw.add_data(w,"map","packed")?
+	let b = pw.build(w,pw.options(),pw.split_options())?
+	let part = b.chunks[0].data
+	let opens:[str] = []
+	let files = content.memory(path=>_open(opens,path,b.base,part))
+	let read = content.reader(files,"p")
+	assert len(opens)==2&&opens[1]=="p/content.001.rpkc"
+	assert read("map")?=="packed"&&read("map")?=="packed"&&len(opens)==2
+	part[16] = int(part[16])^1
+	if let _ = read("map") { assert false } else why { assert contains(why,"another build") }
+	assert len(opens)==2
+}
+
+fn _open(opens:[str],path:str,base,part:[u8]) -> [u8]! {
+	push(opens,path)
+	if path=="p/content.rpak" { return base }
+	if path=="p/content.001.rpkc" { return part }
+	fail("missing")
+}
