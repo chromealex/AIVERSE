@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/editor/fledge/game/digest.fdg",
+    "apps/editor/fledge/game/pools.fdg",
+    "apps/editor/fledge/ecs_world.fdg",
+    "tests/fledge/editor_game_imports.py",
+    "docs/agent-handoffs/fledge-apps-editor-digest.md",
+
     "docs/agent-handoffs/fledge-apps-markup-metal-link.md",
     "docs/agent-handoffs/fledge-apps-mac-stage.md",
     "docs/agent-handoffs/fledge-apps-mac-render-link.md",

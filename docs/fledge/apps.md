@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Editor checksum dependencies](../agent-handoffs/fledge-apps-editor-digest.md) keep actor and map tests on the shared match hasher.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
