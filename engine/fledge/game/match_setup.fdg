@@ -136,7 +136,8 @@ fn _bent(r: book.Reader, t: rules_data.UnitType[num.Num]) -> deformation_collisi
 	let given = book.is_object(r, recipe)
 	var enabled = (picture||given)&&book.flag(r, recipe, "collision", true)&&(!picture||book.word(r, sprite, "mode", "")!="ground")
 	var defaults = deformation_reader.usual()
-	if enabled&&given {
+	// ScriptApi reads the type recipe even for a non-colliding mesh or ground sprite.
+	if given {
 		if let own = deformation_reader.read(r, recipe, picture) { defaults = own } else why { enabled = false }
 	}
 	let scale = enabled&&!picture ? num.size(book.number(r, t.view, "scale", num.one())?) : num.one()

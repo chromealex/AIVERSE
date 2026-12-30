@@ -192,6 +192,12 @@ fn _index(r:_Reader,depth:int) -> Node! {
 	return key
 }
 
+fn traffic(name:str) -> bool = contains(["game.traffic_light","game.traffic_kind","game.traffic_gang","game.traffic_clock",
+	"game.traffic_citizen","game.traffic_incidents","game.traffic_report"],name)
+
+fn modifier(name:str) -> bool = contains(["game.set_speed_modifier","game.set_garrison_growth","game.set_send_gate",
+	"game.set_deformation","game.set_upgrade_modifier","game.set_damage_taken","game.set_defeat_guard"],name)
+
 fn descriptor(name:str) -> bool = contains(["game.commands","game.command_cooldown","game.player_abilities","game.modes"],name)
 
 fn player_order(name:str) -> bool = contains([
@@ -291,7 +297,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {

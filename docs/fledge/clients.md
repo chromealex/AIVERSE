@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Change gameplay modifiers and read traffic from imported Lua hooks
+
+Preserve base deformation recipes for hooks even when contacts are disabled.
+Check component replacement, deformation validation, junction lights and
+incident reporting against [the C++ Lua API](../agent-handoffs/fledge-clients-twin-modifiers.md).
+
 ### Read script commands and player ability cards in imported Lua hooks
 
 Check ordered command arguments, live cooldowns, ability availability and

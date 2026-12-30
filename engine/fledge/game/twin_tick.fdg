@@ -13,6 +13,8 @@ use game/twin_map as map_queries
 use game/twin_actions as unit_actions
 use game/twin_orders as player_orders
 use game/twin_descriptors as descriptors
+use game/twin_traffic as traffic_hooks
+use game/twin_modifiers as modifiers
 use game/twin_syntax as syntax
 
 const NIL = 0
@@ -540,6 +542,8 @@ fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
 fn _at(values:[Value],i:int) -> Value = i<len(values) ? values[i] : _nil()
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
+	if syntax.traffic(name) { return traffic_hooks.call(h,g,name,args)? }
+	if syntax.modifier(name) { return modifiers.call(h,g,name,args)? }
 	if syntax.descriptor(name) { return [descriptors.read(h,g,name,args)?] }
 	if syntax.player_order(name) { return player_orders.call(h,g,name,args)? }
 	if syntax.unit_control(name) { return unit_actions.call(h,g,name,args)? }
@@ -763,8 +767,18 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	}
 	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
+		let values = _values(h,g,node.args,0)?
+		// Nested tables (e.g. control points) retain their identities. The
+		// NativeState array path below still accepts only dense integers.
+		if any(values,v=>v.kind==RECORD||v.kind==LIST) {
+			let list = _record(h,{})
+			for i in 0..len(values) {
+				if values[i].kind!=NIL { h.records[int(list.n)].sequence[long(i)+1] = values[i] }
+			}
+			return list
+		}
 		let items:[long] = []
-		for value in _values(h,g,node.args,0)? { push(items,_integer(value)?) }
+		for value in values { push(items,_integer(value)?) }
 		return _list(items,h.budget,false)
 	}
 	if op=="array"||op=="size"||op=="item" {

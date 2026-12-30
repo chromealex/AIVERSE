@@ -1,0 +1,147 @@
+// ScriptApi.cpp traffic queries and incident reporting. Serial argument
+// and table conversion are SIMD/GPU-TWIN exempt. Existing traffic owners
+// provide signal timing, witnesses, incident merging and population state.
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/num
+use game/pools
+use game/rule_api as rules
+use game/traffic as tr
+use game/traffic_city as city
+use game/traffic_population as pop
+use game/twin_actions as unit
+use game/twin_tick as vm
+use game/twin_units as units
+use game/vec
+
+fn _kinds() -> [str] = ["injured","crime","fire","wreck"]
+
+fn _light(g:game.Game,t:tr.TrafficData,x,z:num.Num,axis:vm.Value) -> vm.Value {
+	let j = tr.traffic_junction_at(t,x,z)
+	if j<0||!t.net.junctions[j].signal { return vm._nil() }
+	var by = tr.TrafficAxis.X
+	if axis.kind==vm.STRING||axis.kind==vm.INTEGER {
+		if units._key(axis)=="z" { by = tr.TrafficAxis.Z }
+	} else {
+		let cx = num.floored(x)
+		let cz = num.floored(z)
+		if cx>=0&&cz>=0&&cx<t.net.w&&cz<t.net.h {
+			let i = t.net.piece_at[int(cz)*t.net.w+int(cx)]
+			if i>=0 { by = t.net.pieces[i].axis }
+		}
+	}
+	let names = ["green","yellow","red"]
+	return vm._text(names[tr.ordinal_traffic_light(tr.traffic_light(g,j,by))])
+}
+
+fn _report(g:game.Game,args:[vm.Value]) -> vm.Value! {
+	let name = units._name(vm._at(args,0),"kind")?
+	let x = vm._amount(vm._at(args,1))?
+	let z = vm._amount(vm._at(args,2))?
+	let kinds = _kinds()
+	var kind = -1
+	for i in 0..len(kinds) { if name==kinds[i] { kind = i } }
+	if kind<0 { fail("traffic_report: injured, crime, fire or wreck") }
+	if let t = tr.traffic_data(g) {
+		if tr.traffic_active(t) {
+			var subject = pools.nobody()
+			let fire = t.rules.incidents.fire
+			if kind==tr.INCIDENT_FIRE&&fire!=defs.NO_TYPE { subject = core.spawn_(g,fire,0,rules.at(x,z),false) }
+			let id = city.traffic_report(g,kind,vec.V2 {x,y:z},subject,unit._entity(vm._at(args,3)),false)
+			if id!=0 { return vm._number(id) }
+		}
+	}
+	return vm._nil()
+}
+
+fn _incidents(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let list = vm._record(h,{})
+	let states = ["open","coming","working"]
+	let kinds = _kinds()
+	if let st = tr.traffic_store(g) {
+		for i in st.incidents {
+			vm._slots(h,6)?
+			let fields = {"id":vm._number(i.id),"kind":vm._text(kinds[i.kind]),"x":vm._fx(i.pos.x),"z":vm._fx(i.pos.y),
+				"state":vm._text(states[min(i.state,2)])}
+			if i.kind==tr.INCIDENT_INJURED { fields["fatal"] = vm._bool(i.fatal) }
+			units.append(h,list,vm._record(h,fields))
+		}
+	}
+	return list
+}
+
+fn _gang(h:vm.Hook,g:game.Game,t:tr.TrafficData) -> [vm.Value]! {
+	if let st = tr.traffic_store(g) {
+		vm._slots(h,9)?
+		let gang = st.gang
+		var active = vm._nil()
+		if gang.state!=tr.GANG_NONE&&gang.target_>=0 {
+			let pos = t.places[gang.target_].pos
+			let states = ["none","unseen","drive","out","rob","back","flee"]
+			let fields = {"state":vm._text(states[min(gang.state,6)]),"x":vm._fx(pos.x),"z":vm._fx(pos.y),
+				"size":vm._number(len(gang.members)),"loot":vm._number(gang.loot)}
+			if pools.alive(g.living,gang.car) { fields["car"] = units._handle(gang.car) }
+			active = vm._record(h,fields)
+		}
+		return [active,vm._record(h,{"robberies":vm._number(st.gang_robberies),"caught":vm._number(st.gang_caught),"loot":vm._number(st.gang_loot)})]
+	}
+	return [vm._nil()]
+}
+
+fn _place(h:vm.Hook,g:game.Game,t:tr.TrafficData,i:int) -> vm.Value {
+	let p = t.places[i]
+	return vm._record(h,{"x":vm._fx(p.pos.x),"z":vm._fx(p.pos.y),"kind":vm._text(t.rules.population.kinds[p.kind].id),
+		"open":vm._bool(pop.traffic_present(g,i)>0)})
+}
+
+fn _citizen(h:vm.Hook,g:game.Game,t:tr.TrafficData,c:tr.TrafficCitizen) -> vm.Value! {
+	vm._slots(h,22)?
+	let states = ["home","to_work","work","to_home","hospital","dead","gang","jail"]
+	let commutes = ["walk","car","bus"]
+	let fields = {"state":vm._text(states[min(c.state,7)]),"commute":vm._text(commutes[min(c.commute,2)])}
+	if c.state==tr.CITIZEN_TO_WORK||c.state==tr.CITIZEN_TO_HOME {
+		if c.line>=0 { fields["line"] = vm._text(tr.traffic_line_id(t,c.line)) }
+		let legs = ["walk","to_stop","at_stop","ride","drive"]
+		fields["leg"] = vm._text(legs[min(c.leg,4)])
+	}
+	if c.home>=0 { fields["home"] = _place(h,g,t,c.home) }
+	if c.work>=0 {
+		fields["work"] = _place(h,g,t,c.work)
+		let shift = t.rules.population.kinds[t.places[c.work].kind].shifts[c.shift]
+		fields["shift"] = vm._record(h,{"from":vm._fx(num.ratio(shift.a,60)),"to":vm._fx(num.ratio(shift.b,60))})
+	}
+	if c.school>=0 { fields["school"] = _place(h,g,t,c.school) }
+	if c.via!=0 { fields["via_school"] = vm._bool(true) }
+	return vm._record(h,fields)
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	if name=="game.traffic_report" { return [_report(g,args)?] }
+	if name=="game.traffic_incidents" { return [_incidents(h,g)?] }
+	let first = vm._at(args,0)
+	if name=="game.traffic_light" {
+		let x = vm._amount(first)?
+		let z = vm._amount(vm._at(args,1))?
+		if let t = tr.traffic_data(g) {
+			if tr.traffic_active(t) { return [_light(g,t,x,z,vm._at(args,2))] }
+		}
+		return [vm._nil()]
+	}
+	if let t = tr.traffic_data(g) {
+		if !tr.traffic_active(t) { return [vm._nil()] }
+		if name=="game.traffic_gang" { return _gang(h,g,t)? }
+		if name=="game.traffic_clock" {
+			if t.rules.population.count_<=0 { return [vm._nil()] }
+			return [vm._fx(num.ratio(pop.traffic_minute_of_day(g),60))]
+		}
+		let e = unit._entity(first)
+		if !rules.lives(g,e) { return [vm._nil()] }
+		if name=="game.traffic_kind" {
+			let k = tr.traffic_kind_of(g,e)
+			let names = ["car","bus","emergency"]
+			if k>=0&&k<len(names) { return [vm._text(names[k])] }
+		} else if let citizen = pop.traffic_citizen_of(g,e) { return [_citizen(h,g,t,citizen)?] }
+	}
+	return [vm._nil()]
+}
