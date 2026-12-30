@@ -47,6 +47,11 @@ if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_headless_ai_staging COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_ai_staging.py")
         if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge)
+            if(NEMI_TEMPLATES_DIR)
+                add_test(NAME fledge_headless_openings COMMAND "${Python3_EXECUTABLE}" -B
+                    "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_openings.py"
+                    $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
+            endif()
             add_test(NAME fledge_headless_builtin_lab COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless> --builtin)
         elseif(NEMI_FLEDGE_RULES STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/rules/lab_rules.fdg"

@@ -817,3 +817,7 @@ imports, read wizard data tables without evaluating Lua, then compose
 fresh handlers in rules and map order for every headless and hosted run.
 Test both source line endings, mixed template and wizard projects, and
 rejection of changed handlers and invalid configurations.
+
+Compiled opening checks. Exercise every installed deterministic template
+and both local fixtures against the C++ tick-20 sums with differential
+vision enabled. Keep the historical end-state suite separate.
