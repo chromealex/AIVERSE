@@ -149,6 +149,8 @@ if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_headless_waypoints COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_director.py" $<TARGET_FILE:nemi_headless>
                 --waypoints complete)
+            add_test(NAME fledge_headless_bench COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_bench.py" $<TARGET_FILE:nemi_headless>)
             add_test(NAME fledge_headless_builtin_lab COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless> --builtin)
             add_test(NAME fledge_headless_composed_lab COMMAND "${Python3_EXECUTABLE}"

@@ -149,6 +149,20 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         doc = read(name, map_entry=rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
+    if lab:
+        if manifest.get("module", "game") != "game":
+            raise ValueError("unexpected lab module")
+        # game.json need not list every CLI map. Check any extra map before
+        # selecting the built-in registration and again at build time.
+        maps_dir = root / "maps"
+        if maps_dir.is_symlink():
+            raise ValueError("linked lab maps")
+        for path in maps_dir.rglob("*"):
+            if path.is_symlink():
+                raise ValueError("linked lab map input")
+            name = path.relative_to(root).as_posix()
+            if path.suffix == ".json" and name not in sequences:
+                read(name)
     if rules_map is not None:
         if rules_map not in sequences or len(set(sequences.values())) != 1:
             raise ValueError("maps need different bindings")

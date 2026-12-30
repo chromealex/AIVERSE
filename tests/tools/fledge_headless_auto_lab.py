@@ -11,12 +11,14 @@ from fledge_headless_binding import LAB
 def test_auto(base, compiler):
     repo = LAB.parents[3]
     build = base / "selection"
-    for mode, expected in (("deterministic", "ON"), ("float", "OFF")):
+    for project, mode, expected in (
+            (LAB, "deterministic", "ON"), (LAB, "float", "OFF"),
+            (LAB / "bench", "deterministic", "ON"), (LAB / "bench", "float", "OFF")):
         subprocess.run(["cmake", "-S", repo / "tests/tools/fledge_headless_targets",
-                        "-B", build, f"-DNEMI_CONTENT_DIR={LAB}", "-DEXPECT=TRACK",
+                        "-B", build, f"-DNEMI_CONTENT_DIR={project}", "-DEXPECT=TRACK",
                         f"-DNEMI_FLEDGE_SOURCE={compiler}", f"-DNEMI_NUMERIC_MODE={mode}"],
                        check=True, stdout=subprocess.DEVNULL)
-        assert (build / "selection.txt").read_text() == expected, mode
+        assert (build / "selection.txt").read_text() == expected, (project.name, mode)
     root = base / "copy"
     shutil.copytree(LAB, root)
 
@@ -41,6 +43,18 @@ def test_auto(base, compiler):
         for path in (root / "scripts").rglob("*.lua"):
             path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", eol))
         verify(0)
+    root = root / "bench"
+    verify(0)
+    # The manifest lists only n1000_read. The CLI accepts all benchmark maps.
+    for name in ("scripts/bench.lua", "maps/n100_order.json"):
+        path = root / name
+        original = path.read_bytes()
+        path.write_bytes(original + b"\n-- changed" if name.endswith(".lua")
+                         else b'{"scripts":["scripts/bench.lua"]}')
+        verify(1)
+        path.write_bytes(original)
+    verify(0)
+    root = root.parent
     (root / "scripts/extra.lua").write_text("-- extra")
     verify(1)
 

@@ -1268,3 +1268,22 @@ for `step_us` and `p95_us`. Compare medians of the per-run means and loop
 times. A speedup above one is faster. A single slower case fails the run.
 The percentile describes long ticks separately. See [the initial
 comparison](../agent-handoffs/fledge-apps-speed-check.md).
+
+### Lua benchmark project
+
+Verify lab_bench against the native headless runner for the eight Lua
+handlers. Select standalone headless automatically for the repository
+benchmark only when its simulation source still matches the built-in
+registration. Check all maps selectable through --map, including the ones
+omitted from game.json. Recheck changes before building.
+
+### Script benchmark hot paths
+
+Preserve the handler work and serialized tables while avoiding repeated
+lookups on the same input. Check fresh per-tick state, one-based field
+neighbours and the unmodified source table against bench.lua.
+
+For the radius queries, compare against the original ScriptApi count
+including structures and the centre. Narrow planar buckets for small maps,
+preserve exact distance evaluation, and retain the original grid on large
+maps and spheres.

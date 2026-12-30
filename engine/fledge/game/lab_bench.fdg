@@ -13,6 +13,7 @@ use game/pools
 use game/rule_api as api
 use game/rule_scripts as rules
 use game/tables as tab
+use game/vec
 
 const FIELD = 64
 
@@ -95,29 +96,37 @@ fn _cell(f:tab.Table,i:int) -> long = tab.as_whole(tab.of(f,i),0)
 fn _diffuse(state:tab.Table) {
 	let f = tab.group(state,"f")
 	let next = tab.table()
-	// One-based linear neighbours. Cells 64 and 65 touch in the source.
-	for i in 1..FIELD*FIELD+1 {
-		let value = _cell(f,i)*4+_cell(f,i-1)+_cell(f,i+1)+_cell(f,i-FIELD)+_cell(f,i+FIELD)
+	// Read each input once, including the halo looked up by the Lua
+	// handler. Linear neighbours cross a row at cells 64 and 65.
+	let n = FIELD*FIELD
+	let cells = array(n+2*FIELD,long(0))
+	for j in 0..len(cells) { cells[j] = _cell(f,j+1-FIELD) }
+	for i in 1..n+1 {
+		let j = i+FIELD-1
+		let value = cells[j]*4+cells[j-1]+cells[j+1]+cells[j-FIELD]+cells[j+FIELD]
 		tab.put_at(next,i,tab.Whole(value/8))
 	}
 	tab.put(state,"f",tab.Group(next))
 }
 
-fn _count(g:game.Game,center,e:pools.Entity,total:[long]) {
-	if helpers.dist2_d(api.place(g,e),api.place(g,center))<=num.of(3) { total[0]++ }
+fn _count(g:game.Game,center:vec.V3,e:pools.Entity,total:[long]) {
+	if helpers.dist2_d(api.place(g,e),center)<=num.of(3) { total[0]++ }
 }
 
 fn _near(g:game.Game,units:[pools.Entity]) -> long {
 	// ScriptApi.cpp builds a fresh index after spawn. Queries include
 	// structures and the centre itself. Only the centres are filtered.
 	let map_ = core.state(g).grid
-	let index = grid.SpatialHash {cell:8,w:0,h:0,buckets:[],used:[],surf:map_.surf}
-	grid.spatial_hash_reset(index,map_.w,map_.h,8)
+	// Radius three fits a 3x3 neighbourhood of four-unit cells.
+	// Keep the coarser index for large sparse worlds and spherical maps.
+	let cell = map_.surf==none&&max(map_.w,map_.h)<=256 ? 4 : 8
+	let index = grid.SpatialHash {cell,w:0,h:0,buckets:[],used:[],surf:map_.surf}
+	grid.spatial_hash_reset(index,map_.w,map_.h,cell)
 	for e in api.units(g,api.any_unit()) { grid.insert_(index,e,api.place(g,e)) }
 	let total:[long] = [0]
 	for i in 0..min(100,len(units)) {
-		let center = units[i]
-		grid.query32(index,api.place(g,center),num.of(3),e=>_count(g,center,e,total))
+		let center = api.place(g,units[i])
+		grid.query32(index,center,num.of(3),e=>_count(g,center,e,total))
 	}
 	return total[0]
 }
@@ -144,7 +153,11 @@ fn _tick(g:game.Game,event:rules.Event) {
 		tab.set_number(state,"sum",num.of(count))
 	} else if mode==3 {
 		let rows = tab.table()
-		for e in units { _record(g,e,tab.group_at(rows,unchecked(long(pools.packed(e))))) }
+		for e in units {
+			let row = tab.table()
+			_record(g,e,row)
+			tab.put_at(rows,unchecked(long(pools.packed(e))),tab.Group(row))
+		}
 		tab.put(state,"u",tab.Group(rows))
 	} else if mode==4 {
 		let map_ = core.state(g).grid

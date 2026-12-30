@@ -77,7 +77,8 @@ function(nemi_headless_default result)
             # headless_data checks the exact project, single view and all maps.
             set(binding --view-only)
         elseif(extensions AND NOT NEMI_FLEDGE_RULES AND NEMI_NUMERIC_MODE STREQUAL "deterministic"
-               AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab")
+               AND (NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab"
+                    OR NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab/bench"))
             set(binding --bound --lab)
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                 "${PROJECT_SOURCE_DIR}/tools/fledge/headless_lab.py"

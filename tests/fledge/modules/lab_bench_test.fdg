@@ -128,3 +128,35 @@ test "Lab bench neighbours include self, structures and only the first hundred c
 	let hundred = array(101,e)
 	assert bench._near(r.g,hundred)==200
 }
+
+test "Lab bench diffusion keeps previous cells and reads both ends of a sparse halo" {
+	let state = tab.table()
+	let old = tab.group(state,"f")
+	for i in [-63,0,1,2,65,4097,4160] { tab.put_at(old,i,tab.Whole(8)) }
+	bench._diffuse(state)
+	let out = tab.group(state,"f")
+	assert tab.size(out)==4096&&tab.size(old)==7
+	assert bench._cell(out,1)==8&&bench._cell(out,4096)==2
+	assert bench._cell(out,64)==2&&bench._cell(old,4096)==0
+}
+
+test "Lab bench state replaces the entire previous group each tick" {
+	let r = _first(3)?
+	let prev = tab.group(rules.state(r.g),"u")
+	tab.set_whole(prev,"marker",1)
+	assert run.step(r)
+	let curr = tab.group(rules.state(r.g),"u")
+	assert tab.size(curr)==4&&!tab.holds(curr,"marker")&&tab.whole(prev,"marker")==1
+}
+
+test "Lab bench radius includes exact boundaries across adjacent buckets" {
+	let r = _first(7)?
+	let units = _neutral(r.g)
+	let center = api.at(num.of(7),num.of(8))
+	assert api.set_position(r.g,units[0],center)
+	assert api.set_position(r.g,units[1],api.at(num.of(10),num.of(8)))
+	assert api.set_position(r.g,units[2],api.at(num.of(7),num.of(5)))
+	assert api.set_position(r.g,units[3],api.at(num.of(7),num.of(11)+num.from_steps(2)))
+	let exact = api.units(r.g,api.around(center,num.of(3)))
+	assert len(exact)==3&&bench._near(r.g,[units[0]])==len(exact)
+}
