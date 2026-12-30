@@ -1,0 +1,13 @@
+// GatherModule.cpp callbacks. The developer view is never embedded in the
+// spectator result. Both observe the original session, including after load.
+use game/community_session as session
+use game/gather_inspector as inspect
+use game/gather_presentation as public_view
+use game/pools
+use game_data as data
+
+fn view_snapshot(s:session.Session,viewer:int) -> data.Node = public_view.view_snapshot(s.lab,viewer)
+
+fn inspect_components(s:session.Session,e:pools.Entity,components,schemas:data.Node) {
+	if let l = s.gathering { inspect.append(l,s.lab,e,components,schemas) }
+}

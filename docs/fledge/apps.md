@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `examples/native/universal_ai_gather/native/GatherModule.cpp`: `game/gather_module.fdg`, `game/gather_lab.fdg`, `game/gather_views.fdg` for the project setup, systems and read-only views.
+
 - `examples/native/universal_ai_gather/native/CommunityServerExtension.cpp`: `game/community_server.fdg`, `game/community_confirmed.fdg` for the optional server registry. The original reserved command collision remains.
 
 - `engine/net/voxel/VoxelReplication.h`: `game/voxel_replication.fdg` for the Fledge voxel session. Native peers still include the header.

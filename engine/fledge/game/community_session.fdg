@@ -7,6 +7,7 @@ use game/ai_llm_bridge as llm
 use game/command
 use game/gather_community as community
 use game/gather_lab
+use game/gather_module as gather
 use game/gather_llm_strategy as strategy
 use game/gather_story as story
 use game/match_run as run
@@ -17,21 +18,23 @@ use game/project_modules
 use game/rule_scripts
 use game_data as data
 
-struct Session { played: setup.Played, lab: gather_lab.Lab? }
+struct Session { played: setup.Played, gathering:gather.Lab?, lab: gather_lab.Lab? }
 
-fn _attach(m: run.Run, scripts: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], found: [gather_lab.Lab]) -> ! {
+fn _attach(m: run.Run, scripts: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], bare:[gather.Lab], found: [gather_lab.Lab]) -> ! {
 	for item in data.member(rules,"nativeModules").items {
 		if data.text_in(item,"id","")!="ai_gather_lab" { fail("Unexpected native module in local LLM host") }
 	}
-	project_modules.attach_with(m,scripts,rules,map_,placed,l=>gather_lab.bind(l,found))?
+	project_modules.attach_collect(m,scripts,rules,map_,placed,l=>gather_lab.bind(l,found),bare)?
 }
 
 fn start(rules, map_: str, seed: u64, rate, delay: long) -> Session! {
 	let found: [gather_lab.Lab] = []
+	let bare:[gather.Lab] = []
 	let played = setup.begin_with(setup.Wish {
 		rules,map_,seed,rate,delay,record:true,ways:-1,host:none,script:none,role:run.Role.Offline
-	},(m,s,r,map_node,p)=>_attach(m,s,r,map_node,p,found))?
-	let session = Session { played,lab:none }
+	},(m,s,r,map_node,p)=>_attach(m,s,r,map_node,p,bare,found))?
+	let session = Session { played,gathering:none,lab:none }
+	if len(bare)==1 { session.gathering = bare[0] }
 	if len(found)==1 { session.lab = found[0] }
 	return session
 }
