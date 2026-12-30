@@ -225,6 +225,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `engine/livepatch/LuaTwinParity.h`: `game/headless_twins.fdg` discovers sources, drives two independent matches, compares state and reports diagnostics. The Lua interpreter and native factories are separate dependencies.
 
+- `apps/battle/main.cpp`: `apps/battle/fledge/main.fdg` runs keygen, ticket, control, ping and load. See [CLI](../agent-handoffs/fledge-apps-battle-main.md), [loopback](../agent-handoffs/fledge-apps-battle-loopback.md) and [desktop selection](../agent-handoffs/fledge-apps-battle-default.md). Native fallback remains for other platforms and arbitrary project scripts.
 - `apps/headless/main.cpp`: `apps/headless/fledge/main.fdg`, `headless_options.fdg`, `game/headless_cli.fdg` and `game/headless_script_log.fdg` own command dispatch, project setup, script output, the match loop and all 49 options. The compatibility target still needs the C++ entry point for arbitrary Lua and native modules, protected content and builds without the Fledge toolchain. See [comparison and limits](../agent-handoffs/fledge-apps-script-log.md).
 
 - `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 and x86_64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
@@ -1077,3 +1078,13 @@ the original C++ audit targets. Keep the two simulation checks distinct.
 Actor rules reference. Compare the seeded match_config test against
 readConfig from the parent of 197aaa39a2 at every input. Keep other
 platforms unchanged and pin intermediate checkpoints on verified builds.
+
+### Default network executables
+
+Select standalone server, netbot and battle together for the standard
+deterministic Skirmish desktop build with a pinned compiler. Preserve
+cached choices and native projects. Check fresh and cached selections,
+then compare both directions of native and Fledge room traffic.
+
+Run the three negative audit cases with the six derived-state scenarios
+in the Fledge CTest suite. Preserve native mutable-access checks.

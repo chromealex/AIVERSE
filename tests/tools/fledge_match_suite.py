@@ -17,7 +17,7 @@ from tools.fledge.build_battle import ENGINE, stage, stage_sources
 # Tests imported from the engine are exercised by module_tests.py.
 SUITES = {
     "parallel_tick": {"parallel_tick": 2},
-    "ecs_derived": {"headless_derived": 6},
+    "ecs_derived": {"headless_derived": 6, "match_audit": 3},
     "shared_match": {
         "shared_actor": 3, "shared_cars": 4, "shared_crowd": 6, "shared_damage": 6,
         "shared_result": 3, "shared_snapshot": 2, "shared_triggerlab": 8,
