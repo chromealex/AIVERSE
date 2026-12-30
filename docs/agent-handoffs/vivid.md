@@ -7231,3 +7231,20 @@ the forced-MSAA A/B captures byte for byte. Brows, lashes and silhouette
 resolve better, but sparse temples and stubble remain. Structural feature
 check passed. Warm median age submission 64 ms and pressure 448–464 ms
 for Nobody. Next skip unrelated face edits during localized contact.
+
+### Contact field · 4a1b392fa2
+
+HumanFaceShape skips the analytic proportion terms when only landmarks
+are active. All four derivative taps participate before skipping the
+Jacobian and morph work. The native neck test also checks normal and
+tangent preservation. Mac vivid_face_shape and vivid_human_appearance
+passed 2/2. Structural feature check passed. Chrome measured portrait
+cold and warm passed (build/bench-nobody-contact.log), both sides dry and
+damp with exact recovery. Compared to build/bench-nobody-aa.log, warm
+median pressure submission at 34/8/90 moved from 448/448/464 ms to
+115/115/115 ms (nine samples each). Age edits stayed near 65 ms.
+Unpressed age captures match byte for byte. The four pressed captures
+differ by at most 13 levels in an RGB channel, mean absolute differences
+under 0.003 levels per channel. Iris Chrome last ran before this change.
+Still too slow for smooth motion. Next reuse the resolved age surface
+across ticks and compare the camera, skin and hairline to the reference.
