@@ -60,5 +60,9 @@ test "mod tick reports runtime failures without invoking original payouts" {
 	let r = _match("income","function tick(s) error('bad') end")?
 	assert run.step(r)
 	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(17)
-	assert any(pairs.the(script.of(r.g)).said,x=>x.wrong&&contains(x.text,"tick: bad"))
+	assert run.step(r)
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(17)
+	let errors = filter(pairs.the(script.of(r.g)).said,x=>x.wrong)
+	assert len(errors)==1&&errors[0].text=="[lua:income] tick: income.twin.lua:1: bad"
+	assert pairs.the(twin_hook.status(r.g,"income")).errors==2
 }

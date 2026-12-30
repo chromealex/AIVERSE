@@ -1334,3 +1334,12 @@ Evaluate NativeLua initializers before publishing any destination.
 Cover literal callbacks, file helpers, nil fallback, surplus expressions
 and repeat assignments. Compare errors and hook results in both numeric
 modes and check [execution costs](../agent-handoffs/fledge-clients-twin-mixed.md).
+
+### NativeLua incomplete top-level statements
+
+Compare refused parity reports with the original NativeLua loader and
+LuaTwinParity formatter. Preserve both module labels and report the
+physical source line for incomplete assignments. Check Lua statement
+separators and the full runtime diagnostic of a mod tick. Check sorted twin
+selection and refusal before the first tick in both numeric modes.
+See [loader diagnostics](../agent-handoffs/fledge-clients-twin-refusal.md).

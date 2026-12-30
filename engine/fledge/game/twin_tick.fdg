@@ -249,7 +249,7 @@ fn _compact(h:Hook,declarations:[syntax.Node]) {
 // NativeLua performs the retired and current hook checks after running
 // the top level, using kRetiredFns and kFns order rather than source order.
 fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
-	let file = syntax.chunk(source)?
+	let file = syntax.module_chunk(source,id)?
 	// Replaced callbacks never execute, but still have to be valid at
 	// their declaration sites. Share one advancing lexical scope so a
 	// sequence of rewrites does not recheck the file for every body.
@@ -1311,11 +1311,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 
 fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
 
-// luaO_chunkid drops '@' and keeps the suffix in LUA_IDSIZE.
-fn _source(h:Hook) -> str {
-	let file = h.module_id+".twin.lua"
-	return len(file)>59 ? "..."+file[len(file)-56..] : file
-}
+fn _source(h:Hook) -> str = syntax.source_name(h.module_id)
 
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.

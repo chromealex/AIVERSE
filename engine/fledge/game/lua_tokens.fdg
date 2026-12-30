@@ -218,8 +218,8 @@ fn located(s:str,extended:bool,lines:[int]) -> [str]! {
 		} else if extended&&c=='.'&&i<len(s)&&s[i]=='.' {
 			i++
 			if i<len(s)&&s[i]=='.' { i++ }
-		} else if extended&&(c=='&'||c=='|'||c=='~'||c=='/'||c==':') {
-			// Single-character operator.
+		} else if extended&&(c=='&'||c=='|'||c=='~'||c=='/'||c==':'||c==';') {
+			// Single-character operator or statement separator.
 		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {
 			fail("twin: unsupported character")
 		}

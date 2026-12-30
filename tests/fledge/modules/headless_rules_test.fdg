@@ -52,7 +52,7 @@ test "headless rules report native twins without claiming unexecuted parity" {
 	let report = data.parse(result.out[len("LUA TWIN PARITY ")..])?
 	assert data.member(report, "ok").text=="false"&&data.member(report, "ticks").text=="0"
 	assert data.member(report, "missing").items[0].text=="idle_rules"&&len(data.member(report, "refused").items)==1
-	assert starts_with(data.member(report,"refused").items[0].text,"income: twin:")
+	assert data.member(report,"refused").items[0].text=="income: lua:income: income.twin.lua:1: syntax error near <eof>"
 	assert len(data.member(report, "twinned").items)==0&&data.member(report, "seed").text=="15"
 	fs.remove(dir)?
 }

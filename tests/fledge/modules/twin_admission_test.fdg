@@ -46,6 +46,12 @@ test "twin admission runs initializers before ordered retired and current hook c
 	let previous="function tick(s) s.v.hit=1 end"
 	assert run.apply_data(r,"lua:income",data.bytes_of(previous))==run.EditResult.Ok
 	let cases=[
+		["first -- trailing comment\r\n\n","income.twin.lua:3: syntax error near <eof>"],
+		["local a=2\nlate","income.twin.lua:2: syntax error near <eof>"],
+		["function tick(s) end\nxx","income.twin.lua:2: syntax error near <eof>"],
+		["first second","income.twin.lua:1: syntax error near 'second'"],
+		["first;","income.twin.lua:1: syntax error near ';'"],
+		["first, b\n\n","income.twin.lua:3: '=' expected near <eof>"],
 		["tick=false","tick: must be a function"],
 		["command=42","command: must be a function"],
 		["script_command=0 command='x' tick=nil","command: must be a function"],
@@ -80,4 +86,13 @@ test "twin admission parity emits native-compatible refusal strings and fallback
 			assert data.member(report,"ticks").text=="2"&&data.member(report,"twinned").items[0].text=="income"
 		}
 	}
+}
+
+test "twin admission distinguishes statement separators from incomplete assignment and preserves line numbers" {
+	let r=_match()?
+	let source=";local a=2;function tick(s);s.v.hit=a;;return;end;"
+	assert run.apply_data(r,"lua:income",data.bytes_of(source))==run.EditResult.Ok
+	assert run.step(r)&&r.g.core.native.entries[0].fields["hit"]==2
+	assert run.check_data(r,"lua:income",source+"\nlate;")=="lua:income: income.twin.lua:2: syntax error near ';'"
+	assert run.check_data(r,"lua:income","function tick(s) return; s.v.x=1 end")!=""
 }

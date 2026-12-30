@@ -572,9 +572,10 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	}
 	if _take(r,"return") {
 		let args: [Node] = []
-		if r.extended&&!_end_block(r) {
+		if r.extended&&!_end_block(r)&&_peek(r)!=";" {
 			for arg in _values(r,depth)? { push(args,arg) }
 		}
+		if r.extended { _take(r,";") }
 		if !_end_block(r) { fail("twin: return must end the block") }
 		return Node {line:0,op:"return",text:"",args }
 	}
@@ -600,6 +601,7 @@ fn _block(r: _Reader, depth: int) -> Node! {
 	if depth>_DEPTH { fail("twin: block too deep") }
 	let args: [Node] = []
 	while !_end_block(r) {
+		if r.extended&&_take(r,";") { continue }
 		let start = r.lines[r.at]
 		let statement = _statement(r,depth+1)?
 		// Lua emits the assignment after its RHS. A call retains the
@@ -654,7 +656,7 @@ fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","f
 // Keep each overwritten initializer in the chunk, under an internal
 // name that cannot appear in Lua. The final global keeps its public name.
 // A negative index refers to a callback rather than a declaration.
-struct _Globals { replacing:bool, latest:{str:int} }
+struct _Globals { replacing:bool, latest:{str:int}, id:str }
 
 fn _replaceable(g:_Globals,name:str) -> bool = g.replacing&&(_hook_name(name)||_retired(name)!="")
 
@@ -685,6 +687,19 @@ fn _bindings(r:_Reader,local:bool,names:{str:bool},declarations:[Node],g:_Global
 	let hooks:{int:Definition} = {}
 	let slots:{int:int} = {}
 	if !local||_peek(r)=="=" {
+		// Lua exprstat expects a call for a lone name and restassign
+		// requires '=' once the first comma has committed to a list.
+		if g.id!=""&&_peek(r)!="=" {
+			let token = _peek(r)
+			if token==""||token==";"||_letter(token[0]) {
+				let near = token=="" ? "<eof>" : "'"+token+"'"
+				let why = len(targets)==1 ? "syntax error" : "'=' expected"
+				let file = g.id+".twin.lua"
+				let message = source_name(g.id)+":"+str(r.lines[r.at])+": "+why+" near "+near
+				// Script.cpp::loadChunk reattaches a truncated name.
+				fail(contains(message,file) ? message : file+": "+message)
+			}
+		}
 		_need(r,"=")?
 		while true {
 			let i = len(values)
@@ -782,7 +797,14 @@ fn retired(declarations:[Node]) -> str {
 
 // Global functions are resolved after loading the chunk. A file-local
 // helper is visible only to itself and declarations that follow it.
-fn chunk(source:str) -> Chunk! = _chunk(source,true)?
+fn chunk(source:str) -> Chunk! = _chunk(source,true,"")?
+fn module_chunk(source,id:str) -> Chunk! = _chunk(source,true,id)?
+
+// luaO_chunkid drops '@' and keeps the suffix in LUA_IDSIZE.
+fn source_name(id:str) -> str {
+	let file = id+".twin.lua"
+	return len(file)>59 ? "..."+file[len(file)-56..] : file
+}
 
 // NativeLua::Scope pushes a fixed tuple. Lua drops unbound arguments,
 // pads extra parameters with nil and exposes only the remaining tuple
@@ -867,16 +889,17 @@ fn _alias_definition(name:str,index:int,declarations:[Node]) -> Definition {
 	return Definition {name,body,before:index+1}
 }
 
-fn _chunk(source:str,replacing:bool) -> Chunk! {
+fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 	let lines:[int] = []
 	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
-	let globals = _Globals {replacing,latest:{}}
+	let globals = _Globals {replacing,latest:{},id}
 	let definitions:[Definition] = []
 	let helpers:{str:int} = {}
 	while _peek(r)!="" {
+		if _take(r,";") { continue }
 		r.state = ""
 		r.definition = ""
 		r.command = ""
@@ -940,7 +963,7 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 // Direct statement tests and kernel imports still require an executable
 // hook. A module replacing legacy callbacks uses chunk instead.
 fn hooks(source:str) -> {str:Node}! {
-	let file = _chunk(source,false)?
+	let file = _chunk(source,false,"")?
 	let problem = retired(file.declarations)
 	if problem!="" { fail("twin: "+problem) }
 	if len(file.bodies)==0 { fail("twin: expected a hook") }
