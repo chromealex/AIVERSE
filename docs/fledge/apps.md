@@ -701,3 +701,5 @@ BW commands. Preserve pending reservations, casts and weather restrictions when 
 Registered controller turns. Bind submission and command history to the active match during headless updates and restored continuations. Test delayed execution and rollback.
 
 BW environment. Read weather restrictions and hill scoring from match modes with the native trigger fallbacks.
+
+BW controller. Register only for the project binding and verify the actual command queue, per-seat state and replay after rollback.

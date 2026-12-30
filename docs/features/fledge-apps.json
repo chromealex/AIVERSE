@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/bw_ai_controller.fdg",
+    "games/bunker-wars/native/project_ai.fdg",
+    "tests/fledge/modules/bw_ai_controller_test.fdg",
+    "docs/agent-handoffs/fledge-apps-bw-controller.md",
     "engine/fledge/game/bw_ai_environment.fdg",
     "tests/fledge/modules/bw_ai_environment_test.fdg",
     "docs/agent-handoffs/fledge-apps-bw-environment.md",
