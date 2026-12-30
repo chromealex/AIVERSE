@@ -98,8 +98,12 @@ fn _command(r: _Reader, depth: int, size: bool) -> Node! {
 }
 
 fn _power(op: str) -> int {
-	if op=="*"||op=="%" { return 5 }
-	if op=="+"||op=="-" { return 4 }
+	if op=="*"||op=="%"||op=="//" { return 11 }
+	if op=="+"||op=="-" { return 10 }
+	if op=="<<"||op==">>" { return 7 }
+	if op=="&" { return 6 }
+	if op=="~" { return 5 }
+	if op=="|" { return 4 }
 	if contains(["==","~=","<",">","<=",">="],op) { return 3 }
 	if op=="and" { return 2 }
 	if op=="or" { return 1 }
@@ -108,8 +112,8 @@ fn _power(op: str) -> int {
 
 fn _atom(r: _Reader, depth: int) -> Node! {
 	let word = _peek(r)
-	if r.extended&&(_take(r,"not")||_take(r,"-")) {
-		return Node { op:word=="-" ? "neg" : "not",text:"",args:[_expr(r,6,depth+1)?] }
+	if r.extended&&(_take(r,"not")||_take(r,"-")||_take(r,"~")) {
+		return Node { op:word=="-" ? "neg" : (word=="~" ? "invert" : "not"),text:"",args:[_expr(r,12,depth+1)?] }
 	}
 	if _take(r,"(") {
 		let n = _expr(r,1,depth+1)?
@@ -122,6 +126,9 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	}
 	if word!=""&&_digit(word[0]) {
 		r.at++
+		if starts_with(word,"0x")||starts_with(word,"0X") {
+			return Node {op:"int",text:str(lua_tokens.hex_integer(word)?),args:[]}
+		}
 		return Node { op:"int",text:word,args:[] }
 	}
 	if r.extended&&(word=="true"||word=="false") {

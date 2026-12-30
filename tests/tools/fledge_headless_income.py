@@ -10,6 +10,10 @@ EDIT = r"""--[==[ invalid Lua must stay in the comment ]=] end ]==]
 function tick(s)
     local k = 'am\x6f\117nt'
     if k ~= [=[amount]=] then error('wrong key') end
+    local mask = 1 | 2 ~ 3 & 1 << 2 + 1
+    if mask ~= 3 or ~0 & 255 ~= 0xFF then error('mask') end
+    if (-1 >> 1) ~= 0x7fffffffffffffff or 1 >> -63 ~= 0x8000000000000000 then error('shift') end
+    if -7 // 3 ~= -3 or 0x8000000000000000 // -1 ~= 0x8000000000000000 then error('division') end
     local i = 0
     repeat
         i = i + 1

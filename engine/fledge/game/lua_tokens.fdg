@@ -135,6 +135,17 @@ fn _short(s:str,from:int,extended:bool) -> Literal! {
 	fail("twin: unfinished string")
 }
 
+// l_str2int accumulates hexadecimal digits in an unsigned Lua integer.
+fn hex_integer(word:str) -> long! {
+	if len(word)<=2 { fail("twin: missing hexadecimal digits") }
+	var n:long = 0
+	for i in 2..len(word) {
+		let d = _hex(word,i)?
+		n = unchecked(n*16+long(d))
+	}
+	return n
+}
+
 fn scan(s: str, extended:bool) -> [str]! {
 	if len(s)>16384 { fail("twin: source exceeds 16384 bytes") }
 	let out: [str] = []
@@ -160,6 +171,12 @@ fn scan(s: str, extended:bool) -> [str]! {
 			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
 			if i-from>128 { fail("twin: identifier too long") }
 		} else if _digit(c) {
+			if extended&&c=='0'&&i<len(s)&&(s[i]=='x'||s[i]=='X') {
+				i++
+				while i<len(s)&&(_digit(s[i])||_letter(s[i])) { i++ }
+				push(out,s[from..i])
+				continue
+			}
 			while i<len(s)&&_digit(s[i]) { i++ }
 			if i<len(s)&&(_letter(s[i])||s[i]=='.') { fail("twin: expected decimal integer") }
 			if i-from>19||!is_long(s[from..i]) { fail("twin: integer out of range") }
@@ -175,6 +192,10 @@ fn scan(s: str, extended:bool) -> [str]! {
 			continue
 		} else if (c=='='||c=='<'||c=='>'||c=='~')&&i<len(s)&&s[i]=='=' {
 			i++
+		} else if extended&&(c=='<'||c=='>'||c=='/')&&i<len(s)&&s[i]==c {
+			i++
+		} else if extended&&(c=='&'||c=='|'||c=='~') {
+			// Single-character integer operator.
 		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {
 			fail("twin: unsupported character")
 		}

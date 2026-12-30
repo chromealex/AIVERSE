@@ -1,0 +1,50 @@
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _eval(body:str) -> twin.Hook! {
+	let h = twin.prepare_all(syntax.hooks("function tick(s) "+body+" end")?,{})?
+	twin.tick(h,game.new_game())
+	return h
+}
+
+test "integer hooks masks and Lua operator precedence" {
+	let h = _eval(@"s.v.a=1 | 2 ~ 3 & 1 << 2 + 1
+		s.v.b=~0 & 255
+		s.v.c=0xf0 ~ 0XAF
+		s.v.d=1 << 3 + 1 == 16 and 7 or 8
+		s.v.e=~2*3
+		s.v.f=~1 ~= 0 and 4 or 5")?
+	assert h.errors==0&&h.fields["a"]==3&&h.fields["b"]==255&&h.fields["c"]==95
+	assert h.fields["d"]==7&&h.fields["e"]== -9&&h.fields["f"]==4
+}
+
+test "integer hooks shifts zero fill and reverse without negating the minimum count" {
+	let h = _eval(@"s.v.a=-1 >> 1
+		s.v.b=1 >> -63
+		s.v.c=-4 << -62
+		s.v.d=7 >> 0x8000000000000000
+		s.v.e=1 << 64
+		s.v.f=0x10000000000000001
+		s.v.g=0xffffffffffffffff")?
+	assert h.errors==0&&h.fields["a"]==9223372036854775807
+	assert h.fields["b"]== -9223372036854775807-1&&h.fields["c"]==3
+	assert h.fields["d"]==0&&h.fields["e"]==0&&h.fields["f"]==1&&h.fields["g"]== -1
+}
+
+test "integer hooks division rounds down and wraps minimum by negative one" {
+	let h = _eval(@"s.v.a=-7//3 s.v.b=7//-3 s.v.c=-7//-3
+		s.v.d=-6//3 s.v.e=0x8000000000000000//-1
+		s.v.f=7//3*2 s.v.g=7%-3")?
+	assert h.errors==0&&h.fields["a"]== -3&&h.fields["b"]== -3&&h.fields["c"]==2
+	assert h.fields["d"]== -2&&h.fields["e"]== -9223372036854775807-1
+	assert h.fields["f"]==4&&h.fields["g"]== -2
+	let bad = _eval("s.v.x=4 s.v.y=3//0 s.v.z=7")?
+	assert bad.errors==1&&contains(bad.last,"divide by zero")&&len(bad.fields)==1
+}
+
+test "integer hooks refuse malformed hex and floating arithmetic" {
+	for expr in ["0x","0Xz","0x1p2","0xff.0","1/2","1 >>","2 ^ 3"] {
+		if let _ = syntax.hooks("function tick(s) s.v.x="+expr+" end") { assert false } else _ {}
+	}
+}

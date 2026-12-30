@@ -102,6 +102,23 @@ fn _op(op:str,a,b:Value) -> Value! {
 	if op=="+" { return _number(unchecked(x+y)) }
 	if op=="-" { return _number(unchecked(x-y)) }
 	if op=="*" { return _number(unchecked(x*y)) }
+	if op=="&" { return _number(x&y) }
+	if op=="|" { return _number(x|y) }
+	if op=="~" { return _number(x^y) }
+	if op=="<<"||op==">>" {
+		// luaV_shiftl uses unsigned operands and reverses negative counts.
+		if y<= -64||y>=64 { return _number(0) }
+		let shift = int(op=="<<" ? y : -y)
+		let bits = unchecked(u64(x))
+		if shift<0 { return _number(unchecked(long(bits>>(-shift)))) }
+		return _number(unchecked(long(bits<<shift)))
+	}
+	if op=="//" {
+		if y==0 { fail("attempt to divide by zero") }
+		if y== -1 { return _number(unchecked(-x)) }
+		let q = x/y
+		return _number((x<0)!=(y<0)&&x%y!=0 ? q-1 : q)
+	}
 	if op=="%" {
 		if y==0 { fail("attempt to perform modulo by zero") }
 		if y== -1 { return _number(0) }
@@ -284,6 +301,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	}
 	let left = _expr(h,g,node.args[0])?
 	if op=="not" { return _bool(!_truth(left)) }
+	if op=="invert" { return _number(_integer(left)?^long(-1)) }
 	if op=="neg" { return _op("-",_number(0),left)? }
 	// Lua returns the selected operand, including zero and empty strings.
 	if op=="and"||op=="or" {

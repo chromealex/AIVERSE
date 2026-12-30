@@ -898,3 +898,12 @@ Lua sources in headless. Compare imported hook strings and comments with
 the bundled Lua lexer, including byte escapes and newline normalization.
 Keep legacy single-tick validation strict. Exercise the real hook parser
 and evaluator with computed keys and invalid inputs.
+
+Integer expressions in native hooks. Match the VM precedence, signed
+floor division, hexadecimal integers, logical shifts and bit masks.
+Test overflow and runtime errors and compare an edited Income hook
+against the native Lua host.
+
+Strategy demo integration. Recreate the skirmish registration from the
+original library test. Exercise the version 4 archive, checksum logs,
+replays and rollback in the compiled headless runners.
