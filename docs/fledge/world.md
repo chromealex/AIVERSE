@@ -473,6 +473,8 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/Career.h`: `game/career.fdg`
 - `engine/game/Routes.h`: `game/routes.fdg`
 - `engine/game/NativeRegistry.cpp`: `game/native_registry.fdg`, `game/project_modules.fdg`
+- `engine/game/Native.h`: `game/native.fdg`, `game/native_registry.fdg`, `game/native_system.fdg`, `game/native_fields.fdg`, `game/native_views.fdg`, `game/native_code.fdg`. [Linked module API and limits](../agent-handoffs/fledge-world-native-config.md). C++ factories and consumers still include this header.
+- `engine/game/Native.cpp`: `game/project_modules.fdg`, `game/native.fdg`, `game/native_registry.fdg`, `game/native_system.fdg`, `game/native_fields.fdg`, `game/native_code.fdg`, `game/native_views.fdg`, `game/twin_hook.fdg`, `game/match_run.fdg`. [Configuration, archive and hash checks](../agent-handoffs/fledge-world-native-config.md). C++ simulation and view callers still use this implementation.
 - `engine/game/NativeSystem.h`: `game/native_system.fdg`, `game/native_registry.fdg`, `game/native_views.fdg`, `game/native.fdg`, `game/project_modules.fdg`, `game/match_audit.fdg`. [Binding checks](../agent-handoffs/fledge-world-native-ledger.md). C++ factories and scene producers still use the header.
 - `engine/game/HostSystems.h`: `game/headless_hosts.fdg`
 - `engine/game/HostSystems.cpp`: `game/headless_hosts.fdg`, `game/headless_project.fdg`, `game/headless_actor.fdg`
@@ -883,3 +885,10 @@ from a registered factory.
 Keep the scene, snapshot and inspection hooks bound to the selected
 linked version through edits, rollback and archive restoration.
 See [relink checks](../agent-handoffs/fledge-world-native-relink.md).
+
+### Live module configuration
+
+Register native configuration migrations on the legacy module's own
+state. Fold archived changes against the corresponding linked version.
+Cover refusals, shared rollback and load without duplicate migration.
+See [configuration checks](../agent-handoffs/fledge-world-native-config.md).

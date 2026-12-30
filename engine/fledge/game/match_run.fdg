@@ -1025,7 +1025,19 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history:
 		let at = _owner(r, p.target)
 		if at<0||early&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
-		let next = _after(r.owners[at], states[p.target], str(p.data))
+		// The recipient may be running a different linked version. Select
+		// the owner at this point in the record without changing the match.
+		var owner = r.owners[at]
+		if early&&starts_with(p.target,"native:") {
+			let id = p.target[7..]
+			let linked = r.g.core.native.code
+			if has(linked,id) {
+				let key = get(states,"code:"+id,"static")
+				if !has(linked[id].linked,key) { return false }
+				if let o = linked[id].linked[key].config { owner = o } else { return false }
+			}
+		}
+		let next = _after(owner, states[p.target], str(p.data))
 		if next==none { return false }
 		states[p.target] = pairs.the(next)
 		// Reverting to static changes the code, not the maps it inherits.
@@ -1289,7 +1301,8 @@ fn _put_back(r: Run, m: Moment) {
 	r.g.sent = map(m.staged,c=>command.clone_command(c))
 	r.behind = 0.0
 	live_command.reset(r.pieces)
-	for t in keys(r.reloaded) { _install(r, t, has(m.reloaded, t) ? m.reloaded[t] : r.reloaded[t].base) }
+	// Relink code before restoring native configuration callbacks.
+	for t in pairs.in_order_of_keys(r.reloaded) { _install(r, t, has(m.reloaded, t) ? m.reloaded[t] : r.reloaded[t].base) }
 }
 
 fn _restored(r: Run, serial: long) {

@@ -1,0 +1,122 @@
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_code as code
+use game/native_fields as wire
+use game/native_registry as reg
+use game/pairs
+use game/project_modules as mods
+use game_data as data
+
+const KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const A = @"{""mode"":""a""}"
+const B = @"{""mode"":""b""}"
+
+fn _init(g:game.Game,s:wire.Projection,cfg:data.Node) -> ! {
+	s.fields["initial"] = 1
+	s.arrays["history"] = [0]
+}
+fn _config(s:wire.Projection,old,next:data.Node,migrate:bool,v:int) -> bool {
+	let mode = data.text_in(next,"mode","")
+	if migrate {
+		pairs.forget(s.fields,"initial")
+		s.fields["last"] = data.text_in(old,"mode","")=="a" ? 1 : 0
+		push(s.arrays["history"],long(v))
+	}
+	return len(next.names)==0||mode==(v==1 ? "a" : "b")
+}
+
+fn _factory(x:reg.Context) -> native.Entry! {
+	let e = reg.legacy(x,1,none,_init,none,none)?
+	reg.live_config(x,e,(s,a,b,m)=>_config(s,a,b,m,1))?
+	if let _ = reg.live_config(x,e,(s,a,b,m)=>_config(s,a,b,m,1)) { assert false }
+	else why { assert contains(why,"target is invalid") }
+	return e
+}
+fn _offer(r:run.Run,v:code.Version) {
+	let n = r.g.core.native
+	v.config = reg.config_owner(n.entries[0],n.legacy["meter"],(s,a,b,m)=>_config(s,a,b,m,2))
+}
+
+fn _match() -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	w.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""meter""}]}"
+	let d = reg.Definition {id:"meter",version:1,create:_factory}
+	let r = setup.begin_with(w,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[d]))?.run
+	code.offer(r,"meter",KEY,v=>_offer(r,v))?
+	return r
+}
+fn _edit(r:run.Run,s:str) -> run.EditResult = run.apply_data(r,"native:meter",data.bytes_of(s))
+fn _swap(r:run.Run) -> run.EditResult = run.apply_data(r,"code:meter",data.bytes_of("{\"code\":\""+KEY+"\"}"))
+
+fn _check(r:run.Run,state:str,count:int) {
+	let n = r.g.core.native
+	assert data.write(pairs.the(native.loaded_configuration(n,"meter")))==state
+	assert run.data_state(r,"native:meter")==state
+	assert has(n.entries[0].fields,"initial")==(count==1)
+	let items = n.legacy["meter"]["history"]
+	assert len(items)==count
+	for i in 0..count { assert items[i]==long(i) }
+}
+
+test "native config probes never migrate maps on refusal or validation" {
+	let r = _match()?
+	let before = run.checksum(r)
+	assert run.check_data(r,"native:meter",A)==""
+	for bad in ["[]","{",B,join(array(65537,"x"),"")] {
+		assert _edit(r,bad)==run.EditResult.Refused
+	}
+	_check(r,"{}",1)
+	assert before==run.checksum(r)
+	assert _edit(r,"  "+A)==run.EditResult.Ok
+	_check(r,A,2)
+	assert r.g.core.native.entries[0].fields["last"]==0
+}
+
+test "native config refolds each version in order and restores without migrating twice" {
+	let r = _match()?
+	assert _edit(r,A)==run.EditResult.Ok&&run.step(r)
+	let original = run.write(r)
+	let before = run.share_moment(r)
+	assert _swap(r)==run.EditResult.Ok
+	assert _edit(r,B)==run.EditResult.Ok&&run.step(r)
+	_check(r,B,3)
+	assert r.g.core.native.entries[0].fields["last"]==1
+	let hash = run.checksum(r)
+	let saved = run.write(r)
+	run.go_back(r,before)
+	_check(r,A,2)
+	assert _edit(r,B)==run.EditResult.Refused
+	let other = _match()?
+	assert run.read(other,saved)==""
+	_check(other,B,3)
+	assert run.checksum(other)==hash
+	assert run.read(other,original)==""
+	_check(other,A,2)
+	assert run.checksum(other)==run.checksum(r)
+}
+
+test "native config rejects a canonical archive substitution despite a recomputed checksum" {
+	let sender = _match()?
+	assert _edit(sender,A)==run.EditResult.Ok&&_swap(sender)==run.EditResult.Ok
+	assert _edit(sender,B)==run.EditResult.Ok&&run.step(sender)
+	let hash = run.checksum(sender)
+	let genuine = run.write(sender)
+	// Keep the command log and all state maps intact. Recompute the archive
+	// with a different but valid JSON object in just the NativeStore header.
+	sender.g.core.native.entries[0].config = A
+	assert run.checksum(sender)!=hash
+	let forged = run.write(sender)
+	let receiver = _match()?
+	assert _edit(receiver,A)==run.EditResult.Ok
+	let initial = run.checksum(receiver)
+	assert run.read(receiver,forged)=="corrupt module state"
+	assert run.checksum(receiver)==initial
+	_check(receiver,A,2)
+	assert run.read(receiver,genuine)==""&&run.checksum(receiver)==hash
+	_check(receiver,B,3)
+	let bytes = run.write(receiver)
+	assert len(bytes)==len(genuine)
+	for i in 0..len(bytes) { assert bytes[i]==genuine[i] }
+}

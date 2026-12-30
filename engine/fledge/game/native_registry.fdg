@@ -10,6 +10,7 @@ use game/system_access as access
 use game/live_command
 use game/live_edits as edits
 use game/pools
+use game/pairs
 use game/rule_scripts
 use game_data as data
 
@@ -85,6 +86,57 @@ fn legacy(x:Context,version:long,a:access.Access?,setup:fn(game.Game,wire.Projec
 
 fn _step(tick:(fn(game.Game,wire.Projection))?,g:game.Game,state:wire.Projection) {
 	if let call = tick { call(g,state) }
+}
+
+// Native.cpp liveConfig. Probes and rejected installations leave both
+// borrowed maps intact. A restore calls the handler with migrate=false.
+fn _config(e:native.Entry,arrays:{str:[long]},previous,payload:str,migrate,install:bool,
+		apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> str! {
+	let next = data.parse(payload)?
+	if next.kind!=data.OBJECT { fail("config must be a JSON object") }
+	let canonical = data.write(next)
+	let probe = wire.clone(wire.Projection {fields:e.fields,arrays})
+	if !apply(probe,data.parse(previous)?,next,migrate) {
+		fail("native module '"+e.id+"' refused the config")
+	}
+	if install {
+		pairs.become_map(e.fields,probe.fields)
+		pairs.become_map(arrays,probe.arrays)
+		e.config = canonical
+	}
+	return canonical
+}
+
+fn _install_config(e:native.Entry,arrays:{str:[long]},state:str,live:bool,
+		apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> bool {
+	if let _ = _config(e,arrays,e.config,state,live,true,apply) { return true }
+	return false
+}
+
+// Use this same owner for a revised linked declaration.
+fn config_owner(e:native.Entry,arrays:{str:[long]},
+		apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> run.Owner =
+	run.Owner {target:"native:"+e.id,most:65536,save:()=>e.config,
+		fold:(previous,next)=>_config(e,arrays,previous,next,true,false,apply),
+		install:(state,live)=>_install_config(e,arrays,state,live,apply)}
+
+fn _canonical(config:str) -> bool {
+	if let j = data.parse(config) { return j.kind==data.OBJECT&&data.write(j)==config }
+	return false
+}
+
+fn live_config(x:Context,e:native.Entry,apply:fn(wire.Projection,data.Node,data.Node,bool)->bool) -> ! {
+	let n = x.r.g.core.native
+	if x.id!=e.id||!get(n.open_state,x.id,false)||!has(n.legacy,x.id) {
+		fail("native module '"+x.id+"': live config requires legacy state")
+	}
+	let owner = config_owner(e,n.legacy[x.id],apply)
+	if has(n.reload,owner.target)||!run.own(x.r,owner) {
+		fail("native module '"+x.id+"': live config target is invalid")
+	}
+	// Unlike a fixed project projection the archive may contain arbitrary
+	// keys. The command log supplies the expected canonical configuration.
+	n.reload[owner.target] = (config,saved)=>_canonical(config)
 }
 
 // openNativeLua for compiled rules. Resolve the first available factory

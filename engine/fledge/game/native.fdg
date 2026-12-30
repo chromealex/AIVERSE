@@ -190,7 +190,7 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 					let validate = me.reload[target]
 					// The reload validator owns the original projection. Preserve
 					// private twin counters outside it, never hide config keys.
-					if has(me.setup,owner) {
+					if has(me.setup,owner)&&!get(me.open_state,e.id,false) {
 						let projected: {str: long} = {}
 						let required = me.setup[owner].fields
 						for key in keys(required) {
