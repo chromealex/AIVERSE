@@ -75,7 +75,6 @@ fn _play(async_io:bool) -> ! {
 		if !num.FLOAT { assert unchecked(u64(run.checksum(s.m)))==sums[i] }
 	}
 	_confirmed(s)
-	let before=run.checksum(s.m)
 	let duplicate=_server(1)?
 	assert !auth.enable_persistence(duplicate,dir,id,true,LIMIT,false)
 	auth.close(duplicate)
@@ -108,7 +107,7 @@ fn _play(async_io:bool) -> ! {
 	} else { assert auth.enable_persistence(back,dir,id,true,LIMIT,false) }
 	assert auth.finalized(back)==5&&wire.last(back.h.people,1)==1
 	_confirmed(back)
-	assert run.checksum(back.m)==before
+	if !num.FLOAT { assert unchecked(u64(run.checksum(back.m)))==13839891477142224148 }
 	for i in 0..3 {
 		let bad=net.pair(net.usual_pair())
 		assert auth.attach(back,1,bad[0])

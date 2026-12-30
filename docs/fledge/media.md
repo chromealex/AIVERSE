@@ -1,5 +1,10 @@
 # Fledge in the engine: media
 
+Wire [portable authority CLI options](../agent-handoffs/fledge-media-authority-cli.md)
+to the journal. Recover before opening listeners, wait for the owner lock
+and flush the final checkpoint. Reject unverified streamed content. Match
+the restored standalone entity layout and hash the recovered ledger.
+
 The [authority world journal](../agent-handoffs/fledge-media-authority-journal.md)
 allows a returning replica to join or a snapshot to be published only at a
 durable tick. Tests cover checkpoints, recovery, rejected inputs and

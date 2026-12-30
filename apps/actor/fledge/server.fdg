@@ -24,6 +24,11 @@ fn _read(file:str) -> str! {
 
 fn _now() -> long = long(time.monotonic()/1000000)
 
+fn _report(text:str) {
+	print(text)
+	_flush(c.null())
+}
+
 fn _serve(a:server.Args,s:server.Server,d:net_udp.Door,w:net_ways.WebDoor) -> ! {
 	print($"FPS authority: UDP {a.port}, WebSocket {a.port+1}; {s.game.m.g.tick_rate} Hz; {s.slots.count} slots")
 	_flush(c.null())
@@ -40,13 +45,14 @@ fn _serve(a:server.Args,s:server.Server,d:net_udp.Door,w:net_ways.WebDoor) -> ! 
 		previous = now
 		time.sleep(1)
 	}
+	server.finish(s,_report)?
 	let sum = str(unchecked(u64(run.checksum(s.game.m))))
 	print($"ticks={s.game.m.g.tick} checksum={sum} rejected={s.game.rejected}")
 }
 
 fn _main() -> ! {
 	let a = server.parse(args())?
-	let s = server.open_with_reader(a,path=>_read(fs.join(a.project,path)),actor_content.reader(actor_content.disk(),a.project))?
+	let s = server.open_reporting(a,path=>_read(fs.join(a.project,path)),actor_content.reader(actor_content.disk(),a.project),_report)?
 	if let port = net_ways.udp_port(a.port,a.loopback) {
 		let door = net_ways.udp_door(port)
 		if let web = net_ways.web_door(a.port+1,a.loopback) {

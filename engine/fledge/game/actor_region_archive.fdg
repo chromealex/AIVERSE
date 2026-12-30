@@ -88,6 +88,10 @@ fn _validate(h: host.Host, r: regions.Regions, order: regions.Layout, loaded: [v
 	return ""
 }
 
+// Portable recovery swaps the host's region state after registration.
+fn _current(h:host.Host) -> regions.Regions = pairs.the(h.regions)
+fn _order(h:host.Host) -> regions.Layout = pairs.the(_current(h).layout)
+
 fn register(parts: ecs.Registry, h: host.Host) {
 	if let r = h.regions {
 		let initial = r.ties[..]
@@ -95,16 +99,16 @@ fn register(parts: ecs.Registry, h: host.Host) {
 		let order = regions.Layout { stable: map(initial, t => t.who), dormant: [] }
 		r.layout = order
 		let loaded: [vec.V3] = []
-		_component(parts, "stable_identity", a => _identity(a, r, order))
-		_resource(parts, "entity_ledger", 2, a => region_ledger.bytes(a, r.b))
-		_resource(parts, "dirty_queue", 1, a => regions.marks_bytes(a, r))
-		_resource(parts, "move_requests", 2, a => regions.moves_bytes(a, r))
+		_component(parts, "stable_identity", a => _identity(a, _current(h), _order(h)))
+		_resource(parts, "entity_ledger", 2, a => region_ledger.bytes(a, _current(h).b))
+		_resource(parts, "dirty_queue", 1, a => regions.marks_bytes(a, _current(h)))
+		_resource(parts, "move_requests", 2, a => regions.moves_bytes(a, _current(h)))
 		if r.radius>0 {
-			_resource(parts, "activation_queue", 1, a => regions.wishes_bytes(a, r))
-			_resource(parts, "cold_store", 1, a => regions.sleepers_bytes(a, r))
+			_resource(parts, "activation_queue", 1, a => regions.wishes_bytes(a, _current(h)))
+			_resource(parts, "cold_store", 1, a => regions.sleepers_bytes(a, _current(h)))
 			_component(parts, "dormant", a => _markers(a, r, order))
 			_component(parts, "dormant_anchor", a => _anchors(a, r, order, loaded))
 		}
-		ecs.validator(parts, _PREFIX+"move_requests", () => _validate(h, r, order, loaded))
+		ecs.validator(parts, _PREFIX+"move_requests", () => _validate(h, _current(h), _order(h), loaded))
 	}
 }

@@ -1,0 +1,126 @@
+// apps/actor/server.cpp. GPU-TWIN and SIMD exempt for directory ownership,
+// startup and shutdown. WorldSession owns both the lock and the actual WAL.
+use fs
+use game/actor_authority as auth
+use game/actor_persistence as journal
+use game/actor_wire as wire
+use game/pairs
+use kept_file as kept
+use time
+use world_files as files
+use world_session as sessions
+
+const LIMIT=64*1024*1024
+
+struct Options {
+	dir,id:str
+	interval,minimum,handoff,standby:long
+	retain:u64
+	async_io,background,existing:bool
+}
+
+fn defaults() -> Options = Options {dir:"",id:"",interval:0,minimum:0,handoff:0,standby:0,retain:65536,async_io:false,background:false,existing:false}
+
+fn validate(o:Options,ticks:long) -> long! {
+	if o.handoff!=0&&(ticks!=0||o.handoff<=o.minimum) { fail("handoff requires a future tick and replaces --ticks") }
+	if (o.dir=="")!=(o.id=="")||o.dir==""&&(o.interval!=0||o.async_io||o.background||o.existing||o.handoff!=0) {
+		fail("world directory and UUID must be specified together")
+	}
+	if o.dir!=""&&wire.world_id(o.id)==none { fail("invalid world UUID (expected 32 nonzero hex digits)") }
+	return o.handoff==0 ? ticks : o.handoff
+}
+
+// A successful probe is released immediately. If a competing process wins
+// the following race, the journal refuses recovery before listeners open.
+fn _wait(o:Options,report:fn(str)) -> ! {
+	let deadline=time.monotonic()+o.standby*1000000000
+	let probe=kept.closed()
+	var told=false
+	while true {
+		let got=kept.hold(probe,fs.join(o.dir,"world-session.lock"),false)
+		if got==kept.OK { kept.close(probe); return }
+		if got!=kept.BUSY { fail("world lock unavailable") }
+		if !told { report("Standby waiting for authoritative world owner"); told=true }
+		if time.monotonic()>=deadline { fail("standby wait expired") }
+		time.sleep(100)
+	}
+}
+
+fn _phase(p:sessions.SessionPhase) -> str {
+	if p==sessions.SessionPhase.Checkpoint { return "checkpoint" }
+	if p==sessions.SessionPhase.Replay { return "wal" }
+	if p==sessions.SessionPhase.OpenWriter { return "open-writer" }
+	if p==sessions.SessionPhase.AwaitingOwner { return "awaiting-owner" }
+	if p==sessions.SessionPhase.Ready { return "ready" }
+	if p==sessions.SessionPhase.Cancelled { return "cancelled" }
+	if p==sessions.SessionPhase.Failed { return "failed" }
+	return "idle"
+}
+
+fn _recover(s:auth.Server,o:Options,id:[u8],report:fn(str)) -> ! {
+	var status=auth.begin_recovery(s,o.dir,id,LIMIT,o.async_io)
+	var last=""
+	var sent=time.monotonic()
+	while status==journal.Status.Loading {
+		let w=pairs.the(s.world)
+		let p=journal.progress(w)
+		let name=_phase(p.phase)
+		let now=time.monotonic()
+		if last!=name||now-sent>=1000000000 {
+			var sequence:u64=0
+			if p.phase!=sessions.SessionPhase.Checkpoint {
+				if let c=files.present(o.dir) { sequence=c.sequence+u64(p.frames) }
+			}
+			report($"World loading: {name} checkpoint={p.bytes}/{p.total} WAL={p.wal_bytes} bytes frames={p.frames} sequence={sequence}")
+			last=name
+			sent=now
+		}
+		status=journal.poll(w)
+		if status==journal.Status.Loading { time.sleep(2) }
+	}
+	if status!=journal.Status.Ready { fail("background world recovery refused") }
+}
+
+fn start(s:auth.Server,o:Options,report:fn(str)) -> ! {
+	if o.dir=="" { return }
+	let id=pairs.the(wire.world_id(o.id))
+	if !o.existing&&!fs.is_dir(o.dir) {
+		if let _=fs.make_dir(o.dir) {} else _ { fail("cannot prepare persistent world directory") }
+	}
+	if !fs.is_dir(o.dir) { fail("cannot prepare persistent world directory") }
+	let manifest=fs.join(o.dir,"manifest.bin")
+	if fs.is_link(manifest) { fail("cannot inspect world manifest") }
+	let resume=fs.exists(manifest)
+	if o.existing&&!resume { fail("standby requires an existing world manifest") }
+	if o.standby>0 { _wait(o,report)? }
+	if resume&&(o.background||o.standby>0) { _recover(s,o,id,report)? }
+	else if !auth.enable_persistence(s,o.dir,id,resume,LIMIT,o.async_io) {
+		fail("world persistence refused: unsupported content, invalid state, busy directory or recovery required")
+	}
+	let tick=auth.finalized(s)
+	if tick<o.minimum { fail("world is older than minimum handoff tick") }
+	if o.handoff!=0&&tick>=o.handoff { fail("handoff tick already reached") }
+	let action=resume ? "recovered" : "created"
+	report($"Persistent world: {action} at tick {tick}")
+	return
+}
+
+fn after_tick(s:auth.Server,o:Options) -> ! {
+	let tick=auth.finalized(s)
+	if (o.interval!=0&&tick%o.interval==0||o.handoff!=0&&tick==o.handoff)&&!auth.checkpoint(s,o.retain) {
+		fail("persistent checkpoint refused; restart/recovery required")
+	}
+}
+
+fn finish(s:auth.Server,o:Options,report:fn(str)) -> ! {
+	if let w=s.world {
+		while !auth.poll_checkpoint(s) {
+			if w.k.failed { fail("final persistent checkpoint failed") }
+			time.sleep(1)
+		}
+		if o.handoff!=0 {
+			if w.k.failed||journal.pending(w)||auth.finalized(s)!=o.handoff { fail("handoff checkpoint incomplete") }
+			report($"Handoff checkpoint committed at tick {o.handoff}")
+		}
+	}
+}

@@ -12,6 +12,7 @@ use game/chance
 use game/command
 use game/match_run as run
 use game/pairs
+use game/pools
 use game/simulation
 use region_ledger as ledger
 use world_restart as restart
@@ -173,8 +174,13 @@ fn open(k: Keeper, dir: str, world: [u8]) -> bool {
 fn _take(k: Keeper) -> bool {
 	let s = k.s.state
 	if let r = restart.read(s.restart) {
-		if durable.put_into(k.h, s, r.tick) {
+		let standalone = k.r.module!=none&&pairs.the(k.h.regions).layout!=none
+		if standalone ? durable.restore_standalone(k.h,s,r.tick) : durable.put_into(k.h,s,r.tick) {
 			_goes_on(k, r)
+			if standalone {
+				k.r.g.side_roster.by_slot = [pools.nobody()]
+				pairs.append(k.r.g.side_roster.by_slot,pairs.the(k.r.g.player_roster).by_slot)
+			}
 			return true
 		}
 	}

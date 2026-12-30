@@ -1,0 +1,85 @@
+// apps/actor/server.cpp portable world options. No network listeners.
+use fs
+use game/actor_authority as auth
+use game/actor_server as server
+use game/match_run as run
+use game/num
+use game/pairs
+use world_files as files
+use time
+
+const ID="11000000000000000000000000000000"
+
+fn _read(name:str) -> str! {
+	if name=="rules.json" { return @"{""actor"":{""tickRate"":60,""maxPlayers"":2,""mode"":""deathmatch""},""regionOwnership"":{}}" }
+	if name=="map.json" { return @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[4,2,4],[8,2,4]],""colliders"":[]}" }
+	fail("missing")
+}
+
+fn _stream(name:str) -> str! {
+	if name=="map.json" { return @"{""world"":{""async"":true}}" }
+	return _read(name)?
+}
+
+fn _args(dir:str,extra:[str]) -> server.Args! {
+	let words=["--world-dir",dir,"--world-id",ID]
+	for x in extra { push(words,x) }
+	return server.parse(words)?
+}
+
+test "world CLI checks numeric bounds, paired arguments and a nonzero identifier" {
+	let a=_args("x",["--world-retain-revisions","18446744073709551615","--world-checkpoint-ticks","4294967295","--world-standby-seconds","86400"])?
+	assert a.world.existing&&a.world.retain==0xffffffffffffffff&&a.world.standby==86400&&a.world.interval==4294967295
+	for x in [["--world-id",ID],["--world-async"],["--world-min-tick","0"],["--world-background-load"],
+		["--world-dir","x","--world-id","00000000000000000000000000000000"]] {
+		if let _=server.parse(x) { assert false } else _ {}
+	}
+	for x in [["--world-standby-seconds","0"],["--world-standby-seconds","86401"],["--world-retain-revisions","18446744073709551616"],
+		["--world-handoff-tick","0"],["--world-handoff-tick","4","--ticks","4"],["--world-min-tick","4","--world-handoff-tick","4"]] {
+		if let _=_args("x",x) { assert false } else _ {}
+	}
+}
+
+fn _play(a:server.Args,logs:[str]) -> long! {
+	let s=server.open_reporting(a,_read,_read,msg=>push(logs,msg))?
+	let deadline=time.monotonic()+10000000000
+	while server.running(s) {
+		assert time.monotonic()<deadline
+		server.update(s,100,0,100,[],[])?
+		if s.game.staged { time.sleep(1) }
+	}
+	server.finish(s,msg=>push(logs,msg))?
+	assert auth.finalized(s.game)==a.ticks
+	let sum=run.checksum(s.game.m)
+	server.close(s)
+	return sum
+}
+
+test "world CLI creates checkpoints, resumes to a handoff, then opens as standby" {
+	let dir=fs.join(fs.temp_dir()?,"owner/state")
+	let logs:[str]=[]
+	let tick5=_play(_args(dir,["--ticks","5","--world-checkpoint-ticks","3"])?,logs)?
+	if !num.FLOAT { assert unchecked(u64(tick5))==13479163579334028604 }
+	assert logs[0]=="Persistent world: created at tick 0"
+	assert pairs.the(files.present(dir)).sequence==3
+	for x in [["--world-min-tick","6"],["--world-handoff-tick","5"],["--world-seed","2"]] {
+		if let s=server.open(_args(dir,x)?,_read) { server.close(s); assert false } else _ {}
+	}
+	let tick7=_play(_args(dir,["--world-min-tick","5","--world-handoff-tick","7","--world-async","--world-background-load"])?,logs)?
+	if !num.FLOAT { assert unchecked(u64(tick7))==6432109030889048727 }
+	assert contains(logs[1],"World loading:")
+	assert logs[len(logs)-2]=="Persistent world: recovered at tick 5"
+	assert logs[len(logs)-1]=="Handoff checkpoint committed at tick 7"
+	assert pairs.the(files.present(dir)).sequence==7
+	let tick8=_play(_args(dir,["--world-standby-seconds","1","--ticks","8"])?,logs)?
+	if !num.FLOAT { assert unchecked(u64(tick8))==4761193653350938922 }
+	assert logs[len(logs)-1]=="Persistent world: recovered at tick 7"
+}
+
+test "world CLI rejects streamed content before creating files and requires an existing standby" {
+	let dir=fs.join(fs.temp_dir()?,"missing")
+	if let _=server.open(_args(dir,[])?,_stream) { assert false } else why { assert contains(why,"integrity verification") }
+	assert !fs.exists(dir)
+	if let _=server.open(_args(dir,["--world-min-tick","0"])?,_read) { assert false } else why { assert contains(why,"prepare persistent") }
+	assert !fs.exists(dir)
+}
