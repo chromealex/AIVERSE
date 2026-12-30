@@ -1045,6 +1045,12 @@ The multi-hook importer can use expressions to select values or arrays in
 `s.v` and `s.a`. It checks the resulting string against the 128-byte native limit.
 See [native state keys](../agent-handoffs/fledge-clients-twin-keys.md).
 
+### Iterate arrays in native twins
+
+The multi-hook importer can iterate a local array, a state row, command
+arguments or units, and the result of `game.players()` via `ipairs`.
+See [the loop checks](../agent-handoffs/fledge-clients-twin-ipairs.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

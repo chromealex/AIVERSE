@@ -1,0 +1,123 @@
+use game/command
+use game/game
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/resource_goal as goal
+use game/sides
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game_data as data
+use fs
+use process
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+fn _match() -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1}]}")
+	w.rules = @"{""types"":{""pawn"":{""health"":{""max"":10}}},""resources"":{""gold"":{""kind"":""stock"",""start"":17}}}"
+	let m = setup.begin(w)?
+	pairs.the(outside.simulation_player(m.run.g,2)).alive = false
+	return m.run
+}
+
+test "twin ipairs runs actual income against compiled resource goal" {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+	let source = fs.read(path,0,fs.info(path)?.size)?
+	let a = _match()?
+	let b = _match()?
+	let fields = goal.setup(a.g,"income",data.parse("{\"amount\":2.5}")?)?
+	let h = twin.prepare_all(syntax.hooks(source)?,fields)?
+	for tick in [0,1,19,20] {
+		a.g.tick=tick
+		b.g.tick=tick
+		goal.tick(a.g,"income",fields)
+		twin.tick(h,b.g)
+		assert h.errors==0&&run.checksum(a)==run.checksum(b)
+	}
+	assert sides.of(b.g,b.g.player_economy,1).stock[0]==num.of(22)
+	assert sides.of(b.g,b.g.player_economy,2).stock[0]==num.of(17)
+	let order = _hook("function tick(st) local seats=game.players() for i,p in ipairs(seats) do st.v.total=(st.v.total or 0)+i*p end end")?
+	twin.tick(order,b.g)
+	assert order.fields["total"]==5
+}
+
+test "twin ipairs observes alias changes and restores shadowed locals" {
+	let h = _hook(@"function tick(s)
+		local i={3,4} local v=22 local alias=i
+		for i,v in ipairs(i) do
+			if i==1 then alias[2]=9 alias[3]=11 end
+			s.v.sum=(s.v.sum or 0)+i*v
+			local i=77
+		end
+		s.v.n=#i s.v.outer=v
+		for n in ipairs(alias) do s.v.last=n alias[#alias]=nil end
+		for _,x in ipairs({}) do error('empty') end
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["sum"]==54&&h.fields["n"]==3
+	assert h.fields["outer"]==22&&h.fields["last"]==2
+}
+
+test "twin ipairs evaluates state source once and keeps command arrays private" {
+	let h = _hook(@"function command(s,c)
+		local a=c.args
+		for i,n in ipairs(c.args) do
+			if i==1 then a[2]=13 end
+			s.v.total=(s.v.total or 0)+n
+		end
+		for _,u in ipairs(c.units) do s.v.entity=u end
+		for i,v in ipairs(s.a.log) do
+			s.a.log={0}
+			s.v.seen=v
+		end
+	end")?
+	h.arrays["log"]=[7,8]
+	let c=command.new_command()
+	c.args_=[2,10]
+	c.units=[pools.nobody()]
+	twin.invoke(h,game.new_game(),"command","",c)
+	assert h.errors==0&&h.fields["total"]==15&&c.args_[1]==10
+	assert h.fields["entity"]==4294967295&&h.fields["seen"]==8&&h.arrays["log"][0]==0
+}
+
+test "twin ipairs propagates return and errors out of nested loops" {
+	let h = _hook(@"function filter_command(s,c)
+		for i,v in ipairs(c.args) do
+			for j,p in ipairs({8,9}) do
+				if p==v then return false end
+			end
+		end
+		return true
+	end")?
+	let c=command.new_command()
+	let g=game.new_game()
+	c.args_=[5,9]
+	assert !twin.invoke(h,g,"filter_command","",c)&&len(h.locals)==0
+	c.args_=[5]
+	assert twin.invoke(h,g,"filter_command","",c)&&h.errors==0
+	let bad=_hook("function tick(s) for i in ipairs(s.a.missing) do end end")?
+	twin.tick(bad,g)
+	assert bad.errors==1&&len(bad.locals)==0
+}
+
+test "twin ipairs rejects leaking or unbound variables and preserves strict grammar" {
+	for body in ["for i,v in ipairs(i) do end","for i in ipairs({}) do end s.v.n=i","for s,p in ipairs({}) do end","for i,p in pairs({}) do end","for i,p in ipairs({}) do"] {
+		if let _ = _hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+	if let _ = syntax.parse("function tick(s) for i,p in ipairs(game.players()) do end end") { assert false } else _ {}
+}
+
+test "twin ipairs charges every iteration even with an empty body" {
+	let h = _hook("function tick(s) for i in ipairs(s.a.items) do end end")?
+	h.arrays["items"]=array(40,long(1))
+	h.budget=16
+	if let _ = twin._block(h,game.new_game(),h.bodies["tick"]) {
+		assert false
+	} else why {
+		assert why=="tick instruction limit exceeded"
+	}
+}

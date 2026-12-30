@@ -56,6 +56,14 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	}
 	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
 	let mark = len(names)
+	if node.op=="each" {
+		_check(node.args[0],names,depth+1)?
+		push(names,node.text)
+		if node.args[1].text!="" { push(names,node.args[1].text) }
+		_check(node.args[2],names,depth+1)?
+		while len(names)>mark { pop(names) }
+		return
+	}
 	if node.op=="for" { push(names,node.text) }
 	for child in node.args {
 		_check(child,names,depth+1)?
@@ -246,6 +254,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		fail("unknown local "+name)
 	}
 	if op=="call" {
+		if name=="game.players" { return _players(h,g) }
 		if name=="game.tick" { return _number(g.tick) }
 		if name=="game.tick_rate" { return _number(g.tick_rate) }
 		let arg = _expr(h,g,node.args[0])?
@@ -283,6 +292,30 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	return _op(op,left,right)?
 }
 
+fn _players(h:Hook,g:game.Game) -> Value = _list(map(api.players(g),p=>long(p)),h.budget,false)
+
+// Lua's ipairsaux reads the next element from the original table on
+// every iteration. Mutations of that table affect even the exit test.
+fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let strict = node.op=="for"
+	let source = strict ? _players(h,g) : (_expr(h,g,node.args[0])?)
+	let row = _row(source)?
+	let body = strict ? node.args[0] : node.args[2]
+	let value = strict ? node.text : node.args[1].text
+	let mark = len(h.locals)
+	var i = 0
+	while i<len(row.items) {
+		_spend(h)?
+		if !strict { push(h.locals,Local {name:node.text,value:_number(long(i)+1)}) }
+		if value!="" { push(h.locals,Local {name:value,value:_number(row.items[i])}) }
+		let done = _block(h,g,body)?
+		while len(h.locals)>mark { pop(h.locals) }
+		if done { return true }
+		i++
+	}
+	return false
+}
+
 fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 	let mark = len(h.locals)
 	for node in body.args {
@@ -294,13 +327,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 		if node.op=="if" {
 			let branch = _truth(_expr(h,g,node.args[0])?) ? 1 : 2
 			if branch<len(node.args)&&_block(h,g,node.args[branch])? { return true }
-		} else if node.op=="for" {
-			for p in api.players(g) {
-				_spend(h)?
-				push(h.locals,Local {name:node.text,value:_number(p)})
-				if _block(h,g,node.args[0])? { return true }
-				pop(h.locals)
-			}
+		} else if node.op=="for"||node.op=="each" {
+			if _each(h,g,node)? { return true }
 		} else if node.op=="local" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})

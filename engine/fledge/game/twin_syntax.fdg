@@ -221,7 +221,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	var count = 0
 	if name=="game.give" { count = 3 }
 	else if r.extended&&(name=="fx.rawof"||name=="twin.type_name")||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
-	else if name!="game.tick"&&name!="game.tick_rate" { fail("twin: unsupported call "+name) }
+	else if name!="game.tick"&&name!="game.tick_rate"&&!(r.extended&&name=="game.players") { fail("twin: unsupported call "+name) }
 	let args: [Node] = []
 	for i in 0..count {
 		if i>0 { _need(r,",")? }
@@ -257,6 +257,26 @@ fn _branch(r: _Reader, depth: int) -> Node! {
 
 fn _end_block(r: _Reader) -> bool = _peek(r)=="end"||_peek(r)=="else"||r.extended&&_peek(r)=="elseif"
 
+fn _loop_name(r: _Reader) -> str! {
+	if !_parameter(r,"_")&&_take(r,"_") { return "_" }
+	return _local(r)?
+}
+
+// The expression has the surrounding scope. Only the body can use
+// the new index and optional value binding.
+fn _each(r: _Reader, depth: int) -> Node! {
+	if _parameter(r,"ipairs") { fail("twin: ipairs conflicts with a parameter") }
+	let index = _loop_name(r)?
+	let value = _take(r,",") ? (_loop_name(r)?) : ""
+	for word in ["in","ipairs","("] { _need(r,word)? }
+	let source = _expr(r,1,depth+1)?
+	_need(r,")")?
+	_need(r,"do")?
+	let body = _block(r,depth+1)?
+	_need(r,"end")?
+	return Node {op:"each",text:index,args:[source,Node {op:"binding",text:value,args:[]},body]}
+}
+
 fn _statement(r: _Reader, depth: int) -> Node! {
 	if _take(r,"if") {
 		let branch = _branch(r,depth)?
@@ -264,6 +284,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		return branch
 	}
 	if _take(r,"for") {
+		if r.extended { return _each(r,depth)? }
 		if _parameter(r,"game")||_parameter(r,"ipairs")||_parameter(r,"_") {
 			fail("twin: player loop conflicts with a parameter")
 		}
