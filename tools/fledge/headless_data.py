@@ -20,7 +20,7 @@ _VIEWS = {
 }
 
 
-def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False):
+def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False):
     view_name = None
     if view_only:
         if (bound or root.parent != _DEMOS or root.name not in _VIEWS
@@ -156,6 +156,11 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False):
         _registrations(index, sequences)
     elif bound and not all(sequences.values()):
         raise ValueError("missing script entries")
+    if lab:
+        from tools.fledge.headless_lab import check_lab
+        if not bound or rules_map is not None or index is not None or native.exists():
+            raise ValueError("unexpected lab binding")
+        check_lab(root, names, sequences)
     return list(names)
 
 
@@ -165,7 +170,7 @@ if __name__ == "__main__":
     parser.add_argument("--rules-map")
     parser.add_argument("--index", type=Path)
     parser.add_argument("--index-hash")
-    for flag in ("bound", "check", "installer", "ai", "view-only"):
+    for flag in ("bound", "check", "installer", "ai", "view-only", "lab"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     try:
@@ -173,7 +178,7 @@ if __name__ == "__main__":
         if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
             raise ValueError("rule index changed")
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
-                       view_only=args.view_only)
+                       view_only=args.view_only, lab=args.lab)
         if args.check:
             for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:

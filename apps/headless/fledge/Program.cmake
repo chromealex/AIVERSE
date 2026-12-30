@@ -78,6 +78,8 @@ if(NEMI_BUILD_TESTS)
         -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
     add_test(NAME fledge_headless_data COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_data.py" "${NEMI_FLEDGE_SOURCE}")
+    add_test(NAME fledge_headless_auto_lab COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto_lab.py" "${NEMI_FLEDGE_SOURCE}")
     add_test(NAME fledge_headless_rule_sets COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_rule_sets.py")
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P

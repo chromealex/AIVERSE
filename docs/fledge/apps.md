@@ -1226,3 +1226,10 @@ Match Script.cpp findFloatLiteral before importing native hooks. Check
 verified simulation entries before registration. Keep import byte checks. Leave
 view scripts outside this restriction. Compare file, line, offending
 token and rejection before any ticks against NativeLua.
+
+### Built-in lab in AUTO
+
+Enable deterministic lua_lab without a separate project registration.
+Require the ordered entry list and both library and entry bytes pinned in
+game/headless_rules, including the build-time recheck. Keep native fallback
+for modified projects. Compare the replay and tick log with the native fixture.
