@@ -404,7 +404,7 @@ HumanSurfaceMaterials humanMaterials(const HumanDNA& dna) {
 
 bool applyExpressionSkin(render::Material& skin,const FaceFrame& frame) noexcept {
 #if NEMI_VIVID_AGE
-    if(skin.shading!=render::ShadingModel::Skin || (skin.name!="Skin" && skin.name!="VIVID_AGE_Skin") || !skin.shaderGraph)return false;
+    if(skin.shading!=render::ShadingModel::Skin || (skin.name!="Skin" && skin.name!="VIVID_AGE_Skin" && skin.name!="VIVID_TRANSFER_Skin") || !skin.shaderGraph)return false;
     for(float x:frame.values)if(!std::isfinite(x))return false;
     using C=Channel;
     const auto f=[&](C c){return frame.value(c);};
@@ -461,7 +461,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
     const bool library=std::any_of(model.meshes.begin(),model.meshes.end(),
         [](const auto& mesh){return mesh.name=="VividHead";});
     for(const auto& [name,role]:look.materials) {
-        const bool portrait=library && name=="Skin" && role=="skin";
+        const bool transferred=library && name=="VIVID_TRANSFER_Skin" && role=="skin";
+        const bool portrait=transferred || (library && name=="Skin" && role=="skin");
         const bool ageAtlas=library && name=="VIVID_AGE_Skin" && role=="skin";
         auto& m=materials[std::size_t(model.findMaterial(name))];
         const auto value=[&](const char* key){return look.get(key);};
@@ -505,7 +506,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             // A measured portrait packs the anchor colours in chronological
             // row-major order. Both live and portable graphs sample the same
             // adjacent tiles. The original UV stays available for detail.
-            if(ageAtlas) {
+            if(ageAtlas || transferred) {
                 if(m.baseTex<0)throw std::invalid_argument("Age atlas needs a base texture");
                 constexpr int anchors[]={8,24,58,90};
                 auto tile=[&](int i){
@@ -519,7 +520,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             }
             // Base texture taps follow atlas U across painted creases. The
             // live and exported appearances use the same material graph.
-            if(portrait && age<24 && m.baseTex>=0 && value("skin.texture")>0){
+            if(portrait && !transferred && age<24 && m.baseTex>=0 && value("skin.texture")>0){
                 const float gain=float(vivid_age_control(32,age,0,0,1));
                 auto tap=[&](float delta){
                     const auto coord=bakeSize?add(uv,g.vec(delta,0,0,0)):
@@ -668,7 +669,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
 #if NEMI_VIVID_AGE
                 dynamicFolds=(portrait || ageAtlas) && !bakeSize;
 #endif
-                if(const float gain=ageAtlas?source.get("skin.wrinkles"):value("skin.wrinkles");(portrait || ageAtlas) && (gain>0 || dynamicFolds)) {
+                if(const float gain=(ageAtlas || transferred)?source.get("skin.wrinkles"):value("skin.wrinkles");(portrait || ageAtlas) && (gain>0 || dynamicFolds)) {
                     const auto mid=g.vec(.893f,.033f,0,0),span=g.vec(.028f,.021f,.057f,.049f);
                     const auto center=g.vec(.024f,.850f,.786f,.778f),slope=g.vec(.008f,-.002f,0,0);
                     const auto bend=g.vec(-.004f,-.009f,-.004f,-.005f),width=g.vec(.0028f,.003f,.0019f,.0017f);

@@ -181,7 +181,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void portraitInput(int slot,float value){
 int nemiMain(int,char**){
     platform::AppConfig cfg;
     cfg.width=640;cfg.height=640;cfg.highDpi=false;cfg.title="VIVID";
-#ifdef NEMI_PORTRAIT_MEASURED
+#ifdef NEMI_PORTRAIT_STUDIO_LIGHT
     // This portrait draws subpixel strand ribbons directly to the canvas.
     setenv("NEMI_WEB_CANVAS_MSAA","1",0);
     // Resolve fine strands at device density within the Web host budget.
@@ -227,13 +227,13 @@ int nemiMain(int,char**){
         if(!original||!renderer.init(dev))throw std::runtime_error("Portrait initialization failed");
         render::prepareModelUpload(*original);
         renderer.lighting.fogDensity=0;
-#ifdef NEMI_PORTRAIT_MEASURED
+#ifdef NEMI_PORTRAIT_STUDIO_LIGHT
         // Approximate Nobody's studio softboxes with the engine's directional
         // key and two local lights. The key follows 80% of the camera orbit.
         // Spread received key shadows on skin only. Preserve crisp eye
         // contact and fine ribbon silhouettes in the caster pass.
         for(auto& material:original->materials)
-            if(material.name=="VIVID_AGE_Skin")material.shadowDiffusion=.012f;
+            if(material.name=="VIVID_AGE_Skin" || material.name=="VIVID_TRANSFER_Skin")material.shadowDiffusion=.012f;
         // Stable head-local bounds include the shoulders throughout aging.
         renderer.setShadowBounds({-.38f,-.54f,-.31f},{.38f,.16f,.10f});
         renderer.setMobileShadowFilter(false);
@@ -283,11 +283,13 @@ int nemiMain(int,char**){
         }
         render::Camera camera;
         camera.zNear=.01f;
-#ifdef NEMI_PORTRAIT_MEASURED
+#ifdef NEMI_PORTRAIT_STUDIO_LIGHT
         // EV and EVI in sayfa/kamera.ts, relative to the exported eye midpoint.
         camera.target={-.004f,-.034502f,-.044472f};
         camera.distance=1.5f;
-        camera.fovY=2.f*std::atan(.385f/(2.f*camera.distance));
+        const float height=studioPortrait?.385f:.335f;
+        if(!studioPortrait)camera.target.y=-.018f;
+        camera.fovY=2.f*std::atan(height/(2.f*camera.distance));
         constexpr float degree=.01745329252f;
         camera.yaw=16.f*degree;
         camera.pitch=3.f*degree;
@@ -307,7 +309,7 @@ int nemiMain(int,char**){
 #endif
         if(changed || stepped)refresh(camera.eye());
         renderer.beginScene(camera,platform::framebufferWidth(),platform::framebufferHeight());
-#ifdef NEMI_PORTRAIT_MEASURED
+#ifdef NEMI_PORTRAIT_STUDIO_LIGHT
         // Fill and strip positions from the studio home orbit, relative
         // to the eye midpoint. Local point gains account for radial falloff.
         renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.15f);
@@ -328,7 +330,7 @@ int nemiMain(int,char**){
                                               left.remaining || right.remaining?&blanch:nullptr);
         renderer.drawModel(draw);
         gfx::PassDesc pass;
-#ifdef NEMI_PORTRAIT_MEASURED
+#ifdef NEMI_PORTRAIT_STUDIO_LIGHT
         pass.clearColor[0]=.116f;pass.clearColor[1]=.116f;pass.clearColor[2]=.13f;
 #else
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;

@@ -367,20 +367,20 @@ void test() {
         };
         const auto original=pixels(skin);
 #if NEMI_VIVID_AGE
-        {
-            auto sample=[](float age) {
+        for(const auto* name:{"VIVID_AGE_Skin","VIVID_TRANSFER_Skin"}) {
+            auto sample=[name](float age) {
                 render::Model model;
                 model.meshes.resize(1);
                 model.meshes[0].name="VividHead";
                 model.materials.resize(1);
-                model.materials[0].name="VIVID_AGE_Skin";
+                model.materials[0].name=name;
                 model.materials[0].baseTex=0;
                 model.images.resize(1);
                 auto& tex=model.images[0];
                 tex.width=tex.height=2;
                 tex.rgba={190,20,20,255,20,190,20,255,20,20,190,255,190,190,20,255};
                 HumanAppearance look;
-                look.materials["VIVID_AGE_Skin"]="skin";
+                look.materials[name]="skin";
                 look.values["portrait.age"]=age;
                 bakeHumanAppearance(model,look,64);
                 return model.images.back().rgba;

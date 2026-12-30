@@ -61,7 +61,8 @@ export function activate(studio) {
     if(action==="reset")btn("Reset values").click();
     if(action==="load")btn("Load profile").click();
     const {preview,look,face}=await invoke("humanAppearanceInfo");
-    return {landmarks:face?.landmarks??[],measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
+    return {landmarks:face?.landmarks??[],identities:face?.identities??{},
+      transferred:look.materials.VIVID_TRANSFER_Skin==="skin",measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
       applied:look.values["portrait.age"],pressure:look.values["portrait.pressLeft"],wet:look.values["skin.wetness"],
       canApply:!!btn('Apply to preview')&&!btn('Apply to preview').disabled,
       canLoad:!!btn('Load profile')&&!btn('Load profile').disabled,
@@ -97,7 +98,7 @@ def install(plugins, archive):
 
 def fixture(project, head, look):
     measured = json.loads(look.read_text())['materials'].get('VIVID_AGE_Skin') == 'skin'
-    target = project / 'content' / ('Nobody' if measured else 'Iris')
+    target = project / 'content' / ('Nobody' if measured else look.stem.capitalize())
     target.mkdir(parents=True)
     (project / 'game.json').write_text('{"name":"Portrait","module":"game","rules":"rules.json"}')
     (project / 'rules.json').write_text('{"types":{"unit":{"health":{"max":100}}}}')
@@ -116,7 +117,7 @@ def fixture(project, head, look):
     return measured
 
 
-def exercise(mcp, frames, measured, sculpt):
+def exercise(mcp, frames, measured, sculpt, transferred):
     call = mcp.call
     mcp.request('tools/list')
 
@@ -132,7 +133,11 @@ def exercise(mcp, frames, measured, sculpt):
     def verify_sculpt():
         if not sculpt:
             return
-        actual = probe()['landmarks']
+        status = probe()
+        if transferred:
+            assert status['transferred'] and status['identities'] == sculpt['identities']
+            print('PASS pigment and identity', next(iter(status['identities'])), flush=True)
+        actual = status['landmarks']
         assert len(actual) == len(sculpt['landmarks'])
         for a, b in zip(actual, sculpt['landmarks']):
             for key in ('from', 'to'):
@@ -227,7 +232,12 @@ def run(args, root, stack):
     until(listening, 'Studio', 240)
     proc, mcp = start_mcp(args.mcp.resolve(), ROOT, port=port, env=env)
     stack.callback(stop, proc)
-    exercise(mcp, args.frames, measured, json.loads(args.sculpt.read_text()) if args.sculpt else None)
+    sculpt = json.loads(args.sculpt.read_text()) if args.sculpt else None
+    transferred = json.loads(args.look.read_text())['materials'].get('VIVID_TRANSFER_Skin') == 'skin'
+    if transferred:
+        assert args.look.stem in ('iris', 'omar') and not sculpt
+        sculpt = dict(version=1, meshes=['VividHead'], identities={args.look.stem: 1}, values={}, landmarks=[])
+    exercise(mcp, args.frames, measured, sculpt, transferred)
 
 
 if __name__ == '__main__':

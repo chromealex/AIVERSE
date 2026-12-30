@@ -220,3 +220,29 @@ metres. VIVID subtracts the age curve at 34 so the original adult bind
 remains exact. Skin, lashes and hair sample one smoothed volume, with
 rigid eye regions. Only the motion transfers. Skin detail, hair density,
 eyelid animation and clothing remain those of the catalog.
+
+### Transfer pigmentation
+
+After the geometry bake, install Pillow alongside NumPy and SciPy.
+Use the live export with the 2048 × 2048 Nobody pigment map. Keep
+the original license with each pack.
+
+```sh
+python3 tools/vivid-creator/transfer_pigment.py "$ANCHORS/live" "$IRIS_PACK" "$IRIS_SKIN"
+python3 tools/vivid-creator/transfer_pigment.py "$ANCHORS/live" "$OMAR_PACK" "$OMAR_SKIN"
+python3 tests/vivid/portrait_pigment.py "$ANCHORS/live" "$IRIS_PACK" "$IRIS_SKIN" "$OMAR_PACK" "$OMAR_SKIN"
+```
+
+Use a fresh output directory for each skin pack. The offline tool maps
+the forehead, cheeks, nose and chin to the shared catalog face island.
+The four 2048 × 2048 tiles combine local source contrast with catalog
+albedo. The lip and brow centres stay protected. Keep the transferred
+material name in the appearance profile. It selects age sampling with
+the catalog UVs for expression folds and contact. Normals and oil
+maps still come from the catalog.
+
+Configure NEMI_VIVID_DEMO_ASSETS with one skin pack. The web demo uses
+the Nobody lighting rig and 16° orbit. The tighter crop accommodates a
+catalog bust without shoulders. Run portrait_bench.cjs with
+VIVID_REQUIRE_LIGHT=1 to require shadows, key control and the combined
+gaze and pressure age round trip.

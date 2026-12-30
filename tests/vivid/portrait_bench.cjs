@@ -136,18 +136,19 @@ async function run(browser) {
     await page.waitForSelector('fieldset:not([disabled])', {timeout: 60000});
     console.log(visit, 'ready ms', Date.now() - start);
     const measured = await page.locator('h1').innerText() === 'Nobody';
+    const lit = measured || !!process.env.VIVID_REQUIRE_LIGHT;
     const coverage = await page.evaluate(() => window.canvasCoverage);
     const [css,pixels]=await page.locator('canvas').evaluate(el=>[el.getBoundingClientRect().width,el.width]);
-    const target=Math.min(1280,css*(measured ? deviceScaleFactor : 1));
+    const target=Math.min(1280,css*(lit ? deviceScaleFactor : 1));
     assert(Math.abs(pixels-target)<=1,'unexpected portrait render size '+pixels+' for '+css);
     console.log(visit,'portrait width',pixels,'DPR',deviceScaleFactor);
-    assert.equal(coverage.requested, measured, 'unexpected canvas antialias request');
+    assert.equal(coverage.requested, lit, 'unexpected canvas antialias request');
     const eyelids=await page.locator('#blink').isVisible();
     if(!measured)assert(!eyelids,'Catalog has no eyelid targets');
     if(measured && process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'measured eyelid targets missing');
     const key=await page.locator('#key').isVisible();
-    assert.equal(key,measured);
-    assert.equal(!!coverage.caster,measured,'portrait shadow draw');
+    assert.equal(key,lit);
+    assert.equal(!!coverage.caster,lit,'portrait shadow draw');
     console.log(visit, 'canvas samples', coverage.samples,'shadow draw',!!coverage.caster);
     {
       const canvas = page.locator('canvas');
@@ -164,7 +165,7 @@ async function run(browser) {
         assert.equal(open.links,0,'reopening linked a new shader');
         assert(neutral.equals(await canvas.screenshot()),'first blink changed bind pose');
       }
-      for (const [id,value] of (measured ? [['key',-60],['key',60],['light',100],['expression',1],['gaze',-12],['gaze',12]] : [['gaze',-12],['gaze',12]])) {
+      for (const [id,value] of (lit ? [['key',-60],['key',60],['light',100],['expression',1],['gaze',-12],['gaze',12]] : [['gaze',-12],['gaze',12]])) {
         const sample = await page.evaluate(edit,[id,value]);
         assert.equal(sample.links,0,id+' changed program');
         if(id==='key')assert(sample.bytes<4096,'light edit uploaded geometry');
@@ -215,7 +216,7 @@ async function run(browser) {
         'in GL upload calls', median(steps,'uploadMs'), 'to submit', median(steps,'submit'));
     }
     await page.evaluate(edit, ['age', 34]);
-    if (measured) {
+    if (lit) {
       // Switching age with the brush and eye pose already active must
       // resolve exactly as editing the same pose on a fresh age bind.
       const surface=page.locator('canvas');

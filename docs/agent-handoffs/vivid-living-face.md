@@ -197,3 +197,10 @@ Resample paired Nobody displacements onto Iris and Omar and their
 attachments offline. Keep the original bind at 34 and catalog contact
 coordinates. Check independent identities, neutral and extreme ages,
 cold and warm interactions and source attribution.
+
+### Catalog pigmentation and portrait lighting
+
+Reproject the four Nobody pigment anchors into the shared VIVID Heads UV
+layout while retaining each actor's albedo. Keep catalog expression and
+contact coordinates. Compare under the same portrait key, fill and rim
+lighting. Verify actual Chrome draws, age changes and native materials.
