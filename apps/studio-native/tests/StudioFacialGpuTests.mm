@@ -94,6 +94,17 @@ int nemiMain(int,char**) {
                 std::array<vivid::CheekTouch,72> gesture{};
                 for(int i=0;i<24;++i)gesture[i]={.85f,-i/23.f,i/46.f,true};
                 const auto drag=vivid::sampleCheekGesture(gesture,{},false);
+                vivid::CheekMotion playback;
+                auto groupedInput=gesture;
+                for(size_t i=0;i<gesture.size();i+=8){
+                    std::fill_n(groupedInput.begin()+i,8,gesture[i]);
+                }
+                const auto grouped=vivid::sampleCheekGesture(groupedInput,{},false);
+                for(size_t i=0;i<gesture.size();i+=8){
+                    vivid::advanceCheek(playback,gesture[i],{},false,8./120,device.get());
+                    NEMI_TEST_CHECK(length(playback.sample.offset-grouped[i+7].offset)<.0001f);
+                    NEMI_TEST_CHECK(std::abs(playback.sample.blanch-grouped[i+7].blanch)<.01f);
+                }
                 const auto metal=vivid::sampleCheekGesture(gesture,{},false,device.get());
                 NEMI_TEST_CHECK(metal.size()==drag.size() && metal[23].offset.x<-.003f);
                 for(size_t i=0;i<drag.size();++i){

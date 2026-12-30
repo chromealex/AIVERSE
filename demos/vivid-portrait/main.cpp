@@ -25,6 +25,11 @@ struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expr
     int side=0;
     vivid::CheekTouch grip{};
 };
+struct Contact {
+    std::array<vivid::CheekMotion,2> cheeks;
+    std::array<render::float3,2> uploaded{};
+    std::array<bool,2> present{};
+};
 World scene;
 Entity subject;
 render::Renderer3D renderer;
@@ -43,8 +48,13 @@ bool readFile(const std::string& path,std::string& bytes){
 void refresh(){
     auto& settings=scene.get<Settings>(subject);
     static Settings applied;
-    const bool moved=settings.side!=applied.side || settings.grip.x!=applied.grip.x ||
-                     settings.grip.y!=applied.grip.y;
+    auto& contact=scene.get<Contact>(subject);
+    bool moved=settings.side!=applied.side;
+    for(int i=0;i<2;++i){
+        const auto& stream=contact.cheeks[i];
+        moved|=bool(stream.remaining)!=contact.present[i] ||
+               length(stream.sample.offset-contact.uploaded[i])>.00001f;
+    }
     if(visible && !moved && settings.age==applied.age && settings.pressure==applied.pressure &&
        settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
         dirty=false;
@@ -79,14 +89,14 @@ void refresh(){
             auto work=std::make_unique<render::Model>(*original);
             vivid::HumanFaceShape selection;
             selection.meshes={"VividHead"};
-            if(settings.side>0)look.values["portrait.pressLeft"]=0;
-            auto shape=vivid::resolveHumanAge(selection,&look);
-            if(settings.side){
-                const auto frame=vivid::humanPreviewExpressionFrame(expressions[settings.expression],0);
-                std::array<vivid::CheekTouch,12> held;
-                held.fill(settings.grip);
-                const auto sampled=vivid::sampleCheekGesture(held,frame,settings.side>0);
-                vivid::appendCheekContact(shape,sampled.back(),settings.side>0);
+            auto geometry=look;
+            if(contact.cheeks[0].remaining)geometry.values["portrait.pressLeft"]=0;
+            auto shape=vivid::resolveHumanAge(selection,&geometry);
+            for(int i=0;i<2;++i){
+                const auto& stream=contact.cheeks[i];
+                if(stream.remaining)vivid::appendCheekContact(shape,stream.sample,i==0);
+                contact.present[i]=stream.remaining!=0;
+                contact.uploaded[i]=stream.sample.offset;
             }
             vivid::applyHumanFaceShape(*work,shape);
             if(!device->waitForResourceIdle())device->waitIdle();
@@ -122,6 +132,7 @@ int nemiMain(int,char**){
         device=&dev;
         subject=scene.create();
         scene.add<Settings>(subject);
+        scene.add<Contact>(subject);
         scene.add<vivid::FaceWeather>(subject);
         flow::InputContext panel{"Portrait"};
         for(int i=0;i<int(std::size(actions));++i){
@@ -156,8 +167,17 @@ int nemiMain(int,char**){
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5)))};
             auto& current=scene.get<Settings>(subject);
             if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip);
-            refresh();
         }
+        const auto& current=scene.get<Settings>(subject);
+        const auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
+        auto& contact=scene.get<Contact>(subject);
+        bool stepped=false;
+        for(int i=0;i<2;++i){
+            auto touch=vivid::CheekTouch{i==0?current.pressure:0.f};
+            if(current.side==(i==0?1:-1))touch=current.grip;
+            stepped|=vivid::advanceCheek(contact.cheeks[i],touch,frame,i==0,dt);
+        }
+        if(changed || stepped)refresh();
         render::Camera camera;
         camera.target={0,-.015f,0};camera.distance=.42f;camera.zNear=.01f;
         camera.pitch=0;camera.yaw=0;
@@ -165,16 +185,31 @@ int nemiMain(int,char**){
         render::ModelDraw draw;
         draw.model=visible.get();
         draw.world=render::mat4::identity();
-        const auto frame=vivid::humanPreviewExpressionFrame(expressions[scene.get<Settings>(subject).expression],0);
         auto& weather=scene.get<vivid::FaceWeather>(subject);
         vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1));
+        // Dry skin has two pressure lanes. Wet skin keeps its runoff coordinates.
+        const int skin=visible->findMaterial("Skin");
+        render::float2 originalPressure{};
+        if(skin>=0){
+            auto& m=visible->materials[skin];
+            originalPressure={m.fixedLight.x,m.fixedLight.y};
+            if(m.humanProfile.y<=.06f){
+                if(contact.cheeks[0].remaining)m.fixedLight.x=contact.cheeks[0].sample.blanch;
+                if(contact.cheeks[1].remaining)m.fixedLight.y=contact.cheeks[1].sample.blanch;
+            }
+        }
         draw.materials=overrides.overrideFor(*visible,{},profile,&frame,0,&weather);
         renderer.drawModel(draw);
         gfx::PassDesc pass;
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
         renderer.render(pass);
         dev.endPass();
-        if(changed)EM_ASM({window.portraitReady($0,$1);},scene.get<Settings>(subject).age,scene.get<Settings>(subject).side);
+        if(skin>=0){
+            auto& row=visible->materials[skin].fixedLight;
+            row.x=originalPressure.x;row.y=originalPressure.y;
+        }
+        if(changed || stepped)EM_ASM({window.portraitReady($0,$1,$2);},
+            current.age,current.side,contact.cheeks[0].remaining || contact.cheeks[1].remaining);
     };
     cb.shutdown=[]{
         renderer.shutdown();

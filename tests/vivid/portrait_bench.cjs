@@ -68,6 +68,27 @@ function median(rows, key) {
   return ((times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2).toFixed(1);
 }
 
+async function checkRecovery(page, visit) {
+  const canvas = page.locator('canvas');
+  const box = await canvas.boundingBox();
+  const move = (x, y) => page.mouse.move(box.x+x*box.width, box.y+y*box.height);
+  const rest = await canvas.screenshot();
+  for (const x of [.62, .38]) {
+    await move(x, .56);
+    await page.mouse.down();
+    await page.waitForFunction(() => document.querySelector('#state').textContent.includes('щека'));
+    await move(x+.06, .48);
+    const grip = await canvas.screenshot();
+    await page.mouse.up();
+    await page.waitForSelector('canvas[data-recovering="true"]');
+    const recovering = await canvas.screenshot();
+    await page.waitForSelector('canvas[data-recovering="false"]');
+    assert(!grip.equals(rest) && !recovering.equals(grip) && !recovering.equals(rest));
+    assert(rest.equals(await canvas.screenshot()), 'cheek did not restore the authored pose');
+  }
+  console.log(visit, 'both cheeks changed during release and returned to rest');
+}
+
 async function run(browser) {
   const page = await browser.newPage({viewport: {width: 1160, height: 860}});
   const errors = [];
@@ -101,6 +122,7 @@ async function run(browser) {
     console.log(visit, 'age n=7 median ms to upload', median(age,'buffer'),
       'to submit', median(age,'submit'), 'to next RAF', median(age,'raf'),
       'first age edit', age[0].submit.toFixed(1), 'pressure n=2 to submit', median(press,'submit'));
+    await checkRecovery(page, visit);
   }
   assert.equal(errors.length, 0);
 }

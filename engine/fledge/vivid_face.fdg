@@ -113,6 +113,23 @@ test "knots are continuous and extremes saturate" {
 	return 23000.0+32000.0*tension
 }
 
+// Limit catch-up after a suspended presentation frame to 100 ms.
+// A released cheek keeps two seconds of recovery at the volume rate.
+@export fn vivid_touch_time(remainder, elapsed: f64) -> f64 {
+	return remainder+math.clamp(elapsed, 0.0, 0.1)*120.0
+}
+@export fn vivid_touch_tail(remaining, ticks, held: f64) -> f64 {
+	if held>0.0 { return 240.0 }
+	return max(0.0, remaining-ticks)
+}
+test "cheek playback handles partial ticks and long pauses" {
+	assert vivid_touch_time(0.5, 1.0/240.0)==1.0
+	assert vivid_touch_time(0.25, 30.0)==12.25
+	assert vivid_touch_tail(0.0, 1.0, 1.0)==240.0
+	assert vivid_touch_tail(5.0, 2.0, 0.0)==3.0
+	assert vivid_touch_tail(1.0, 2.0, 0.0)==0.0
+}
+
 // Local compression drives blanching. A released patch gains colour back
 // gradually rather than switching abruptly when the last contact ends.
 @export fn vivid_blanch(previous, indentation: f64) -> f64 {

@@ -34,6 +34,11 @@ struct VolumeRun {
     std::vector<VolumeFrame> frames;
 };
 using SphereCorrection=Vec(*)(Vec position,Probe sphere);
+// Retain the last two positions for the same lattice. VolumeStep derives
+// velocity from this pair on both backends. Empty history starts at rest.
+struct VolumeMotion { std::vector<Vec> previous,current; };
+VolumeRun advanceVolume(VolumeMotion&,const Lattice&,std::span<const Probe>,SphereCorrection,
+                        gfx::Device* device=nullptr);
 // One tick per probe, 120 Hz. A supplied device must run the compute path or throw.
 VolumeRun simulateVolume(const Lattice&,std::span<const Probe>,SphereCorrection,gfx::Device* device=nullptr,
                          std::span<const Vec> initial={});

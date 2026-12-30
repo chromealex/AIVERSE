@@ -38,7 +38,7 @@ void appendCheekContact(HumanFaceShape& shape,const CheekSample& contact,bool le
     const render::float3 point{left?.7f:.3f,.48f,.86f};
     shape.landmarks.push_back({point,point+offset*(1.f/.2f),.21f,1.f});
 }
-std::vector<CheekSample> sampleCheekGesture(std::span<const CheekTouch> touches,const FaceFrame& expression,
+static std::vector<CheekSample> integrateCheek(CheekMotion& motion,std::span<const CheekTouch> touches,const FaceFrame& expression,
                                            bool left,gfx::Device* device){
     if(touches.empty() || touches.size()>240)throw std::invalid_argument("Expected 1 to 240 cheek samples");
     for(auto weight:expression.values)
@@ -68,15 +68,41 @@ std::vector<CheekSample> sampleCheekGesture(std::span<const CheekTouch> touches,
         }
         probes.push_back(probe);
     }
-    const auto run=cloth::simulateVolume(patch,probes,projectProbe,device);
+    const auto run=cloth::advanceVolume(motion.tissue,patch,probes,projectProbe,device);
     std::vector<CheekSample> result;
     result.reserve(run.frames.size());
-    float pale=0;
+    float pale=motion.sample.blanch;
     for(const auto& frame:run.frames){
         const auto d=frame.positions.at(center)-run.rest.at(center);
         pale=float(vivid_blanch(pale,-d.y));
         result.push_back({{d.x,d.z,d.y},pale,frame.reactionN,frame.minRatio});
     }
+    motion.sample=result.back();
     return result;
+}
+std::vector<CheekSample> sampleCheekGesture(std::span<const CheekTouch> touches,const FaceFrame& expression,
+                                           bool left,gfx::Device* device){
+    CheekMotion motion;
+    return integrateCheek(motion,touches,expression,left,device);
+}
+bool advanceCheek(CheekMotion& motion,CheekTouch touch,const FaceFrame& expression,bool left,
+                  double seconds,gfx::Device* device){
+    if(!(std::isfinite(seconds) && seconds>=0 && motion.remainder>=0 && motion.remainder<1 &&
+         touch.pressure>=0 && touch.pressure<=1 && std::abs(touch.x)<=1 && std::abs(touch.y)<=1))
+        throw std::invalid_argument("Invalid cheek playback");
+    for(auto weight:expression.values)
+        if(!std::isfinite(weight))throw std::invalid_argument("Non-finite facial expression");
+    if(!touch.held && !motion.remaining)return false;
+    const double time=vivid_touch_time(motion.remainder,seconds);
+    const unsigned ticks=unsigned(time);
+    if(!ticks){motion.remainder=time;return false;}
+    const unsigned tail=unsigned(vivid_touch_tail(motion.remaining,ticks,touch.held?1.:0.));
+    if(!tail){motion={};return true;}
+    std::array<CheekTouch,12> batch;
+    std::fill_n(batch.begin(),ticks,touch);
+    integrateCheek(motion,{batch.data(),ticks},expression,left,device);
+    motion.remainder=time-ticks;
+    motion.remaining=tail;
+    return true;
 }
 }

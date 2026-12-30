@@ -80,7 +80,8 @@ function release(event){
 }
 for(const type of ['pointerup','pointercancel','lostpointercapture'])face.addEventListener(type,release);
 window.addEventListener('blur',release);
-window.portraitReady=(age,side)=>{
+window.portraitReady=(age,side,active)=>{
+ face.dataset.recovering=active&&!side?"true":"false";
  panel.disabled=false;loading.hidden=true;
  state.textContent='Renderer3D · Возраст '+Math.round(age)+(side>0?' · Левая щека':side<0?' · Правая щека':'');
 };

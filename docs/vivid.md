@@ -2469,3 +2469,22 @@ linked 16 programs before and seven after. Median submission time was
 The benchmark with only link and upload counters gave 98.5 ms for age
 and 64.7 ms for dry pressure. Four canvas captures matched byte for byte.
 At age 90 five of 398161 pixels differed by one level in an 8-bit channel.
+
+### Continuous cheek contact
+
+Keep one CheekMotion per actor and side. Call advanceCheek with the
+current CheekTouch, expression, side and elapsed seconds. A held probe
+starts contact. Pass a free probe on release, optionally with the saved
+pressure. Fledge accumulates fractional 120 Hz ticks, limits catch-up to
+100 ms per frame and stops recovery after two seconds. Re-grabbing uses
+the existing velocity and blanching history. Idle cheeks do no volume work.
+
+cloth::advanceVolume retains the last two particle positions in VolumeMotion
+for the same lattice. Restoring velocity uses the same difference and time
+step as VolumeStep.inc. Constraints reset their multipliers each tick. The
+existing CPU and Metal steps are unchanged. Studio still uses sampled
+pressure. The HTML5 host keeps both streams on the portrait entity, uploads
+geometry when the displacement changes by over 10 micrometres or a contact
+starts or ends, and resets exactly to the authored pose after recovery.
+On dry skin the colour follows compression each tick. Wet portraits still
+reserve the pressure lanes for runoff and use static contact colour.

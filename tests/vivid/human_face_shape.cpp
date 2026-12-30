@@ -23,6 +23,22 @@ int main(){try{
   check(shift.x>.003f && shift.y<-.003f && shift.z<-.0049f,"grip lost direction");
   check(length(pulled.back().offset)<.001f && pulled.back().blanch<.1f,"grip failed to release");
   for(auto& step:pulled)check(step.minVolumeRatio>0,"grip inverted tissue");
+  vivid::CheekMotion motion;
+  check(!vivid::advanceCheek(motion,gesture[0],{},true,1./240),"partial tick advanced");
+  for(size_t i=0;i<gesture.size();++i){
+   check(vivid::advanceCheek(motion,gesture[i],{},true,i?1./120:1./240),"missed tissue tick");
+   check(length(motion.sample.offset-pulled[i].offset)<1e-7f &&
+         std::abs(motion.sample.blanch-pulled[i].blanch)<1e-6f,"split changed volume state");
+  }
+  for(int i=0;i<10;++i)vivid::advanceCheek(motion,{}, {},true,.1);
+  check(!motion.remaining && motion.tissue.current.empty() && motion.sample.blanch==0,"recovery did not stop");
+  check(!vivid::advanceCheek(motion,{}, {},true,.1),"idle patch ran");
+  vivid::advanceCheek(motion,gesture[23],{},true,5.);
+  const auto heldSample=motion.sample;
+  vivid::advanceCheek(motion,{}, {},true,1./120);
+  check(motion.sample.blanch>0 && motion.sample.blanch<=heldSample.blanch,"release lost color history");
+  vivid::advanceCheek(motion,gesture[23],{},true,1./120);
+  check(motion.remaining==240 && motion.sample.blanch>.9f,"re-grab lost state");
   gesture[7].x=std::numeric_limits<float>::quiet_NaN();
   bool rejected=false;
   try{(void)vivid::sampleCheekGesture(gesture,{},true);}catch(const std::invalid_argument&){rejected=true;}

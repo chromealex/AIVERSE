@@ -33,9 +33,12 @@ Dragging from the nose must leave the image unchanged. Repeat after reloading.
 
 The build embeds just the requested model and its referenced files. The catalog
 stores mesh data for multiple appearances in a shared binary, so the preload
-is large. Keep generated files out of source control. The demo samples a held pose
-at 12 ticks per edit and restores the authored profile on release. The native
-gesture API also accepts a time history including free recovery ticks.
+is large. Keep generated files out of source control. Each cheek retains its own volume state. The demo samples the
+current grip at 120 Hz, with up to 12 ticks per frame. Release the pointer
+and watch the tissue return and dry skin regain its colour. Re-grab either
+side during the two-second recovery. The left pressure slider supplies the
+resting pressure. The benchmark compares held, recovering and final frames
+on both sides before and after reload.
 
 At 20 °C set the initial moisture to maximum and watch the cheeks. The three
 second sample sets the film level. Individual beads continue moving at that
