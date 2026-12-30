@@ -172,7 +172,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Chrome mouse and emulated touch, both cheeks, nose miss, release outside, cancel, six controls, warm repeat and reset. Measured Nobody cold and warm runs include pupil and fold edits with reset. On b83c311be0 both portraits passed cold and warm Chrome gaze edits and exact reset.",
+      "note": "Chrome mouse and emulated touch, both cheeks, nose miss, release outside, cancel, six controls, warm repeat and reset. Measured Nobody cold and warm runs include pupil and fold edits with reset. On b83c311be0 both portraits passed cold and warm Chrome gaze edits and exact reset. On e67eac3649 checked the measured groom, signed Studio edits and cold/warm Chrome portrait.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -185,16 +185,18 @@
         "docs/evidence/vivid-living-face-wet-contact.json",
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
-        "docs/evidence/vivid-living-face-gaze.json"
+        "docs/evidence/vivid-living-face-gaze.json",
+        "docs/evidence/vivid-living-face-groom.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On 4ff962076d, compared four relief anchors, exercised signed Studio editing and persistence on Nobody and Iris, and ran nine Mac CTests, MCP, layer, catalog, Creator plugin and Chrome portrait checks. On b83c311be0 both portraits passed cold and warm Chrome gaze edits and exact reset.",
+      "note": "On 4ff962076d, compared four relief anchors, exercised signed Studio editing and persistence on Nobody and Iris, and ran nine Mac CTests, MCP, layer, catalog, Creator plugin and Chrome portrait checks. On b83c311be0 both portraits passed cold and warm Chrome gaze edits and exact reset. On e67eac3649 checked the measured groom, signed Studio edits and cold/warm Chrome portrait.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
-        "docs/evidence/vivid-living-face-gaze.json"
+        "docs/evidence/vivid-living-face-gaze.json",
+        "docs/evidence/vivid-living-face-groom.json"
       ]
     },
     "handoff": {
@@ -237,6 +239,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-gaze.json"
+    "docs/evidence/vivid-living-face-groom.json"
   ]
 }

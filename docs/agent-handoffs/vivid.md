@@ -7331,3 +7331,31 @@ The previous Studio and broader Mac results apply to 4ff962076d.
 The new control is a static HTML5 preview edit. Automatic eye and lid
 motions, Studio integration, calibrated additional heads and source hair
 density remain open. Next compare the scalp and beard coverage.
+
+## Age-specific groom · 2026-12-30
+
+On feature/vivid60-nobody, e67eac3649 changes tools/vivid-creator/nobody.mjs
+to include supplemental roots after the young scalp prefix. Prior
+exports failed the new stubble isolation check. Restored 5,636
+24-year stubble ribbons, 2,160 elder scalp curls and 418 elder
+moustache ribbons. Sampled adult beard roots increased from one
+in five to one in two. The first denser preview still showed a bright
+gap over the young forehead. Accumulating the projected area of all
+young roots in the skin atlas before decimation darkened 39,921 and
+38,858 pixels at 8 and 24. The 58 and 90 tiles were unchanged.
+
+tests/vivid/nobody_groom.mjs checked four anchors, normals, topology,
+eye maps, the default look and byte equality of the other primitives
+against the previous export. See docs/evidence/vivid-living-face-groom.json
+for that check, signed Studio persistence and Chrome cold/warm edits.
+The first linked Studio check timed out waiting for the first GPU frame
+while Creator also ran. The isolated diagnostic and subsequent recording
+passed with the same model and unchanged timeout.
+Mac Creator captured four anchors locally. Compared all four HTML5
+frames. Geometry grew from 64,545,348 bytes to 82,532,172 on the first
+pass. Shorter tessellation for stubble and curls reduced it to 76,699,740.
+The separate Chrome capture run measured 831 ms cold and 530 ms warm
+readiness. Warm pressure submission regressed from 98.5–98.6 ms to
+114.7–115.8 ms. Next avoid processing the whole groom for local edits,
+then verify image parity. The crown and stubble still show aliasing.
+Material response, dynamic hair, more identities and integration remain open.

@@ -1,0 +1,11 @@
+{
+  "sha": "e67eac3649f2505a214130f6d10e88d6708b373a",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_groom.mjs build/nb-hair9 build/nb-detail7; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/nb-hair9/live/head.gltf --look build/nb-hair9/live/appearance.json --archive build/portrait-panel/plugin.zip; node tests/vivid/portrait_bench.cjs build/web/portrait"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-groom.log.txt",
+  "sha256": "2d3e2a734a7bd86461e93499c244836c85f46d6478a87e6b6d62c41150f9c832"
+}
