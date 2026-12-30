@@ -28,7 +28,6 @@ use game/harm
 use game/heat_field
 use game/in_place
 use game/json_values
-use game/localization
 use game/map_cells
 use game/map_fields
 use game/map_grid
@@ -103,16 +102,6 @@ fn system_registration_characters(g: game.Game, me: system_registration.SystemRe
 fn system_registration_hurt_character(g: game.Game, me: system_registration.SystemRegistration, slot: int, amount: int) {
 	let invoke = me.hurt_character
 	invoke(slot, amount)
-}
-
-fn localization_text(me: localization.Localization, s: str, args_: localization.Args) -> str {
-	pairs.stop("localization_text")
-	return ""
-}
-
-fn localization_tr_or(me: localization.Localization, key: str, fallback: str, args_: localization.Args) -> str {
-	pairs.stop("localization_tr_or")
-	return ""
 }
 
 fn heat_field_version(me: heat_field.HeatField) -> long {
@@ -196,11 +185,6 @@ fn road_rows_place(me: road_rows.Reader) -> vec.V2 {
 fn road_rows_yes(me: road_rows.Reader) -> bool {
 	pairs.stop("road_rows_yes")
 	return false
-}
-
-fn source_strings_map_stem(map_file: str) -> str {
-	pairs.stop("source_strings_map_stem")
-	return ""
 }
 
 fn heat_field_heat_field_at(me: heat_field.HeatField, x: int, y: int, z: int) -> int {

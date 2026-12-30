@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-rule-names.md",
+    "engine/fledge/game/localize.fdg",
+    "tests/fledge/modules/localize_test.fdg",
     "docs/agent-handoffs/fledge-apps-network-rules.md",
     "tests/tools/fledge_network_rules.py",
     "apps/headless/fledge/Standalone.cmake",

@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `engine/game/Localize.cpp`: `game/localize.fdg` uses game_texts and string_table on display rules.
+
 - `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. The POSIX build remains opt-in until native interoperability is tested.
 
 - `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
@@ -767,3 +769,5 @@ remain available. The network programs use standard bindings unless NEMI_FLEDGE_
 is set. Pass the same NEMI_CONTENT_DIR, NEMI_FLEDGE_RULES and optional
 NEMI_FLEDGE_RULES_MAP for the host and peers. The community authority
 remains independent. Only the server consumes NEMI_FLEDGE_SERVER_EXTENSIONS.
+
+Rule display names. Resolve game and player labels through the existing game_texts catalogs and string_table stems, on detached display rules only.
