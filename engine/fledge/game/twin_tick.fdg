@@ -1451,6 +1451,11 @@ fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
 
 fn _source(h:Hook) -> str = syntax.source_name(h.module_id)
 
+fn located(h:Hook,why:str) -> str {
+	if h.module_id!=""&&h.line>0 { return _source(h)+":"+str(h.line)+": "+why }
+	return why
+}
+
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
@@ -1480,11 +1485,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {
 		h.errors++
-		var location = ""
-		if h.module_id!=""&&h.line>0 {
-			location = _source(h)+":"+str(h.line)+": "
-		}
-		h.last = name+": "+location+why
+		h.last = name+": "+located(h,why)
 	}
 	if let p = h.profiler {
 		if has(h.bodies,name) { profile.leave(p) }

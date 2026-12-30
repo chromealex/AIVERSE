@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[NativeLua generic for cleanup](../agent-handoffs/fledge-clients-twin-loop-close.md) checks the fourth iterator result and runs its __close method on exhaustion, early exits and errors. Compare native sandbox diagnostics and verify both number modes.
+
 [NativeLua iterator results](../agent-handoffs/fledge-clients-twin-loop-results.md) extend generic for to additional visible names. Check Lua result adjustment, hidden control and lexical scope against C++ Income, then run fixed and float regressions.
 
 [NativeLua iterator aliases](../agent-handoffs/fledge-clients-twin-iterators.md) cover file and hook locals, returned iterator triples, live lookup, exhaustion and generic loops under the hook budget. Compare income with the C++ sandbox in both number modes.
