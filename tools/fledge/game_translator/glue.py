@@ -77,7 +77,8 @@ class Glue:
             else: v=f"\t\tlet v = {g.take(y.b)}\n\t\tx[k] = v\n"
             kt=t[1:t.index(":")] if ":" in t else t
             return f"fn fill_{n}(r: Row, x: {t}) {{\n\tlet all: {t} = {{}}\n\tfor _ in 0..int(next(r)) {{\n\t\tlet k = {tk}\n\t\tall[k] = {'true' if k=='set' else 'NOTHING'}\n{v}\t}}\n\tfor k in keys(x) {{ if !has(all, k) {{ remove(x, k) }} }}\n}}\n".replace(f"let all: {t} = {{}}",f"let all: {{{g.key_of(t)}: bool}} = {{}}").replace("NOTHING","true")
-        if k=="heap": return f"fn fill_{n}(r: Row, x: {t}) {{\n"+("".join(f"\t{g.fill(fy,'x.'+f)}\n" for f,fy,_ in fs) or "\treturn\n")+"}\n"
+        clear = "\tx.prepared = none\n" if n=="nav_mesh_mesh" else ""
+        if k=="heap": return f"fn fill_{n}(r: Row, x: {t}) {{\n"+clear+("".join(f"\t{g.fill(fy,'x.'+f)}\n" for f,fy,_ in fs) or "\treturn\n")+"}\n"
         return ""
     def key_of(g,t):
         d=0
@@ -111,6 +112,7 @@ class Glue:
             fy=s.T.of(f["type"])
             if g.can(fy) and 'void *' not in (f['type'][1] or f['type'][0]) and (y.rec["q"],f["name"]) not in SKIPF: fs.append((snake(f["name"]),fy,f["name"]))
             else: g.left.append((y.rec["q"],f["name"],str(fy)));rest.append((snake(f["name"]),s.zero(fy)))
+        if n=="nav_mesh_mesh": rest.append(("prepared","none"))
         g.types.append((r,[f for _,_,f in fs]));g.lastfs=fs
         s.uses["crossing"].add(m);b=snake(c).rstrip("_")
         a="".join(f"\t{g.give(fy,'x.'+f)}\n" for f,fy,_ in fs) or "\treturn\n"

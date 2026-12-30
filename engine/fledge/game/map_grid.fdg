@@ -926,8 +926,8 @@ fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy
 	let k = map_ways.MAP_TILE
 	let cw = (me.w+k-1)/k
 	let ch = (me.h+k-1)/k
-	let was_dirty = g_.dirty[..]
 	let any_dirty = g_.any_dirty
+	let was_dirty = any_dirty ? g_.dirty[..] : g_.dirty
 	map_hpa.refresh_tiles(me, t)
 	var h: HybridLayer? = none
 	for l in me.hybrid {
@@ -969,9 +969,9 @@ fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy
 		for side in [1, me.w] {
 			// the steps to the right, then those down
 			for i in 0..map_ways.count_(g_, c) {
+				let a = map_ways.cell(g_, c, i)
+				let b = a+side
 				for n in 0..4 {
-					let a = map_ways.cell(g_, c, i)
-					let b = a+side
 					if map_ways.beyond(g_, c, i, n)==b {
 						push(ts, composite_planner.CompositeTransition { region_a: _cluster_of(me, a), region_b: _cluster_of(me, b), a: vec.ground(cell_center(me, a%me.w, a/me.w)), b: vec.ground(cell_center(me, b%me.w, b/me.w)), cost: 0 })
 					}

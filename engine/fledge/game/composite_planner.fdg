@@ -4,7 +4,7 @@ use game/grid_line_of_sight
 use game/grid_links
 use game/num
 use game/pairs
-use game/texts
+use encoding
 use game/vec
 
 const COMPOSITE_NONE: long = 0xffffffff
@@ -338,9 +338,10 @@ fn leg_path(me: CompositePlanner, a: Node, b: Node, q: CompositeQuery) -> Compos
 	let p0 = rev ? b.p : a.p
 	let p1 = rev ? a.p : b.p
 	let key2 = key(a.region, p0, p1)
-	let e = composite_leg_cache_find(cache(me), key2)
-	if e!=none {
-		return pairs.the(e).ok_ ? pairs.the(e).leg : none
+	let saved = cache(me)
+	if has(saved.map_, key2) {
+		let e = saved.map_[key2]
+		return e.ok_ ? e.leg : none
 	}
 	let e2 = new_entry()
 	me.leg_searches += 1
@@ -358,13 +359,8 @@ fn leg_path(me: CompositePlanner, a: Node, b: Node, q: CompositeQuery) -> Compos
 	} else {
 		e2.leg = composite_leg_with([])
 	}
-	let put2 = put(cache(me), key2, e2)
-	return put2.ok_ ? put2.leg : none
-}
-
-fn put(me: CompositeLegCache, k: [long], e: Entry) -> Entry {
-	me.map_[texts.key(k)] = e
-	return me.map_[texts.key(k)]
+	saved.map_[key2] = e2
+	return e2.ok_ ? e2.leg : none
 }
 
 // Cost of a length in 1/256 world units, rounded up (at least 1).
@@ -380,17 +376,20 @@ fn composite_length(pts: [vec.V2]) -> num.Num {
 	return s
 }
 
-fn composite_leg_cache_find(me: CompositeLegCache, k: [long]) -> Entry? {
-	let it = texts.key(k)
-	return !has(me.map_, it) ? none : me.map_[it]
-}
-
 fn cache(me: CompositePlanner) -> CompositeLegCache {
 	return me.external!=none ? pairs.the(me.external) : me.own
 }
 
-fn key(region: long, a: vec.V2, b: vec.V2) -> [long] {
-	return [region, num.steps(a.x), num.steps(a.y), num.steps(b.x), num.steps(b.y)]
+// These keys are private to the planner. Fixed-width fields preserve signed
+// coordinates exactly and let invalidation match the entire region number.
+fn key(region: long, a: vec.V2, b: vec.V2) -> str {
+	let bytes: [u8] = array(40,0)
+	encoding.put_le(bytes,0,unchecked(u64(region)),8)
+	encoding.put_le(bytes,8,unchecked(u64(num.steps(a.x))),8)
+	encoding.put_le(bytes,16,unchecked(u64(num.steps(a.y))),8)
+	encoding.put_le(bytes,24,unchecked(u64(num.steps(b.x))),8)
+	encoding.put_le(bytes,32,unchecked(u64(num.steps(b.y))),8)
+	return str(bytes)
 }
 
 fn leg_cost(me: CompositePlanner, a: Node, b: Node, q: CompositeQuery) -> long {
@@ -433,14 +432,17 @@ fn _node(me: CompositePlanner, ids: {str: long}, g_: Graph, r: long, p: vec.V2) 
 	if r>=len(me.regions) {
 		return COMPOSITE_NONE
 	}
-	let k: [long] = [r, num.steps(p.x), num.steps(p.y)]
-	let it = texts.key(k)
-	if !!has(ids, it) {
+	let bytes: [u8] = array(24,0)
+	encoding.put_le(bytes,0,unchecked(u64(r)),8)
+	encoding.put_le(bytes,8,unchecked(u64(num.steps(p.x))),8)
+	encoding.put_le(bytes,16,unchecked(u64(num.steps(p.y))),8)
+	let it = str(bytes)
+	if has(ids, it) {
 		return ids[it]
 	}
 	let id = len(g_.nodes)
 	push(g_.nodes, Node { region: r, p: p })
-	ids[texts.key(k)] = id
+	ids[it] = id
 	return id
 }
 
@@ -538,6 +540,6 @@ fn use_cache(me: CompositePlanner, external: CompositeLegCache?) {
 // deep
 fn leg_reversed(a: Node, b: Node) -> bool = num.steps(a.p.x)!=num.steps(b.p.x) ? num.steps(a.p.x)>num.steps(b.p.x) : num.steps(a.p.y)>num.steps(b.p.y)
 fn mark_dirty(me: CompositeLegCache, region: long) {
-	let own = str(region)+","
+	let own = encoding.i64_le(region)
 	for k in keys(me.map_) { if starts_with(k, own) { remove(me.map_, k) } }
 }

@@ -1,10 +1,16 @@
 // Same project and options as the native comparison in fledge-sim-headless-bench.md.
 // The clocks are excluded from comparisons except for the injected path timer.
+use game/calls
+use game/crossing
+use game/composite_planner as planner
 use game/game_core
 use game/headless_bench as bench
 use game/headless_project as project
 use game/map_grid as grid
 use game/match_run as sim
+use game/nav_mesh as mesh
+use game/pairs
+use game/vec
 use game/num
 use headless_options as options
 
@@ -114,4 +120,72 @@ test "headless planetary paths select the first surface and reject an absent bod
 	let group = bench.run(p.run, _args("group", "off")?, false)
 	assert group.code==0&&contains(group.out, "Group 8 x scout on 8x48 planet: 40 ticks ")
 	if !num.FLOAT { assert ends_with(group.out, "arrived 0/8 (90% at -1 s) | fields peak 0, 0.00 MB | 2ab52c26aee7c070") }
+}
+
+test "headless native grid call takes the prepared map and reports through the match stream" {
+	for paths in [0,8] {
+		let a = _args("nav","off")?
+		let p = project.open(a,_read)?
+		let input = crossing.Row { w:[long(7),paths,8,-1,1,unchecked(long(num.bits(a.bench_ratio)))],at:0 }
+		let out:[long] = []
+		assert calls.call(p.run.g,29,input,out)==0
+		assert input.at==6
+		let result = crossing.Row {w:out,at:0}
+		let text = crossing.take_str(result)
+		assert result.at==len(out)
+		if paths>0 {
+			assert contains(text,"8 queries: found=8 ")&&contains(text,"waypoints=12 length=75")
+			assert !contains(text,"navmesh")
+		} else {
+			assert contains(text,"waypoints=14 length=76")&&contains(text,"maze, ratio > 0.10")
+			assert contains(text,"1 tiles,    12 queries ")
+		}
+	}
+}
+
+test "headless native grid invalidates search labels on rollover, host transfer and refresh" {
+	let a = _args("nav","off")?
+	let p = project.open(a,_read)?
+	let g = game_core.state(p.run.g).grid
+	let m = grid.nav_for(g,bench.GROUND)
+	let q = mesh.new_query()
+	let path:[vec.V3] = []
+	let left = grid.cell_center(g,2,2)
+	let right = grid.cell_center(g,12,2)
+	assert mesh.find_path(m,left,right,q,path,none,none)
+	let data = pairs.the(m.prepared)
+	assert data.book.turn==1
+	q.best_corridor = true
+	assert mesh.find_path(m,right,left,q,path,none,none)
+	// Switching to door search can grow the workspace and reset its turn.
+	let turn = data.book.turn
+	assert mesh.find_path(m,left,right,q,path,none,none)
+	assert data.book.turn==turn+1
+	data.book.turn = (1<<30)-1
+	q.best_corridor = false
+	assert mesh.find_path(m,left,right,q,path,none,none)
+	assert data.book.turn==1
+	let words:[long] = []
+	crossing.give_nav_mesh_mesh(words,m)
+	crossing.fill_nav_mesh_mesh(crossing.Row {w:words,at:0},m)
+	assert m.prepared==none&&mesh.find_path(m,left,right,q,path,none,none)
+	for y in 0..g.h { g.flags[y*g.w+7] = 0 }
+	mesh.mark_all_dirty(m)
+	let rebuilt = grid.nav_for(g,bench.GROUND)
+	assert rebuilt.prepared==none
+	assert !mesh.find_path(rebuilt,left,right,q,path,none,none)
+}
+
+test "headless native grid cache distinguishes signed coordinates and clears only the selected region" {
+	let c = planner.new_composite_leg_cache()
+	let a = vec.V2 {x:num.of(-1), y:num.zero()}
+	let b = vec.V2 {x:num.zero(), y:num.of(1)}
+	for region in [0,1,256,257] {
+		c.map_[planner.key(region,a,b)] = planner.new_entry()
+		c.map_[planner.key(region,b,a)] = planner.new_entry()
+	}
+	assert len(c.map_)==8
+	planner.mark_dirty(c,1)
+	assert len(c.map_)==6&&!has(c.map_,planner.key(1,a,b))
+	assert has(c.map_,planner.key(257,a,b))&&has(c.map_,planner.key(0,b,a))
 }

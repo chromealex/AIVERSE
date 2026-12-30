@@ -25,7 +25,7 @@ enum class MatchCall : int {
     DealDamage, CastAbility, AddHeroXp, EnvironmentDamage, CommerceAct, ApplyPayload, MembersAlive, CastPlayerAbility,
     CastPlayerAbilityFree, OrderUnits, ProgressionGrantXp, ProgressionGrantPerk, ProgressionChoose, ProgressionReroll,
     ProgressionOpen, RaidExtract, VictoryRules, WaveRules, AutoBuild, SellStructure, SpawnOnCell, MoveTo, Steer,
-    OrbRange, PickupGoal, Reachable, EscapeBudget, EscapeAllowed, AimCandidates,
+    OrbRange, PickupGoal, Reachable, EscapeBudget, EscapeAllowed, AimCandidates, GridBenchmark,
 };
 struct MatchArgs {
     std::vector<int64_t> w;

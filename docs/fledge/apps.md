@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Grid benchmarks](../agent-handoffs/fledge-apps-grid-bench.md) share the Fledge query sampler and measurements between standalone and native matches. Verify path lengths, tile buckets, surface selection and wall time before retiring native loops.
+
 [Shared headless options](../agent-handoffs/fledge-apps-shared-options.md) moves compatibility builds to the same Fledge argument parser. Compare native defaults, error streams and all argument groups before retiring the duplicate loop.
 
 [Community kit](../agent-handoffs/fledge-apps-community-kit.md) selects the independent compiled Gather host without a Fledge checkout.

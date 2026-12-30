@@ -13,6 +13,8 @@ use game/game_data
 use game/game_state
 use game/gameplay_actions
 use game/grid_fields
+use game/headless_bench
+use headless_options
 use game/num
 use game/pairs
 use game/pools
@@ -159,6 +161,18 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		units.move_to(g, e, goal, _num(r))
 	}
 	if what>=22&&what<=28 { return _hand(g, what, r, out) }
+	if what==29 {
+		let a = headless_options.usual("")
+		a.seed = unchecked(u64(crossing.next(r)))
+		a.bench_paths = _int(r)
+		a.bench_nav = _int(r)
+		a.bench_body = _int(r)
+		a.bench_clear = _int(r)
+		a.bench_ratio = _num(r)
+		let reply = headless_bench.measure_grid(game_core.state(g).grid, a)
+		crossing.give_str(out, reply.out)
+		return reply.code
+	}
 	return 1
 }
 

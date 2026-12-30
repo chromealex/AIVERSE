@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/core/Random.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "engine/sim/Replay.h"
 #include "engine/core/WorkerPool.h"
 #include "engine/sim/Simulation.h"
@@ -141,156 +141,14 @@ static void status(Simulation& sim) {
     std::printf("\n");
 }
 
-// Path query benchmark: random start/goal pairs on passable ground cells (fixed seed), the same queries with
-// the map's pathing mode (HPA* on big maps) and with plain A* (any length, node limit as in the game).
-static int benchPaths(Simulation& sim, const Args& a) {
-    auto* m = sim.module().getIf<game::GameCore>();
-    game::MapGrid& g = m->state(sim).grid;
-    const uint8_t layer = game::kLayerGround;
-    Random rng(a.seed);
-    std::vector<std::pair<Vec3, Vec3>> q;
-    if (g.surf) {   // planets: random cell pairs on the same body (the first body with a surface unless --bench-body)
-        int body = a.benchBody;
-        if (body < 0) for (size_t b = 0; b < g.surf->bodies.size() && body < 0; ++b) if (g.surf->bodies[b].hasSurface()) body = int(b);
-        const game::BodyDef& bd = g.surf->bodies[size_t(body)];
-        const int N = bd.faceSize;
-        for (int tries = 0; int(q.size()) < a.benchPaths && tries < a.benchPaths * 1000; ++tries) {
-            const int c0 = g.surf->gridCell(body, int(rng.below(6)), int(rng.below(uint32_t(N))), int(rng.below(uint32_t(N))));
-            const int c1 = g.surf->gridCell(body, int(rng.below(6)), int(rng.below(uint32_t(N))), int(rng.below(uint32_t(N))));
-            if (g.passable(c0 % g.w, c0 / g.w, layer) && g.passable(c1 % g.w, c1 / g.w, layer)) q.push_back({g.centerOf(c0), g.centerOf(c1)});
-        }
-        std::printf("Body %s: faceSize %d, %d cells\n", bd.id.c_str(), N, 6 * N * N);
-    }
-    while (!g.surf && int(q.size()) < a.benchPaths) {
-        int x0 = int(rng.below(uint32_t(g.w))), y0 = int(rng.below(uint32_t(g.h))), x1 = int(rng.below(uint32_t(g.w))), y1 = int(rng.below(uint32_t(g.h)));
-        if (g.passable(x0, y0, layer) && g.passable(x1, y1, layer)) q.push_back({g.cellCenter(x0, y0), g.cellCenter(x1, y1)});
-    }
-    auto t0 = std::chrono::steady_clock::now();
-    g.updateClearance();
-    double clearMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    auto runAll = [&](const char* name, int minCells, int maxNodes = 40000) {
-        g.hpaMinCells = minCells;
-        g.sphereHpaMinCells = minCells;
-        std::vector<Vec3> path;
-        int found = 0;
-        double total = 0, worst = 0;
-        size_t points = 0;
-        double length = 0;
-        for (auto& [s, e] : q) {
-            auto t = std::chrono::steady_clock::now();
-            if (g.findPath(s, e, layer, path, maxNodes, 1)) ++found;
-            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
-            total += ms; worst = std::max(worst, ms); points += path.size();
-            Vec3 p = s;
-            for (auto& wp : path) { length += (g.surf ? (wp - p).length() : (wp - p).xz().length()).toDouble(); p = wp; }
-        }
-        std::printf("%s\n", report::ways(name, {int64_t(q.size()), found, int64_t(points)}, {total, worst, length}).c_str());
-    };
-    std::printf("Map %dx%d, heightfield=%d, clearance pass %.1f ms\n", g.w, g.h, int(g.hf), clearMs);
-    auto t1 = std::chrono::steady_clock::now();
-    runAll("hpa", 0);  // first query builds the abstract graph
-    std::printf("       (graph build + queries %.0f ms, hpa=%d fallback=%d)\n",
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count(), g.hpaStats[0], g.hpaStats[1]);
-    runAll("hpa", 0);
-    runAll("astar", 1 << 30);
-    runAll("a*full", 1 << 30, g.w * g.h);   // reference: unbounded A* (which goals are reachable at all)
-    return 0;
-}
-
-// Path mode comparison (docs/nav.md): the same random ground queries with grid A* / HPA*, the navmesh and the
-// hybrid; then, per 16x16 tile, which solver answers paths inside the tile faster, bucketed by the tile's
-// rectangles-per-cell ratio (what movement.hybrid.mazeRatio thresholds). Wall-clock numbers: diagnostics only.
-static int benchNav(Simulation& sim, const Args& a) {
-    using clk = std::chrono::steady_clock;
-    auto ms = [](clk::time_point t) { return std::chrono::duration<double, std::milli>(clk::now() - t).count(); };
-    auto* m = sim.module().getIf<game::GameCore>();
-    game::MapGrid& g = m->state(sim).grid;
-    if (g.surf) { std::printf("--bench-nav: flat maps only (planets keep the grid / HPA*)\n"); return 2; }
-    const uint8_t layer = game::kLayerGround;
-    const uint8_t keep = g.pathMode;
-    if (a.benchRatio > Real{}) g.hybridMazeRatio = a.benchRatio;
-    Random rng(a.seed);
-    std::vector<std::pair<Vec3, Vec3>> q;
-    for (int tries = 0; int(q.size()) < a.benchNav && tries < a.benchNav * 1000; ++tries) {
-        int x0 = int(rng.below(uint32_t(g.w))), y0 = int(rng.below(uint32_t(g.h))), x1 = int(rng.below(uint32_t(g.w))), y1 = int(rng.below(uint32_t(g.h)));
-        if (g.passable(x0, y0, layer) && g.passable(x1, y1, layer)) q.push_back({g.cellCenter(x0, y0), g.cellCenter(x1, y1)});
-    }
-    g.updateClearance();
-    std::printf("Map %dx%d, %zu queries (ground layer)\n", g.w, g.h, q.size());
-    const char* names[3] = {"grid", "navmesh", "hybrid"};
-    for (uint8_t mode = 0; mode < 3; ++mode) {
-        g.setPathMode(mode);
-        g.navStats[0] = g.navStats[1] = 0;
-        auto t = clk::now();
-        g.prepareNavMesh(layer);
-        const double build = ms(t);
-        std::vector<Vec3> path;
-        int found = 0;
-        double total = 0, worst = 0, length = 0, okMs = 0;
-        size_t points = 0;
-        for (auto& [s, e] : q) {
-            auto t1 = clk::now();
-            const bool ok = g.findPath(s, e, layer, path, 40000, a.benchClear);
-            const double d = ms(t1);
-            if (ok) { ++found; okMs += d; }
-            total += d; worst = std::max(worst, d); points += path.size();
-            Vec3 p = s;
-            for (auto& wp : path) { length += (wp - p).xz().length().toDouble(); p = wp; }
-        }
-        std::printf("%s\n", report::solver(names[mode], {int64_t(q.size()), found, int64_t(points), g.navStats[0], g.navStats[1]}, {build, total, okMs, worst, length}).c_str());
-        if (mode == game::MapGrid::kPathHybrid) {
-            const nav::Mesh* mesh = g.navMeshFor(layer);
-            int coarse = 0, open = 0, empty = 0;
-            for (size_t i = 0; i < mesh->tileCount(); ++i) { auto ti = mesh->tileInfo(i); if (!ti.spans) ++empty; else (ti.coarse ? coarse : open)++; }
-            std::printf("         tiles: %d navmesh, %d grid (maze, ratio > %.2f), %d without ground\n", open, coarse, g.hybridMazeRatio.toDouble(), empty);
-        }
-    }
-    // per tile: grid A* vs navmesh inside the tile (no classification), by rectangles per cell
-    g.setPathMode(game::MapGrid::kPathNavMesh);
-    nav::Mesh tiles;
-    struct GroundSource final {
-        const game::MapGrid& g;
-        explicit GroundSource(const game::MapGrid& grid) : g(grid) {}
-        void spans(int32_t x, int32_t z, std::vector<nav::Span>& out) const { if (g.passable(x, z, game::kLayerGround)) out.push_back({}); }
-        bool link(int32_t x0, int32_t z0, uint32_t, int32_t x1, int32_t z1, uint32_t) const {
-            return g.canStep(x0, z0, x1, z1, game::kLayerGround) && g.canStep(x1, z1, x0, z0, game::kLayerGround);
-        }
-    } src(g);
-    nav::Config tc; tc.width = g.w; tc.depth = g.h; tc.tile = fledge::kMapTile;
-    tiles.build(src, tc);
-    report::Rows rows;
-    std::vector<Vec3> path;
-    nav::Query nq; nq.margin = Real::fromRatio(1, 2); nq.yTolerance = Real::fromInt(1 << 20); nq.maxVisits = 4 * 16 * 16;
-    const size_t stride = std::max<size_t>(1, tiles.tileCount() / 512);   // big maps: a sample of the tiles
-    for (size_t i = 0; i < tiles.tileCount(); i += stride) {
-        const auto ti = tiles.tileInfo(i);
-        if (ti.spans < 8) continue;
-        const double ratio = double(ti.merged) / double(ti.spans);
-        const size_t b = report::row(ratio) * 2;
-        ++rows.counts[b];
-        std::vector<std::pair<Vec3, Vec3>> tq;   // pairs inside the tile, connected through it (grid finds them)
-        for (int tries = 0; tq.size() < 12 && tries < 200; ++tries) {
-            int x0 = ti.x0 + int(rng.below(uint32_t(ti.w))), y0 = ti.z0 + int(rng.below(uint32_t(ti.d)));
-            int x1 = ti.x0 + int(rng.below(uint32_t(ti.w))), y1 = ti.z0 + int(rng.below(uint32_t(ti.d)));
-            if (g.passable(x0, y0, layer) && g.passable(x1, y1, layer) && !g.lineWalkable(x0, y0, x1, y1, layer)) tq.push_back({g.cellCenter(x0, y0), g.cellCenter(x1, y1)});
-        }
-        for (auto& [s, e] : tq) {
-            g.setPathMode(game::MapGrid::kPathGrid);
-            auto t = clk::now();
-            bool gridOk = false, navOk = false;
-            for (int r = 0; r < 20; ++r) gridOk = g.findPath(s, e, layer, path, 4 * 16 * 16);
-            const double gt = ms(t) / 20;
-            t = clk::now();
-            for (int r = 0; r < 20; ++r) navOk = tiles.findPath(s, e, nq, path);
-            const double nt = ms(t) / 20;
-            if (!gridOk || !navOk) continue;   // compare paths both answer within their local budgets
-            rows.ms[b] += gt; rows.ms[b + 1] += nt;
-            ++rows.counts[b + 1];
-        }
-    }
-    g.setPathMode(keep);
-    std::printf("%s", report::text(rows).c_str());
-    return 0;
+static int benchGrid(Simulation& sim, const Args& a) {
+    game::MatchArgs args;
+    args.add(std::bit_cast<int64_t>(a.seed)).add(a.benchPaths).add(a.benchNav)
+        .add(a.benchBody).add(a.benchClear).add(a.benchRatio);
+    std::vector<int64_t> text;
+    const auto code = game::callMatch(sim, game::MatchCall::GridBenchmark, args, &text);
+    std::puts(game::readMatchText(text).c_str());
+    return int(code);
 }
 
 static void printProfile(Simulation& sim) {
@@ -602,8 +460,7 @@ static int play(const Args& a) {
         return 2;
     }
     if (!a.playtest.empty()) return runPlaytest(sim, a, cfg, module, rulesPath, mapPath, rulesJson, mapJson);
-    if (a.benchPaths > 0) return benchPaths(sim, a);
-    if (a.benchNav > 0) return benchNav(sim, a);
+    if (a.benchPaths > 0 || a.benchNav > 0) return benchGrid(sim, a);
     if (a.benchGroup > 0) return benchGroup(sim, a);
     std::vector<game::ComputerPlayer> bots;
     for (auto& p : sim.players()) bots.emplace_back(p.slot, a.seed);

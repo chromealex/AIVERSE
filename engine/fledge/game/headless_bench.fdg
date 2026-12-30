@@ -358,12 +358,17 @@ fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Repl
 	return _answer(0, join(lines, "\n"))
 }
 
+// Both hosts use the prepared grid, including native project changes during setup.
+fn measure_grid(g: grid.MapGrid, a: options.Args) -> Reply {
+	if a.bench_paths>0 { return _paths(g, a) }
+	return _nav(g, a)
+}
+
 fn run(r: sim.Run, a: options.Args, histogram: bool) -> Reply {
 	if let _ = options.validate_grid(a, game_core.has_grid(r.g)) {} else why {
 		return Reply { code: 2, out: "", error: why }
 	}
 	let g = game_core.state(r.g).grid
-	if a.bench_paths>0 { return _paths(g, a) }
-	if a.bench_nav>0 { return _nav(g, a) }
+	if a.bench_paths>0||a.bench_nav>0 { return measure_grid(g, a) }
 	return _group(r, g, a, histogram)
 }

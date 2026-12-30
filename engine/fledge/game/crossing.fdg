@@ -18604,7 +18604,7 @@ fn take_nav_mesh_mesh(r: Row) -> nav_mesh.Mesh {
 	let a12 = take_list_nav_mesh_mesh_link(r)
 	let a13 = take_nav_path_nav_search(r)
 	let a14 = int(next(r))
-	return nav_mesh.Mesh { cfg: a0, tw: a1, td: a2, built: a3, any_dirty: a4, revision: a5, telemetry_enabled: a6, last_refresh: a7, tiles: a8, base: a9, rooms: a10, doors: a11, links: a12, search: a13, last_visits: a14 }
+	return nav_mesh.Mesh { cfg: a0, tw: a1, td: a2, built: a3, any_dirty: a4, revision: a5, telemetry_enabled: a6, last_refresh: a7, tiles: a8, base: a9, rooms: a10, doors: a11, links: a12, search: a13, last_visits: a14, prepared: none }
 }
 fn give_nav_mesh_mesh(o: [long], x: nav_mesh.Mesh) {
 	give_nav_mesh_config(o, x.cfg)
@@ -18624,6 +18624,7 @@ fn give_nav_mesh_mesh(o: [long], x: nav_mesh.Mesh) {
 	push(o, x.last_visits)
 }
 fn fill_nav_mesh_mesh(r: Row, x: nav_mesh.Mesh) {
+	x.prepared = none
 	fill_nav_mesh_config(r, x.cfg)
 	x.tw = int(next(r))
 	x.td = int(next(r))
