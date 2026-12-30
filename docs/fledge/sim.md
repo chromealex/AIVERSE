@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Script state rollback](../agent-handoffs/fledge-sim-script-moment.md) | `game/script_moment.fdg` | ScriptStore, entity ScriptData, timers and area membership in Simulation snapshots |
 | [Command cooldown rollback](../agent-handoffs/fledge-sim-order-moments.md) | `game/match_run.fdg` | Player ScriptCooldowns rows copied by Simulation snapshots |
 | [Twin command ordering](../agent-handoffs/fledge-sim-twin-orders.md) | `tests/fledge/modules/twin_orders_test.fdg` | NativeLua command routing and ScriptEngine payment |
 | [Legacy module snapshots](../agent-handoffs/fledge-sim-native-moment.md) | `game/match_run.fdg` | `Simulation::saveState` and `loadState` for NativeStore scalar and array maps |

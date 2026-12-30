@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/script_moment_test.fdg",
+    "docs/agent-handoffs/fledge-sim-script-moment.md",
+    "engine/fledge/game/script_moment.fdg",
     "docs/agent-handoffs/fledge-sim-order-moments.md",
     "tests/fledge/modules/twin_orders_test.fdg",
     "docs/agent-handoffs/fledge-sim-twin-orders.md",

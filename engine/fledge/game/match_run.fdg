@@ -37,8 +37,8 @@ use game/pools
 use game/progression
 use game/raid
 use game/raid_queries
-use game/rule_scripts
 use game/save
+use game/script_moment
 use game/settlers
 use game/simulation
 use game/traffic
@@ -978,9 +978,7 @@ fn _restore_legacy(row: crossing.Row, fields: {str:long}, arrays: {str:[long]}) 
 
 fn _keep_world(r: Run, words: [long]) {
 	crossing.save(r.g, words, [])
-	// ScriptEngine stores player cooldowns in ECS. The standalone host
-	// keeps these rows on Scripts, outside the pools copied by crossing.
-	if let s = rule_scripts.of(r.g) { crossing.give_list_list_long(words,s.ready) }
+	script_moment.keep(r.g,words)
 	for e in r.g.core.native.entries {
 		if has(r.g.core.native.legacy,e.id) {
 			_keep_legacy(words,e.fields,r.g.core.native.legacy[e.id])
@@ -1016,7 +1014,7 @@ fn _put_back(r: Run, m: Moment) {
 	before_write(r)
 	let row = crossing.Row { w: m.words, at: 0 }
 	crossing.refresh(r.g, row) // in place, in the same memory
-	if let s = rule_scripts.of(r.g) { crossing.fill_list_list_long(row,s.ready) }
+	script_moment.restore(r.g,row)
 	for e in r.g.core.native.entries {
 		if has(r.g.core.native.legacy,e.id) {
 			_restore_legacy(row,e.fields,r.g.core.native.legacy[e.id])
