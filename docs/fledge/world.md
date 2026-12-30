@@ -761,3 +761,9 @@ Launch softlock analysis once and retain setup and generation messages on
 failure. Keep the playtest report when an optional frame or replay fails to
 save. Distinguish replay admission failures from simulation setup errors.
 See [observed run completion](../agent-handoffs/fledge-world-playtest-finish.md).
+
+### Headless benchmarks on sparse ground
+
+Keep sampling the same seeded stream until flat path benchmarks have all
+requested pairs. Retain the navigation and local tile budgets and the
+fully blocked map diagnostic. See [sparse paths](../agent-handoffs/fledge-world-bench-sparse.md).

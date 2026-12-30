@@ -34,11 +34,23 @@ fn _answer(code: int, out: str) -> Reply = Reply { code, out, error: "" }
 fn _random(seed: u64) -> chance.Random = chance.make_random(seed, 0xda3e39cb94b95bdb)
 fn _below(r: chance.Random, n: int) -> int = int(chance.below(r, n))
 
+fn _has_ground(g:grid.MapGrid)->bool {
+	for y in 0..g.h {
+		for x in 0..g.w {
+			if grid.passable(g,x,y,GROUND) { return true }
+		}
+	}
+	return false
+}
+
+// Only benchNav limits attempts on flat maps. For benchPaths, check for a
+// fully blocked map once after repeated misses without advancing the RNG.
 // The direct line is intentionally excluded only for the local tile comparison.
-fn _flat(g: grid.MapGrid, rng: chance.Random, n, x, y, w, h: int, local: bool) -> [Pair] {
+fn _flat(g: grid.MapGrid, rng: chance.Random, n, x, y, w, h: int, local: bool, limit: long) -> [Pair] {
 	let q: [Pair] = []
 	var tries = long(0)
-	while len(q)<n&&tries<(local ? long(200) : long(n)*1000) {
+	while len(q)<n&&(limit==0||tries<limit) {
+		if limit==0&&tries==1000&&len(q)==0&&!_has_ground(g) { break }
 		tries++
 		let ax = x+_below(rng, w)
 		let ay = y+_below(rng, h)
@@ -113,7 +125,7 @@ fn _paths(g: grid.MapGrid, a: options.Args) -> Reply {
 		q = _planet(g, s, body, a.bench_paths, rng)
 		push(lines, $"Body {b.id}: faceSize {b.face_size}, {6*b.face_size*b.face_size} cells")
 	} else {
-		q = _flat(g, rng, a.bench_paths, 0, 0, g.w, g.h, false)
+		q = _flat(g, rng, a.bench_paths, 0, 0, g.w, g.h, false, 0)
 	}
 	if len(q)==0 { return _answer(1, "no passable ground") }
 	let start = time.monotonic()
@@ -170,7 +182,7 @@ fn _rows(g: grid.MapGrid, rng: chance.Random) -> str {
 		if tile.spans<8 { continue }
 		let b = report.row(f64(tile.merged)/f64(tile.spans))*2
 		counts[b] += 1
-		for p in _flat(g, rng, 12, tile.x0, tile.z0, tile.w, tile.d, true) {
+		for p in _flat(g, rng, 12, tile.x0, tile.z0, tile.w, tile.d, true, 200) {
 			grid.set_path_mode(g, grid.PATH_GRID)
 			var found_grid = false
 			var found_mesh = false
@@ -195,7 +207,7 @@ fn _nav(g: grid.MapGrid, a: options.Args) -> Reply {
 	let keep = g.path_mode
 	if a.bench_ratio>num.zero() { g.hybrid_maze_ratio = a.bench_ratio }
 	let rng = _random(a.seed)
-	let q = _flat(g, rng, a.bench_nav, 0, 0, g.w, g.h, false)
+	let q = _flat(g, rng, a.bench_nav, 0, 0, g.w, g.h, false, long(a.bench_nav)*1000)
 	grid.update_clearance(g)
 	let lines = [$"Map {g.w}x{g.h}, {len(q)} queries (ground layer)"]
 	let names = ["grid", "navmesh", "hybrid"]
