@@ -20,7 +20,8 @@ MAP = "maps/twin_valleys.json"
 SAVE_AT = 12
 
 
-def prepare(source, root, case):
+def prepare(source, root, case, *, seats=None):
+    seats = CASES[case] if seats is None else seats
     game = root / "game"
     (game / "maps").mkdir(parents=True)
     manifest = _document(source / "game.json")
@@ -31,7 +32,7 @@ def prepare(source, root, case):
         rules["ai"]["bw"] = {"profiles": {"boss": CUSTOM}}
     level = _document(source / MAP)
     assert len(level["players"]) == 2
-    for player, bot in zip(level["players"], CASES[case]):
+    for player, bot in zip(level["players"], seats):
         player["bot"] = bot
     for name, value in (("game.json", manifest), ("rules.json", rules), (MAP, level)):
         (game / name).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
@@ -43,7 +44,7 @@ def prepare(source, root, case):
         assert config["bw"]["profiles"]["boss"] == CUSTOM
     else:
         assert "bw" not in config
-    assert tuple(p["bot"] for p in _document(game / MAP)["players"]) == CASES[case]
+    assert tuple(p["bot"] for p in _document(game / MAP)["players"]) == seats
 
 
 def replay_body(path):
@@ -83,6 +84,11 @@ def compare(root, case, programs, seconds):
         winner = next(s.split("  ")[0] for s in lines if s.startswith("Result:"))
         save = (root / (key + ".sav")).read_bytes()
         seats = _document(root / (key + ".sav.ai"))
+        # The C++ host looks up numeric seat keys only. Keep comparing
+        # those exact archive bytes, with planner continuation checked
+        # independently in fledge_headless_bw_finish.py.
+        if key == "fledge" and case == "bishop" and "continuation.2" in seats:
+            assert bytes.fromhex(seats.pop("continuation.2"))
         assert save and set(seats) == {"1", "2"}
         bots = {slot: bytes.fromhex(raw) for slot, raw in seats.items()}
         assert all(b"\x02\0\0\0bw" in raw for raw in bots.values()), (case, key, "missing bw seat")
