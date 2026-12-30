@@ -4,6 +4,7 @@ use battle_control
 use encoding
 use fs
 use game/replay
+use game/match_letters as letters
 use game_data as data
 use map_info
 use match_bytes as bytes
@@ -152,16 +153,26 @@ test "who may play in a hosted match" {
 	let r = host.take_reports(s)
 	assert len(r)==1&&r[0].id==9&&r[0].aborted&&r[0].reason=="net.end.no_show"&&len(r[0].players)==2&&!r[0].agreed
 	assert host.release(s, 7)&&!host.release(s, 7)
-	assert host.take_reports(s)[0].reason=="net.end.released"
+	let released = host.take_reports(s)
+	assert len(released)==1&&released[0].aborted&&released[0].reason=="net.end.released"
 	let scene = Scene { server: s, players: [], now: 3000 }
 	let p = _come(scene, "x")
 	_run(scene, 200)
-	assert has(p.got, 65)&&contains(str(p.got[65]), "net.error.ticket_required")
+	assert has(p.got, letters.ERROR)
+	let error = letters.open(letters.ERROR,p.got[letters.ERROR][1..],[])?
+	assert letters.trouble(error).text.key=="net.error.ticket_required"
 	host.close(s)
 }
 
+fn _empty_input(b:bytes.Bag,tick:long) {
+	bytes.word(b,tick)
+	bytes.word(b,0)
+}
+
 test "a match goes on from a checkpoint" {
-	for delay in [1, 5] {
+	// Preserve the existing padded-frame tolerance cases as well.
+	for trial in 0..4 {
+		let delay = trial%2==0 ? 1 : 5
 		let a = _allocation(83, 2)
 		a.seed = 123
 		a.rules = house.RoomRules { ticks: 20, delay, window: 0, lag: 500, sums: 20, behind: 60, watch: false }
@@ -171,11 +182,12 @@ test "a match goes on from a checkpoint" {
 		for i in 1..3 { _come_trusted(s, 83, i) }
 		let first = 60+delay
 		_run(s, 100)
-		assert host.hosted(s.server)[0].tick==first
+		assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].tick==first
 		for i in 0..2 {
-			_say(s.players[i], 15, b => _whole(b, first, 0)) // a tick without commands; four bytes too many are no harm
+			if trial<2 { _say(s.players[i],15,b=>_empty_input(b,first)) }
+			else { _say(s.players[i],15,b=>_whole(b,first,0)) }
 			_run(s, 100)
-			assert host.hosted(s.server)[0].tick==first+i
+			assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].tick==first+i
 		}
 	}
 }
@@ -193,11 +205,11 @@ test "a checkpoint needs the sums of both" {
 	assert c.tick==20&&c.sum==111&&c.seed==123&&c.compat==COMPAT
 	_say(s.players[0], 16, b => _whole(b, 40, 222))
 	_run(s, 11000)
-	assert host.hosted(s.server)[0].tick>240
-	assert host.checkpoint(s.server, 82)?.tick==20
+	assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].tick>240
+	assert host.checkpoint(s.server, 82)?.tick==20&&host.checkpoint(s.server,82)?.sum==111
 	for p in s.players { _say(p, 16, b => _whole(b, 260, 333)) }
 	_run(s, 100)
-	assert host.checkpoint(s.server, 82)?.sum==333&&host.checkpoint(s.server, 81)==none
+	assert host.checkpoint(s.server,82)?.tick==260&&host.checkpoint(s.server, 82)?.sum==333&&host.checkpoint(s.server, 81)==none
 }
 
 test "a match whose owner is silent" {
@@ -209,7 +221,7 @@ test "a match whose owner is silent" {
 	assert len(h)==1&&h[0].phase==1&&h[0].joined==2
 	s.players[0].conn.close()
 	_run(s, 100)
-	assert host.hosted(s.server)[0].phase==1
+	assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].phase==1
 	host.expire(s.server, 84)
 	_run(s, 100)
 	assert s.players[1].conn.state()==net_conn.ConnState.Closed&&len(host.take_reports(s.server))==0

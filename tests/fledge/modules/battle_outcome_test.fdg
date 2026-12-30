@@ -1,5 +1,6 @@
 // The two unitBattleGame cases from tests/net_mobile/battle_tests.cpp.
 use battle_options
+use fs
 use game/battle_bot
 use game/battle_load
 use game/battle_project as battle
@@ -66,6 +67,14 @@ fn _rules() -> str = join([
 	], "")
 
 fn _read(name: str) -> str! {
+	// CTest stages the same installed template as the native program.
+	// Individual module tests above use the self-contained fixture.
+	if fs.exists("topdown_arena") {
+		let root = fs.real("topdown_arena")?
+		let file = fs.real(fs.join(root,name))?
+		if !starts_with(file,root+"/") { fail("outside topdown_arena") }
+		return fs.read(file,0,fs.info(file)?.size)?
+	}
 	if name=="game.json" { return "{\"id\":\"com.aiverse.scrapyardarena\",\"rules\":\"rules.json\"}" }
 	if name=="rules.json" { return _rules() }
 	fail("unexpected file "+name)
