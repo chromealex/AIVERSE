@@ -37,7 +37,8 @@ function(nemi_headless_default result)
        AND NOT EXISTS "${_native_dir}/project_native.fdg")
         set(supported ON)
     elseif(NEMI_CONTENT_DIR IN_LIST data_projects
-           AND NEMI_NUMERIC_MODE STREQUAL "deterministic" AND NOT NEMI_NATIVE_DIR
+           AND (NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")
+           AND NOT NEMI_NATIVE_DIR
            AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native" AND NOT EXISTS "${_native_dir}")
         # These examples use only data. Reconsider if a native project appears.
         set(supported ON)

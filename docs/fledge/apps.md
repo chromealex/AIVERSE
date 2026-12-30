@@ -1001,3 +1001,6 @@ grid maps. Check owner-visible units through native and standalone sessions.
 
 Compiled Lua scopes. Verify a payout which captures a local constant in
 a nested block and combines it with a pair of immutable file bindings.
+
+Float selection for data examples. Compare native and standalone
+same-architecture saves and checksums for both modes, adding turn-based.

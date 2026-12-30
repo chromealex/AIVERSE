@@ -1,4 +1,4 @@
-"""Check data projects against deterministic native results and exchange saves."""
+"""Check data projects against native results and exchange saves."""
 import argparse
 from pathlib import Path
 import re
@@ -9,12 +9,13 @@ import tempfile
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 # macOS x86_64, native headless, seed 7 at four seconds.
 CASES = (
-    ("projectiles", "maps/demo.json", "a2c52014bccb568f"),
-    ("projectiles", "maps/ballistic.json", "f29a3d377c491b11"),
-    ("projectiles", "maps/planet.json", "aae5869eb32b4577"),
-    ("world/picture-stones", "", "6401a6fe39bfa7e6"),
-    ("world/streamed", "", "8632444312707093328"),
-    ("meta/forwardtest", "", "6fa4b5d1ece1c8fd"),
+    ("genres/rts/turn-based", "", "8aa4383e189b9af3", "3d8692b823dc9a36"),
+    ("projectiles", "maps/demo.json", "a2c52014bccb568f", "66dde0bc71f6544b"),
+    ("projectiles", "maps/ballistic.json", "f29a3d377c491b11", "60ed5b35f0af58ae"),
+    ("projectiles", "maps/planet.json", "aae5869eb32b4577", "f92cd4decfad7f24"),
+    ("world/picture-stones", "", "6401a6fe39bfa7e6", "f5c00ad7ed734e76"),
+    ("world/streamed", "", "8632444312707093328", "7489125791456004704"),
+    ("meta/forwardtest", "", "6fa4b5d1ece1c8fd", "a17aafa81ac06d75"),
 )
 
 
@@ -47,10 +48,12 @@ def check(programs, project, level, digest, folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path, nargs="+")
-    programs = [p.resolve(strict=True) for p in parser.parse_args().runner]
-    for case in CASES:
+    parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic")
+    args = parser.parse_args()
+    programs = [p.resolve(strict=True) for p in args.runner]
+    for project, level, fixed, floating in CASES:
         with tempfile.TemporaryDirectory() as folder:
-            check(programs, *case, Path(folder))
+            check(programs, project, level, floating if args.numeric_mode == "float" else fixed, Path(folder))
 
 
 if __name__ == "__main__":

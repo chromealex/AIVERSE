@@ -61,6 +61,11 @@ if(NEMI_BUILD_TESTS)
         -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_default.cmake")
+    if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge)
+        add_test(NAME fledge_headless_examples COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_examples.py" $<TARGET_FILE:nemi_headless>
+            --numeric-mode "${NEMI_NUMERIC_MODE}")
+    endif()
     if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge AND EXISTS "${NEMI_TEMPLATES_DIR}/road_race/game.json")
         add_test(NAME fledge_headless_catalog_restore COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_restore.py"
@@ -90,8 +95,6 @@ if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_headless_ai_staging COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_ai_staging.py")
         if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge)
-            add_test(NAME fledge_headless_examples COMMAND "${Python3_EXECUTABLE}" -B
-                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_examples.py" $<TARGET_FILE:nemi_headless>)
             if(NEMI_TEMPLATES_DIR)
                 add_test(NAME fledge_headless_openings COMMAND "${Python3_EXECUTABLE}" -B
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_openings.py"
