@@ -141,7 +141,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "On 9d0520dabc measured warm Chrome pressure submission fell from 114.7–115.8 ms to 22.2–23.5 ms in the capture run at 8, 34 and 90. Warm age submission rose from 65.3 to 81.6 ms. Local files, no display latency or native frame-cost claim.",
+      "note": "On 27bb10d178 the first GPU blink after an age edit can trigger program linking. Subsequent closure steps at 34 had no links. Local Chrome timings cover edit to submit only.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -149,7 +149,8 @@
         "docs/evidence/vivid-living-face-playback.json",
         "docs/evidence/vivid-living-face-wet-contact.json",
         "docs/evidence/vivid-living-face-youth.json",
-        "docs/evidence/vivid-living-face-brush.json"
+        "docs/evidence/vivid-living-face-brush.json",
+        "docs/evidence/vivid-living-face-blink.json"
       ]
     },
     "platforms": {
@@ -174,7 +175,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Cold and warm Chrome age, gaze, pressure, pupil, expression, wet contact and both cheeks. Measured pressure and gaze remain active and return to the same image across age changes. Iris retains full proportion edits.",
+      "note": "Manual lid closure on the exported Nobody portrait. Optional automatic gaze on Nobody and Iris. Age, gaze, contact, moisture, pressure and reset coverage in Chrome.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -189,18 +190,20 @@
         "docs/evidence/vivid-living-face-relief.json",
         "docs/evidence/vivid-living-face-gaze.json",
         "docs/evidence/vivid-living-face-groom.json",
-        "docs/evidence/vivid-living-face-brush.json"
+        "docs/evidence/vivid-living-face-brush.json",
+        "docs/evidence/vivid-living-face-blink.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On 9d0520dabc nine Mac CTests and cold and warm Chrome edits on Nobody and Iris passed. Compared 32 browser captures byte for byte. Signed Studio and MCP results cover e67eac3649.",
+      "note": "On 27bb10d178 nine Mac tests plus cold and warm Chrome edits on Nobody and Iris passed. The 32 earlier captures match. Checked six additional lid poses. Studio and MCP tested separately.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
         "docs/evidence/vivid-living-face-gaze.json",
         "docs/evidence/vivid-living-face-groom.json",
-        "docs/evidence/vivid-living-face-brush.json"
+        "docs/evidence/vivid-living-face-brush.json",
+        "docs/evidence/vivid-living-face-blink.json"
       ]
     },
     "handoff": {
@@ -243,6 +246,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-brush.json"
+    "docs/evidence/vivid-living-face-blink.json"
   ]
 }

@@ -7381,3 +7381,34 @@ from 65.3 to 81.6 ms. These are local input-to-submit timings.
 
 Next profile age capture and the remaining upload. Source lighting,
 eye motion, multiple measured heads and integration gates remain open.
+
+## Measured eyelids · 2026-12-30
+
+On feature/vivid60-nobody, 27bb10d178 adds --blink to
+tools/vivid-creator/nobody.mjs. The live export uses four sparse
+glTF channels with closed lid normals, lash roots and globe retreat.
+HumanPortraitGaze.h resolves the closed pose by age. The HTML5 host
+uses Renderer3D and InputFlow for manual closure and optional VIVID
+fixations. Iris has automatic horizontal gaze only.
+
+First export registered independent eyelids and left a visible crease
+near the brow. Rebuilt using the shared 58-year rig and neutral brow.
+The first browser assertions expected zero program links and zero
+ARRAY_BUFFER writes. Renderer3D linked the active variant and streamed
+960 bytes of draw records. Check for a small stream and no relink on
+a second closure step at fixed age. The first control layout shifted
+the screenshot crop by one row. Paired controls restored framing.
+The initial extra export process was stopped to avoid duplicate writes.
+
+See docs/evidence/vivid-living-face-blink.json for nine Mac CTests,
+sparse accessor and groom validation, cold and warm Chrome interaction
+checks, exact blink release at 8, 24, 58, 90 and 34 and 17 Nobody plus
+15 Iris unchanged browser captures. Separately ran tests/vivid/portrait_studio.py on
+the new live head with signed Human Creator 0.2.0. Native panel,
+first frame, age, pressure, moisture, save, reset, load and apply
+passed. New measured assets and comparison images remain local.
+The glTF compression does not avoid dense runtime morph storage.
+First blink after changing age can stall during shader linking.
+Partial closure is linear. Eyelid creases and lighting still differ
+from the source. Next address the skin and hair response under the
+source lighting, shader costs and support for more identities.

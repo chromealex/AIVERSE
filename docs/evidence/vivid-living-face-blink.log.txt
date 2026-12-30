@@ -1,0 +1,104 @@
+VIVID_AGE_Skin 19044 vertices, vertical mm -8.731743320822716 3.109361045062542
+VIVID_AGE_Skin 18987 vertices, vertical mm -10.105720721185207 2.151653403416276
+VIVID_AGE_Skin 18966 vertices, vertical mm -8.2669947296381 1.7590196803212166
+VIVID_AGE_Skin 18984 vertices, vertical mm -7.3908912017941475 2.3375283926725388
+Lashes 4788 vertices, vertical mm -12.595162726938725 3.0577583238482475
+Lashes 4788 vertices, vertical mm -12.257246300578117 3.0586139764636755
+Lashes 4788 vertices, vertical mm -9.095009416341782 3.278086893260479
+Lashes 4788 vertices, vertical mm -9.865760803222656 3.4621451050043106
+Blink data added 4394128 bytes
+{
+  stubble: 5636,
+  adult: 23250,
+  crown: 2160,
+  moustache: 418,
+  scalp: 32785
+}
+    Start  122: vivid_human_appearance
+1/9 Test  #122: vivid_human_appearance ............   Passed    3.80 sec
+    Start  538: shader_graph
+2/9 Test  #538: shader_graph ......................   Passed    0.08 sec
+    Start  965: vivid_human_wardrobe
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    0.38 sec
+    Start  966: vivid_face_shape
+4/9 Test  #966: vivid_face_shape ..................   Passed    1.86 sec
+    Start 1090: vivid_human_import
+5/9 Test #1090: vivid_human_import ................   Passed    0.09 sec
+    Start 1121: cloth_runtime
+6/9 Test #1121: cloth_runtime .....................   Passed   15.43 sec
+    Start 1144: studio_human_appearance_session
+7/9 Test #1144: studio_human_appearance_session ...   Passed    3.99 sec
+    Start 1146: studio_human_creator
+8/9 Test #1146: studio_human_creator ..............   Passed    0.42 sec
+    Start 1158: studio_facial_gpu
+9/9 Test #1158: studio_facial_gpu .................   Passed    2.21 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Label Time Summary:
+EDITOR    =   6.62 sec*proc (3 tests)
+GPU       =   2.21 sec*proc (1 test)
+
+Total Test time (real) =  28.32 sec
+cold ready ms 991
+cold canvas samples 4
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+cold age n=7 median ms to upload 46.3 to submit 87.0 to next RAF 87.6 first age edit 82.0 pressure n=2 to submit 19.4
+cold pressure age 34 n=9 median ms to upload 18.7 in GL upload calls 1.5 to submit 23.4
+cold pressure age 8 n=9 median ms to upload 19.2 in GL upload calls 1.3 to submit 23.6
+cold pressure age 90 n=9 median ms to upload 18.6 in GL upload calls 1.4 to submit 23.1
+cold active pressure and gaze round trip across ages passed
+cold blink 8 100 links 3 submit 101.5
+cold blink 24 100 links 1 submit 42.200000047683716
+cold blink 58 100 links 1 submit 41.699999928474426
+cold blink 90 100 links 1 submit 43.200000047683716
+cold blink 34 50 links 1 submit 40.60000002384186
+cold blink 34 100 links 0 submit 5.599999904632568
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 630
+warm canvas samples 4
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+warm age n=7 median ms to upload 44.5 to submit 79.4 to next RAF 80.0 first age edit 77.7 pressure n=2 to submit 18.3
+warm pressure age 34 n=9 median ms to upload 18.9 in GL upload calls 1.5 to submit 23.3
+warm pressure age 8 n=9 median ms to upload 19.3 in GL upload calls 1.4 to submit 23.5
+warm pressure age 90 n=9 median ms to upload 18.7 in GL upload calls 1.4 to submit 23.1
+warm active pressure and gaze round trip across ages passed
+warm blink 8 100 links 3 submit 88
+warm blink 24 100 links 1 submit 36.699999928474426
+warm blink 58 100 links 1 submit 39
+warm blink 90 100 links 1 submit 38.299999952316284
+warm blink 34 50 links 1 submit 38.09999990463257
+warm blink 34 100 links 0 submit 4
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+cold ready ms 839
+cold canvas samples 0
+cold Iris gaze edits rendered and reset
+cold links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+cold age n=7 median ms to upload 52.4 to submit 94.1 to next RAF 94.6 first age edit 98.3 pressure n=2 to submit 27.7
+cold pressure age 34 n=9 median ms to upload 25.2 in GL upload calls 0.0 to submit 28.9
+cold pressure age 8 n=9 median ms to upload 45.2 in GL upload calls 0.1 to submit 49.2
+cold pressure age 90 n=9 median ms to upload 45.0 in GL upload calls 0.1 to submit 48.6
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 611
+warm canvas samples 0
+warm Iris gaze edits rendered and reset
+warm links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+warm age n=7 median ms to upload 46.3 to submit 81.5 to next RAF 81.9 first age edit 91.3 pressure n=2 to submit 28.7
+warm pressure age 34 n=9 median ms to upload 25.0 in GL upload calls 0.0 to submit 28.6
+warm pressure age 8 n=9 median ms to upload 44.9 in GL upload calls 0.0 to submit 48.7
+warm pressure age 90 n=9 median ms to upload 45.0 in GL upload calls 0.0 to submit 48.5
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+17 matching captures nobody-patch3:nobody-blink-check
+15 matching captures iris-patch3:iris-blink-check
