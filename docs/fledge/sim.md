@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Legacy module snapshots](../agent-handoffs/fledge-sim-native-moment.md) | `game/match_run.fdg` | `Simulation::saveState` and `loadState` for NativeStore scalar and array maps |
 | [Native configuration reload in saves](../agent-handoffs/fledge-sim-pulse-reload.md) | `game/native.fdg` and `game/match_run.fdg` | `Native.cpp` archive checks and `Simulation::reinstallLiveDataFromLog` for explicitly reloadable module configs |
 | [Pulse project tests](../agent-handoffs/fledge-sim-pulse.md) | `tests/fledge/pulse/native/project_native.fdg` | Tests of both generated `PulseModule.cpp` versions on a project-specific build |
 | [Headless actor and voxel templates](../agent-handoffs/fledge-sim-headless-six.md) | `apps/headless/fledge/Default.cmake` | Fresh supported deterministic builds of five actor templates and `voxel_sandbox` now select the standalone Fledge runner |

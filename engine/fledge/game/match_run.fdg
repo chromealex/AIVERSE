@@ -936,9 +936,43 @@ fn before_write(r: Run) {
 	}
 }
 
+// NativeStore copies both named maps. Only legacy entries can add or
+// remove keys between steps. Typed entries retain their fixed projection.
+fn _keep_legacy(words: [long], fields: {str:long}, arrays: {str:[long]}) {
+	push(words,len(fields))
+	for key in pairs.in_order_of_keys(fields) {
+		crossing.give_str(words,key)
+		push(words,fields[key])
+	}
+	push(words,len(arrays))
+	for key in pairs.in_order_of_keys(arrays) {
+		crossing.give_str(words,key)
+		crossing.give_list_long(words,arrays[key])
+	}
+}
+
+fn _restore_legacy(row: crossing.Row, fields: {str:long}, arrays: {str:[long]}) {
+	// Tick callbacks retain the two maps. Rebuild the contents in place
+	// and give each vector its own storage as in the copied C++ World.
+	pairs.clear_map(fields)
+	pairs.clear_map(arrays)
+	for _ in 0..int(crossing.next(row)) {
+		let key = crossing.take_str(row)
+		fields[key] = crossing.next(row)
+	}
+	for _ in 0..int(crossing.next(row)) {
+		let key = crossing.take_str(row)
+		arrays[key] = crossing.take_list_long(row)
+	}
+}
+
 fn _keep_world(r: Run, words: [long]) {
 	crossing.save(r.g, words, [])
 	for e in r.g.core.native.entries {
+		if has(r.g.core.native.legacy,e.id) {
+			_keep_legacy(words,e.fields,r.g.core.native.legacy[e.id])
+			continue
+		}
 		for key in pairs.in_order_of_keys(e.fields) { push(words, e.fields[key]) }
 	}
 	if !persistent_ecs.is_empty(r.moment_parts) {
@@ -970,6 +1004,10 @@ fn _put_back(r: Run, m: Moment) {
 	let row = crossing.Row { w: m.words, at: 0 }
 	crossing.refresh(r.g, row) // in place, in the same memory
 	for e in r.g.core.native.entries {
+		if has(r.g.core.native.legacy,e.id) {
+			_restore_legacy(row,e.fields,r.g.core.native.legacy[e.id])
+			continue
+		}
 		for key in pairs.in_order_of_keys(e.fields) {
 			e.fields[key] = row.w[row.at]
 			row.at += 1
