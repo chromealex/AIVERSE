@@ -260,9 +260,11 @@ python3 tools/vivid-creator/transfer_bust.py "$ANCHORS/live" "$OMAR_SKIN" "$OMAR
 
 The fitter joins the 46 catalog neck vertices to the inner edge of the
 160-column Nobody jersey. It trims six hidden rows under the collar
-after computing the fabric normals. A smooth vertical adjustment below the jaw accommodates different
-neck lengths. Five rings continue the skin,
-using the same morph coefficients as the face. The fitted garment
+after computing the fabric normals. The fitter uses SciPy to register
+the recipient neck to the live 58-year surface by height and azimuth.
+It blends the source radial profile into the lower neck and samples
+shading normals from each measured age. Thirteen intermediate rings
+follow the widening shoulder with the same signed weights as the face. The fitted garment
 retains its four age samples. Its drape is baked and does not simulate
 cloth at runtime. The fit is specific to the named actor in each pack.
 
@@ -273,6 +275,16 @@ Verify each build using the corresponding skin and bust directories.
 ```sh
 VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 node tests/vivid/portrait_bench.cjs "$WEB/portrait" "$FRAMES"
 python3 -B tests/vivid/portrait_bust.py "$IRIS_SKIN" "$IRIS_BUST" "$FRAMES"
+```
+
+To compare with the earlier catalog loft, retain the corresponding
+portrait and captures from commit 275f8b52ff at the same stage of the
+pipeline. Both packs must use the same actor. The first pair of arguments
+checks orientation between anchors. Add the two capture directories for
+the rendered neck comparison at the default benchmark resolution.
+
+```sh
+python3 -B tests/vivid/portrait_neck.py "$OLD_PACK" "$NEW_PACK" "$OLD_FRAMES" "$NEW_FRAMES"
 ```
 
 ### Transfer the measured haircut

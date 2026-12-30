@@ -38,9 +38,9 @@ def verify(original, pack, captures):
     assert h.doc['materials'][shirt['material']]['name'] == 'Jersey'
     parts = (skin, seam, shirt)
     faces = [h.read(p['indices']).reshape(-1, 3) for p in parts]
-    assert len(faces[1]) == 11*46+160
+    assert len(faces[1]) == 27*46+160
     assert len(faces[2]) == 2*(19520-7*160)
-    combined = np.vstack([faces[0], faces[1]+14501, faces[2]+14501+6*46+160])
+    combined = np.vstack([faces[0], faces[1]+14501, faces[2]+14501+14*46+160])
     # Matching coefficients imply coincident boundary vertices throughout
     # every interpolation, including signed offsets about the adult bind.
     for name in [None]+h.names:

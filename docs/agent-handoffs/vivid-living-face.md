@@ -243,3 +243,10 @@ age field over the volume. Reproject Nobody age residuals over the
 catalog face while preserving eye contact, jaw seams, hair and the
 authored bind at 34. Check local normal direction, shape, folds,
 other primitives and rendered age response for both recipients.
+
+### Neck and shoulder profile transfer
+
+Use the measured neck to guide the transition from the recipient skull
+to the Nobody shirt. Preserve the signed pose seams, face, pigment,
+eyes and hair. Check geometry between anchors and inspect both bodies
+under changing light. Compare neck banding with the earlier relief packs.

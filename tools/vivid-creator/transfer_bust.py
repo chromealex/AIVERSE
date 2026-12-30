@@ -92,35 +92,135 @@ def fit(points, ring, n):
     return result
 
 
+ROWS = 14
+
+
 def bridge(neck, collar):
     # Merge the two angular orders, advancing exactly one edge per face.
     n, m = len(neck), len(collar)
     events = np.argsort(np.r_[neck, collar])
     faces = []
-    for row in range(5):
+    for row in range(ROWS-1):
         for j in range(n):
             a, b = row*n+j, row*n+(j+1)%n
             faces.extend(((a, b, a+n), (b, b+n, a+n)))
-    a, b = 6*n-1, 6*n+m-1
+    a, b = ROWS*n-1, ROWS*n+m-1
     for k in events:
-        faces.append((a, 5*n+k, b))
+        faces.append((a, (ROWS-1)*n+k, b))
         if k < n:
-            a = 5*n+k
+            a = (ROWS-1)*n+k
         else:
-            b = 5*n+k
+            b = (ROWS-1)*n+k
     return np.array(faces)
 
 
-def loft(upper, lower, theta, phi, normal=False):
-    # The shoulder flares outward as the neck descends. Follow that
-    # curve in every delta stream to prevent cracks during interpolation.
+def profile(body, model, ring, theta, adjusted, identity, original_normal):
+    # Register on the measured adult chart once. Corresponding vertices
+    # then carry each age's shading and local anatomical differences.
+    from scipy.spatial import cKDTree
+
+    ref = body.mesh['primitives'][0]
+    source = body.channel(ref, None)
+    valid = (source[:, 1] < -.092) & (source[:, 1] > -.205) & (source[:, 2] < -.012)
+    origin = np.array([0., 0., -.09])
+    center = (model[ring].min(0)+model[ring].max(0))/2
+    center[1] = 0
+
+    def chart(angle, y):
+        return np.column_stack((.06*np.sin(angle), y, -.06*np.cos(angle)))
+
+    tree = cKDTree(chart(angles(source[valid], origin), source[valid, 1]))
+    span = np.ptp(model[ring], axis=0)
+    scale = np.array([span[0]/.17, 1., span[2]/.144])
+
+    def sample(angle, y):
+        distance, idx = tree.query(chart(angle, y), k=48)
+        weight = np.exp(-(distance/.004)**2)
+        weight /= weight.sum(axis=1, keepdims=True)
+        return np.flatnonzero(valid)[idx], weight
+
+    def interpolate(layer, field):
+        idx, w = layer
+        return np.einsum('ij,ijk->ik', w, field[idx])
+
+    def unit(v):
+        return v/np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-10)
+
+    def smooth(t):
+        t = np.clip(t, 0, 1)
+        return (t*t*(3-2*t))[:, None]
+
+    # Exclude chin, mouth cavity and upper neck. Keep each vertex on
+    # its original radial ray to preserve the order around the seam.
+    weight = smooth((-model[:, 1]-.105)/.044)*smooth((-model[:, 2]-.018)/.021)
+    use = weight[:, 0] > 0
+    angle = angles(model[use], center)
+    ray = chart(angle, np.zeros(len(angle)))/.06
+    ref_angle = angles(ray/scale, np.zeros(3))
+    neck = sample(ref_angle, -.105+(model[use, 1]+.105)*.8)
+    target = (interpolate(neck, source)-origin)*scale
+    # The catalog trapezius is already flared one ring above the cut.
+    # Engage the measured side profile before that first shoulder row.
+    lateral = smooth((abs(ray[:, 0])-.52)/.36)
+    early = smooth((-model[use, 1]-.105)/.019)
+    upper = model[np.abs(model[:, 1]+.102) < .005]
+    flare = smooth(np.array([span[0]/np.ptp(upper[:, 0])-1.3])/.22)[0, 0]
+    transition = flare*lateral*smooth((model[use, 1]+.149)/.022)
+    fit = .62*weight[use]+transition*(.77*early-.62*weight[use])
+    offset = fit*ray*np.sum((target-model[use]+center)*ray, axis=1, keepdims=True)
+    model[use] += offset
+    adjusted[identity][0][use] += offset
+
+    # Scale the lateral width change with the new radius.
+    radius = np.linalg.norm((model[use]-center)[:, ::2]-offset[:, ::2], axis=1, keepdims=True)
+    for age in (8, 58, 90):
+        delta = adjusted[f'VIVID_TRANSFER_{age}'][0]
+        delta[use] += transition*offset*np.sum(delta[use]*ray, axis=1, keepdims=True)/radius
+
+    def direction(name):
+        normal = body.channel(ref, None, 'NORMAL')
+        if name:
+            normal += body.channel(ref, name, 'NORMAL')
+        return unit(interpolate(neck, normal)/scale)
+
+    bind = original_normal[use]+adjusted[identity][1][use]
+
+    def blend(n, detail):
+        return unit(n+.8*weight[use]*(detail-n))
+
+    adult = blend(bind, direction('VIVID_AGE_24'))
+    adjusted[identity][1][use] += adult-bind
+    for age in (8, 58, 90):
+        normal = adjusted[f'VIVID_TRANSFER_{age}'][1]
+        measured = direction(None if age == 58 else f'VIVID_AGE_{age}')
+        normal[use] = blend(bind+normal[use], measured)-adult
+
+    # Measure how the shoulder widens at each azimuth. Fit both ends
+    # exactly, including their signed morph deltas.
+    ray = chart(theta, np.zeros(len(theta)))/.06
+    t = np.linspace(0, 1, ROWS+1)[:, None]
+    rays = np.tile(ray, (len(t), 1))
+    depth = np.repeat(-.1402-.034*t[:, 0], len(theta))
+    layer = sample(angles(rays/scale, np.zeros(3)), depth)
+    radius = np.sum((interpolate(layer, source)-origin)*scale*rays, axis=1).reshape(len(t), -1)
+    growth = radius[-1]-radius[0]
+    # The anterior throat recedes before flaring into the clavicle.
+    # Only use a normalized radial profile on the expanding shoulders.
+    ratio = (radius-radius[0])/np.maximum(growth, .008)
+    ramp = smooth((growth-.008)/.012).T
+    curve = t*t+ramp*(np.clip(ratio, 0, 1)-t*t)
+    return curve
+
+
+def loft(upper, lower, theta, phi, curve, normal=False):
     end = np.stack([np.interp(theta, phi, c, period=2*np.pi) for c in lower.T], 1)
     rows = [upper]
-    for i in range(1, 6):
-        t = i/6
-        weight = t*t*(3-2*t) if normal else np.array([t*t, t, t*t])
+    for i in range(1, ROWS):
+        t = i/ROWS
+        weight = t*t*(3-2*t) if normal else np.column_stack((curve[i], np.full(len(theta), t), curve[i]))
         rows.append(upper+(end-upper)*weight)
     return np.vstack((*rows, lower))
+
 
 def bake(live, pack, output):
     path, = pack.glob('VividHeads/*/*-short.gltf')
@@ -199,6 +299,7 @@ def bake(live, pack, output):
         normal[offset > 0] = moved[offset > 0]
         adjusted[name] = position, normal
     model[:, 1] += offset
+    curve = profile(body, model, ring, theta, adjusted, identity, original_normal)
     samples = {}
     source = body.channel(jersey, None)
     for age in (8, 24, 58, 90):
@@ -227,8 +328,8 @@ def bake(live, pack, output):
     distance = np.clip((samples[24][0][order, 1]-model[ring, 1].mean())*-.95, .012, .048)
     end_uv[:, 1] += distance
     run = np.interp(theta, phi, distance, period=2*np.pi)
-    seam_uv = np.vstack([uv+np.stack((np.zeros_like(run), run*i/6), 1)
-                         for i in range(6)]+[end_uv])
+    seam_uv = np.vstack([uv+np.stack((np.zeros_like(run), run*i/ROWS), 1)
+                         for i in range(ROWS)]+[end_uv])
     fabric = dict(indices=append(faces.reshape(-1, 1), True), material=len(doc['materials']), targets=[])
     doc['materials'].append(body.doc['materials'][jersey['material']])
     collar = dict(indices=append(seam.reshape(-1, 1), True), material=skin['material'], targets=[])
@@ -252,8 +353,8 @@ def bake(live, pack, output):
             outward[:, 0] = np.sin(phi)*.8
             outward[:, 1] = .6
             outward[:, 2] = -np.cos(phi)*.8
-        edge = dict(POSITION=append(loft(upper, lower, theta, phi)),
-                    NORMAL=append(loft(directions[ring], outward, theta, phi, True)))
+        edge = dict(POSITION=append(loft(upper, lower, theta, phi, curve)),
+                    NORMAL=append(loft(directions[ring], outward, theta, phi, curve, True)))
         if name is None:
             edge['TEXCOORD_0'] = append(seam_uv)
             collar['attributes'], fabric['attributes'] = edge, layer
