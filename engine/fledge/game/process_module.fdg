@@ -27,7 +27,7 @@ use game_data as data
 const ID = "world_processes"
 
 fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
-	let suite = data.new_object()
+	let suite = cfg.kind==data.OBJECT ? data.new_object() : cfg
 	for key in cfg.names {
 		if key!="planetForest"&&key!="planetBanks"&&key!="planetForestPhysics" { data.put(suite,key,data.member(cfg,key)) }
 	}
@@ -39,10 +39,11 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 		fail("planetForestPhysics requires a linked single-authority native host")
 	}
 	// The three opt-in schema groups are owned exclusively by this installer.
-	let plan = doc.prepare(r.g.living,map_,suite,placed,(e,k)=>false)?
+	let flags = doc.suite_flags(suite)?
 	let planet = pairs.the(r.g.state).grid.surf!=none
-	let support = plan.flags["crowdGravitySupport"]
+	let support = flags["crowdGravitySupport"]
 	if support&&!planet { fail("CROWD gravity support requires planetary Surface") }
+	let plan = doc.prepare_with_flags(r.g.living,map_,flags,placed,(e,k)=>false)?
 	process_echo.install(r,plan.items)?
 	var graph: fracture.Structure? = none
 	if any(plan.items,x=>x.kind=="FractureBond"||x.kind=="FractureMember") {
@@ -65,8 +66,12 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	if plan.flags["society"] { process_society.install(r,plan.items)? }
 	var edges: process_banks.Runtime? = none
 	if data.has_name(cfg,"planetBanks") {
-		let banks = settings.parse(r.g,map_,data.member(cfg,"planetBanks"),placed,graph)?
-		if forest.kind!=data.NOTHING&&!banks.root_falls { fail("planetBanks.rootFalls required with planetForest") }
+		let document = data.member(cfg,"planetBanks")
+		let roots = data.member(document,"rootFalls")
+		if forest.kind!=data.NOTHING&&(roots.kind!=data.TRUTH||roots.text!="true") {
+			fail("planetBanks.rootFalls required with planetForest")
+		}
+		let banks = settings.parse(r.g,map_,document,placed,graph)?
 		edges = process_banks.install(r,banks,graph)?
 	}
 	if forest.kind!=data.NOTHING { process_forest.install(r,forest,map_,placed,areas,edges)? }

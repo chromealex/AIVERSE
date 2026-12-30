@@ -695,3 +695,9 @@ ticks and reject malformed sessions. See [Race restore](../agent-handoffs/fledge
 Check the compiled project installer through the saved PHYSIS baseline
 and real process state, then compare a second process, a resumed save and
 replay. See [Planet runner](../agent-handoffs/fledge-world-planet-runner.md).
+
+### World Processes project admission
+
+Keep host, authored map and bank checks in native order. Check that bad
+settings on the same project yield the same first rejection independently
+of component key order. See [process admission](../agent-handoffs/fledge-world-process-admission.md).

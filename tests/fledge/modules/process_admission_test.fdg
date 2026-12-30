@@ -1,0 +1,38 @@
+// Validation priorities from WorldProcessesNativeModule::install and hydrateMap.
+use game/match_setup as setup
+use game/process_map as doc
+use process_forms as forms
+
+fn _refusal(cfg,parts: str) -> str! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{},{}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[3,3],""components"":"+parts+"}]}")
+	w.rules = @"{""types"":{""pawn"":{""health"":{""max"":100}}},""nativeModules"":[{""id"":""world_processes"",""config"":"+cfg+"}]}"
+	if let _ = setup.begin(w) { fail("unexpectedly admitted project") } else why { return why }
+}
+
+test "process admission checks gravity host before a broken entity" {
+	let broken = @"{""EchoZone"":{""enabled"":""bad""}}"
+	assert starts_with(_refusal("{}",broken)?,"World Processes EchoZone:")
+	assert _refusal(@"{""crowdGravitySupport"":true}",broken)?=="CROWD gravity support requires planetary Surface"
+	assert _refusal(@"{""crowdGravitySupport"":1}",broken)?=="World Processes suite flag must be Boolean: crowdGravitySupport"
+}
+
+test "process admission requires Boolean root falls before parsing banks" {
+	for banks in ["{}",@"{""rootFalls"":false}",@"{""rootFalls"":""true""}"] {
+		assert _refusal(@"{""planetForest"":{},""planetBanks"":"+banks+"}","{}")?=="planetBanks.rootFalls required with planetForest"
+	}
+	assert _refusal(@"{""planetForest"":{},""planetBanks"":{""rootFalls"":true}}","{}")?=="planetBanks requires a heightfield planet and 1..16 banks"
+}
+
+test "process admission checks basic components before links in either JSON order" {
+	let invalid = @"""EchoZone"":{""enabled"":""bad""}"
+	let edge = @"""EchoPortal"":{""loss"":-1}"
+	let why = _refusal("{}","{"+invalid+","+edge+"}")?
+	assert starts_with(why,"World Processes EchoZone:")
+	assert _refusal("{}","{"+edge+","+invalid+"}")?==why
+}
+
+test "process admission includes every authored component once" {
+	let ids = forms.ids()
+	assert len(doc._order)==len(ids)
+	for id in ids { assert contains(doc._order,id) }
+}

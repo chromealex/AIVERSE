@@ -33,7 +33,7 @@ let _limits: {str:int} = {
 	"SocietyPerson":8192,"SocietyContact":32768,"SocietyMessage":8192,"SocietyNpcTrigger":16384
 }
 
-fn _suite(config: data.Node) -> {str:bool}! {
+fn suite_flags(config: data.Node) -> {str:bool}! {
 	if config.kind!=data.OBJECT { fail("World Processes suite config must be an object") }
 	let flags = {"morph":false,"crowd":false,"imprint":false,"circuit":false,"granular":false,
 		"evolve":false,"society":false,"morphGravity":false,"aetherStratification":false,"crowdGravitySupport":false}
@@ -63,7 +63,21 @@ fn _enable(plan: Plan,kind: str,cfg: data.Node) {
 // The host supplies existing component ownership. No registration or mutation
 // until every authored reference, including those on disabled links, resolves.
 fn prepare(living: world.Entities,map_,config: data.Node,placed: [pools.Entity],owns: fn(pools.Entity,str)->bool) -> Plan! {
-	let plan = Plan {items:[],flags:_suite(config)?}
+	return prepare_with_flags(living,map_,suite_flags(config)?,placed,owns)?
+}
+
+// WorldProcessesMapHydration.h validates the same entity in this order,
+// even when the map author lists a link before the component it needs.
+let _order = [
+	"EchoZone","FractureMember","AetherGasCell",
+	"MorphNode","CrowdAgent","ImprintCell","CircuitNode","GranularField","EvolveRegion","EvolveArea","SocietyPerson",
+	"CrowdSlot","MorphSpring","MorphForce","CrowdPreference","ImprintLink","ImprintDeposit","CircuitWire","CircuitGate",
+	"GranularSource","EvolvePressure","SocietyContact","SocietyMessage","ImprintTracker","CircuitSwitch","CircuitDevice","SocietyNpcTrigger",
+	"EchoPortal","EchoEmitter","EchoReceiver","FractureBond","AetherDuct","AetherFlux"
+]
+
+fn prepare_with_flags(living: world.Entities,map_: data.Node,flags: {str:bool},placed: [pools.Entity],owns: fn(pools.Entity,str)->bool) -> Plan! {
+	let plan = Plan {items:[],flags}
 	let entities = data.member(map_,"entities")
 	if entities.kind!=data.LIST {
 		if len(placed)>0 { fail("World Processes: map.entities missing") }
@@ -83,9 +97,9 @@ fn prepare(living: world.Entities,map_,config: data.Node,placed: [pools.Entity],
 		}
 		let components = data.member(obj,"components")
 		if components.kind!=data.OBJECT { continue }
-		for kind in components.names {
+		for kind in _order {
+			if !data.has_name(components,kind) { continue }
 			let group = forms.group_of(kind)
-			if group==forms.NO_FORM { continue }
 			if !pools.alive(living,placed[i]) { fail("World Processes: component on unspawned entity") }
 			let cfg = data.member(components,kind)
 			_validate(kind,cfg)?

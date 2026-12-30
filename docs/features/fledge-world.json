@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_map.fdg",
+    "engine/fledge/game/process_module.fdg",
+    "tests/fledge/modules/process_admission_test.fdg",
+    "docs/agent-handoffs/fledge-world-process-admission.md",
     "tests/tools/fledge_headless_planet.py",
     "docs/agent-handoffs/fledge-world-planet-runner.md",
     "engine/fledge/game/persistence.fdg",
