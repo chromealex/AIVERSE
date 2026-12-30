@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/native_hot.fdg",
+    "tests/fledge/modules/native_hot_test.fdg",
+    "docs/agent-handoffs/fledge-sim-native-hot-stage.md",
     "apps/server/fledge/main.fdg",
     "tests/tools/fledge_server_netbot.py",
     "docs/agent-handoffs/fledge-sim-server-netbot.md",

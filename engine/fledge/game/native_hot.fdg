@@ -1,0 +1,81 @@
+// NativeHotReload.cpp. GPU-TWIN and SIMD exempt for host file selection.
+// Only a trusted host supplies the folder, platform, store and loader.
+// Receiving a proposal never enables code loading in a linked headless build.
+use digests
+use process
+
+enum Platform { Web, Windows, Apple, Unix }
+const WEB_MAX = 8<<20
+const LIBRARY_MAX = 256<<20
+
+fn folder() -> str {
+	let path = process.env("NEMI_LIVEPATCH_MODULES")??""
+	return path=="" ? "livepatch-modules" : path
+}
+
+fn _extension(platform:Platform) -> str {
+	return match platform {
+		Platform.Web => ".wasm"
+		Platform.Windows => ".dll"
+		Platform.Apple => ".dylib"
+		Platform.Unix => ".so"
+	}
+}
+
+fn valid_id(id:str) -> bool {
+	if len(id)==0||len(id)>48||id[0]<'a'||id[0]>'z' { return false }
+	for c in id {
+		if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_') { return false }
+	}
+	return true
+}
+
+fn _hash(bytes:[u8]) -> str = str(digests.hex(digests.sha256(bytes),false))
+
+// These limits can also reject a known file length before allocation.
+fn check_proposal(id:str,size:long) -> ! {
+	if !valid_id(id) { fail("module id") }
+	if size<=0||size>WEB_MAX { fail("module size") }
+}
+
+fn check_image(platform:Platform,size:long) -> ! {
+	if size<=0||size>LIBRARY_MAX { fail("library size") }
+	if platform==Platform.Web&&size>WEB_MAX { fail("side module above 8 MiB (strip debug info: -g0)") }
+}
+
+// The sink receives a basename only. It owns directory creation and safe
+// storage. NativeHotReload applies the Web staging limit on every platform.
+fn stage(platform:Platform,id,sha256:str,bytes:[u8],store:fn(str,[u8])->bool) -> ! {
+	check_proposal(id,long(len(bytes)))?
+	if _hash(bytes)!=sha256 { fail("module hash differs from the proposal") }
+	if !store(id+"."+sha256[..16]+_extension(platform),bytes) { fail("cannot write the module") }
+}
+
+// loadNativeCode checks the actual bytes again, independently of the filename.
+// A digest alone is never permission to execute a library.
+fn image_digest(platform:Platform,bytes:[u8]) -> str! {
+	check_image(platform,long(len(bytes)))?
+	if platform==Platform.Web {
+		let magic:[u8] = [0,97,115,109,1,0,0,0]
+		if len(bytes)<len(magic)||!digests.equal(bytes[..len(magic)],magic) { fail("not a WebAssembly module") }
+	}
+	return _hash(bytes)
+}
+
+struct File { name:str, regular:bool }
+
+// The caller enumerates its own directory. Forward eligible basenames in
+// that order. The host returns a hash only after ABI checks and offerCode.
+fn offer(platform:Platform,id:str,files:[File],accept:fn(str)->str?) -> [str] {
+	let offered:[str] = []
+	for file in files {
+		let name = file.name
+		if !file.regular||contains(name,"/")||contains(name,"\\") { continue }
+		if !(starts_with(name,id+".")||starts_with(name,"lib"+id+".")) { continue }
+		if platform==Platform.Web {
+			if !ends_with(name,".wasm") { continue }
+		} else if !(ends_with(name,".so")||ends_with(name,".dylib")||ends_with(name,".dll")) { continue }
+		if let digest = accept(name) { push(offered,digest) }
+	}
+	return offered
+}

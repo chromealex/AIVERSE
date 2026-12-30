@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Native code staging](../agent-handoffs/fledge-sim-native-hot-stage.md) | `game/native_hot.fdg` | NativeHotReload proposal validation, platform naming, candidate selection and byte checks before the host loader |
 | [Standalone server and netbot](../agent-handoffs/fledge-sim-server-netbot.md) | `apps/server/fledge/main.fdg`, `tests/tools/fledge_server_netbot.py` | Loopback for ordinary listeners and one mixed UDP/WebSocket room through shutdown |
 | [Lua Lab bench](../agent-handoffs/fledge-sim-lab-bench.md) | `game/lab_bench.fdg` | Start and tick handlers for all eight modes in `lua_lab/bench/scripts/bench.lua` |
 | [Mobile battle test suite](../agent-handoffs/fledge-sim-battle-suite.md) | `tests/tools/fledge_battle_suite.py` | All 21 native battle scenarios, from ticket handling to frozen results |
