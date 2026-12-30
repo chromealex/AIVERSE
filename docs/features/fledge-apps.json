@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-mac-render-link.md",
     "tests/fledge/modules/direct_paths_test.fdg",
     "docs/agent-handoffs/fledge-apps-direct-paths.md",
     "engine/fledge/game/combat.fdg",
