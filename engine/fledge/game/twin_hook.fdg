@@ -1,6 +1,7 @@
 // Native.cpp module installation and LuaTwinParity.h use the same
 // legacy hook replacement. No world edits until validation succeeds.
 use game/command
+use game_data as data
 use game/script_commands
 use game/game
 use game/native
@@ -134,12 +135,28 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 	return false
 }
 
+// Native.cpp registers code:<id> in builds without a dynamic loader too.
+// Only the linked module is available and its default adoption is a no-op.
+fn _code(payload:str) -> str! {
+	let j = data.parse(payload)?
+	let code = data.member(j,"code")
+	if j.kind!=data.OBJECT||len(j.names)!=1||code.kind!=data.TEXT {
+		fail("payload: expected a single code string")
+	}
+	if code.text!="static" { fail("code version "+code.text+" is not loaded in this build") }
+	return code.text
+}
+
 // A legacy module always uses the same moment layout, even before
 // the first edit. The initial mod source is the base of its replay log.
 fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
 	let b = _base(r,e.id,e.fields)?
 	let g = r.g
 	g.core.native.bindings[e.id] = b
+	if !sim.own(r,sim.Owner {target:"code:"+e.id,most:256,save:()=>"static",
+		fold:(previous,next)=>_code(next),install:(next,live)=>next=="static"}) {
+		fail("invalid code target "+e.id)
+	}
 	if !sim.own(r,sim.Owner {target:"lua:"+e.id,most:262144,save:()=>b.current,
 		fold:(previous,next)=>_fold(g,b,next),install:(next,live)=>_replace(r,b,next)}) {
 		fail("invalid Lua twin target "+e.id)

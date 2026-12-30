@@ -3,6 +3,8 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/static_code_test.fdg",
+    "docs/agent-handoffs/fledge-sim-static-code.md",
     "engine/fledge/game/twin_hook.fdg",
     "engine/fledge/game/twin_syntax.fdg",
     "engine/fledge/game/twin_tick.fdg",

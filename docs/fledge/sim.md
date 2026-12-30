@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Headless static module edits](../agent-handoffs/fledge-sim-static-code.md) | `game/twin_hook.fdg`, `game/match_run.fdg` | Native.cpp code owner for linked legacy modules, with replay ordering and save preflight |
 | [Headless twin identity](../agent-handoffs/fledge-sim-twin-identity.md) | `game/twin_syntax.fdg`, `game/twin_tick.fdg`, `game/twin_hook.fdg` | NativeLua module IDs, per-source diagnostics and bounded reuse across live edits |
 | [Simulation command and host contracts](../agent-handoffs/fledge-sim-headers.md) | `game/command.fdg`, `game/host_systems.fdg`, `game/native.fdg` | Live command equality, server seat changes, shared event IDs, grid targets and legacy state |
 | [Headless map grid and fields](../agent-handoffs/fledge-sim-grid-host.md) | `game/map_grid.fdg`, `field_start.fdg`, `game/grid_fields.fdg` | Signed corners, field layer parsing, blocking, hooks and saves |

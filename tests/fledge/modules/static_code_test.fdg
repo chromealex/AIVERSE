@@ -1,0 +1,66 @@
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+
+fn _match(source:str) -> run.Run! {
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income"",""command"":40000}]}")?
+	if source!="" { data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source)) }
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+fn _edit(r:run.Run,text:str) -> run.EditResult = run.apply_data(r,"lua:income",data.bytes_of(text))
+
+const STATIC = @"{""code"":""static""}"
+const TWIN = "function tick(s) s.v.count=(s.v.count or 0)+1 end"
+
+fn _code(r:run.Run,text:str) -> run.EditResult = run.apply_data(r,"code:income",data.bytes_of(text))
+
+test "Static code accepts only the linked version and records successful commands" {
+	let r = _match("")?
+	assert run.data_state(r,"code:income")=="static"
+	let before = run.checksum(r)
+	for payload in ["static","{}",@"{""code"":1}",@"{""code"":""other""}",@"{""code"":""static"",""bad"":1}",STATIC+join(array(256," "),"")] {
+		assert _code(r,payload)==run.EditResult.Refused
+		assert len(r.executed)==0&&before==run.checksum(r)
+	}
+	assert _code(r,STATIC)==run.EditResult.Ok&&len(r.executed)==1
+	assert !run.is_reloaded(r,"code:income")&&before==run.checksum(r)
+	assert run.step(r)
+	let x = _match("")?
+	// Validation must use the recorded Lua state, not the destination's overlay.
+	assert _edit(x,TWIN)==run.EditResult.Ok
+	assert run.read(x,run.write(r))==""&&run.checksum(x)==run.checksum(r)
+	assert run.data_state(x,"lua:income")=="static"
+}
+
+test "Static code honors a modded setup, Lua release and reactivation in log order" {
+	let r = _match(TWIN)?
+	assert _code(r,STATIC)==run.EditResult.Refused&&len(r.executed)==0
+	assert _edit(r,"static")==run.EditResult.Ok
+	assert _code(r,STATIC)==run.EditResult.Ok
+	assert _edit(r,TWIN)==run.EditResult.Ok
+	assert run.step(r)
+	let x = _match(TWIN)?
+	assert run.read(x,run.write(r))==""&&run.checksum(x)==run.checksum(r)
+	assert _code(x,STATIC)==run.EditResult.Refused
+	assert run.step(x)&&x.g.core.native.entries[0].fields["count"]==2
+}
+
+test "Static code rejects a forged active twin swap before changing the destination" {
+	let r = _match("")?
+	assert _edit(r,TWIN)==run.EditResult.Ok
+	let donor = _match("")?
+	assert _code(donor,STATIC)==run.EditResult.Ok
+	let c = donor.executed[0]
+	c.seq = r.executed[len(r.executed)-1].seq+1
+	push(r.executed,c)
+	assert run.step(r)
+	let x = _match("")?
+	let before = run.checksum(x)
+	assert run.read(x,run.write(r))=="invalid native configuration record"
+	assert run.checksum(x)==before&&x.g.tick==0&&len(x.executed)==0
+}

@@ -738,11 +738,21 @@ fn data_state(r: Run, target: str) -> str {
 
 fn is_reloaded(r: Run, target: str) -> bool = has(r.reloaded, target)&&r.reloaded[target].current!=r.reloaded[target].base
 
+// A legacy module must release its Lua overlay before a code edit.
+// Save preflight checks this against the prefix of the recorded log.
+fn _twin_for_code(r: Run, target: str) -> str {
+	if !starts_with(target,"code:") { return "" }
+	let twin = "lua:"+target[5..]
+	return has(r.g.core.native.setup,twin) ? twin : ""
+}
+
 // What is wrong with a payload; it is not taken on.
 fn check_data(r: Run, target, payload: str) -> str {
 	let at = _owner(r, target)
 	if at<0 { return "unknown target" }
 	if payload==""||len(payload)>r.owners[at].most { return "payload size" }
+	let twin = _twin_for_code(r,target)
+	if twin!=""&&data_state(r,twin)!="static" { return "the Lua twin is active: send "+twin+" static first" }
 	return match _folded(r.owners[at], data_state(r, target), payload) {
 		ok(_) => ""
 		err(e) => e
@@ -828,7 +838,9 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history:
 		if whole==none { continue }
 		let p = pairs.the(whole)
 		let twin = has(r.g.core.native.setup,p.target)
-		if (twin||has(r.g.core.native.reload,p.target))!=early { continue }
+		let overlay = _twin_for_code(r,p.target)
+		if (twin||overlay!=""||has(r.g.core.native.reload,p.target))!=early { continue }
+		if overlay!=""&&get(states,overlay,"static")!="static" { return false }
 		let at = _owner(r, p.target)
 		if at<0||early&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
