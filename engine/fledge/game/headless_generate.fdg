@@ -3,14 +3,16 @@
 use fs
 use game/headless_project as projects
 use game_data as data
+use game/headless_json
 use hashes
 use headless_options as cli
 use process
 use relaunch
 use time
 
-fn _request(a: cli.Args, source, name: str) -> data.Node! {
-	let m = data.parse(source)?
+fn _request(a: cli.Args, source, name: str) -> data.Node! = _from_map(a,data.parse(source)?,name)
+
+fn _from_map(a:cli.Args,m:data.Node,name:str) -> data.Node! {
 	if m.kind!=data.OBJECT { fail("generate: expected a map object") }
 	let g = data.new_object()
 	data.put(g, "preset", data.text_of(a.generate))
@@ -58,7 +60,7 @@ fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> !
 	if a.generate=="" { return }
 	let source = projects.source(a, file => str(read(file)?))?
 	let name = relative(a.project,source)
-	let request = _request(a, str(read(source)?), name)?
+	let request = _from_map(a, headless_json.parse_file(source,read)?, name)?
 	var path = a.record+".map.json"
 	if a.record=="" {
 		let safe = replace(replace(a.generate, "/", "_"), "\\", "_")
