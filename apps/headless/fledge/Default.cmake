@@ -2,6 +2,12 @@
 # factories and Lua sources, neither of which the standalone compiler reads.
 function(nemi_headless_default result)
     set(${result} OFF PARENT_SCOPE)
+    # TemplatesDir.h can fall back to a custom, compiled-in directory
+    # without --project. Standalone binaries never embed local paths.
+    if(NOT NEMI_PORTABLE_PATHS AND DEFINED _nemi_templates_default
+       AND NOT NEMI_TEMPLATES_DIR STREQUAL _nemi_templates_default)
+        return()
+    endif()
     # Same-architecture save and resume checks cover actors in both modes.
     set(templates)
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")

@@ -833,3 +833,7 @@ ON and OFF choices and protect custom native projects on reconfigure.
 Voxel float parity. Require same-architecture recordings with matching
 inputs and build-specific playback, byte-identical saves and reciprocal
 loads before expanding automatic voxel selection to float.
+
+Template discovery. Preserve the nonportable CMake template fallback
+on custom installations by restricting AUTO to the default location.
+An explicit Fledge launch can pass the runtime template directory.
