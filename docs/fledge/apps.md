@@ -1160,3 +1160,10 @@ Allow the arithmetic probes and Income to run together in a single hook.
 Keep the legacy grammar at 1,024 tokens and preserve byte, tree depth and
 execution bounds. Exercise both limits in lua_tokens and the combined
 script against NativeLua.
+
+### Script registrations from composed rules
+
+Stage explicit project bindings in the same root-first order as the game
+loader, including nested rule fragments. Track all contributing documents
+on reconfiguration. Verify the registration and restore using the Lua lab
+split across several files and compare with the native executable.

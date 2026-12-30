@@ -145,6 +145,8 @@ if(NEMI_BUILD_TESTS)
                 --waypoints complete)
             add_test(NAME fledge_headless_builtin_lab COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless> --builtin)
+            add_test(NAME fledge_headless_composed_lab COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless> --builtin --composed)
         elseif(NEMI_FLEDGE_RULES STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/rules/lab_rules.fdg"
            AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab")
             add_test(NAME fledge_headless_binding COMMAND "${Python3_EXECUTABLE}"

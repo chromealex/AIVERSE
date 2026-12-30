@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the CMake headless binary bound to lab_rules.fdg and lua_lab."""
 import argparse
+import json
 import shutil
 import subprocess
 import tempfile
@@ -24,9 +25,26 @@ NATIVE_LOG = """# tickRate 20
 """
 
 
-def check(fledge, native, root, builtin=False):
+def split_entries(game):
+    # Keep the original data and load all scripts from nested fragments.
+    rules = game / "rules.json"
+    text = rules.read_text(encoding="utf-8")
+    start = text.index('"scripts":')
+    end = text.index("]", start) + 1
+    entries = json.loads(text[text.index("[", start):end])
+    rules.write_text(text[:start] + '"include":["parts/base.json","parts/end.json"]' + text[end:])
+    parts = game / "parts"
+    parts.mkdir()
+    (parts / "base.json").write_text(json.dumps({"scripts": entries[:2], "include": "more.json"}))
+    (parts / "more.json").write_text(json.dumps({"scripts": entries[1:4]}))
+    (parts / "end.json").write_text(json.dumps({"scripts": entries[4:]}))
+
+
+def check(fledge, native, root, builtin=False, composed=False):
     game = root / "lab project"
     shutil.copytree(LAB, game)
+    if composed:
+        split_entries(game)
 
     def invoke(program, *options, status=0):
         proc = subprocess.run([program, "--project", game.name, "--quiet", "--seed", "1",
@@ -59,7 +77,7 @@ def check(fledge, native, root, builtin=False):
     library.write_bytes(original + b"\n-- changed library\n")
     assert "changed rule script: scripts/lib/grid.lua" in invoke(fledge, status=2)
     library.write_bytes(original)
-    rules = game / "rules.json"
+    rules = game / ("parts/base.json" if composed else "rules.json")
     first, second = b"scripts/abilities.lua", b"scripts/fire.lua"
     text = rules.read_bytes()
     assert first in text and second in text
@@ -74,6 +92,7 @@ if __name__ == "__main__":
     parser.add_argument("fledge", type=Path)
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("--builtin", action="store_true")
+    parser.add_argument("--composed", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin)
+        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin, args.composed)

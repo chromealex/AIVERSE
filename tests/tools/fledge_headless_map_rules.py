@@ -55,6 +55,24 @@ class MapRules(unittest.TestCase):
             builder.main()
         self.assertEqual(sources.call_args.args[1], self.module)
 
+    def test_nested_rules_precede_map(self):
+        parts = self.root / "parts"
+        parts.mkdir()
+        for name in ("c", "d", "e"):
+            (self.root / f"scripts/{name}.lua").write_text("return 1")
+        (self.root / "base.json").write_text(
+            '{"scripts":["scripts/a.lua"],"include":["parts/first.json","parts/last.json"]}')
+        (parts / "first.json").write_text('{"include":"child.json","scripts":["scripts/d.lua"]}')
+        (parts / "child.json").write_text('{"scripts":["scripts/a.lua","scripts/c.lua"]}')
+        (parts / "last.json").write_text('{"scripts":["scripts/e.lua"]}')
+        self.assertEqual(self.staged("map.json"), [f"scripts/{n}.lua" for n in "adceb"])
+
+    def test_invalid_fragments(self):
+        for value in ("base.json", "../outside.json", [2], {"path": "file.json"}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                (self.root / "base.json").write_text(json.dumps({"include": value}))
+                self.staged()
+
     def test_map_after_rules(self):
         self.assertEqual(self.staged("map.json"), ["scripts/a.lua", "scripts/b.lua"])
 

@@ -79,11 +79,47 @@ def rules_document(project):
     return inside(_document(inside("game.json")).get("rules", "rules.json"))
 
 
+def rule_fragments(first, read):
+    """Match game_data._add. Append each document before its children."""
+    seen = set()
+
+    def visit(path):
+        key = Path(os.path.normpath(path))
+        if key in seen:
+            raise ValueError("repeated rules fragment")
+        seen.add(key)
+        doc = read(path)
+        if not isinstance(doc, dict):
+            raise ValueError("expected rules object")
+        yield path, doc
+        includes = doc.get("include", [])
+        if isinstance(includes, str):
+            includes = [includes]
+        if not isinstance(includes, list):
+            raise ValueError("expected include list")
+        for item in includes:
+            if not isinstance(item, str) or not item or Path(item).is_absolute():
+                raise ValueError("expected relative include")
+            yield from visit(path.parent / item)
+
+    yield from visit(first)
+
+
+def rules_documents(project):
+    first = rules_document(project)
+
+    def read(path):
+        if not path.resolve().is_relative_to(first.parent) or any(c in str(path) for c in ";\n\r"):
+            raise ValueError("invalid rules dependency")
+        return _document(path)
+
+    return dict(rule_fragments(first, read))
+
+
 def stage_rules(folder, module, project, rules_map=None):
     """Bind the compiled module to the ordered rules entries and their source bytes."""
     root = project.resolve()
-    rules = _document(rules_document(root))
-    docs = [rules]
+    docs = list(rules_documents(root).values())
     if rules_map is not None:
         path = (root / rules_map).resolve()
         if not path.is_relative_to(root):

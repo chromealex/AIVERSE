@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import sys
 
-from tools.fledge.build_battle import _document
+from tools.fledge.build_battle import _document, rule_fragments
 
 
 def inputs(root, *, bound=False):
@@ -40,7 +40,7 @@ def inputs(root, *, bound=False):
             if source.is_file() and source.suffix == ".lua":
                 names[name] = None
 
-    def read(name, *, rules=False, entry=False):
+    def read(name, *, rules=False):
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -57,16 +57,12 @@ def inputs(root, *, bound=False):
             raise ValueError("missing project installer")
         if "include" in doc and not rules:
             raise ValueError("only rules use composition")
-        # stage_rules reads the direct rules document. Any map-specific
-        # or included simulation scripts still need explicit staging.
-        if bound and entry:
-            entries = doc.get("scripts")
-            if not isinstance(entries, list) or not entries or any(
+        if doc.get("scripts"):
+            entries = doc["scripts"]
+            if not bound or not rules or not isinstance(entries, list) or any(
                     not isinstance(n, str) or not n.startswith("scripts/") or not n.endswith(".lua") or n not in names
                     for n in entries):
-                raise ValueError("expected local Lua entries")
-        elif doc.get("scripts"):
-            raise ValueError("unbound project scripts")
+                raise ValueError("expected bound local Lua entries")
         if any(doc.get(key) for key in ("extends", "$scriptSources", "plugins", "generate")):
             raise ValueError("requires additional project inputs")
         if doc.get("viewScripts"):
@@ -86,27 +82,13 @@ def inputs(root, *, bound=False):
     maps = manifest.get("maps")
     if manifest.get("module", "game") not in ("game", "voxel", "actor") or not isinstance(maps, list) or not maps:
         raise ValueError("unsupported manifest")
-    # Match game_data._joined relative to each including document.
-    # Only collect dependencies here. The runtime owns merge and extends.
-    seen = set()
-
-    def visit(name):
-        doc = read(name, rules=True, entry=not seen)
-        path = Path(name)
-        if path in seen:
-            raise ValueError("repeated rules fragment")
-        seen.add(path)
-        includes = doc.get("include", [])
-        if isinstance(includes, str):
-            includes = [includes]
-        if not isinstance(includes, list):
-            raise ValueError("expected include list")
-        for item in includes:
-            if not isinstance(item, str) or not item or Path(item).is_absolute():
-                raise ValueError("expected relative include")
-            visit(str(path.parent / item))
-
-    visit(manifest.get("rules", "rules.json"))
+    first = manifest.get("rules", "rules.json")
+    if not isinstance(first, str) or not first:
+        raise ValueError("missing rules name")
+    fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
+    docs = [doc for _, doc in fragments]
+    if bound and not any(doc.get("scripts") for doc in docs):
+        raise ValueError("missing script entries")
     for entry in maps:
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")

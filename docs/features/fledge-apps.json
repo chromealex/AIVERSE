@@ -13,6 +13,7 @@
     "docs/agent-handoffs/fledge-apps-income-fx.md",
     "docs/agent-handoffs/fledge-apps-data-projects.md",
     "tools/fledge/headless_data.py",
+    "docs/agent-handoffs/fledge-apps-composed-scripts.md",
     "docs/agent-handoffs/fledge-apps-composed-auto.md",
     "docs/agent-handoffs/fledge-apps-ai-auto.md",
     "docs/agent-handoffs/fledge-apps-rules-auto.md",

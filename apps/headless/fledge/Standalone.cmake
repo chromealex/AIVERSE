@@ -43,15 +43,15 @@ if(NEMI_FLEDGE_RULES)
     endif()
     # Read the same commented game.json and custom rules path as the builder.
     execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c
-        "import sys, pathlib; from tools.fledge.build_battle import rules_document; print(rules_document(pathlib.Path(sys.argv[1])).as_posix())"
+        "import sys, pathlib; from tools.fledge.build_battle import rules_documents; print(';'.join(p.as_posix() for p in rules_documents(pathlib.Path(sys.argv[1]))))"
         "${NEMI_CONTENT_DIR}" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        OUTPUT_VARIABLE _rules_document OUTPUT_STRIP_TRAILING_WHITESPACE
+        OUTPUT_VARIABLE _rules_documents OUTPUT_STRIP_TRAILING_WHITESPACE
         COMMAND_ERROR_IS_FATAL ANY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${NEMI_CONTENT_DIR}/game.json" "${_builder}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
+        "${NEMI_CONTENT_DIR}/game.json" ${_rules_documents} "${_builder}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
     file(GLOB_RECURSE _rules_scripts CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts/*.lua")
     set(_script_inputs "${NEMI_FLEDGE_RULES}" "${NEMI_CONTENT_DIR}/game.json"
-        "${_rules_document}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py" ${_rules_scripts})
+        ${_rules_documents} "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py" ${_rules_scripts})
     set(_script_args --rules "${NEMI_FLEDGE_RULES}" --rules-project "${NEMI_CONTENT_DIR}")
     if(NEMI_FLEDGE_RULES_MAP)
         get_filename_component(_rules_map "${NEMI_FLEDGE_RULES_MAP}" ABSOLUTE BASE_DIR "${NEMI_CONTENT_DIR}")
