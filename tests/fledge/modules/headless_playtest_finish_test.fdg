@@ -1,0 +1,68 @@
+use game/headless_cli as cli
+use game/headless_replay as files
+use game/headless_playtest as observed
+use game/playtest
+use game/headless_project as projects
+use game/replay
+use game_data as data
+use process
+
+fn _read(all:{str:str},calls:[str],path:str)->[u8]! {
+	push(calls,path)
+	if !has(all,path) { fail("missing "+path) }
+	return data.bytes_of(all[path])
+}
+
+fn _write(all:{str:str},path:str,b:[u8])->bool {
+	all[path] = str(b)
+	return true
+}
+
+test "playtest finish keeps softlock setup and generates once before report failure" {
+	let all = {
+		"p/game.json": @"{""maps"":[{""file"":""a.json""}]}",
+		"p/rules.json": @"{""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}}}}",
+		"p/a.json": @"{""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hall"",""pos"":[3,3],""owner"":1},{""type"":""hall"",""pos"":[20,10],""owner"":2}]}"
+	}
+	// The parent is an existing regular file, never a writable destination.
+	let dir = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/rules.json/out"
+	let calls:[str] = []
+	let args = ["--softlock",dir,"--no-frames","--bench-paths","1","--max-seconds","0","--generate","field","--gen-params", @"{""size"":[36,24]}","--record","copy.rpl","--gen-out","out.json"]
+	let r = cli.run(args,"p","test",name=>_read(all,calls,name),(name,b)=>_write(all,name,b))
+	assert r.code==2&&starts_with(r.error,"error: ")
+	assert has(all,"out.json")&&has(all,"copy.rpl.map.json")
+	assert len(filter(calls,name=>name=="p/rules.json"))==1
+	assert starts_with(r.out,"Setup: ")&&contains(r.out,"Generated: preset=field")&&ends_with(r.out,"Generated map written: out.json")
+}
+
+test "playtest finish distinguishes replay file errors from game setup failures" {
+	let rep = replay.new_replay("test")
+	rep.rules_path = "rules.json"
+	rep.map_path = "a.json"
+	rep.module = "absent"
+	let text:fn(str)->str! = name=>"{}"
+	rep.data_sum = files.data_sum(rep.rules_path,rep.map_path,text)
+	let file = replay.encode(rep)
+	let changed = files.play(file,"test",name=>"different",record=>projects.restore(record,text))
+	assert changed.code==2&&changed.error=="replay: data files changed"
+	let failure = files.play(file,"test",text,record=>projects.restore(record,text))
+	assert failure.code==2&&failure.error=="error: unknown module absent"
+}
+
+fn _media(calls:[str],path:str,save:bool)->bool {
+	push(calls,path)
+	return save&&ends_with(path,".rpl")
+}
+
+test "playtest finish attempts each optional output and lists only saved replays" {
+	for save in [false,true] {
+		let calls:[str] = []
+		let run = data.parse(@"{""incidents"":[]}")?
+		let frame = playtest.Picture {tick:1,label:"first",png:[]}
+		let done = playtest.Outcome {run,pictures:[frame],replay:replay.new_replay("test")}
+		let file = observed._artifacts(done,"frames/a-","out","a",(path,b)=>_media(calls,path,save))
+		assert file=="out/replays/a.rpl"&&join(calls,",")=="out/frames/a-first.png,"+file
+		assert data.has_name(run,"replay")==save
+		assert data.member(run,"replay").text==(save ? "replays/a.rpl" : "")
+	}
+}

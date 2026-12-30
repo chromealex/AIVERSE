@@ -182,13 +182,8 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	let part = options.play_mode(a)
 	if mode=="play" { generate.stage(a, read, write)? }
 	if mode=="playtest-report"||mode=="play"&&(part=="playtest"||part=="softlock") {
-		var prefix = ""
-		if mode=="play"&&part=="softlock"&&(a.generate!=""||a.gen_out!="") {
-			let note = generate.report(a, projects.open(a, text)?.generated, write)?
-			if note!="" { prefix = note+"\n" }
-		}
 		let reply = observed.run(a, build, read, write)?
-		return Reply { code: reply.code, out: prefix+reply.out, error: reply.error }
+		return Reply { code: reply.code, out: reply.out, error: reply.error }
 	}
 	if mode!="play" { fail("unknown headless mode "+mode) }
 	let setup = time.monotonic()

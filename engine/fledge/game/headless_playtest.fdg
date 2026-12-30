@@ -105,6 +105,30 @@ fn _result(run: data.Node, id, path: str) -> Reply {
 	return Reply { code: any(issues, i => _flag(i, "failure")) ? 1 : 0, out: join(lines, "\n"), error: "" }
 }
 
+fn _launch(a:cli.Args,p:projects.Prepared,map_:data.Node,setup:long,lines:[str],read:fn(str)->str!,write:fn(str,[u8])->bool)->match_run.Run! {
+	let launched = projects._launch(p.wish,name=>read(a.project+"/"+name))?
+	let r = launched.run
+	r.g.core.vision_debug = a.vision_debug
+	if !a.quiet&&(a.bench_paths>0||data.member(map_, "world").kind==data.OBJECT) {
+		let cost = places.fixed(f64(clock.monotonic()-setup)/1000000.0,0)
+		push(lines,$"Setup: {cost} ms")
+	}
+	let note = generate.report(a,launched.generated,write)?
+	if note!="" { push(lines,note) }
+	return r
+}
+
+// Optional media must not prevent the incident report from being saved.
+fn _artifacts(done:playtest.Outcome,folder,dir,id:str,write:fn(str,[u8])->bool)->str {
+	for frame in done.pictures {
+		write(fs.join(dir,folder+frame.label+".png"),frame.png)
+	}
+	let file = "replays/"+id+".rpl"
+	let saved = fs.join(dir,file)
+	if write(saved,replay.encode(done.replay)) { data.put(done.run,"replay",data.text_of(file)) }
+	return saved
+}
+
 fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> Reply! {
 	let setup = clock.monotonic()
 	let p = projects.prepare(a, read)?
@@ -121,16 +145,8 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	// after setup and generation but before creating any playtest files.
 	let current = scripts()
 	p.wish.script = current
-	let launched = projects._launch(p.wish,name=>read(a.project+"/"+name))?
-	let r = launched.run
-	r.g.core.vision_debug = a.vision_debug
 	let lines:[str] = []
-	if !a.quiet&&(a.bench_paths>0||data.member(map_, "world").kind==data.OBJECT) {
-		let cost = places.fixed(f64(clock.monotonic()-setup)/1000000.0,0)
-		push(lines,$"Setup: {cost} ms")
-	}
-	let note = generate.report(a,launched.generated,write)?
-	if note!="" { push(lines,note) }
+	let r = _launch(a,p,map_,setup,lines,read,write)?
 	if let _ = cli.validate_grid(a,game_core.has_grid(r.g)) {} else why {
 		return Reply {code:2,out:join(lines,"\n"),error:why}
 	}
@@ -149,15 +165,8 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	}
 	let done = playtest.observe_started(test_,a.workers,w=>projects.start(w,name=>read(a.project+"/"+name)),r,current)?
 	let run = done.run
-	for frame in done.pictures {
-		let path = fs.join(dir, test_.folder+frame.label+".png")
-		if !write(path, frame.png) { fail("cannot write "+path) }
-	}
-	let file = "replays/"+id+".rpl"
-	let saved = fs.join(dir, file)
-	if !write(saved, replay.encode(done.replay)) { fail("cannot write "+saved) }
-	data.put(run, "replay", data.text_of(file))
-	if let info = fs.info(partial) { if info.is_file { fs.remove(partial)? } } else _ {}
+	let saved = _artifacts(done,test_.folder,dir,id,write)
+	if let info = fs.info(partial) { if info.is_file { if let _ = fs.remove(partial) {} else _ {} } } else _ {}
 	data.put(run, "id", data.text_of(id))
 	data.put(run, "map", data.text_of(generate.relative(a.project,p.map_path)))
 	data.put(run, "maxSeconds", playtest._whole(a.max_seconds))
@@ -189,12 +198,24 @@ fn _softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -
 	return Reply { code, out: join(lines, "\n"), error: "" }
 }
 
+fn _analyze(a:cli.Args,r:match_run.Run,text:str,write:fn(str,[u8])->bool)->Reply! {
+	let checked = locks.check_started(a,r,text)?
+	return _softlock(a.softlock,checked.report,checked.frames,write)
+}
+
 fn run(a: cli.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
 	if a.playtest_report!="" { return _report(a.playtest_report, read, write) }
 	let text: fn(str) -> str! = name => str(read(name)?)
 	if a.softlock!="" {
-		let checked = locks.check(a, text)?
-		return _softlock(a.softlock, checked.report, checked.frames, write)
+		let setup = clock.monotonic()
+		let p = projects.prepare(a,text)?
+		let lines:[str] = []
+		let r = _launch(a,p,data.parse(p.wish.map_)?,setup,lines,text,write)?
+		if let reply = _analyze(a,r,p.wish.map_,write) {
+			push(lines,reply.out)
+			reply.out = join(lines,"\n")
+			return reply
+		} else why { return Reply {code:2,out:join(lines,"\n"),error:"error: "+why} }
 	}
 	return _observe(a, build, text, write)
 }

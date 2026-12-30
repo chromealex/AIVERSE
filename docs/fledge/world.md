@@ -754,3 +754,10 @@ See [playtest admission](../agent-handoffs/fledge-world-playtest-admission.md).
 Resolve template and generated map names relative to the project. Preserve
 native JSON layout and include the failing run file in report diagnostics.
 See [playtest files](../agent-handoffs/fledge-world-playtest-files.md).
+
+### Headless observed runs and replay errors
+
+Launch softlock analysis once and retain setup and generation messages on
+failure. Keep the playtest report when an optional frame or replay fails to
+save. Distinguish replay admission failures from simulation setup errors.
+See [observed run completion](../agent-handoffs/fledge-world-playtest-finish.md).

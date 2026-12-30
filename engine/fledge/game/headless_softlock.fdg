@@ -278,7 +278,11 @@ fn inspect(r:sim.Run,text:str,o:Options,frames:bool) -> Outcome! {
 fn check(a: cli.Args, read: fn(str) -> str!) -> Outcome! {
 	let p = projects.prepare(a,read)?
 	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
+	return check_started(a,r,p.wish.map_)?
+}
+
+fn check_started(a:cli.Args,r:sim.Run,text:str)->Outcome! {
 	let o = usual()
 	o.puzzle = solve
-	return inspect(r,p.wish.map_,o,a.playtest_frames)?
+	return inspect(r,text,o,a.playtest_frames)?
 }

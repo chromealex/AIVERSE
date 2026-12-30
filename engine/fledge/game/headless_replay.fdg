@@ -68,6 +68,6 @@ fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay)
 			let ok = match_run.checksum(r)==rep.last_sum
 			let status = ok ? "OK" : "MISMATCH"
 			return Reply { code: ok ? 0 : 1, out: $"Replay {status}: {r.g.tick} ticks, {len(rep.commands)} commands, {at} checkpoints", error: "" }
-		} else error { return _bad(error) }
+		} else error { return Reply { code: 2, out: "", error: "error: "+error } }
 	} else error { return _bad(error) }
 }
