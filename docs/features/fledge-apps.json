@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-float-selection.md",
     "docs/agent-handoffs/fledge-apps-headless-template-selection.md",
     "docs/agent-handoffs/fledge-apps-headless-auto.md",
     "tests/tools/fledge_headless_targets/CMakeLists.txt",

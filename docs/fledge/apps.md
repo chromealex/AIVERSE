@@ -837,3 +837,7 @@ loads before expanding automatic voxel selection to float.
 Template discovery. Preserve the nonportable CMake template fallback
 on custom installations by restricting AUTO to the default location.
 An explicit Fledge launch can pass the runtime template directory.
+
+Float RTS defaults. Use the same-architecture native comparison of the
+30 installed RTS projects. Enable only passing projects and keep
+road_race separate until its serialized state restores.
