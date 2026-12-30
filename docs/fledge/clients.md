@@ -1327,3 +1327,10 @@ Support local function literals inside hooks and at file scope, preserve
 function identity through aliases and resolve parallel hook assignments
 in Lua order. Compare shadowing and captures against the original VM
 in [local helper checks](../agent-handoffs/fledge-clients-twin-local-functions.md).
+
+### Assign functions and scalar values in one list
+
+Evaluate NativeLua initializers before publishing any destination.
+Cover literal callbacks, file helpers, nil fallback, surplus expressions
+and repeat assignments. Compare errors and hook results in both numeric
+modes and check [execution costs](../agent-handoffs/fledge-clients-twin-mixed.md).

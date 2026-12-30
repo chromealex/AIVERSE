@@ -416,6 +416,10 @@ fn _function(r: _Reader, depth: int, literal:bool) -> Node! {
 	let name = _local(r)?
 	if literal { r.at+=2 }
 	let line = r.lines[literal ? r.at-1 : r.at-2]
+	return _function_body(r,depth,literal,name,line)?
+}
+
+fn _function_body(r:_Reader,depth:int,literal:bool,name:str,line:int) -> Node! {
 	_need(r,"(")?
 	let args:[Node] = []
 	let outer = r.variadic
@@ -660,38 +664,106 @@ fn _bind(g:_Globals,name:str,index:int,declarations:[Node]) {
 	g.latest[name] = index
 }
 
-// Attach the complete expression list to the first binding so checks
-// run before adding any local. Lua commits parallel stores right to left.
-fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node],g:_Globals) -> ! {
-	let start = len(declarations)
+// Keep declaration slots when consuming the RHS. Function values
+// occupy one position even next to an expanding final scalar call.
+fn _bindings(r:_Reader,local:bool,names:{str:bool},declarations:[Node],g:_Globals,
+		helpers:{str:int},definitions:[Definition]) -> ! {
+	let targets:[str] = []
+	let seen:{str:bool} = {}
 	while true {
 		let name = !local&&_hook_name(_peek(r)) ? (_name(r)?) : (_local(r)?)
 		if local&&_hook_name(name) { fail("twin: reserved hook name "+name) }
 		let replace = !local&&_replaceable(g,name)
-		if has(names,name)&&!(replace&&has(g.latest,name)) { fail("twin: duplicate declaration "+name) }
-		if replace&&!has(g.latest,name) { g.latest[name] = -1 }
+		if (!local&&has(names,name)||has(seen,name))&&!replace { fail("twin: duplicate declaration "+name) }
+		seen[name] = true
 		if local { _attribute(r)? }
-		names[name] = false
-		push(declarations,Node {line:0,op:local ? "constant" : "global_constant",text:name,args:[]})
+		push(targets,name)
 		if !_take(r,",") { break }
 	}
+	let before = len(declarations)
 	let values:[Node] = []
+	let hooks:{int:Definition} = {}
+	let slots:{int:int} = {}
 	if !local||_peek(r)=="=" {
 		_need(r,"=")?
-		for v in _values(r,0)? {
-			_check(v,1)?
-			push(values,v)
+		while true {
+			let i = len(values)
+			let line = r.lines[r.at]
+			let name = i<len(targets) ? targets[i] : ""
+			let can_bind = name==""||local||_hook_name(name)
+			if can_bind&&has(helpers,_peek(r)) {
+				let index = helpers[_name(r)?]
+				if name!="" {
+					if local { slots[i] = index }
+					else { hooks[i] = _alias_definition(name,index,declarations) }
+				}
+				push(values,Node {line,op:"nil",text:"",args:[]})
+			} else if can_bind&&_take(r,"function") {
+				if local||name=="" {
+					// The named locals in the same list are not visible
+					// to one another during initialization.
+					let index = len(declarations)
+					r.helper = true
+					let hidden = name=="" ? "@" : "~"
+					let f = _function_body(r,1,true,hidden+str(index),line)?
+					r.helper = false
+					_check(f,1)?
+					if name!="" { slots[i] = index }
+					push(declarations,f)
+				} else {
+					let body = _hook_body(r,name)?
+					r.state = ""
+					r.definition = ""
+					r.command = ""
+					body.line = line
+					hooks[i] = Definition {name,body,before}
+				}
+				push(values,Node {line,op:"nil",text:"",args:[]})
+			} else {
+				let value = _expr(r,1,1)?
+				_check(value,1)?
+				push(values,value)
+			}
+			if !_take(r,",") { break }
 		}
 	}
-	if !local {
-		var i = len(declarations)
-		while i>start {
-			i--
-			let name = declarations[i].text
-			if has(g.latest,name) { _bind(g,name,i,declarations) }
+	// The ordinary initializer evaluates surplus expressions too.
+	// Internal placeholders disappear with overwritten declarations
+	// after validation. Pure function lists need no scalar frame.
+	let start = len(declarations)
+	let count = len(targets)
+	if len(values)>count||len(slots)+len(hooks)<count {
+		for i in 0..count {
+			let key = has(slots,i)||has(hooks,i) ? "@"+str(start+i) : targets[i]
+			push(declarations,Node {line:0,op:local ? "constant" : "global_constant",text:key,args:[]})
+		}
+		push(declarations[start].args,Node {line:0,op:"initializers",text:str(count),args:values})
+	}
+	// Lua publishes simultaneous assignments from right to left.
+	var i = count
+	while i>0 {
+		i--
+		let name = targets[i]
+		if has(hooks,i) {
+			if !g.replacing&&has(g.latest,name) { fail("twin: duplicate hook "+name) }
+			_bind(g,name,-1-len(definitions),declarations)
+			push(definitions,hooks[i])
+		} else if has(slots,i) {
+			names[name] = true
+			helpers[name] = slots[i]
+			// A single literal needs no extra alias in the call frame.
+			if slots[i]==before&&start==before+1 {
+				declarations[before].text = name
+				continue
+			}
+			let source_ = Node {line:0,op:"slot",text:str(slots[i]),args:[]}
+			push(declarations,Node {line:values[i].line,op:"reuse",text:name,args:[source_]})
+		} else {
+			if local&&has(names,name) { fail("twin: duplicate declaration "+name) }
+			names[name] = false
+			if !local&&_replaceable(g,name) { _bind(g,name,start+i,declarations) }
 		}
 	}
-	push(declarations[start].args,Node {line:0,op:"initializers",text:str(len(declarations)-start),args:values})
 }
 
 // An accepted Lua chunk can have no hooks. Keep the declarations
@@ -795,36 +867,6 @@ fn _alias_definition(name:str,index:int,declarations:[Node]) -> Definition {
 	return Definition {name,body,before:index+1}
 }
 
-// Lua evaluates the RHS before writing destinations from right to left.
-// Keep scalar assignments on their original initializer path.
-fn _aliases(r:_Reader,helpers:{str:int},g:_Globals,declarations:[Node],definitions:[Definition]) -> bool! {
-	let start = r.at
-	let names:[str] = []
-	while _hook_name(_peek(r)) {
-		push(names,_peek(r))
-		r.at++
-		if !_take(r,",") { break }
-		if !_hook_name(_peek(r)) { r.at = start; return false }
-	}
-	if !_take(r,"=")||!has(helpers,_peek(r)) { r.at = start; return false }
-	let targets:[int] = []
-	for i in 0..len(names) {
-		if i>0 { _need(r,",")? }
-		let helper = _name(r)?
-		if !has(helpers,helper) { fail("twin: expected a declared helper") }
-		push(targets,helpers[helper])
-	}
-	var i = len(names)
-	while i>0 {
-		i--
-		let name = names[i]
-		if !g.replacing&&has(g.latest,name) { fail("twin: duplicate hook "+name) }
-		_bind(g,name,-1-len(definitions),declarations)
-		push(definitions,_alias_definition(name,targets[i],declarations))
-	}
-	return true
-}
-
 fn _chunk(source:str,replacing:bool) -> Chunk! {
 	let lines:[int] = []
 	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
@@ -841,30 +883,16 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		let local = _take(r,"local")
 		let named = _take(r,"function")
 		let name = _peek(r)
-		if !named&&!local&&_hook_name(name)&&_aliases(r,helpers,globals,declarations,definitions)? { continue }
-		let literal = !named&&_literal(r)&&(local||_hook_name(name))
-		if !named&&!literal {
-			if local&&name!=""&&r.tokens[r.at+1]=="="&&has(helpers,r.tokens[r.at+2]) {
-				let alias = _local(r)?
-				if _hook_name(alias) { fail("twin: reserved hook name "+alias) }
-				r.at++
-				let original = _name(r)?
-				names[alias] = true
-				helpers[alias] = helpers[original]
-				// Flatten alias chains while all declaration slots are known.
-				let source_ = Node {line:0,op:"slot",text:str(helpers[original]),args:[]}
-				push(declarations,Node {line:r.lines[r.at-1],op:"reuse",text:alias,args:[source_]})
-				continue
-			}
-			_constants(r,local,names,declarations,globals)?
+		if !named {
+			_bindings(r,local,names,declarations,globals,helpers,definitions)?
 			continue
 		}
 		if !_hook_name(name) {
 			if !local&&_replaceable(globals,name)&&(!has(names,name)||has(globals.latest,name)) {
 				_bind(globals,name,len(declarations),declarations)
-			} else if has(names,name)&&!literal { fail("twin: duplicate helper "+name) }
+			} else if has(names,name) { fail("twin: duplicate helper "+name) }
 			r.helper = true
-			let fn_ = _function(r,1,literal)?
+			let fn_ = _function(r,1,false)?
 			r.helper = false
 			_check(fn_,1)?
 			names[name] = true
@@ -875,8 +903,8 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		if local { fail("twin: hook must be global") }
 		if !replacing&&has(globals.latest,name) { fail("twin: duplicate hook "+name) }
 		_bind(globals,name,-1-len(definitions),declarations)
-		let line = named ? r.lines[r.at-1] : r.lines[r.at+2]
-		r.at+=named ? 1 : 3
+		let line = r.lines[r.at-1]
+		r.at++
 		let body = _hook_body(r,name)?
 		body.line = line
 		push(definitions,Definition {name,body,before:len(declarations)})

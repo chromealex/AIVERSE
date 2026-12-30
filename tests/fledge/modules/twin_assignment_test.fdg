@@ -96,7 +96,7 @@ tick=apply","meter",{})?
 	twin.tick(h,game.new_game())
 	assert h.fields["seen"]==9&&h.last=="tick: meter.twin.lua:4: broken"
 	for source in ["local function f(s) s.v.x=later end local later=3 tick=f",
-		"tick=function(s) s.v.n= end tick=nil","tick=function(s) end,0",
+		"tick=function(s) s.v.n= end tick=nil","tick=function(s) end,",
 		"local function f(s) end tick=f()","tick=function(s) end trailing"] {
 		if let _ = twin.prepare_module(source,"meter",{}) { fail(source) } else _ {}
 	}
