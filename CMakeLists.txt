@@ -3957,6 +3957,11 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
         tests/tests_world.cpp tests/tests_script_commands.cpp tests/tests_editor.cpp tests/tests_gameplay_kits.cpp)
     target_link_libraries(nemi_tests PRIVATE nemi_game nemi_i18n nemi_pack_writer nemi_models)
+    if(APPLE)
+        # The recording renderer has no window. Discard unused platform
+        # entry points such as FlatDraw::newFrame() in Debug as in Release.
+        target_link_options(nemi_tests PRIVATE "$<$<CONFIG:Debug>:LINKER:-dead_strip>")
+    endif()
     target_link_libraries(nemi_tests PRIVATE nemi_postfx_data)   # postfx agent
     # This recording-RHI target compiles Renderer3D directly rather than
     # inheriting the runtime target's evaluator dependency.

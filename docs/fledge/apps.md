@@ -1344,3 +1344,9 @@ caster exists. Compare skirmish against the pre-switch Release executable.
 Use the shared path solver directly when no caller can suspend a query.
 Compare complete, blocked and budget-limited paths with the resumable
 route, including reused search rows and existing output prefixes.
+
+### Mac tests with a recording renderer
+
+Verify that the Debug test executable links without a platform window
+when it uses FlatDraw for explicit viewport sizes. Keep real client
+window dependencies intact.
