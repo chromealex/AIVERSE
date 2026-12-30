@@ -21,6 +21,13 @@ if(NEMI_BUILD_TESTS)
             $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot>
             --headless $<TARGET_FILE:nemi_headless>)
         set_tests_properties(fledge_server_replay PROPERTIES TIMEOUT 90)
+        if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge AND EXISTS "${NEMI_TEMPLATES_DIR}/scripted/game.json")
+            add_test(NAME fledge_server_scripted COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_server_netbot.py"
+                $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot>
+                --scripted "${NEMI_TEMPLATES_DIR}/scripted" --headless $<TARGET_FILE:nemi_headless>)
+            set_tests_properties(fledge_server_scripted PROPERTIES TIMEOUT 90)
+        endif()
     endif()
 endif()
 

@@ -12,7 +12,7 @@ import tempfile
 import time
 
 
-def project(root, tiled=False):
+def project(root, tiled=False, scripted=None):
     # Only team one can survive. Keep the match live for a second so both
     # peers have to exchange inputs before the victory deadline.
     game = root / "game"
@@ -33,6 +33,13 @@ def project(root, tiled=False):
         files["map.json"]["tiles"] = {"tileset": "set.json", "rows": ["G" * 12] * 12}
         files["set.json"] = {"atlas": "a.png", "terrains": [
             {"id": "grass", "char": "G", "cell": ".", "tiles": [0]}]}
+    if scripted:
+        files["rules.json"]["scripts"] = ["scripts/rules.lua", "scripts/abilities.lua"]
+        files["rules.json"]["viewScripts"] = ["scripts/view/notices.lua"]
+        for file in ("rules.lua", "abilities.lua", "lib/util.lua", "view/notices.lua"):
+            target = game / "scripts" / file
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_bytes((scripted / "scripts" / file).read_bytes())
     for name, value in files.items():
         (game / name).write_text(json.dumps(value), encoding="utf-8")
 
@@ -164,6 +171,7 @@ def main():
     parser.add_argument("server", type=Path)
     parser.add_argument("netbot", type=Path)
     parser.add_argument("--joiner", type=Path)
+    parser.add_argument("--scripted", type=Path, help="directory of the scripted template")
     parser.add_argument("--headless", type=Path, action="append", default=[])
     parser.add_argument("--repeat", action="store_true", help="run two queue rounds before the mixed room")
     args = parser.parse_args()
@@ -171,7 +179,7 @@ def main():
         parser.error("--repeat needs a separate room from the single-recording test")
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
-        project(root, tiled=bool(args.headless))
+        project(root, tiled=bool(args.headless), scripted=args.scripted)
         try:
             readers = [program.resolve() for program in args.headless]
             check_match(root, args.server.resolve(), args.netbot.resolve(),
