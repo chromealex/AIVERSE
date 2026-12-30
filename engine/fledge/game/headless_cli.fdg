@@ -1,7 +1,6 @@
 // The normal simulation loop of apps/headless/main.cpp. GPU-TWIN and SIMD exempt
 // for command dispatch, serial tick scheduling, file access and report text.
 use game/components as ev
-use game/computer_player_host as bots
 use game/game_core
 use game/num
 use game/pools
@@ -226,7 +225,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	while sim.result(r)==0&&r.g.tick<limit {
 		restore.before(verification, r)?
 		sim.before_write(r)
-		for p in seats { bots.computer_player_update(r.g, p.slot, unchecked(long(a.seed))) }
+		for p in seats { sim.update_bot(r, p.slot, unchecked(long(a.seed))) }
 		let before = a.tick_times!="" ? time.monotonic() : long(0)
 		if !sim.step(r) { fail("cannot step match") }
 		if a.tick_times!="" { push(times, $"{r.g.tick} {(time.monotonic()-before)/1000}\n") }

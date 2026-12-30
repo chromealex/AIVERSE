@@ -1,6 +1,7 @@
 use game/ai_controllers as ai
 use game/archive
 use game/chance
+use game/command
 use game/computer_player_host as bots
 use game/game
 use game/headless_restore as verify
@@ -31,7 +32,7 @@ fn _update(g:game.Game,c:Counter) {
 }
 
 fn _seat(c:Counter) -> ai.Seat = ai.Seat {
-	update:g=>_update(g,c), through:a=>_io(a,c),
+	update:(g,t)=>_update(g,c), through:a=>_io(a,c),
 	copy:()=>_seat(Counter {slot:c.slot,ticks:c.ticks,start:c.start})
 }
 
@@ -54,7 +55,7 @@ fn _load(r:run.Run,p:int,s:str) -> bool = bots.load_state(r.g,disk._bot(r,p),s)
 
 fn _advance(r:run.Run) {
 	run.before_write(r)
-	for p in [1,2] { bots.computer_player_update(r.g,p,unchecked(long(r.seed))) }
+	for p in [1,2] { run.update_bot(r,p,unchecked(long(r.seed))) }
 	assert run.step(r)
 }
 
@@ -129,4 +130,31 @@ test "registered bots resume both seats from a native layout disk sidecar" {
 	let wrong = _match("other")?
 	if let _ = disk.load(wrong,"match.sav",key=>files[key]) { assert false }
 	else why { assert why=="Load failed: bot 1 state" }
+}
+
+fn _order(t:ai.Turn,seen:[long]) {
+	let c = command.new_command()
+	c.player = 1
+	push(seen,long(len(t.executed)))
+	push(seen,t.submit(c))
+}
+fn _sender(seen:[long]) -> ai.Seat = ai.Seat {
+	update:(g,t)=>_order(t,seen),through:a=>true,copy:()=>_sender(seen)
+}
+
+test "registered bots submit once to the active delayed match and see executed history" {
+	let r = _match("testPolicy")?
+	let seen:[long] = []
+	r.g.core.ai_factory = ai.Factory {create:(p,s)=>_sender(seen)}
+	r.delay = 3
+	r.record = true
+	let at = r.g.tick+3
+	run.before_write(r)
+	run.update_bot(r,1,7)
+	assert seen[0]==0&&seen[1]==at&&len(r.g.sent)==0&&len(r.pending[at])==1
+	assert r.pending[at][0].seq==1
+	for _ in 0..4 { assert run.step(r) }
+	assert len(r.executed)==1&&r.executed[0].tick==at
+	run.update_bot(r,1,7)
+	assert seen[2]==1&&seen[3]==at+4&&r.pending[at+4][0].seq==2
 }

@@ -58,7 +58,7 @@ fn _verify(c:Check, r:run.Run, name:str, commands:[command.Command], final_bots:
 	}
 	if run.checksum(target)!=c.initial { fail(failure+"initial checksum") }
 	for sum in c.expected {
-		for p in c.players { host.computer_player_update(target.g,p,unchecked(long(target.seed))) }
+		for p in c.players { run.update_bot(target,p,unchecked(long(target.seed))) }
 		if !run.step(target)||run.checksum(target)!=sum { fail(desync+$" at tick {target.g.tick}") }
 	}
 	if len(target.executed)!=len(commands) { fail(desync+": command stream") }

@@ -4,6 +4,7 @@ use ecs
 use ecs_world
 use game/archive
 use game/ai_controllers
+use game/computer_player_host as bot_host
 use match_bytes
 use game/chance
 use game/clones
@@ -388,6 +389,13 @@ fn inject_session(r: Run, c: command.Command) -> bool {
 	if r.role!=Role.LockstepPeer||!r.session { return false }
 	_wait(r, c)
 	return true
+}
+
+// A registered bot needs the actual delivery tick (including transport delay).
+fn update_bot(r:Run,player:int,seed:long) {
+	if r.g.core.ai_kind==none { bot_host.computer_player_update(r.g,player,seed); return }
+	let turn = ai_controllers.Turn {executed:r.executed,submit:c=>submit(r,c)}
+	bot_host.update_with(r.g,player,seed,turn)
 }
 
 // What the computer players and the systems have given.

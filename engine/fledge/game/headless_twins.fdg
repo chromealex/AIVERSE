@@ -4,7 +4,6 @@
 use game/clones
 use game/twin_hook
 use game/twin_tick as tick
-use game/computer_player_host as bots
 use game/headless_project as projects
 use game/match_run as sim
 use game/pairs
@@ -52,7 +51,7 @@ fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 }
 
 fn _drive(r:sim.Run,slots:[int]) -> ! {
-	for slot in slots { bots.computer_player_update(r.g,slot,unchecked(long(r.seed))) }
+	for slot in slots { sim.update_bot(r,slot,unchecked(long(r.seed))) }
 	if !sim.step(r) { fail("cannot step twin match") }
 }
 

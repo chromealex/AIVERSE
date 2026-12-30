@@ -697,3 +697,5 @@ BW configuration. Resolve ordered profiles and map slots, explicit roles and obj
 Stage existing project decision modules for the BW controller and its tests, keeping engine numeric definitions and generic builds independent.
 
 BW commands. Preserve pending reservations, casts and weather restrictions when sending orders to the shared simulation.
+
+Registered controller turns. Bind submission and command history to the active match during headless updates and restored continuations. Test delayed execution and rollback.

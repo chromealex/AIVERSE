@@ -13,7 +13,7 @@ fn _wish(block:str) -> setup.Wish = setup.Wish {
 	seed:7,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
 }
 
-fn _seat() -> ai.Seat = ai.Seat {update:g=>pairs.stop("unexpected seat update"),through:a=>true,copy:_seat}
+fn _seat() -> ai.Seat = ai.Seat {update:(g,t)=>pairs.stop("unexpected seat update"),through:a=>true,copy:_seat}
 
 fn _load(g:game.Game,block,map_:data.Node,calls:[str],tag:str) -> ai.Factory! {
 	push(calls,tag)

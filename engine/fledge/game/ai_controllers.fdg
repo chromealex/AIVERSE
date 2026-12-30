@@ -1,6 +1,7 @@
 // AIControllers.h. The policy list belongs to a compiled project. A match
 // retains its own factory, with one independent state per local seat.
 use game/archive
+use game/command
 use game/game
 use game/pairs
 use game_data as data
@@ -10,8 +11,14 @@ struct AIControllerKind {
 	point_stats: bool
 }
 
+// Borrowed only for one update. Never retain the current match in saved seats.
+struct Turn {
+	executed: [command.Command]
+	submit: fn(command.Command) -> long
+}
+
 struct Seat {
-	update: fn(game.Game)
+	update: fn(game.Game,Turn)
 	through: fn(archive.Archive) -> bool
 	copy: fn() -> Seat
 }
