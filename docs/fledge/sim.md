@@ -841,3 +841,7 @@ Check the checksum after rewind and after rejecting a damaged save.
 Native presentation callbacks. Follow Native.cpp in registration order,
 separate typed viewer authorization from legacy state, isolate snapshots
 and candidate metadata, and keep the first component owner authoritative.
+
+Headless actor streaming. Compare ActorRunner.h and makeContentReader.
+Check relative content paths and cap reads at 32 MiB for collision assets.
+Test valid paths, traversal and size boundaries in actor_content.

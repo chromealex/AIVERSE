@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/actor_content.fdg",
+    "tests/fledge/modules/actor_content_test.fdg",
+    "docs/agent-handoffs/fledge-sim-actor-content.md",
     "examples/native/strategy/project_native.fdg",
     "engine/fledge/game/actor_authority.fdg",
     "engine/fledge/game/actor_wire.fdg",
@@ -150,6 +153,7 @@
     "tests/fledge/modules/netbot_test.fdg",
     "docs/agent-handoffs/fledge-sim-netbot.md",
     "engine/fledge/game/headless_actor.fdg",
+    "engine/fledge/game/headless_cli.fdg",
     "tests/fledge/modules/headless_actor_test.fdg",
     "docs/agent-handoffs/fledge-sim-headless-actor-map.md",
     "docs/agent-handoffs/fledge-sim-process-forest-delivery.md",

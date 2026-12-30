@@ -1,0 +1,94 @@
+use encoding
+use game/actor_content as content
+use game/headless_cli as cli
+use game/num
+use hashes
+use pack_file as pack
+use zstd
+
+const CELL = "cell.json"
+const MAIN = "p/content.rpak"
+const PART = "p/piece.rpkc"
+const MAP = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[1,1,1],[10,1,1]],""colliders"":[{""id"":1,""min"":[-900,-2,-900],""max"":[900,0,900]}],""world"":{""async"":true,""assets"":{""cell.json"":""44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a""},""chunks"":[{""cell"":[0,0,0],""file"":""cell.json"",""reservedBytes"":1024}]}}"
+
+fn _fixture(split_:bool,compressed:bool) -> {str:[u8]} {
+	let raw = "{}"
+	let block = compressed ? zstd.encode(raw,6) : raw
+	let entry = pack.PackEntry {offset:split_ ? pack.CHUNK_HEAD : pack.HEAD,stored:len(block),size:len(raw),
+		content:unchecked(long(hashes.fnv64(raw))),path_at:0,path_size:len(CELL),codec:compressed ? pack.ZSTD : pack.STORED,chunk:split_ ? 1 : 0}
+	let rows = pack.table([CELL],[entry])
+	let link = split_ ? len(rows) : 0
+	let part = str(pack.chunk_head(1,7))+block
+	if split_ { for b in pack.chunk_table(["piece.rpkc"],[long(len(part))],array(32,0)) { push(rows,b) } }
+	let table = compressed ? zstd.encode(str(rows),6) : str(rows)
+	let body = split_ ? "" : block
+	let h = pack.PackHead {toc_at:pack.HEAD+len(body),toc_stored:len(table),toc_raw:len(rows),toc_hash:unchecked(long(hashes.fnv64(str(rows)))),
+		content:7,chunk_table:link,version:split_ ? 2 : 1,flags:compressed ? pack.TOC_ZSTD : 0,count:1}
+	return {MAIN:encoding.bytes(str(pack.head(h))+body+table),PART:encoding.bytes(part),"p/cell.json":encoding.bytes("invalid")}
+}
+
+fn _reader(s:{str:[u8]}) -> fn(str)->str! {
+	let files = content.memory(path=>has(s,path) ? s[path] : fail("missing"))
+	return content.reader(files,"p")
+}
+
+test "actor content reads stored and compressed packs and checks split identity" {
+	for compressed in [true,false] {
+		for split_ in [false,true] {
+			let s = _fixture(split_,compressed)
+			s["p/loose"] = [0,5,0]
+			let read = _reader(s)
+			assert read(CELL)?=="{}"&&len(read("loose")?)==3
+			if split_ {
+				s[PART][16] = 4
+				if let _ = read(CELL) { assert false } else why { assert contains(why,"another build") }
+			} else {
+				s[MAIN][pack.HEAD] = 255
+				if let _ = read(CELL) { assert false } else why { assert contains(why,"corrupt") }
+			}
+		}
+	}
+}
+
+test "actor content distinguishes a failed pack open from a failed entry read" {
+	let s = _fixture(false,false)
+	s[MAIN][40] = int(s[MAIN][40])^1
+	let loose = _reader(s)
+	assert loose(CELL)?=="invalid"
+	let t = _fixture(false,false)
+	t[MAIN][8] = pack.ENCRYPTED
+	let protected_ = _reader(t)
+	if let _ = protected_(CELL) { assert false } else why { assert contains(why,"protected reader") }
+}
+
+fn _open(path:str,seen:[str]) -> content.Source? {
+	push(seen,path)
+	if path==MAIN { return none }
+	return content.Source {size:content.LIMIT+1,read:(at,n)=>""}
+}
+
+test "actor content rejects bad paths before opening and oversize before reading" {
+	let seen:[str] = []
+	let read = content.reader(content.Files {open:name=>_open(name,seen)},"p")
+	for file in ["","../map","a..b","/cell","C:cell","a\\b","a"+chr(0)+"b"] {
+		if let _ = read(file) { assert false } else why { assert contains(why,"invalid content path") }
+	}
+	assert len(seen)==1&&seen[0]==MAIN
+	if let _ = read("large") { assert false } else why { assert contains(why,"oversized") }
+	assert len(seen)==2&&seen[1]=="p/large"
+}
+
+test "actor content streamed archive beats a damaged loose cell through CLI and restore" {
+	let s = _fixture(false,false)
+	s["p/game.json"] = encoding.bytes(@"{""module"":""actor"",""maps"":[{""file"":""map.json""}]}")
+	s["p/rules.json"] = encoding.bytes(@"{""actor"":{""mode"":""deathmatch"",""tickRate"":20,""worldLimit"":900}}")
+	s["p/map.json"] = encoding.bytes(MAP)
+	let read:fn(str)->[u8]! = path=>has(s,path) ? s[path] : fail("missing")
+	let args_ = ["--max-seconds","1","--verify-restore-at","0","--verify-restore-ticks","2","--seed","1"]
+	let answer = cli.run(args_,"p","test",read,(name,b)=>false)
+	assert answer.code==0&&starts_with(answer.out,"Result: winner=0 ticks=20 sim=")
+	if !num.FLOAT { assert ends_with(answer.out,"Checksum: 16446338482562249221") }
+	let loose:fn(str)->[u8]! = name=>name==MAIN ? fail("no pack") : name=="p/cell.json" ? encoding.bytes("{}") : read(name)?
+	let plain = cli.run(["--max-seconds","1","--seed","1"],"p","test",loose,(name,b)=>false)
+	assert plain.code==0&&ends_with(plain.out,split(answer.out," ms\nChecksum: ")[1])
+}

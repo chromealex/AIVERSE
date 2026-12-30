@@ -1,0 +1,110 @@
+// ContentReader.cpp for the headless actor world. GPU-TWIN and SIMD exempt
+// for file admission, table lookup and ordered reads. Only open packs here.
+use encoding
+use hashes
+use pack_file as pack
+use world_papers
+use zstd
+
+const LIMIT:long = 32*1024*1024
+const _BASE = "content.rpak"
+const _SEALED = "world: protected content requires a protected reader"
+
+// A real file can be larger than an addressable array. The executable supplies
+// stat and bounded range reads. Tests and embedded users can supply a blob.
+struct Source { size:long, read:fn(long,long)->str! }
+struct Files { open:fn(str)->Source? }
+struct Index {
+	base:Source, content:long, entries:{str:pack.PackEntry}
+	names:[str], sizes:[long]
+}
+
+fn _memory(read:fn(str)->[u8]!,path:str) -> Source? {
+	if let b = read(path) { return Source {size:len(b),read:(at,n)=>str(b[int(at)..int(at+n)])} }
+	return none
+}
+
+fn memory(read:fn(str)->[u8]!) -> Files = Files {open:path=>_memory(read,path)}
+
+fn _read(s:Source,at,n:long) -> str! {
+	if at<0||at>s.size||n<0||n>s.size-at||n>LIMIT+1024*1024 { fail("world: invalid content range") }
+	let value = s.read(at,n)?
+	if len(value)!=n { fail("world: short content read") }
+	return value
+}
+
+fn _decode(s:Source,at,stored,size,hash:long,compressed:bool) -> str! {
+	if size<0||size>LIMIT { fail("world: oversized content") }
+	let raw = _read(s,at,stored)?
+	var value = raw
+	if compressed {
+		if let decoded = zstd.bytes(raw,size) { value = str(decoded) }
+		else { fail("world: corrupt compressed content") }
+	}
+	if len(value)!=size||hashes.fnv64(value)!=unchecked(u64(hash)) { fail("world: corrupt content") }
+	return value
+}
+
+fn _directory(s:Source) -> Index! {
+	let blank = pack.PackHead {toc_at:0,toc_stored:0,toc_raw:0,toc_hash:0,content:0,chunk_table:0,version:0,flags:0,count:0}
+	let row = [blank]
+	let why = pack.read_head(encoding.bytes(_read(s,0,pack.HEAD)?),s.size,row)
+	if why!="" { fail(why) }
+	let h = row[0]
+	if h.flags&(pack.ENCRYPTED|pack.TOC_ENCRYPTED)!=0 { fail(_SEALED) }
+	let t = encoding.bytes(_decode(s,h.toc_at,h.toc_stored,h.toc_raw,h.toc_hash,h.flags&pack.TOC_ZSTD!=0)?)
+	let rows = array(int(h.count),pack.PackEntry {offset:0,stored:0,size:0,content:0,path_at:0,path_size:0,codec:0,chunk:0})
+	let error = pack.read_entries(t,h,s.size,rows)
+	if error!="" { fail(error) }
+	let entries:{str:pack.PackEntry} = {}
+	for e in rows { entries[str(t[e.path_at..e.path_at+e.path_size])] = e }
+	let names:[str] = []
+	let sizes:[long] = []
+	for c in pack.read_chunks(t,h.chunk_table) {
+		push(names,str(t[c.name_at..c.name_at+c.name_size]))
+		push(sizes,c.size)
+	}
+	return Index {base:s,content:h.content,entries,names,sizes}
+}
+
+fn _part(files:Files,root:str,index:Index,chunk:int) -> Source! {
+	if chunk==0 { return index.base }
+	let name = index.names[chunk-1]
+	if !world_papers.safe_path(name) { fail("world: invalid chunk path") }
+	if let s = files.open(root+name) {
+		let why = pack.check_chunk(encoding.bytes(_read(s,0,pack.CHUNK_HEAD)?),s.size,index.sizes[chunk-1],chunk,index.content,name)
+		if why!="" { fail(why) }
+		return s
+	}
+	fail("world: missing content chunk")
+}
+
+fn _asset(files:Files,root:str,index:Index?,name:str) -> str! {
+	if !world_papers.safe_path(name) { fail("world: invalid content path") }
+	if let p = index {
+		if has(p.entries,name) {
+			let e = p.entries[name]
+			return _decode(_part(files,root,p,e.chunk)?,e.offset,e.stored,e.size,e.content,e.codec==pack.ZSTD)?
+		}
+	}
+	if let s = files.open(root+name) {
+		if s.size>LIMIT { fail("world: oversized content") }
+		return _read(s,0,s.size)?
+	}
+	fail("world: missing content")
+}
+
+fn reader(files:Files,project:str) -> fn(str)->str! {
+	let root = project+"/"
+	if let s = files.open(root+_BASE) {
+		if let index = _directory(s) { return name=>_asset(files,root,index,name) }
+		else why {
+			// A failed open of an ordinary pack leaves the loose reader active.
+			// Once an entry is found, any read failure is final for that entry.
+			if why==_SEALED { return name=>_unavailable(why) }
+		}
+	}
+	return name=>_asset(files,root,none,name)
+}
+
+fn _unavailable(why:str) -> str! { fail(why) }

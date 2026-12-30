@@ -14,6 +14,7 @@ use places
 use game/headless_generate as generate
 use game/headless_project as projects
 use game/headless_actor as actors
+use game/actor_content
 use game/headless_bench as benches
 use game/headless_restore as restore
 use game/headless_playtest as observed
@@ -159,7 +160,7 @@ fn _dump(lines: [str], r: sim.Run) {
 	}
 }
 
-fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(data.parse(text(a.project+"/game.json")?)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
@@ -167,7 +168,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		let reply = twins.run(a, text)?
 		return Reply { code: reply.code, out: reply.out, error: reply.error }
 	}
-	if mode=="actor" { return Reply { code: 0, out: actors.play(a, read, write)?, error: "" } }
+	if mode=="actor" { return Reply { code: 0, out: actors.play_with_files(a,read,write,sources)?, error: "" } }
 	if mode=="desync-diff"||mode=="replay"&&a.desync_report!="" {
 		let reply = diagnose.run(a, build, read, write)
 		return Reply { code: reply.code, out: reply.out, error: reply.error }
@@ -269,9 +270,13 @@ fn run_with_hist(args: [str], default_project, build: str, read: fn(str) -> [u8]
 }
 
 fn run_with_env(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str) -> Reply {
+	return run_with_files(args,default_project,build,read,write,histogram,hpa,sight,actor_content.memory(read))
+}
+
+fn run_with_files(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files) -> Reply {
 	if let a = options.parse_with_hpa(args,default_project,hpa) {
 		a.vision_debug = vision.debug_mode(sight)
-		if let reply = _play(a, build, histogram, read, write) { return reply } else why { return _error(why) }
+		if let reply = _play(a, build, histogram, read, write, sources) { return reply } else why { return _error(why) }
 	} else why {
 		if why==options.MISSING { return Reply {code:2,out:"",error:""} }
 		if starts_with(why,"unknown option: ") { return Reply {code:2,out:options.USAGE,error:""} }
