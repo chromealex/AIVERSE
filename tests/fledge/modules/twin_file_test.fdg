@@ -102,7 +102,7 @@ test "twin file helpers exclude hidden state, later locals and retired hooks" {
 		"local function f() end function tick(s) f=3 end",
 		"function f() end function f() end function tick(s) end",
 		"function damage() end function tick(s) end",
-		"game.tick() function tick(s) end","function tick(s) end local x=3"] {
+		"game.tick() function tick(s) end","function tick(s) end local x=game.tick()"] {
 		if let _=_hook(source) { assert false } else _ {}
 	}
 	let h=_hook("local function f(st) st.v.x=1 end function command(s,c) f(c) end")?

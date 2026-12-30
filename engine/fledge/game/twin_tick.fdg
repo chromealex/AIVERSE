@@ -38,6 +38,7 @@ struct Hook {
 	arrays:{str:[long]}
 	locals:[Local]
 	closures:[Closure]
+	constants:{str:Value}
 	depth:int
 	budget:int
 	errors:long
@@ -56,6 +57,22 @@ fn _integer(x:Value) -> long! {
 
 fn _truth(x:Value) -> bool = x.kind!=NIL&&(x.kind!=BOOLEAN||x.n!=0)
 
+fn _global(f:syntax.Node) -> bool = f.op=="global"||f.op=="global_constant"
+fn _constant(f:syntax.Node) -> bool = f.op=="constant"||f.op=="global_constant"
+
+// '#' cannot occur in an identifier. Keep a file constant distinct
+// from a parameter or an ordinary local that shadows it.
+fn _binding(f:syntax.Node) -> str = _constant(f) ? "#"+f.text : f.text
+fn _resolve(names:[str],name:str) -> str {
+	let key = "#"+name
+	var i = len(names)
+	while i>0 {
+		i--
+		if names[i]==name||names[i]==key { return names[i] }
+	}
+	return ""
+}
+
 fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if depth>64 { fail("tick expression too deep") }
 	if node.op=="int"&&!is_long(node.text) { fail("integer out of range") }
@@ -63,18 +80,19 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
-	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
+	if node.op=="var"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
+	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign file constant "+node.text) }
 	let mark = len(names)
 	if node.op=="file" {
 		// Declarations see no hook arguments, including script_command's id.
 		let file:[str] = []
-		for f in node.args { if f.op=="global" { push(file,f.text) } }
+		for f in node.args { if _global(f) { push(file,_binding(f)) } }
 		let before = int(node.text)
 		for i in 0..len(node.args) {
 			let f = node.args[i]
 			_check(f,file,depth+1)?
-			if f.op=="function" { push(file,f.text) }
-			if f.op=="global"||i<before { push(names,f.text) }
+			if !_global(f) { push(file,_binding(f)) }
+			if _global(f)||i<before { push(names,_binding(f)) }
 		}
 		return
 	}
@@ -109,12 +127,21 @@ fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 }
 
 fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
+	let constants:{str:Value} = {}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command" { push(names,"id") }
-		_check(bodies[name],names,0)?
+		let body = bodies[name]
+		_check(body,names,0)?
+		if len(body.args)>0&&body.args[0].op=="file" {
+			for f in body.args[0].args {
+				if _constant(f)&&!has(constants,f.text) {
+					constants[f.text] = _initializer(f.args[0],constants)?
+				}
+			}
+		}
 	}
-	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,answer:_nil(),fields,arrays:{},locals:[],closures:[],depth:0,budget:0,errors:0,last:""}
+	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,answer:_nil(),fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -169,6 +196,34 @@ fn _raw(x:Value) -> long! {
 	let n = _integer(x)?
 	if n< -(long(1)<<46)||n>(long(1)<<46) { fail("number out of range") }
 	return num.steps(num.of(n))
+}
+
+fn _unary(op:str,x:Value) -> Value! {
+	if op=="not" { return _bool(!_truth(x)) }
+	if op=="invert" { return _number(_integer(x)?^long(-1)) }
+	return _op("-",_number(0),x)?
+}
+
+// NativeLua hides the world during chunk loading. Evaluate only pure
+// scalar expressions in declaration order, without a Game or a hook.
+fn _initializer(node:syntax.Node,constants:{str:Value}) -> Value! {
+	let op = node.op
+	let name = node.text
+	if op=="int" { return _number(long(name)) }
+	if op=="bool" { return _bool(name=="true") }
+	if op=="nil" { return _nil() }
+	if op=="string" { return _text(name) }
+	if op=="var"&&has(constants,name) { return constants[name] }
+	if op=="call"&&name=="fx.raw" { return _fixed(_integer(_initializer(node.args[0],constants)?)?) }
+	if op=="call"&&name=="fx.rawof" { return _number(_raw(_initializer(node.args[0],constants)?)?) }
+	if op=="not"||op=="invert"||op=="neg" { return _unary(op,_initializer(node.args[0],constants)?)? }
+	if syntax._power(op)==0 { fail("twin: expected a scalar constant") }
+	let left = _initializer(node.args[0],constants)?
+	if op=="and"||op=="or" {
+		if _truth(left)==(op=="or") { return left }
+		return _initializer(node.args[1],constants)?
+	}
+	return _op(op,left,_initializer(node.args[1],constants)?)?
 }
 
 fn _list(items:[long],id:long,shared:bool) -> Value {
@@ -270,17 +325,20 @@ fn _file(h:Hook,node:syntax.Node) -> ! {
 	let file:[Local] = []
 	let all:[Local] = []
 	let before = int(node.text)
+	var index = 0
 	for i in 0..len(node.args) {
 		let f = node.args[i]
-		let value = Value {kind:FUNCTION,n:long(i),text:"",items:none}
+		let value = _constant(f) ? h.constants[f.text] : Value {kind:FUNCTION,n:long(index),text:"",items:none}
+		if !_constant(f) { index++ }
 		let cell = Local {name:f.text,value}
 		push(all,cell)
-		if f.op=="global" { push(file,cell) }
-		if f.op=="global"||i<before { push(h.locals,cell) }
+		if _global(f) { push(file,cell) }
+		if _global(f)||i<before { push(h.locals,cell) }
 	}
 	for i in 0..len(node.args) {
 		let f = node.args[i]
-		if f.op=="function" { push(file,all[i]) }
+		if !_global(f) { push(file,all[i]) }
+		if _constant(f) { continue }
 		_slots(h,len(file)+1)?
 		push(h.closures,Closure {declaration:f,captured:file[..]})
 	}
@@ -404,9 +462,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		fail("unsupported call "+name)
 	}
 	let left = _expr(h,g,node.args[0])?
-	if op=="not" { return _bool(!_truth(left)) }
-	if op=="invert" { return _number(_integer(left)?^long(-1)) }
-	if op=="neg" { return _op("-",_number(0),left)? }
+	if op=="not"||op=="invert"||op=="neg" { return _unary(op,left)? }
 	// Lua returns the selected operand, including zero and empty strings.
 	if op=="and"||op=="or" {
 		if _truth(left)==(op=="or") { return left }

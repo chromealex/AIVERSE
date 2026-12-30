@@ -1089,6 +1089,12 @@ command tables of a hook. Preserve declaration order for local functions,
 bind global helpers after parsing the file and prevent hidden mutable
 state. See [file function checks](../agent-handoffs/fledge-clients-twin-file.md).
 
+### Resolve immutable file constants before binding hooks
+
+Local and global scalar declarations use the existing integer and fixed
+operations during preparation. Initializers cannot read match data.
+See [constant checks](../agent-handoffs/fledge-clients-twin-constants.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

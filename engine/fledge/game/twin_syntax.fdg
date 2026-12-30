@@ -429,42 +429,63 @@ fn parse(source: str) -> Node! {
 // Reject rebinding shared functions. Otherwise assignments could act
 // as mutable upvalues across invocations, outside NativeState.
 fn _frozen(n:Node,names:{str:bool}) -> ! {
-	if n.op=="assign"&&has(names,n.text) { fail("twin: cannot replace file helper "+n.text) }
+	if n.op=="assign"&&get(names,n.text,false) { fail("twin: cannot replace file helper "+n.text) }
 	for child in n.args { _frozen(child,names)? }
 }
 
 fn _retired(name:str) -> bool = contains(["unit_speed","allow_send","damage","unit_died","assault","allow_defeat","garrison_growth","upgrade_order"],name)
+
+fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","filter_command"],name)
+
+fn _constant(r:_Reader,local:bool) -> Node! {
+	let name = _local(r)?
+	if _hook_name(name) { fail("twin: reserved hook name "+name) }
+	if local&&_take(r,"<") {
+		_need(r,"const")?
+		_need(r,">")?
+	}
+	_need(r,"=")?
+	let value = _expr(r,1,1)?
+	_check(value,1)?
+	return Node {op:local ? "constant" : "global_constant",text:name,args:[value]}
+}
 
 // Global functions are resolved after loading the chunk. A file-local
 // helper is visible only to itself and declarations that follow it.
 fn hooks(source: str) -> {str:Node}! {
 	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,helper:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
-	let helpers:[Node] = []
+	let declarations:[Node] = []
 	let names:{str:bool} = {}
 	let before:{str:int} = {}
 	while _peek(r)!="" {
+		r.state = ""
+		r.definition = ""
+		r.command = ""
 		let local = _take(r,"local")
-		_need(r,"function")?
+		if !_take(r,"function") {
+			let constant = _constant(r,local)?
+			if has(names,constant.text) { fail("twin: duplicate declaration "+constant.text) }
+			names[constant.text] = false
+			push(declarations,constant)
+			continue
+		}
 		let name = _peek(r)
-		if !contains(["tick","command","script_command","filter_command"],name) {
+		if !_hook_name(name) {
 			if !local&&_retired(name) { fail("twin: retired hook "+name) }
 			if has(names,name) { fail("twin: duplicate helper "+name) }
-			r.state = ""
-			r.definition = ""
-			r.command = ""
 			r.helper = true
 			let fn_ = _function(r,1)?
 			r.helper = false
 			_check(fn_,1)?
 			names[name] = true
-			push(helpers,Node {op:local ? "function" : "global",text:name,args:fn_.args})
+			push(declarations,Node {op:local ? "function" : "global",text:name,args:fn_.args})
 			continue
 		}
 		if local { fail("twin: hook must be global") }
 		r.at++
 		if has(out,name) { fail("twin: duplicate hook "+name) }
-		before[name] = len(helpers)
+		before[name] = len(declarations)
 		_need(r,"(")?
 		r.state = _name(r)?
 		r.definition = ""
@@ -483,12 +504,12 @@ fn hooks(source: str) -> {str:Node}! {
 		out[name] = _body(r)?
 	}
 	if len(out)==0 { fail("twin: expected a hook") }
-	if len(helpers)>0 {
-		for f in helpers { _frozen(f,names)? }
+	if len(declarations)>0 {
+		for f in declarations { _frozen(f,names)? }
 		for name in keys(out) {
 			if name=="script_command"&&has(names,"id") { fail("twin: reserved name id") }
 			_frozen(out[name],names)?
-			let args = [Node {op:"file",text:str(before[name]),args:helpers}]
+			let args = [Node {op:"file",text:str(before[name]),args:declarations}]
 			for statement in out[name].args { push(args,statement) }
 			out[name] = Node {op:"block",text:"",args}
 		}

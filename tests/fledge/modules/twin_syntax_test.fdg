@@ -180,7 +180,7 @@ test "twin syntax rejects malformed hook signatures aliases and unknown fields" 
 	for source in ["","-- no hooks","function damage(s) end","function command(s) end",
 		"function script_command(s,c) end","function filter_command(s,c,c2) end","function tick(s,s2) end",
 		"function tick(s) end function tick(x) end","function command(s,s) end","function script_command(s,i,i) end",
-		"function command(s,c) end local extra=1","function command(s,c) end function tick(state) s.v.x=c.type end",
+		"function command(s,c) end local extra=","function command(s,c) end function tick(state) s.v.x=c.type end",
 		"function command(st,cmd) local cmd=0 end","function script_command(st,name,c) return id end",
 		"function filter_command(s,c) return true,false end","function command(s,c) return false s.v.x=1 end",
 		"function command(s,c) s.v.x=c.unknown end","function command(s,c) s.v.x=c.player[1] end",
