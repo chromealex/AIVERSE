@@ -163,3 +163,9 @@ contributions on the measured portrait. Calibrate a single rig across
 all ages. Verify exposure against the previous hair-light pass and the
 reference, including separate validation regions. Preserve the Iris rig
 and test both densities, rotated key, face controls and reset.
+
+### Measured corneal reflection
+
+Match the measured portrait's finite studio reflection from Nobody.
+Preserve existing unmarked eyes, eyelid closure and the catalog rig.
+Check GLSL and Metal, rotation of the key, gaze, blink and four ages.

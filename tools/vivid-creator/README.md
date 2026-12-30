@@ -1498,8 +1498,14 @@ This samples Nobody's cornea and sclera surface, eye centres and corner
 meshes. Each eye uses its own seeded polar iris map baked into a glTF
 base colour texture. With eyes alone the pupil stays at its rest radius.
 With `--skin --eyes` the VIVID eye material adjusts the pupil with light.
-There is no optical refraction, iris relief, active gaze or tear film
-in this export. Without `--skin` the skin stays neutral.
+The runtime projects the reflected view ray onto an approximation of
+the Nobody studio key. It uses the original half-width and range,
+a narrower bright core and a tilt of 0.24 radians. Roughness and the
+pixel footprint soften its edges. The window follows the viewer partway
+so a highlight can remain visible when the eyelid shades the centre
+of the light. The two measured eye materials opt in during appearance
+binding. The exported glTF itself contains no light, animated gaze or
+iris relief. Without `--skin` the skin stays neutral.
 
 Add `--skin` after the output directory to attach the measured pigment
 atlas to the live head. Creator uses the 58-year bind pose by default.

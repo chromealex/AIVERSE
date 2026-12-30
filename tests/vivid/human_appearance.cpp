@@ -258,6 +258,19 @@ void test() {
             look.materials={{"LeftEye","eyes"},{"VIVID_AGE_Skin","skin"}};
             look.values={{"eyes.bakedIris",1.f},{"eyes.leftU",.5f},{"eyes.centerV",.5f},
                          {"eyes.irisUvScale",.55f},{"eyes.irisSize",.14f},{"eyes.lidShadow",strength}};
+            auto live=m;
+            applyHumanAppearance(live,look);
+            const auto eye=live.materials.front();
+            expect(eye.shading==render::ShadingModel::Eye && eye.fixedLight.x>0 &&
+                   eye.fixedLight.y>0 && std::abs(eye.fixedLight.z+.625f/1.3f)<1e-5f,
+                   "Measured iris lost window reflection or pupil remap");
+            auto catalog=m;
+            catalog.materials[0].name="Eyes";
+            auto other=look;
+            other.materials.erase("LeftEye");
+            other.materials["Eyes"]="eyes";
+            applyHumanAppearance(catalog,other);
+            expect(catalog.materials[0].fixedLight.z>0,"Window leaked to catalog eyes");
             bakeHumanAppearance(m,look,64);
             return m.images.at(m.materials[0].baseTex).rgba;
         };
@@ -1626,6 +1639,10 @@ void test() {
         const std::string glsl=render::shaders::kModelFS;
         const std::string msl=render::shaders::kModelMSL;
         for(const auto& shader:{glsl,msl}) {
+            expect(shader.find("coatDs += sun * windowLight")!=std::string::npos &&
+                   shader.find("reflect(-V,n)")!=std::string::npos &&
+                   shader.find("light.z < 0.0 && eyeR >= 0.0")!=std::string::npos,
+                   "Missing measured corneal reflection twin");
             expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
                    shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
                    "Eye film must broaden smoothly outside the cornea");

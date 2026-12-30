@@ -789,6 +789,25 @@ void main() {
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             vec3 coatDs = vec3(0.0);
+            // The measured VIVID cornea sees a finite window, including
+            // the part still visible when the centre ray meets the lid.
+            // Project the reflected ray into a viewer-following light frame.
+            if (m_light.z < 0.0 && eyeR >= 0.0) {
+                vec3 axis = normalize(0.54 * L + 0.46 * V);
+                vec3 up = abs(axis.y) < 0.98 ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0);
+                vec3 right = normalize(cross(up,axis));
+                vec3 ray = reflect(-V,n);
+                float forward = dot(ray,axis);
+                vec2 plane = vec2(dot(ray,right),dot(ray,cross(axis,right)));
+                plane = vec2(0.9713*plane.x-0.2377*plane.y,0.2377*plane.x+0.9713*plane.y);
+                float extent = max(-m_light.z,0.001) * max(forward,0.1);
+                vec2 box = abs(plane) / (extent * vec2(0.44,0.63));
+                float blur = clamp((footprint + 0.10*rough)/extent,0.08,0.95);
+                float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
+                                  * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
+                coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
+                glint *= 0.25;
+            }
 #if NEMI_Q >= 1
             // Reflect actual finite lights. dynLight's ds also contains broad
             // grid/environment energy and must not be promoted to a corneal glint.
@@ -1817,6 +1836,25 @@ inline const char* kModelMSLPart2 =
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             float3 coatDs = float3(0.0);
+            // The measured VIVID cornea sees a finite window, including
+            // the part still visible when the centre ray meets the lid.
+            // Project the reflected ray into a viewer-following light frame.
+            if (m.light.z < 0.0 && eyeR >= 0.0) {
+                float3 axis = normalize(0.54 * L + 0.46 * V);
+                float3 up = abs(axis.y) < 0.98 ? float3(0.0,1.0,0.0) : float3(1.0,0.0,0.0);
+                float3 right = normalize(cross(up,axis));
+                float3 ray = reflect(-V,n);
+                float forward = dot(ray,axis);
+                float2 plane = float2(dot(ray,right),dot(ray,cross(axis,right)));
+                plane = float2(0.9713*plane.x-0.2377*plane.y,0.2377*plane.x+0.9713*plane.y);
+                float extent = max(-m.light.z,0.001) * max(forward,0.1);
+                float2 box = abs(plane) / (extent * float2(0.44,0.63));
+                float blur = clamp((footprint + 0.10*rough)/extent,0.08,0.95);
+                float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
+                                  * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
+                coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
+                glint *= 0.25;
+            }
 #if NEMI_Q >= 1
             // Reflect actual finite lights. dynLight's ds also contains broad
             // grid/environment energy and must not be promoted to a corneal glint.

@@ -20,6 +20,19 @@ fixations. Models exported with all four eyelid targets also blink.
 Use «Смыкание век» to set minimum closure manually. Reset restores
 the still view. Iris has no measured eyelid targets.
 
+The measured eyes reflect a finite studio key in their wet coat.
+Rotate «Свет» or change gaze to move both reflections. Closing the
+eyelids hides them. Compare with the pre-reflection build c2365ec6ac
+at matching density using Pillow and the full portrait benchmark.
+
+```sh
+python3 tests/vivid/portrait_cornea.py "$PREVIOUS_FRAMES" "$CURRENT_FRAMES"
+```
+
+This checks both reflected highlights, partial occlusion, five complete
+closures and unchanged pixels outside the eye region. The window models
+the key's bright core. It does not trace individual reflected lashes.
+
 ## Choose the portrait before configuring
 
 For [Nobody](https://github.com/EddizEge/nobody), generate the

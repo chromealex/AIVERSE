@@ -950,7 +950,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 // 5.9 mm. Remap only the iris so its outer edge stays fixed.
                 const float rest=ir*(1.65f/5.9f);
                 const float ratio=(ir-rest)/std::max(.001f,ir-pr);
-                if(liveEye)m.fixedLight.y=ratio;
+                if(liveEye) {
+                    m.fixedLight.y=ratio;
+                    // The measured iris uses only xy for pupil remapping.
+                    // Negative z opts into the HEYKEL key half-width / range.
+                    m.fixedLight.z=-.625f/1.3f;
+                }
                 const auto slope=liveEye?g.scalarOp("green",optics):c(ratio);
                 const auto edge=liveEye?g.scalarOp("red",optics):c(pr);
                 const auto remap=add(c(rest),mul(sub(radius,edge),slope));
@@ -974,7 +979,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 auto occlusion=mul(shade,corners);
                 // The exported iris and sclera contain no baked socket
                 // attenuation. Keep the exposed lower iris in partial shade.
-                if(measuredEye)occlusion=mul(occlusion,c(.46f));
+                if(measuredEye)occlusion=mul(occlusion,c(.62f));
                 if(editableEye) {
                     // Diffuse contact on the lower sclera. Reuse the meniscus
                     // curve so the wet reflection remains above the shadow.
