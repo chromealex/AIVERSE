@@ -3,6 +3,7 @@
 use digests
 use game/battle_project
 use game/lab_rules
+use game/lua_tokens
 use game/lab_bench
 use game/wizard_binding as wizard
 use game/rule_scripts
@@ -46,6 +47,12 @@ fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
 		let text = data.text_in(sources, name, "")
 		let hash = str(digests.hex(digests.sha256(data.bytes_of(text)), false))
 		if !contains(split(b.hashes[name],"|"),hash) { fail("headless: changed rule script: "+name) }
+		// Only the listed chunks are guaranteed to execute. The native
+		// embedding scan also discovers requires in comments and dead code.
+		if i<=len(b.names) {
+			let problem = lua_tokens.float_error(name,text)
+			if problem!="" { fail(problem) }
+		}
 		battle_project._required(text, scripts)
 	}
 }

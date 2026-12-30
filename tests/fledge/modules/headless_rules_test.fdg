@@ -113,3 +113,25 @@ test "headless rules dispatch by ordered entries and verify the selected source"
 	if let _=attached.load(data.new_object(),unknown,x=>x,attached_) { assert false }
 	else why { assert why=="headless: rule script list changed" }
 }
+
+test "headless rules reject a verified simulation float but skip view literals" {
+	let path="scripts/entry.lua"
+	let src="--1.0\nreturn 1e-2"
+	let b=attached.Binding {alternatives:[],names:[path],hashes:{path:_hash(src)},register:_register}
+	let doc=data.parse(@"{""scripts"":[""scripts/entry.lua""]}")?
+	if let _=attached.load(doc,data.new_object(),x=>src,b) { assert false }
+	else why { assert starts_with(why,path+":2: float literal 1e-2") }
+	let view_doc=data.new_object()
+	data.put(view_doc,"viewScripts",data.parse(@"[""scripts/view.lua""]")?)
+	assert attached.load(view_doc,data.new_object(),x=>src,b)?.script==none
+}
+
+test "headless rules embedded imports in comments are not loaded chunks" {
+	let source="-- require('lib.extra')"
+	let other="return 2.5"
+	let a="scripts/main.lua"
+	let lib="scripts/lib/extra.lua"
+	let b=attached.Binding {alternatives:[],names:[a],hashes:{a:_hash(source),lib:_hash(other)},register:_register}
+	let doc=data.parse(@"{""scripts"":[""scripts/main.lua""]}")?
+	assert attached.load(doc,data.new_object(),x=>x==a ? source : other,b)?.script!=none
+}

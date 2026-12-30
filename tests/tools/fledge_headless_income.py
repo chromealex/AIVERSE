@@ -206,6 +206,13 @@ end
             if not refusal:
                 assert reports[0] == reference
         print("Income live reset and payload limits OK", flush=True)
+        # Script.cpp rejects floats before the Lua parser or any hook.
+        prefix = "--[=[3.5\n]=]\nfunction tick(s)\n local x="
+        for literal in ("0x1.Ap-3", ".25", "1e+4", "0XABCP3", "2.", "1..2"):
+            refusal = f'lua:income: income.twin.lua:4: float literal {literal} - use fx("{literal}") or an integer'
+            for runner in args.runner:
+                check(project, runner.resolve(), prefix + literal + "\nend", False, refusal=refusal)
+        print("Income decimal and hexadecimal simulation diagnostics OK", flush=True)
         # "a" precedes both "a.b" and the existing file at native's root.
         for runner in args.runner:
             assert check(project, runner.resolve(), original, False, duplicate=True) == reference

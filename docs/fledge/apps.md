@@ -1219,3 +1219,10 @@ source. A map with no simulation scripts needs no registration.
 Compare two maps in one executable against C++ including playback,
 restore, missing registrations and stale script content. Keep the
 existing single-module and explicit rules-map options.
+
+### Simulation script admission
+
+Match Script.cpp findFloatLiteral before importing native hooks. Check
+verified simulation entries before registration. Keep import byte checks. Leave
+view scripts outside this restriction. Compare file, line, offending
+token and rejection before any ticks against NativeLua.

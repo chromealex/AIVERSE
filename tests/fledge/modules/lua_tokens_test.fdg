@@ -62,3 +62,19 @@ test "lua tokens execute long flat hooks" {
 	twin.tick(h,game.new_game())
 	assert h.errors==0&&h.fields["result"]==300
 }
+
+test "lua tokens simulation float diagnostics preserve source bytes" {
+	let prefix = "--[=[0.0001\n[[5e1]]\n]=]\nlocal s='1.0\\\n.4'\nlocal t=[==[1.2\n]==]\n"
+	for lit in [".125","2.","0x1.Ap-3","0X7P+15","1.2e-6","3e5","3E+4","1..2","1.2end"] {
+		let message = "rules.lua:8: float literal "+lit+" - use fx(\""+lit+"\") or an integer"
+		assert lex.float_error("rules.lua",prefix+"return "+lit+" + .7")==message
+	}
+	for text in ["0xDEADBEEF","var123e4 .. 9","...","-- 3.14\n42","--[==[3.14","fx(\"3.75\")","[=[ .5 ]=]","--"] {
+		assert lex.float_error("valid",prefix+text)==""
+	}
+}
+
+test "lua tokens float check runs independently of hook limits" {
+	let text = join(array(4096,"-- 0.1\n"),"")+"return 2e+9"
+	assert lex.float_error("large.lua",text)=="large.lua:4097: float literal 2e+9 - use fx(\"2e+9\") or an integer"
+}

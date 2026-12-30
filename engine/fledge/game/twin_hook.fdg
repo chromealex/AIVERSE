@@ -5,6 +5,7 @@ use game_data as data
 use game/script_commands
 use game/game
 use game/income_twin
+use game/lua_tokens
 use game/native
 use game/native_code
 use game/native_fields as wire
@@ -78,7 +79,11 @@ fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	if has(b.cache,source) { return b.cache[source] }
 	let built_in = b.id=="income"&&income_twin.matches(source)
 	var bodies:{str:syntax.Node} = {}
-	if !built_in { bodies = syntax.hooks(source)? }
+	if !built_in {
+		let error = lua_tokens.float_error(b.id+".twin.lua",source)
+		if error!="" { fail("lua:"+b.id+": "+error) }
+		bodies = syntax.hooks(source)?
+	}
 	let h = tick.prepare_all(bodies,b.fields)?
 	if built_in { h.compiled = income_twin.tick }
 	if has(h.bodies,"filter_command")&&(get(g.core.native.declared,b.id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
