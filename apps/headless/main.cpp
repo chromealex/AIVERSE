@@ -29,7 +29,6 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Tiles.h"
 #include "engine/game/Script.h"
-#include "engine/game/Progression.h"
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/PlaytestHost.h"
 #include "engine/game/SoftlockMap.h"
@@ -88,56 +87,11 @@ struct Args : HeadlessFlags {
     Real benchRatio;
 };
 
-static void dumpTypes(Simulation& sim) {
-    auto* m = sim.module().getIf<game::GameCore>();
-    if (!m->hasGrid()) { std::printf("  --dump: no unit list, voxel projects run without the grid state\n"); return; }
-    for (auto& p : sim.players()) {
-        std::map<std::string, int> n;
-        sim.world().each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) { if (o.player == p.slot) n[m->rules().types[u.type].id]++; });
-        std::printf("  %s:", p.name.c_str());
-        for (auto& [k, v] : n) std::printf(" %s=%d", k.c_str(), v);
-        std::printf("\n    income:");
-        for (size_t r = 0; r < m->rules().resources.size(); ++r)
-            std::printf(" %s=%.2f/s", m->rules().resources[r].id.c_str(), sideEconomy(sim.world(), p.slot).income[r].toDouble());
-        std::printf("  supply %d/%d", int(sideEconomy(sim.world(), p.slot).supplyUsed.toInt()), int(sideEconomy(sim.world(), p.slot).supplyCap.toInt()));
-        if (!m->state(sim).grid.foundation.empty()) {
-            int paved = 0;
-            for (auto f : m->state(sim).grid.foundation) if (f == p.slot) ++paved;
-            std::printf("  concrete %d", paved);
-        }
-        std::printf("\n");
-        sim.world().each<game::Unit, Owner, game::Footprint>([&](Entity, game::Unit& u, Owner& o, game::Footprint& f) {
-            if (o.player == p.slot) std::printf("    %s [%d,%d %dx%d]\n", m->rules().types[u.type].id.c_str(), f.x, f.y, f.w, f.h);
-        });
-        sim.world().each<game::Unit, Owner, Transform, game::Orders>([&](Entity, game::Unit& u, Owner& o, Transform& t, game::Orders& ord) {
-            if (o.player != p.slot || !m->rules().types[u.type].worker) return; // workers
-            std::printf("    %s at (%.1f, %.1f) order=%d state=%d\n", m->rules().types[u.type].id.c_str(), t.pos.x.toDouble(), t.pos.z.toDouble(),
-                        ord.queue.empty() ? -1 : int(ord.queue.front().type), ord.queue.empty() ? -1 : int(ord.queue.front().state));
-        });
-    }
-}
-
-static void status(Simulation& sim) {
-    auto* m = sim.module().getIf<game::GameCore>();
-    if (!m->hasGrid()) return;   // voxel projects without grid content run without the grid state
-    std::printf("  t=%4us", sim.tick() / sim.tickRate());
-    for (auto& p : sim.players()) {
-        int units = 0, structs = 0;
-        sim.world().each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) {
-            if (o.player != p.slot) return;
-            if (m->rules().types[u.type].structure) ++structs; else ++units;
-        });
-        int garrison = 0;
-        sim.world().each<game::Garrison, Owner>([&](Entity, game::Garrison& g, Owner& o) { if (o.player == p.slot) garrison += g.count; });
-        std::vector<int64_t> counts{units, structs, garrison, p.alive};
-        std::vector<std::string> names;
-        for (size_t r = 0; r < m->rules().resources.size(); ++r) {
-            names.push_back(m->rules().resources[r].id);
-            counts.push_back(sideEconomy(sim.world(), p.slot).stock[r].toInt());
-        }
-        std::printf("%s", report::player(p.name, counts, names).c_str());
-    }
-    std::printf("\n");
+static void printMatchReport(Simulation& sim, const game::MatchArgs& args) {
+    std::vector<int64_t> text;
+    game::callMatch(sim, game::MatchCall::HeadlessReport, args, &text);
+    const auto lines = game::readMatchText(text);
+    if (!lines.empty()) std::puts(lines.c_str());
 }
 
 static int benchGrid(Simulation& sim, const Args& a) {
@@ -486,7 +440,7 @@ static int play(const Args& a) {
             }
         }
         if (sim.tick() % rep.checksumInterval == 0) rep.checksums.emplace_back(sim.tick(), sim.checksum());
-        if (!a.quiet && sim.tick() % (sim.tickRate() * 60) == 0) status(sim);
+        if (!a.quiet && sim.tick() % (sim.tickRate() * 60) == 0) printMatchReport(sim, game::MatchArgs{}.add(1).add(0));
         if (a.saveAt && sim.tick() == a.saveAt * sim.tickRate() && !a.saveFile.empty()) {
             std::string bytes = sim.serialize();
             std::ofstream(a.saveFile, std::ios::binary) << bytes;
@@ -511,39 +465,15 @@ static int play(const Args& a) {
     rep.endTick = sim.tick();
     rep.finalChecksum = sim.checksum();
     rep.commands = sim.executedCommands();
-    if (!a.quiet) status(sim);
-    int res = sim.result();
-    std::string winner = res == 0 ? "none (time limit)" : res < 0 ? "draw" : "?";
-    if (res > 0) for (auto& p : sim.players()) if (p.team == res && p.alive) { winner = p.name; break; }
-    std::printf("Result: winner=%s  %.0f game-s  commands=%zu  sim=%.0f ms (%.0fx realtime)\n", winner.c_str(),
-                double(sim.tick()) / sim.tickRate(), rep.commands.size(), ms, double(sim.tick()) / sim.tickRate() * 1000.0 / (ms > 0 ? ms : 1));
-    {   // per-slot activity (tools/bots/sweep.py): a bot slot with commands=0 never played
-        std::vector<size_t> perSlot(sim.players().size() + 1, 0);
-        for (auto& c : rep.commands) if (c.player < perSlot.size()) ++perSlot[c.player];
-        for (auto& p : sim.players())
-            std::printf("Player: slot=%d name=%s team=%d alive=%d commands=%zu\n", int(p.slot), p.name.c_str(), int(p.team), int(p.alive), perSlot[p.slot]);
-    }
-    std::printf("Events: spawned=%d died=%d attacks=%d trained=%d built=%d gathered=%d captured=%d\n",
-                ev[game::kEvSpawned], ev[game::kEvDied], ev[game::kEvAttack], ev[game::kEvTrainDone], ev[game::kEvBuildDone],
-                ev[game::kEvGathered], ev[game::kEvCaptured]);
-    if (auto* rm = sim.module().getIf<game::GameCore>(); rm && game::raidActive(sim.world()))   // extraction raids
-        if (game::raidStore(sim))
-            for (const auto& p : game::sidesWith<game::RaidPlayer>(static_cast<const World&>(sim.world())))
-                std::printf("Raid receipt: %s\n", p.receipt.empty() ? game::raidReceiptJson(sim, *rm, p).c_str() : p.receipt.c_str());
-    if (auto* rm = sim.module().getIf<game::GameCore>(); rm && game::progressionConfig(sim.world()))   // in-match progression
-        if (auto* ps = game::progressionStore(sim))
-            for (auto& [player, p] : ps->perks.players) {
-                std::string perks;
-                for (auto& o : p.mods) {
-                    auto d = game::progressionRules(sim.world())->defs.perks.find(o.perk);
-                    perks += (perks.empty() ? "" : ",") + (d != game::progressionRules(sim.world())->defs.perks.end() && !d->second.key.empty() ? d->second.key : std::to_string(o.perk));
-                }
-                uint32_t recruits = 0;
-                for (auto [slot, n] : p.recruits) if (slot > 0) recruits += n;
-                std::printf("Progression: player=%lld level=%u xp=%lld kills=%lld perks=[%s] recruits=%u orbs=%zu\n", (long long)player, p.level, (long long)p.xp,
-                            (long long)(size_t(player) < game::sideCount<game::SideProgression>(sim.world()) ? game::sideOf<game::SideProgression>(static_cast<const World&>(sim.world()), size_t(player)).kills : 0), perks.c_str(), recruits, ps->pickups.orbs.size());
-            }
-    if (a.dump) dumpTypes(sim);
+    game::MatchArgs reportArgs;
+    reportArgs.add(!a.quiet).add(1).add(sim.result()).add(rep.commands.size()).add(std::bit_cast<int64_t>(ms));
+    std::vector<size_t> perSlot(sim.players().size() + 1, 0);
+    for (auto& c : rep.commands) if (c.player < perSlot.size()) ++perSlot[c.player];
+    reportArgs.add(perSlot.size());
+    for (auto count : perSlot) reportArgs.add(count);
+    reportArgs.add(ev.size());
+    for (auto [kind, count] : ev) reportArgs.add(kind).add(count);
+    printMatchReport(sim, reportArgs.add(a.dump));
     if (a.profile) printProfile(sim);
     game::luaProfileWrite();
     if (!a.tickTimes.empty()) {

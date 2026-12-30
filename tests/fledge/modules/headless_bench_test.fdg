@@ -273,3 +273,24 @@ test "headless group charges full and tiled flow headers at the budget boundary"
 	flow_field.flow_housekeeping(g)
 	assert len(g.flows)==0
 }
+
+test "headless native report preserves quiet mode, winner, slot counts, events and dump" {
+	let a = _args("paths", "off")?
+	let p = project.open(a, _read)?
+	let g = p.run.g
+	let before = sim.checksum(p.run)
+	let words: [long] = []
+	let r = crossing.Row { w:[long(0),1,2,7,0,3,0,2,5,1,components.EV_SPAWNED,9,1], at:0 }
+	assert calls.call(g,31,r,words)==0&&r.at==len(r.w)
+	let text = crossing.take_str(crossing.Row {w:words,at:0})
+	assert starts_with(text,"Result: winner=B  0 game-s  commands=7  sim=0 ms (0x realtime)")
+	assert contains(text,"Player: slot=1 name=A team=1 alive=1 commands=2")
+	assert contains(text,"Player: slot=2 name=B team=2 alive=1 commands=5")
+	assert contains(text,"Events: spawned=9 died=0 attacks=0 trained=0 built=0 gathered=0 captured=0")
+	assert contains(text,"  A:\n    income:")
+	let tick: [long] = []
+	assert calls.call(g,31,crossing.Row {w:[long(1),0],at:0},tick)==0
+	let status = crossing.take_str(crossing.Row {w:tick,at:0})
+	assert starts_with(status,"  t=   0s | A")&&!contains(status,"Result:")
+	assert sim.checksum(p.run)==before
+}

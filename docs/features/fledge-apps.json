@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/fledge/MatchSession.cpp",
+    "engine/fledge/game/headless_roster.fdg",
+    "docs/agent-handoffs/fledge-apps-roster.md",
     "docs/agent-handoffs/fledge-apps-group-bench.md",
     "engine/fledge/game/composite_planner.fdg",
     "engine/fledge/game/map_grid.fdg",

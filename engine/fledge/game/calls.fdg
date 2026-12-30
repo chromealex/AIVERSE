@@ -13,6 +13,8 @@ use game/game_data
 use game/game_state
 use game/gameplay_actions
 use game/grid_fields
+use encoding
+use game/headless_roster as roster
 use game/headless_bench
 use headless_options
 use game/num
@@ -172,6 +174,28 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		let reply = headless_bench.measure_grid(game_core.state(g).grid, a)
 		crossing.give_str(out, reply.out)
 		return reply.code
+	}
+	if what==31 {
+		let lines: [str] = []
+		if _yes(r) { roster.status(lines, g) }
+		if _yes(r) {
+			let result = _int(r)
+			let total = _int(r)
+			let ms = encoding.f64_from_bits(unchecked(u64(crossing.next(r))))
+			let counts: {int: int} = {}
+			let events: {int: int} = {}
+			let slots = _int(r)
+			for i in 0..slots { counts[i] = _int(r) }
+			let n = _int(r)
+			for i in 0..n {
+				let kind = _int(r)
+				events[kind] = _int(r)
+			}
+			roster.report(lines, g, result, total, counts, events, ms)
+			if _yes(r) { roster.dump(lines, g) }
+		}
+		crossing.give_str(out, join(lines, "\n"))
+		return 0
 	}
 	if what==30 {
 		let c = command.new_command()

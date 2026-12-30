@@ -273,10 +273,12 @@ fn can_use_single_authority_physics(r: Run) -> bool = r.single_authority_physics
 
 // Sides.
 
-fn seats(r: Run) -> [simulation.PlayerInfo] {
+fn seats(r: Run) -> [simulation.PlayerInfo] = seats_of(r.g)
+
+fn seats_of(g: game.Game) -> [simulation.PlayerInfo] {
 	let o: [simulation.PlayerInfo] = []
-	if let all = r.g.player_roster {
-		for e in all.by_slot { push(o, pools.get(r.g.player_info, e)) }
+	if let all = g.player_roster {
+		for e in all.by_slot { push(o, pools.get(g.player_info, e)) }
 	}
 	return o
 }

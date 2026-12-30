@@ -231,11 +231,17 @@ void runMatchCommand(Simulation& sim, const Command& c) {
 }
 
 int64_t callMatch(Simulation& sim, MatchCall what, const MatchArgs& args, std::vector<int64_t>* more) {
-    return onLoan(sim, [&](Session& s) {
+    auto invoke = [&](Session& s) {
         const auto out = s.copyOut(s.run(Call, int(what), args.w.data(), int64_t(args.w.size())));
         if (more) more->assign(out.begin() + 1, out.end());
         return out[0];
-    });
+    };
+    // A report only reads the snapshot. Never write the serialized copy back over native project state.
+    if (what == MatchCall::HeadlessReport && !sim.lentTo()) {
+        Session snapshot(sim);
+        return invoke(snapshot);
+    }
+    return onLoan(sim, invoke);
 }
 
 void thinkInMatch(Simulation& sim, uint8_t player) {

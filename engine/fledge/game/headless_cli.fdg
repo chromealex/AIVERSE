@@ -1,15 +1,8 @@
 // The normal simulation loop of apps/headless/main.cpp. GPU-TWIN and SIMD exempt
 // for command dispatch, serial tick scheduling, file access and report text.
+use game/headless_roster as roster
 use game/headless_script_log as script_log
-use game/components as ev
-use game/game_core
 use game/vision
-use game/num
-use game/pools
-use game/sides
-use game/raid
-use game/raid_queries
-use game/progression
 use headless_report
 use places
 use game/headless_generate as generate
@@ -19,7 +12,6 @@ use game/actor_content
 use game/headless_bench as benches
 use game/headless_restore as restore
 use game/headless_playtest as observed
-use game/pairs
 use game_data as data
 use game/headless_json
 use game/headless_replay as files
@@ -38,131 +30,6 @@ use time
 struct Reply { code: int, out, error: str }
 
 fn _error(why: str) -> Reply = Reply { code: 2, out: "", error: "error: "+why }
-
-fn _status(lines: [str], r: sim.Run) {
-	let g = r.g
-	if !game_core.has_grid(g) { return }
-	let rules = game_core.rules(g)
-	let resources = map(rules.resources, resource => resource.id)
-	var line = "  t="+places.right(str(g.tick/g.tick_rate), 4)+"s"
-	for p in sim.seats(r) {
-		let counts: [long] = [0, 0, 0, p.alive ? 1 : 0]
-		for i in 0..len(g.unit.owner) {
-			let row = pools.row(g.owner, g.unit.owner[i])
-			if row>=0&&g.owner.data[row].player==p.slot {
-				let at = rules.types[g.unit.data[i].type_].structure ? 1 : 0
-				counts[at] += 1
-			}
-		}
-		for i in 0..len(g.garrison.owner) {
-			let row = pools.row(g.owner, g.garrison.owner[i])
-			if row>=0&&g.owner.data[row].player==p.slot { counts[2] += g.garrison.data[i].count_ }
-		}
-		for i in 0..len(resources) { push(counts, num.cut(sides.of(g, g.player_economy, p.slot).stock[i])) }
-		line += headless_report.player(p.name, counts, resources)
-	}
-	push(lines, line)
-}
-
-fn _report(lines: [str], r: sim.Run, rep: replay.Replay, events: {int: int}, ms: f64) {
-	let result = sim.result(r)
-	var winner = result==0 ? "none (time limit)" : result<0 ? "draw" : "?"
-	let seats = sim.seats(r)
-	if result>0 {
-		for p in seats {
-			if p.team==result&&p.alive {
-				winner = p.name
-				break
-			}
-		}
-	}
-	let seconds = f64(r.g.tick)/f64(r.g.tick_rate)
-	let speed = seconds*1000.0/(ms>0.0 ? ms : 1.0)
-	push(lines, $"Result: winner={winner}  {places.fixed(seconds, 0)} game-s  commands={len(rep.commands)}  sim={places.fixed(ms, 0)} ms ({places.fixed(speed, 0)}x realtime)")
-	let counts: {int: int} = {}
-	for c in rep.commands { counts[c.player] = get(counts, c.player, 0)+1 }
-	for p in seats {
-		let alive = p.alive ? 1 : 0
-		push(lines, $"Player: slot={p.slot} name={p.name} team={p.team} alive={alive} commands={get(counts, p.slot, 0)}")
-	}
-	push(lines, $"Events: spawned={get(events, ev.EV_SPAWNED, 0)} died={get(events, ev.EV_DIED, 0)} attacks={get(events, ev.EV_ATTACK, 0)} trained={get(events, ev.EV_TRAIN_DONE, 0)} built={get(events, ev.EV_BUILD_DONE, 0)} gathered={get(events, ev.EV_GATHERED, 0)} captured={get(events, ev.EV_CAPTURED, 0)}")
-	let g = r.g
-	if raid_queries.raid_active(g)&&raid.raid_store(g)!=none {
-		for at in sides.having(g, g.raid_player) {
-			let p = sides.of(g, g.raid_player, at)
-			push(lines, "Raid receipt: "+(p.receipt=="" ? raid.raid_receipt_json(g, p) : p.receipt))
-		}
-	}
-	if progression.progression_config(g)==none { return }
-	let store = progression.progression_store(g)
-	if store==none { return }
-	let st = pairs.the(store)
-	let defs = pairs.the(progression.progression_rules(g)).defs
-	for player in pairs.in_order_of_keys(st.perks.players) {
-		let p = st.perks.players[player]
-		let perks: [str] = []
-		for o in p.mods {
-			push(perks, has(defs.perks, o.perk)&&defs.perks[o.perk].key!="" ? defs.perks[o.perk].key : str(o.perk))
-		}
-		var recruits: long = 0
-		for slot in pairs.in_order_of_keys(p.recruits) {
-			if slot>0 { recruits += p.recruits[slot] }
-		}
-		let kills = player>=0&&player<sides.sides_of(g, g.side_progression) ? sides.of(g, g.side_progression, player).kills : 0
-		let names = join(perks, ",")
-		push(lines, $"Progression: player={player} level={p.level} xp={p.xp} kills={kills} perks=[{names}] recruits={recruits} orbs={len(st.pickups.orbs)}")
-	}
-}
-
-fn _dump(lines: [str], r: sim.Run) {
-	let g = r.g
-	if !game_core.has_grid(g) {
-		push(lines, "  --dump: no unit list, voxel projects run without the grid state")
-		return
-	}
-	let rules = game_core.rules(g)
-	for p in sim.seats(r) {
-		let counts: {str: int} = {}
-		let buildings: [str] = []
-		let workers: [str] = []
-		for i in 0..len(g.unit.owner) {
-			let e = g.unit.owner[i]
-			let owner = pools.row(g.owner, e)
-			if owner<0||g.owner.data[owner].player!=p.slot { continue }
-			let t = rules.types[g.unit.data[i].type_]
-			counts[t.id] = get(counts, t.id, 0)+1
-			let foot = pools.row(g.footprint, e)
-			if foot>=0 {
-				let f = g.footprint.data[foot]
-				push(buildings, $"    {t.id} [{f.x},{f.y} {f.w}x{f.h}]")
-			}
-			let order = pools.row(g.orders, e)
-			let at = pools.row(g.transform, e)
-			if !t.worker||order<0||at<0 { continue }
-			let q = g.orders.data[order].queue
-			let v = g.transform.data[at].pos
-			let kind = len(q)==0 ? -1 : ev.ordinal_order_type(q[0].type_)
-			let state = len(q)==0 ? -1 : q[0].state
-			push(workers, $"    {t.id} at ({places.fixed(num.float(v.x), 1)}, {places.fixed(num.float(v.z), 1)}) order={kind} state={state}")
-		}
-		push(lines, "  "+p.name+":"+join(map(pairs.in_order_of_keys(counts), k => $" {k}={counts[k]}"), ""))
-		let eco = sides.of(g, g.player_economy, p.slot)
-		var income = "    income:"
-		for i in 0..len(rules.resources) {
-			income += $" {rules.resources[i].id}={places.fixed(num.float(eco.income[i]), 2)}/s"
-		}
-		income += $"  supply {num.cut(eco.supply_used)}/{num.cut(eco.supply_cap)}"
-		let foundation = game_core.state(g).grid.foundation
-		if len(foundation)>0 {
-			var paved = 0
-			for x in foundation { if x==p.slot { paved++ } }
-			income += $"  concrete {paved}"
-		}
-		push(lines, income)
-		pairs.append(lines, buildings)
-		pairs.append(lines, workers)
-	}
-}
 
 fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
@@ -247,7 +114,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
 		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
 		sums.observe(rep, r)
-		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { _status(lines, r) }
+		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { roster.status(lines, r.g) }
 		if a.save_at>0&&r.g.tick==a.save_at*r.g.tick_rate&&a.save_file!="" {
 			push(lines, saves.save(r, a.save_file, write)?)
 		}
@@ -256,9 +123,11 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	if end.code!=0 { return Reply { code: end.code, out: join(lines, "\n"), error: end.error } }
 	let ms = f64(time.monotonic()-start)/1000000.0
 	sums.finish(rep, r)
-	if !a.quiet { _status(lines, r) }
-	_report(lines, r, rep, events, ms)
-	if a.dump { _dump(lines, r) }
+	if !a.quiet { roster.status(lines, r.g) }
+	let counts: {int: int} = {}
+	for c in rep.commands { counts[c.player] = get(counts, c.player, 0)+1 }
+	roster.report(lines, r.g, sim.result(r), len(rep.commands), counts, events, ms)
+	if a.dump { roster.dump(lines, r.g) }
 	if a.profile {
 		let profile = headless_report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
 		push(lines, profile[..len(profile)-1])
