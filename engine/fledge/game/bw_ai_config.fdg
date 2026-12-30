@@ -39,12 +39,19 @@ fn role_of(r:rules.Rules,c:Config,type_:int) -> int {
 	return t.spawn_interval>num.zero() ? 1 : 0
 }
 
-fn skill_by_name(s:str) -> int {
-	let names = [
+fn _skill_names() -> [str] = [
 		"None","Generic","AverageMorale","BreakAllMagic","Downgrade","FireRing","FogOfWar","Freeze","Hypnosis","IgnoreDefence",
 		"IllusionWave","IncreaseDefence","IncreaseMorale","IncreaseProductionX2","IncreaseUnitsSpeed","Invisibility","Landing","Lock",
 		"Plague","Rage","Reverse","Sabotage","Shield","Spy","Teleport","WarChains","GoHome","Victim","Panic","Reaver","Invulnerability",
 		"Slowdown","BetrayalGarden2","EnhanceWeapon","ChickenCoop","BFG9000","Fortification"]
+
+fn skill_name(k:int) -> str {
+	let names = _skill_names()
+	return k>=0&&k<len(names) ? names[k] : "?"
+}
+
+fn skill_by_name(s:str) -> int {
+	let names = _skill_names()
 	if s=="IncreaseDefense" { return 11 }
 	for i in 0..len(names) { if names[i]==s { return i } }
 	return len(names)

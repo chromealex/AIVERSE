@@ -137,6 +137,10 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `games/voxel-sandbox/native/VoxelSession.cpp`: `game/voxel_session.fdg`, `game/voxel_replication.fdg`
 - `games/voxel-sandbox/native/VoxelSession.h`: `game/voxel_session.fdg`
 
+- `games/bunker-wars/native/bw-ai/BwAI.h`: `game/bw_ai_profile.fdg`, `game/bw_ai_config.fdg`, `game/bw_ai_scripts.fdg`, `game/bw_ai_state.fdg` and `game/bw_ai_world.fdg` own the profiles, lookup, scripts, bot and battle state.
+- `games/bunker-wars/native/bw-ai/BwAIInternal.h`: `game/bw_ai_controller.fdg`, `game/bw_ai_rank.fdg` and `game/bw_ai_commands.fdg` supply the update context, decisions and command hooks.
+- `games/bunker-wars/native/bw-ai/BwAIFledge.h`: `game/bw_ai_world.fdg` supplies the project's battle rows directly to the typed planners in both numeric modes.
+- `games/bunker-wars/native/bw-ai/BwAIModule.cpp`: the BW project's project_native.fdg installs the version-one module and project_ai.fdg registers the policy.
 - `games/bunker-wars/native/bw-ai/BwAI.cpp`: `game/bw_ai_controller.fdg`, `game/bw_ai_worker.fdg`, `game/bw_ai_state.fdg`
 - `games/bunker-wars/native/bw-ai/BwAIData.cpp`: `game/bw_ai_json.fdg`, `game/bw_ai_profile.fdg`, `game/bw_ai_scripts.fdg`, `game/bw_ai_config.fdg`
 - `games/bunker-wars/native/bw-ai/BwAIScript.cpp`: `game/bw_ai_script_run.fdg`
@@ -1077,3 +1081,7 @@ against the native runner with the same compiler target before expanding.
 
 Run `python3 -B tests/tools/fledge_headless_float_catalog.py NATIVE_FLOAT FLEDGE_FLOAT TEMPLATES`
 for the 30 standard RTS projects. Use --self-test to check just the comparison logic.
+
+BW project interface. Check all public skill names in both directions
+and validate the explicit installer, controller and battle data contracts
+against the original BW headers and the compiled project acceptance.

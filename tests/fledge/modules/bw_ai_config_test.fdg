@@ -43,3 +43,13 @@ test "bw config rejects bad roles skills and slot references at their native pat
 	if let _ = bw.load(empty,data.parse(@"{""players"":[{""bot"":""impossible""}]}")?,r) { assert false }
 	else why { assert why=="map player 1 bot: unknown profile 'impossible'" }
 }
+
+test "bw config skill names round trip in native enum order" {
+	let names = split("None,Generic,AverageMorale,BreakAllMagic,Downgrade,FireRing,FogOfWar,Freeze,Hypnosis,IgnoreDefence,IllusionWave,IncreaseDefence,IncreaseMorale,IncreaseProductionX2,IncreaseUnitsSpeed,Invisibility,Landing,Lock,Plague,Rage,Reverse,Sabotage,Shield,Spy,Teleport,WarChains,GoHome,Victim,Panic,Reaver,Invulnerability,Slowdown,BetrayalGarden2,EnhanceWeapon,ChickenCoop,BFG9000,Fortification",",")
+	assert len(names)==37
+	for i in 0..len(names) {
+		assert bw.skill_name(i)==names[i]&&bw.skill_by_name(names[i])==i
+	}
+	assert bw.skill_name(bw.skill_by_name("IncreaseDefense"))=="IncreaseDefence"
+	assert bw.skill_name(-1)=="?"&&bw.skill_name(37)=="?"&&bw.skill_by_name("?")==37
+}
