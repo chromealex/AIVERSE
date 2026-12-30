@@ -35,6 +35,17 @@ function observeUploads() {
     return gl;
   };
   const proto = WebGL2RenderingContext.prototype;
+  const viewport=proto.viewport;
+  const indexed=proto.drawElements;
+  let shadowViewport=false;
+  proto.viewport=function(x,y,w,h){
+    shadowViewport=w===2048 && h===2048;
+    return viewport.call(this,x,y,w,h);
+  };
+  proto.drawElements=function(...args){
+    if(shadowViewport && window.canvasCoverage)window.canvasCoverage.caster=true;
+    return indexed.apply(this,args);
+  };
   const link = proto.linkProgram;
   proto.linkProgram = function(...args) {
     if (window.editSample) window.editSample.links++;
@@ -125,13 +136,17 @@ async function run(browser) {
     const measured = await page.locator('h1').innerText() === 'Nobody';
     const coverage = await page.evaluate(() => window.canvasCoverage);
     assert.equal(coverage.requested, measured, 'unexpected canvas antialias request');
-    console.log(visit, 'canvas samples', coverage.samples);
+    const key=await page.locator('#key').isVisible();
+    assert.equal(key,measured);
+    assert.equal(!!coverage.caster,measured,'portrait shadow draw');
+    console.log(visit, 'canvas samples', coverage.samples,'shadow draw',!!coverage.caster);
     {
       const canvas = page.locator('canvas');
       const neutral = await canvas.screenshot();
-      for (const [id,value] of (measured ? [['light',100],['expression',1],['gaze',-12],['gaze',12]] : [['gaze',-12],['gaze',12]])) {
+      for (const [id,value] of (measured ? [['key',-60],['key',60],['light',100],['expression',1],['gaze',-12],['gaze',12]] : [['gaze',-12],['gaze',12]])) {
         const sample = await page.evaluate(edit,[id,value]);
         assert.equal(sample.links,0,id+' changed program');
+        if(id==='key')assert(sample.bytes<4096,'light edit uploaded geometry');
         const capture = await canvas.screenshot(frames && visit === 'cold' ?
           {path:path.join(frames,id+(value<0?'-left':'')+'-active.png')} : {});
         assert(!neutral.equals(capture), id+' had no visible effect');
@@ -148,7 +163,7 @@ async function run(browser) {
         assert.equal(row.age, id === 'age' ? value : 34);
         assert(row.raf >= row.submit && row.submit > 0);
         if (id !== 'light') assert(row.buffer > 0 && row.buffer <= row.submit);
-        assert(row.links <= (id === 'age' ? 1 : 0), id + ' linked ' + row.links + ' programs');
+        assert(row.links <= (id === 'age' ? (coverage.caster?2:1) : 0), id + ' linked ' + row.links + ' programs');
         samples.push(row);
         if (visit === 'cold' && [8, 24, 58, 90, 80, 34].includes(value)) {
           // Keep the same capture workload with and without a destination.

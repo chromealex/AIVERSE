@@ -28,11 +28,12 @@ constexpr bool studioPortrait=false;
 #endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
-                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle"};
+                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth"};
 constexpr const char* expressions[]={"idle","smile","anger","surprise"};
 struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
     float gaze=0,blink=0;
     bool idle=false;
+    float keyDegrees=0;
     int side=0;
     vivid::CheekTouch grip{};
 };
@@ -192,6 +193,7 @@ int nemiMain(int,char**){
         portraitInput(0,26.f/82.f);
         portraitInput(3,.5f);
         portraitInput(11,.5f);
+        portraitInput(14,.5f);
         portraitInput(4,40.f/60.f);
         std::string data;
         if(!readFile("look.json",data))throw std::runtime_error("Missing portrait look");
@@ -205,18 +207,30 @@ int nemiMain(int,char**){
         vivid::applyHumanFaceShape(*original,identity);
 #endif
         render::prepareModelUpload(*original);
-        renderer.setShadowQuality(render::ShadowQuality::Off);
         renderer.lighting.fogDensity=0;
 #ifdef NEMI_PORTRAIT_MEASURED
         // Approximate Nobody's studio softboxes with the engine's directional
         // key and two local lights. The key follows 80% of the camera orbit.
-        renderer.lighting.sunDir={-.39f,.69f,.62f};
-        renderer.lighting.sunColor={1.f,.94f,.925f};
-        renderer.lighting.sunIntensity=2.15f;
-        renderer.lighting.skyColor={.25f,.23f,.25f};
-        renderer.lighting.groundColor={.115f,.085f,.078f};
+        // Spread received key shadows on skin only. Preserve crisp eye
+        // contact and fine ribbon silhouettes in the caster pass.
+        for(auto& material:original->materials)
+            if(material.name=="VIVID_AGE_Skin")material.shadowDiffusion=.012f;
+        // Stable head-local bounds include the shoulders throughout aging.
+        renderer.setShadowBounds({-.38f,-.54f,-.31f},{.38f,.16f,.10f});
+        renderer.setMobileShadowFilter(false);
+        renderer.setShadowQuality(render::ShadowQuality::High);
+        if(!renderer.setShadowPrecision(.02f,.06f,.06f,.85f,12.f) ||
+           !renderer.setShadowMapSize(2048))
+            throw std::runtime_error("Portrait shadow map unavailable");
+        renderer.lighting.shadowSoftness=.006f;
+        EM_ASM({document.getElementById("keyControl").hidden=false;});
+        renderer.lighting.sunColor={1.f,.95f,.95f};
+        renderer.lighting.sunIntensity=1.43f;
+        renderer.lighting.skyColor={.28f,.26f,.29f};
+        renderer.lighting.groundColor={.10f,.075f,.08f};
         renderer.lights.setQuality(render::LightQuality::High);
 #else
+        renderer.setShadowQuality(render::ShadowQuality::Off);
         renderer.lighting.sunDir={.25f,.4f,1};
         renderer.lighting.sunIntensity=1.35f;
 #endif
@@ -226,7 +240,7 @@ int nemiMain(int,char**){
         if(changed){
             inputs.update(float(dt));
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
-            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f};
+            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f,120*axis(14)-60};
             auto& current=scene.get<Settings>(subject);
             if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait);
         }
@@ -258,6 +272,14 @@ int nemiMain(int,char**){
         constexpr float degree=.01745329252f;
         camera.yaw=16.f*degree;
         camera.pitch=3.f*degree;
+        // HEYKEL key rotated first by camera pitch, then camera yaw.
+        const float azimuth=camera.yaw*.8f+current.keyDegrees*degree;
+        const float x=-std::sin(44*degree)*std::cos(43*degree);
+        const float y=std::sin(43*degree),z=std::cos(44*degree)*std::cos(43*degree);
+        const float pitch=camera.pitch*.2f;
+        const float forward=z*std::cos(pitch)-y*std::sin(pitch);
+        renderer.lighting.sunDir={x*std::cos(azimuth)+forward*std::sin(azimuth),
+            y*std::cos(pitch)+z*std::sin(pitch),forward*std::cos(azimuth)-x*std::sin(azimuth)};
 #else
         camera.target={0,-.015f,0};camera.distance=.42f;
         camera.pitch=0;camera.yaw=0;
@@ -265,8 +287,10 @@ int nemiMain(int,char**){
         if(changed || stepped)refresh(camera.eye());
         renderer.beginScene(camera,platform::framebufferWidth(),platform::framebufferHeight());
 #ifdef NEMI_PORTRAIT_MEASURED
+        // Fill and strip positions from the studio home orbit, relative
+        // to the eye midpoint. Local point gains account for radial falloff.
         renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.65f);
-        renderer.lights.add({.78f,.66f,-.97f},2.8f,{1.f,.96f,.95f},1.6f);
+        renderer.lights.add({.89f,.59f,-.92f},2.8f,{1.f,.96f,.95f},2.f);
 #endif
         render::ModelDraw draw;
         draw.model=visible.get();

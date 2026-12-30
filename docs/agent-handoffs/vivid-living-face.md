@@ -114,3 +114,11 @@ Carry Nobody's closed eyelids, globe retraction and lash attachments
 through the four age anchors. Use the existing VIVID idle timing and
 Renderer3D morph path. Check rest, partial closure, full closure and
 release. Preserve the still portrait as a reproducible inspection mode.
+
+### Measured portrait light
+
+Check the home light directions against Nobody's studio setup. Fit
+Renderer3D directional shadows to the portrait and test rotating the
+key independently from the pupil control. Compare the original and new
+renders at four ages including face and neck exposure, eyelids and
+contact reset. Keep the existing Iris preview unchanged.

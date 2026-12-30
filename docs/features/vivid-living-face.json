@@ -22,6 +22,7 @@
     "tests/vivid/nobody_relief.mjs",
     "tests/vivid/nobody_groom.mjs",
     "tests/vivid/nobody_blink.mjs",
+    "tests/vivid/portrait_light.py",
     "tests/vivid/human_face_shape.cpp",
     "tests/vivid/human_appearance.cpp",
     "engine/character/vivid/FaceContact.h",

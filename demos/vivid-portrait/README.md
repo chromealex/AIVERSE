@@ -40,11 +40,18 @@ with `--eyes --skin --groom --shirt --relief --blink`. In the configuration abov
 The same Renderer3D host then preloads that model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.
 Reconfigure when changing assets. This preview uses simplified strand
-geometry and baked spectral colour maps. It has no free strand simulation,
-automatic saccades or original WebGPU lighting. The measured camera uses a
+geometry and baked spectral colour maps. It has no free strand simulation
+or original WebGPU lighting. The measured camera uses a
 1.5 m orbit, 385 mm field height, 16° yaw and 3° pitch. The direct key,
 fill and rim approximate the three studio boxes. The two cheek regions
 correspond to the projected skin patches at this fixed camera.
+
+Use «Свет» to rotate the key by ±60° around the head. «Зрачок»
+adjusts pupil illumination independently. The key uses a fixed local
+shadow volume and a 2048² directional map. Only skin adds receiver
+diffusion. The point fill and rim remain fixed while the key moves.
+Reset returns the light to the home camera setup. Iris keeps the
+original unshadowed key.
 
 Open the root URL. Use Home and End on the focused age range. Check both eyes,
 hair and jaw, then compare the left cheek against the other side. Reset returns
@@ -80,7 +87,7 @@ With Chrome and Playwright installed, run from the engine root.
 node tests/vivid/portrait_bench.cjs "$BUILD_ROOT/portrait"
 ```
 
-An optional second argument names a local output directory for five PNG
+An optional second argument names a local output directory for PNG
 captures. Use the same Chrome and hardware on both revisions. The test
 starts a loopback server and repeats the edits after reload. It samples
 8, 90, 16, 24, 58, 45 and 80 years, then resets to 34. Timings start at
@@ -90,7 +97,8 @@ next browser animation callback. None measures GPU completion. Startup
 uses local files and does not predict download time on a public host.
 
 The benchmark counts WebGL program links between input and submission
-on each visit. Each age edit can link at most one skin program. Dry
+on each visit. Each age edit can link one program per pass
+(colour and, on Nobody, shadow). Dry
 cheek pressure and light edits must reuse the loaded programs.
 Repeat pressure on damp skin at 9% initial moisture and 20 °C. After
 the three-second sample the beads adhere, so they cannot account for
@@ -106,3 +114,17 @@ Changing age rebuilds both contact regions. The catalog face still uses
 the full authoring pass because its proportions and brush displacement
 are evaluated together. The benchmark checks a round trip through ages
 8, 90, 58 and 34 with pressure and gaze active, then exact release.
+
+
+For the home exposure comparison use the upstream docs/ages.jpg
+and two capture directories at the benchmark viewport. The first
+capture uses the unshadowed measured preview from 8ae0507b40.
+With Pillow installed run
+
+```sh
+python3 tests/vivid/portrait_light.py "$NOBODY_SOURCE/docs/ages.jpg" "$BEFORE" "$AFTER"
+```
+
+This checks brightness in seven patches per age. The reference
+framing differs slightly. Inspect the nose, neck and hairline visually
+as well. The score cannot establish material or geometry parity.
