@@ -5,6 +5,8 @@
   "changed_paths": [
     "tests/fledge/modules/avoidance_rows_test.fdg",
     "docs/agent-handoffs/fledge-world-avoidance-rows.md",
+    "tests/fledge/modules/blocked_flat_test.fdg",
+    "docs/agent-handoffs/fledge-world-flat-blocked.md",
     "tests/fledge/modules/direct_paths_test.fdg",
     "docs/agent-handoffs/fledge-world-front.md",
     "tests/fledge/modules/movement_sparse_test.fdg",
