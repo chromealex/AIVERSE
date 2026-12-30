@@ -1,0 +1,74 @@
+"""Check project overrides up to the host staging boundary, without running Fledge."""
+import io
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.fledge import build_battle as builder
+
+
+class Staged(Exception):
+    """Stop before dependency fetch and build."""
+
+
+class PolicyStaging(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.ai = self.root / "my policies.fdg"
+        self.native = self.root / "installers.fdg"
+        self.ai.write_bytes(b"// custom policies\n")
+        self.native.write_bytes(b"// custom installers\n")
+
+    def invoke(self, *args):
+        argv = ["build_battle.py", str(self.root / "headless"), *map(str, args)]
+        version = (builder.ENGINE / "generated/VERSION").read_text(encoding="utf-8")
+        with patch.object(sys, "argv", argv), patch.object(builder.shutil, "which", return_value="fledge"), \
+                patch.object(builder.subprocess, "check_output", return_value=version), \
+                patch.object(builder.subprocess, "run", side_effect=AssertionError("unexpected build")):
+            builder.main()
+
+    def test_independent_bindings(self):
+        defaults = {k: (builder.ENGINE / f"project_{k}.fdg").read_bytes() for k in ("native", "ai")}
+        for chosen in ({"ai": self.ai}, {"ai": self.ai, "native": self.native}, {"native": self.native}, {}):
+            def check(folder, app):
+                self.assertEqual(app, "headless")
+                for kind, original in defaults.items():
+                    staged = folder / f"project_{kind}.fdg"
+                    if kind in chosen:
+                        self.assertFalse(staged.is_symlink())
+                        self.assertEqual(staged.read_bytes(), chosen[kind].read_bytes())
+                    else:
+                        self.assertEqual(staged.read_bytes(), original)
+                raise Staged
+
+            args = [item for k, path in chosen.items() for item in (f"--{k}", path)]
+            with self.subTest(selected=list(chosen)), patch.object(builder, "stage_host", check), self.assertRaises(Staged):
+                self.invoke("--app", "headless", *args)
+        for k, original in defaults.items():
+            self.assertEqual((builder.ENGINE / f"project_{k}.fdg").read_bytes(), original)
+
+    def test_invalid_module_or_target(self):
+        directory = self.root / "directory.fdg"
+        directory.mkdir()
+        wrong = self.root / "policies.cpp"
+        wrong.touch()
+        invalid = [("headless", p) for p in (directory, wrong, self.root / "missing.fdg")]
+        invalid.extend((app, self.ai) for app in (*builder.NETWORK, "community"))
+        for app, path in invalid:
+            err = io.StringIO()
+            with self.subTest(app=app, name=path.name), redirect_stderr(err):
+                with self.assertRaises(SystemExit) as result:
+                    self.invoke("--app", app, "--ai", path)
+                self.assertEqual(result.exception.code, 2)
+                self.assertIn("--ai requires --app headless", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -565,3 +565,12 @@ fractional health on the [shared arena](../agent-handoffs/fledge-world-shared-da
 A hit now enters the current grid queue in time for the shared
 character system to apply armor and credit the attacker. Actor-only
 recordings retain their local queue when no grid resource exists.
+
+### Project AI policies for headless matches
+
+Supply `project_ai.fdg` beside `project_native.fdg` in the selected native
+directory to provide `fn policies() -> [ai_controllers.Policy]` for the
+Fledge headless runner. Either module can be used alone. Direct builds
+can select an AI file with `tools/fledge/build_battle.py --app headless
+--ai path/to/project_ai.fdg output`. See the
+[staging checks](../agent-handoffs/fledge-world-headless-ai-staging.md).

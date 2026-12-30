@@ -28,12 +28,13 @@ def stage(source, folder):
             shutil.copyfile(source, folder / source.name)
 
 
-def stage_sources(folder, rules=None, native=None):
+def stage_sources(folder, rules=None, native=None, ai=None):
+    overrides = {"project_native.fdg": native, "project_ai.fdg": ai}
     for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
         if rules and source.name == "headless_binding.fdg":
             continue
-        if native and source.name == "project_native.fdg":
-            shutil.copyfile(native, folder / source.name)
+        if replacement := overrides.get(source.name):
+            shutil.copyfile(replacement, folder / source.name)
         else:
             stage(source, folder)
 
@@ -109,6 +110,7 @@ def main():
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
     parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
+    parser.add_argument("--ai", type=Path, help="Fledge module defining policies() for the headless runner")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
     if args.app in NETWORK and args.numeric_mode == "float":
@@ -123,6 +125,8 @@ def main():
         sys.path.insert(0, str(ROOT))
     if args.native and (args.app != "headless" or not args.native.is_file() or args.native.suffix != ".fdg"):
         parser.error("--native requires --app headless and an existing .fdg installer")
+    if args.ai and (args.app != "headless" or not args.ai.is_file() or args.ai.suffix != ".fdg"):
+        parser.error("--ai requires --app headless and an existing .fdg policy module")
     output = args.output.resolve()
     compiler = shutil.which(os.environ.get("FLEDGE", "fledge"))
     if not compiler:
@@ -135,7 +139,7 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         folder = Path(temp)
-        stage_sources(folder, args.rules, args.native)
+        stage_sources(folder, args.rules, args.native, args.ai)
         if args.rules:
             try:
                 stage_rules(folder, args.rules, args.rules_project)
