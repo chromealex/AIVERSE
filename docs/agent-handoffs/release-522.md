@@ -9,3 +9,13 @@ Still running at this stage: Mac quick, deterministic matches, CI 52719452915 an
 CI on the original PR found a missing diagnostic entry in compute_twin_catalog on Linux arm64 and Windows. Reproduced on Mac. 5653360f0a registers the existing CPU-only startup journal. The catalog check and focused Android tests now pass. Interrupted the first Mac quick run after the code change and restarted on the new tree without an exported CMake generator. Next check full suite, release builds and templates before publication.
 
 The catalog API check required updated compute-profiler evidence and its compute-gpu-twins dependency still referenced a superseded GL implementation. Reran the policy, profiler, catalog, GL program pool, GLES source, WebGPU results, cloth GPU and Metal parity tests. All passed. Historical coverage stays in the archive.
+
+## 2026-12-30 — v5.2.2 integration
+
+Base 0523ffcff0. Branch codex/release-522 at 42704b11dc and tag v5.2.2 at 2bc6b8b5dc share tree f2e5be2e7ea9f71176e260dfca5c070232860993. Release workflow 52748737224 started. Only handoff prose and release page metadata follow the tested tree.
+
+- Mac quick on that tree passed with the default two CTest workers. 1124 passed, zero failed, seven skipped (museum_range_assets, video_clip_ops, material_technique_frame, model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame and lens_metal_frame). Earlier runs lost the build volume or timed out in playtest_headless and editor_shell_command. A four-worker retry failed online_backend and world_persistence_mcp_stdio, then both passed in isolation and in the full run. See run-tests.sh --quick with an external build directory. No test threshold changed.
+- tests/checksums/check.sh reported 93 of 96 differences from the old tracked baseline. Independently built the 5.2.1 tag 6bd3c8d27f and ran the same script. All 96 checksums and winners match 5.2.2. Both tags differ from the same historical rows. The baseline stays unchanged. CI Linux ARM64 artifacts also agree on all 108 seed and template pairs across releases.
+- check_feature.py --ready and audit_compliance.py --base origin/main passed on five manifests. Both catalogs, layers, genre registry, README and site checks passed. No public game API or save migration.
+- CI 52725490288 passed all 13 non-Apple jobs including Android APK and emulator and cross-platform determinism. The two Apple jobs failed before checkout during the disk interruption. Dry run 52725481571 produced Windows, Linux, Android and web packages. Apple retry pending. The owner permits release without Apple packages if those jobs fail again. No production analytics verification.
+- Next verify Site from main and check the GitHub release assets, version index and outstanding Apple jobs.
