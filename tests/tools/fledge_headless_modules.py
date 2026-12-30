@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Check the eight native RTS genre projects on a deterministic Fledge headless runner.
+"""Check the nine RTS genre projects on a deterministic Fledge headless runner.
 
 Pass a second, native runner linked with all eight GameRules.cpp modules to
-also test saves in both directions. Each project runs in a private directory.
+also test saves in both directions. Turn-based uses the built-in rules.
+Each project runs in a private directory.
 """
 import argparse
 import hashlib
@@ -13,7 +14,7 @@ from pathlib import Path
 
 
 PROJECTS = Path(__file__).resolve().parents[2] / "examples/genres/rts"
-# Native nemi_headless with each project's GameRules.cpp, seed 1, 120 seconds.
+# Native nemi_headless with the eight project modules, seed 1, 120 seconds.
 # Tick 200, last tick and checksum, SHA-256 of the entire per-second log (LF).
 GOLDEN = {
     "action-rpg": ("26509d4d7f75b3a0", "921 e20e0e3242b7fdf5",
@@ -32,6 +33,8 @@ GOLDEN = {
                   "02ae6d9a6545d2bc8d744e778984870d3552625fbb0679c05b30ffba8f1a68df"),
     "tower-defense": ("2c98f3c841316e5f", "1801 0bdf1b4f44afe155",
                       "e36e5575fb707093b07079c3ef44de449f31d784a3ac26f2a44f5586952f33c2"),
+    "turn-based": ("95c2b31647c844c5", "301 de455289fdc70fe3",
+                   "90aafb6e660b37ddd367e02a6f9ad0236e505f70b6aef2dd19e3590d0edd19a9"),
 }
 
 
@@ -62,12 +65,20 @@ def check(name, fledge, native, root):
         assert "Checksum: " + last.split()[1] in report, (name, key, report[-2:])
         winner = "Opposition" if name == "moba" else "Player"
         assert any(line.startswith(f"Result: winner={winner} ") for line in report), (name, key, report[:2])
+        if name == "turn-based":
+            assert [line for line in report if line.startswith("Player:")] == [
+                "Player: slot=1 name=Player team=1 alive=1 commands=7",
+                "Player: slot=2 name=Opposition team=2 alive=0 commands=7",
+            ], (name, key, report)
         if native:
             assert any(line.startswith(f"Saved {save}: t=5s,") for line in report), (name, key, report[:2])
             for suffix in ("", ".ai"):
                 assert (root / (save + suffix)).stat().st_size > 0, (name, save + suffix)
 
     if native:
+        if name == "turn-based":
+            for suffix in (".sav", ".sav.ai"):
+                assert (root / ("native" + suffix)).read_bytes() == (root / ("fledge" + suffix)).read_bytes(), suffix
         for reader, source in [(native, "fledge.sav"), (fledge, "native.sav")]:
             report = run(reader, 10, "--load", source)
             assert f"Loaded {source}: t=5s" in report, (name, source, report[:2])

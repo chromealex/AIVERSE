@@ -35,3 +35,11 @@ configure(OFF -DNEMI_CONTENT_DIR=templates/shroomwars -DNEMI_NUMERIC_MODE=float)
 configure(OFF -DNEMI_NUMERIC_MODE=deterministic -DNEMI_NATIVE_HOT_RELOAD=ON)
 configure(OFF -DNEMI_NATIVE_HOT_RELOAD=OFF "-DNEMI_NATIVE_DIR:PATH=${root}/tests/fledge/pulse/native")
 configure(ON -DNEMI_NATIVE_DIR= -DNEMI_CONTENT_DIR=templates/skirmish)
+
+# Use built-in rules only in the original repository project.
+configure(ON "-DNEMI_CONTENT_DIR=${root}/examples/genres/rts/turn-based")
+configure(OFF "-DNEMI_NATIVE_DIR=${root}/games/bunker-wars/native")
+configure(ON -DNEMI_NATIVE_DIR= -DNEMI_CONTENT_DIR=templates/skirmish)
+configure(ON "-DNEMI_CONTENT_DIR=${root}/examples/native/universal_ai_gather")
+configure(OFF -DNEMI_NUMERIC_MODE=float)
+configure(ON -DNEMI_NUMERIC_MODE=deterministic -DNEMI_CONTENT_DIR=templates/skirmish)

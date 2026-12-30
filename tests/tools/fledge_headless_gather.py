@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare deterministic Gather Lab runs and exchange archives in both directions.
 
-Pass the Fledge headless runner and a native nemi_headless built with
+Pass the Fledge runner alone for native golden checks or add nemi_headless built with
 NEMI_FLEDGE_HEADLESS=OFF and NEMI_NATIVE_DIR pointing to the example's native
 directory. The optional LLM cases exercise expiry and fallback without a host.
 """
@@ -15,7 +15,16 @@ from pathlib import Path
 
 
 PROJECT = Path(__file__).resolve().parents[2] / "examples/native/universal_ai_gather"
-CASES = ("contention", "community", "dialogue", "strategy", "both")
+# GatherModule.cpp, deterministic seed 29. Retain the native final ticks
+# even in standalone builds without the native module.
+GOLDEN = {
+    "contention": "3000 ca480c20a3c2ab02",
+    "community": "6001 b8c50de2da83eae9",
+    "dialogue": "3000 0e6b3378b943d1ae",
+    "strategy": "3000 19bec0392c665929",
+    "both": "3000 24e4adb47d29bfa2",
+}
+CASES = tuple(GOLDEN)
 SAVE_SECOND = 4
 HZ = 20
 
@@ -55,7 +64,7 @@ def check(case, root, native, fledge):
     root.mkdir()
     project(case, root)
     seconds = 301 if case == "community" else 150
-    programs = {"native": native, "fledge": fledge}
+    programs = {"native": native, "fledge": fledge} if native else {"fledge": fledge}
 
     def run(reader, *args):
         p = subprocess.run([programs[reader], "--project", "lab", "--seed", "29",
@@ -83,7 +92,8 @@ def check(case, root, native, fledge):
                    line.endswith("checksum " + rows[SAVE_SECOND].split()[1]) for line in lines), (case, reader)
         result = next(line.split("  sim=")[0] for line in lines if line.startswith("Result:"))
         report = [result] + [line for line in lines if line.startswith(("Player:", "Events:", "  t="))]
-        if reader == "native":
+        assert rows[-1] == GOLDEN[case], (case, reader, rows[-1])
+        if reader == "native" or not native:
             reference, expected = rows, report
             end = int(rows[-1].split()[0])
             assert end == 3000 if case != "community" else 6000 <= end <= 6020, (case, end)
@@ -99,7 +109,8 @@ def check(case, root, native, fledge):
             compare(case, rows, reference)
             compare(case, report, expected)
 
-    for reader, source in (("native", "fledge"), ("fledge", "native")):
+    pairs = [("native", "fledge"), ("fledge", "native")] if native else [("fledge", "fledge")]
+    for reader, source in pairs:
         name = reader + "-resumed"
         lines = run(reader, "--load", source + ".sav", "--checksum-log", name + ".log")
         assert f"Loaded {source}.sav: t={SAVE_SECOND}s" in lines, (case, reader)
@@ -113,9 +124,10 @@ def check(case, root, native, fledge):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fledge", type=Path)
-    parser.add_argument("native", type=Path)
+    parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("--case", choices=CASES, action="append")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         for case in args.case or CASES:
-            check(case, Path(tmp) / case, args.native.resolve(strict=True), args.fledge.resolve(strict=True))
+            check(case, Path(tmp) / case, args.native.resolve(strict=True) if args.native else None,
+                  args.fledge.resolve(strict=True))

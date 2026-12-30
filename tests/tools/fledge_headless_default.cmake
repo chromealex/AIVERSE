@@ -80,8 +80,8 @@ get_filename_component(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSO
 set(CMAKE_C_COMPILER_ID Clang)
 set(NEMI_NUMERIC_MODE deterministic)
 foreach(project genres/rts/action-rpg genres/rts/city-builder genres/rts/colony genres/rts/idle
-                genres/rts/moba genres/rts/survival genres/rts/survivors genres/rts/tower-defense
-                native/universal_ai native/universal_ai_director)
+                genres/rts/moba genres/rts/survival genres/rts/survivors genres/rts/tower-defense genres/rts/turn-based
+                native/universal_ai native/universal_ai_director native/universal_ai_gather)
     set(NEMI_CONTENT_DIR "${PROJECT_SOURCE_DIR}/examples/${project}")
     set(_native_dir "${NEMI_CONTENT_DIR}/native")
     check(NEMI_CONTENT_DIR "${NEMI_CONTENT_DIR}" ON)

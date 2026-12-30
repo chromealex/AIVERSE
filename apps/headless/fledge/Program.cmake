@@ -84,6 +84,10 @@ if(NEMI_BUILD_TESTS)
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_openings.py"
                     $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
             endif()
+            if(NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/universal_ai_gather")
+                add_test(NAME fledge_headless_gather COMMAND "${Python3_EXECUTABLE}" -B
+                    "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_gather.py" $<TARGET_FILE:nemi_headless>)
+            endif()
             add_test(NAME fledge_headless_director COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_director.py" $<TARGET_FILE:nemi_headless>)
             add_test(NAME fledge_headless_waypoints COMMAND "${Python3_EXECUTABLE}" -B
