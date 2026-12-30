@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/shared_match.fdg",
+    "engine/fledge/game/system_registration.fdg",
+    "tests/fledge/modules/system_registration_test.fdg",
+    "docs/agent-handoffs/fledge-clients-shared-registration.md",
     "engine/fledge/game/gather_story.fdg",
     "engine/fledge/game/fog_tour.fdg",
     "engine/fledge/game/process_aether.fdg",

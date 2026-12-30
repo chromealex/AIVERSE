@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Shared match registration](../agent-handoffs/fledge-clients-shared-registration.md) routes character queries, commands and host persistence through callbacks bound to each match. The grid keeps its existing external host path.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | View scripts of games | `engine/fledge/scripts/{view,ui,game,state,native,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |

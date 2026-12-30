@@ -96,12 +96,13 @@ use traffic_walks as engine_walks
 use vehicle as engine_vehicle
 
 fn system_registration_characters(g: game.Game, me: system_registration.SystemRegistration) -> [system_registration.HostCharacter] {
-	pairs.stop("system_registration_characters")
-	return []
+	let invoke = me.characters
+	return invoke()
 }
 
 fn system_registration_hurt_character(g: game.Game, me: system_registration.SystemRegistration, slot: int, amount: int) {
-	pairs.stop("system_registration_hurt_character")
+	let invoke = me.hurt_character
+	invoke(slot, amount)
 }
 
 fn localization_text(me: localization.Localization, s: str, args_: localization.Args) -> str {
@@ -230,8 +231,8 @@ fn packet_op_call3(me: packet.Unpacked, all_: [u32], all__: [num.Num], all___: [
 }
 
 fn system_registration_line_clear(me: system_registration.SystemRegistration, from: vec.V3, to: vec.V3) -> bool {
-	pairs.stop("system_registration_line_clear")
-	return false
+	let invoke = me.line_clear
+	return invoke(from, to)
 }
 
 fn in_place_in_place5(first: [int]) -> [long] {
@@ -263,8 +264,8 @@ fn harm_step_wounds(r: harm.WoundRules, bodies: [long], tick: long, fresh: encou
 }
 
 fn system_registration_result(g: game.Game, me: system_registration.SystemRegistration) -> int {
-	pairs.stop("system_registration_result")
-	return 0
+	let invoke = me.result
+	return invoke()
 }
 
 fn json_get_fx(me: json_values.Json, key: str, def: num.Num) -> num.Num {
@@ -357,17 +358,18 @@ fn packet_op_call6(me: packet.Packed, all_: [u32], all__: [num.Num], all___: [[v
 }
 
 fn system_registration_minimum_save_version(g: game.Game, me: system_registration.SystemRegistration) -> long {
-	pairs.stop("system_registration_minimum_save_version")
-	return 0
+	let invoke = me.minimum_save_version
+	return invoke()
 }
 
 fn system_registration_owns_command(me: system_registration.SystemRegistration, c: command.Command) -> bool {
-	pairs.stop("system_registration_owns_command")
-	return false
+	let invoke = me.owns_command
+	return invoke(c)
 }
 
 fn system_registration_apply_command(g: game.Game, me: system_registration.SystemRegistration, c: command.Command) {
-	pairs.stop("system_registration_apply_command")
+	let invoke = me.apply_command
+	invoke(c)
 }
 
 // engine/fledge/match_rules.fdg
@@ -1176,9 +1178,14 @@ fn map_fields_field_runs(values: [int]) -> [int] = engine_fields.runs(values)
 fn map_fields_field_count(b: map_fields.FieldBoard) { engine_fields.count(_field(b), b.values, b.live) }
 
 
-fn system_registration_touch_save_pools(g: game.Game, me: system_registration.SystemRegistration) -> int = 0
+fn system_registration_touch_save_pools(g: game.Game, me: system_registration.SystemRegistration) -> int {
+	let touch = me.touch_save_pools
+	return touch()
+}
 
 fn system_registration_serialize_state(g: game.Game, me: system_registration.SystemRegistration, a: archive.Archive) -> bool {
+	if let through = me.serialize_state { return through(a)&&a.ok }
+	if g.core.script==none||pairs.the(g.core.script).rules!=none { return false }
 	archive_part(g, a, HOST)
 	return a.ok
 }
@@ -1198,7 +1205,9 @@ fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.
 	if len(me.entries)>0 { native.hash_state(me, h) } else { _hash_part(g, h, NATIVE) }
 }
 
-fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) { _hash_part(g, h, HOST) }
+fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) {
+	if let feed = me.hash_state { feed(h) } else { _hash_part(g, h, HOST) }
+}
 
 fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) {
 	if g.core.script==none { return }
