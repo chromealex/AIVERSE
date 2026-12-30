@@ -234,8 +234,8 @@ fn request_unit_path(g: game.Game, gs: game_state.GameState, rules: game_data.Ru
 }
 
 fn find_nearest_resource(g: game.Game, owner: int, p: vec.V3, res: int, max_dist: num.Num) -> pools.Entity {
-	let best: [pools.Entity] = [pools.new_entity()]
-	let best_d: [num.Num] = [num.zero()]
+	var best = pools.nobody()
+	var best_d = num.zero()
 	for i in 0..len(g.resource_stock.owner) {
 		if i>=len(g.resource_stock.owner) { break }
 		let e = g.resource_stock.owner[i]
@@ -243,49 +243,49 @@ fn find_nearest_resource(g: game.Game, owner: int, p: vec.V3, res: int, max_dist
 		if u<0 { continue }
 		let o = pools.row_at(g.owner, e.index)
 		if o<0 { continue }
-		let t = pools.row_at(g.transform, e.index)
-		if t<0 { continue }
 		if g.resource_stock.data[i].res!=res||!g.resource_stock.data[i].infinite&&g.resource_stock.data[i].amount<=num.zero()||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
 			continue
 		}
 		if pairs.the(g.core.rules).types[g.unit.data[u].type_].owner_only&&g.owner.data[o].player!=owner {
 			continue
 		}
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
 		let d = helpers.dist2_d(p, g.transform.data[t].pos)
 		if d>max_dist {
 			continue
 		}
-		if !(best[0].index!=4294967295)||d<best_d[0] {
-			best[0] = e
-			best_d[0] = d
+		if best.index==4294967295||d<best_d {
+			best = e
+			best_d = d
 		}
 	}
-	return best[0]
+	return best
 }
 
 fn find_nearest_dropoff(g: game.Game, owner: int, p: vec.V3, res: int) -> pools.Entity {
-	let best: [pools.Entity] = [pools.new_entity()]
-	let best_d: [num.Num] = [num.zero()]
+	var best = pools.nobody()
+	var best_d = num.zero()
 	for i in 0..len(g.unit.owner) {
 		if i>=len(g.unit.owner) { break }
 		let e = g.unit.owner[i]
 		let o = pools.row_at(g.owner, e.index)
 		if o<0 { continue }
-		let t = pools.row_at(g.transform, e.index)
-		if t<0 { continue }
 		if g.owner.data[o].player!=owner||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
 			continue
 		}
 		if (pairs.the(g.core.rules).types[g.unit.data[i].type_].dropoff_mask&(1<<res&4294967295))==0 {
 			continue
 		}
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
 		let d = helpers.dist2_d(p, g.transform.data[t].pos)
-		if !(best[0].index!=4294967295)||d<best_d[0] {
-			best[0] = e
-			best_d[0] = d
+		if best.index==4294967295||d<best_d {
+			best = e
+			best_d = d
 		}
 	}
-	return best[0]
+	return best
 }
 
 fn run_build(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
@@ -381,19 +381,17 @@ fn _gather_def(g: game.Game, t: game_data.UnitType, res: int) -> game_data.Gathe
 }
 
 fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
-	let gs = game_core.state(g)
 	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
 	let cargo = pools.row(g.cargo, e)
-	let m = pools.find(g.mobile, e)
 	if cargo<0 {
 		return true
 	}
 	if o.param==components.GATHER_ONCE_PARAM&&!(o.target_.index!=4294967295) {
 		return true
 	}
-	let owner = g.owner.data[pools.row(g.owner, e)].player
 	// ---------- resource field (ore / spice): harvest cell by cell until full
 	if !(o.target_.index!=4294967295) {
+		let gs = game_core.state(g)
 		let tp = g.transform.data[pools.row(g.transform, e)].pos
 		var res = o.param
 		if o.state==0 {
@@ -416,7 +414,7 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 				if g.cargo.data[cargo].amount>num.zero() {
 					let r = components.new_order()
 					r.type_ = components.OrderType.Return
-					components.become_order(o, components.clone_order(r))
+					components.become_order(o, r)
 					return false
 				}
 				return true
@@ -432,6 +430,7 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 			return true
 		}
 		if o.state==1 {
+			let m = pools.find(g.mobile, e)
 			if helpers.dist2_d(tp, o.point2)<=num.ratio(5, 10) {
 				stop_moving(g, e)
 				o.state = 2
@@ -469,28 +468,30 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 		if g.cargo.data[cargo].amount>=pairs.the(gd).carry {
 			let r = components.new_order()
 			r.type_ = components.OrderType.Return
-			components.become_order(o, components.clone_order(r))
+			components.become_order(o, r)
 		}
 		return false
 	}
 	// ---------- resource node (mine, tree, geyser, farm, wreck)
 	let once = o.param==components.GATHER_ONCE_PARAM
-	if !pools.alive(g.living, o.target_)||!pools.has(g.resource_stock, o.target_) {
+	var rs0 = pools.alive(g.living, o.target_) ? pools.row(g.resource_stock, o.target_) : -1
+	if rs0<0 {
 		if once {
 			return true
 		}
+		let owner = g.owner.data[pools.row(g.owner, e)].player
 		let res = g.cargo.data[cargo].res
 		let n = res>=0 ? find_nearest_resource(g, owner, g.cargo.data[cargo].last_pos, res, num.of(14)) : pools.nobody()
 		if !(n.index!=4294967295) {
 			return true
 		}
 		o.target_ = n
+		rs0 = pools.row(g.resource_stock, n)
 		o.state = 0
 	}
 	let nt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_]
-	let rs0 = pools.row(g.resource_stock, o.target_)
 	let gd = _gather_def(g, t, g.resource_stock.data[rs0].res)
-	if gd==none||nt.owner_only&&g.owner.data[pools.row(g.owner, o.target_)].player!=owner||pools.has(g.construction, o.target_) {
+	if gd==none||nt.owner_only&&g.owner.data[pools.row(g.owner, o.target_)].player!=g.owner.data[pools.row(g.owner, e)].player||pools.has(g.construction, o.target_) {
 		return true
 	}
 	if o.state==0 {
@@ -498,6 +499,7 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 		o.state = 1
 	}
 	if o.state==1 {
+		let m = pools.find(g.mobile, e)
 		let cd = game_core.contact_distance(g, e, o.target_)
 		// limited nodes (one worker per patch): a worker that can't get to the patch because others stand there
 		// waits close by instead of asking for a new path every tick
@@ -522,9 +524,10 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 				// wait; look for another node a few times a second
 				// node full (e.g. 5 inside, or one at a time): try a free node close by, else wait
 				let at = g.transform.data[pools.row(g.transform, e)].pos
-				let alt: [pools.Entity] = [pools.new_entity()]
-				let bd: [num.Num] = [num.of(7)]
-				let nres = g.resource_stock.data[pools.row(g.resource_stock, o.target_)].res
+				let owner = g.owner.data[pools.row(g.owner, e)].player
+				var alt = pools.nobody()
+				var bd = num.of(7)
+				let nres = g.resource_stock.data[rs0].res
 				for i in 0..len(g.resource_stock.owner) {
 					if i>=len(g.resource_stock.owner) { break }
 					let n = g.resource_stock.owner[i]
@@ -543,13 +546,13 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 						continue
 					}
 					let d = helpers.dist2_d(g.transform.data[ntr].pos, at)
-					if d<bd[0] {
-						bd[0] = d
-						alt[0] = n
+					if d<bd {
+						bd = d
+						alt = n
 					}
 				}
-				if alt[0].index!=4294967295 {
-					o.target_ = alt[0]
+				if alt.index!=4294967295 {
+					o.target_ = alt
 					o.state = 0
 				}
 				return false
@@ -571,7 +574,7 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 		if o.timer>num.zero() {
 			return false
 		}
-		let rs = pools.row(g.resource_stock, o.target_)
+		let rs = rs0
 		let take = g.resource_stock.data[rs].infinite ? pairs.the(gd).carry : num.least(pairs.the(gd).carry, g.resource_stock.data[rs].amount)
 		if !g.resource_stock.data[rs].infinite {
 			g.resource_stock.data[rs].amount -= take
@@ -586,6 +589,7 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 		}
 		if pairs.the(g.core.rules).resources[res].kind==game_data.ResourceKind.Flow||(nt.dropoff_mask&(1<<res&4294967295))!=0 {
 			// reclaim (TA) or gather-in-place (farm that is its own dropoff): credit directly
+			let owner = g.owner.data[pools.row(g.owner, e)].player
 			game_core.add_resource(g, owner, res, take*originals.gather_mult_for(g, owner, res))
 			events.emit(g, simulation.sim_event_with(components.EV_GATHERED, owner, e, o.target_, res, node_pos))
 			if once {
@@ -608,7 +612,7 @@ fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 		if once {
 			ret.param = components.GATHER_ONCE_PARAM
 		}
-		components.become_order(o, components.clone_order(ret))
+		components.become_order(o, ret)
 		return false
 	}
 	return true
@@ -663,11 +667,68 @@ fn _spread(g: game.Game, spread_k: num.Num, movers: int) -> num.Num {
 	return num.ratio(3, 10)+num.root(num.of(max(movers, 1)))*spread_k
 }
 
-fn run_order(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
-	// Gather reads its own cargo, type and mobile rows. Skip the unrelated combat lookup.
-	if o.type_==components.OrderType.Gather {
-		return run_gather(g, e, o)
+fn _return_cargo(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let cargo = pools.row(g.cargo, e)
+	if cargo<0||g.cargo.data[cargo].res<0||g.cargo.data[cargo].amount<=num.zero() {
+		return true
 	}
+	let rules = pairs.the(g.core.rules)
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	var target = pools.alive(g.living, o.target_) ? pools.row(g.unit, o.target_) : -1
+	if target<0||(rules.types[g.unit.data[target].type_].dropoff_mask&(1<<g.cargo.data[cargo].res&4294967295))==0||(g.unit.data[target].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.owner.data[pools.row(g.owner, o.target_)].player!=owner {
+		o.target_ = find_nearest_dropoff(g, owner, g.transform.data[pools.row(g.transform, e)].pos, g.cargo.data[cargo].res)
+		o.state = 0
+		if o.target_.index==4294967295 { return true }
+		target = pools.row(g.unit, o.target_)
+	}
+	if o.state==0 {
+		// goal radius from the short side: a 3x2 refinery must not count as reached 1.5 cells away from its long side
+		let dt = rules.types[g.unit.data[target].type_]
+		let t = rules.types[g.unit.data[pools.row(g.unit, e)].type_]
+		let near = dt.structure ? num.part(num.of(min(dt.footprint_w, dt.footprint_h)), 2) : dt.radius
+		move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, near+t.radius+num.ratio(4, 10))
+		o.state = 1
+	}
+	if game_core.contact_distance(g, e, o.target_)<=num.ratio(6, 10) {
+		stop_moving(g, e)
+		game_core.add_resource(g, owner, g.cargo.data[cargo].res, g.cargo.data[cargo].amount*originals.gather_mult_for(g, owner, g.cargo.data[cargo].res))
+		events.emit(g, simulation.sim_event_with(components.EV_GATHERED, owner, e, o.target_, g.cargo.data[cargo].res, g.transform.data[pools.row(g.transform, e)].pos))
+		g.cargo.data[cargo].amount = num.zero()
+		if o.param==components.GATHER_ONCE_PARAM {
+			return true
+		}
+		// next trip requires a new owner decision
+		let g_ = components.new_order()
+		g_.type_ = components.OrderType.Gather
+		if g.cargo.data[cargo].field {
+			g_.target_ = pools.nobody()
+			g_.point = g.cargo.data[cargo].last_pos
+			g_.param = g.cargo.data[cargo].res
+		} else {
+			g_.target_ = pools.alive(g.living, g.cargo.data[cargo].last_node) ? g.cargo.data[cargo].last_node : pools.nobody()
+			if !(g_.target_.index!=4294967295) {
+				g_.target_ = find_nearest_resource(g, owner, g.cargo.data[cargo].last_pos, g.cargo.data[cargo].res, num.of(14))
+			}
+			if !(g_.target_.index!=4294967295) {
+				return true
+			}
+		}
+		components.become_order(o, g_)
+		return false
+	}
+	let m = pools.find(g.mobile, e)
+	if m!=none&&!pairs.the(m).moving {
+		o.state = 0
+	}
+	return false
+}
+
+fn run_order(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	// Worker orders have their own component needs. In particular a
+	// harvesting timer never reads mobile, combat or flow settings.
+	if o.type_==components.OrderType.Gather { return run_gather(g, e, o) }
+	if o.type_==components.OrderType.Return { return _return_cargo(g, e, o) }
+	if o.type_==components.OrderType.Build { return run_build(g, e, o) }
 	let u = pools.row(g.unit, e)
 	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
 	let m = pools.find(g.mobile, e)
@@ -775,60 +836,6 @@ fn run_order(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 		return mech_groups.run_merge(g, e, o)
 	} else if o.type_==components.OrderType.Reclaim {
 		return field_ops.field_ops_rules(g)==none||field_ops.field_ops_run_reclaim(g, e, o)
-	} else if o.type_==components.OrderType.Return {
-		// FieldOps.cpp
-		let cargo = pools.row(g.cargo, e)
-		if cargo<0||g.cargo.data[cargo].res<0||g.cargo.data[cargo].amount<=num.zero() {
-			return true
-		}
-		let owner = g.owner.data[pools.row(g.owner, e)].player
-		if !pools.alive(g.living, o.target_)||(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_].dropoff_mask&(1<<g.cargo.data[cargo].res&4294967295))==0||(g.unit.data[pools.row(g.unit, o.target_)].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.owner.data[pools.row(g.owner, o.target_)].player!=owner {
-			o.target_ = find_nearest_dropoff(g, owner, g.transform.data[pools.row(g.transform, e)].pos, g.cargo.data[cargo].res)
-			o.state = 0
-			if !(o.target_.index!=4294967295) {
-				return true
-			}
-		}
-		if o.state==0 {
-			// goal radius from the short side: a 3x2 refinery must not count as reached 1.5 cells away from its long side
-			let dt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_]
-			let near = dt.structure ? num.part(num.of(min(dt.footprint_w, dt.footprint_h)), 2) : dt.radius
-			move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, near+t.radius+num.ratio(4, 10))
-			o.state = 1
-		}
-		if game_core.contact_distance(g, e, o.target_)<=num.ratio(6, 10) {
-			stop_moving(g, e)
-			game_core.add_resource(g, owner, g.cargo.data[cargo].res, g.cargo.data[cargo].amount*originals.gather_mult_for(g, owner, g.cargo.data[cargo].res))
-			events.emit(g, simulation.sim_event_with(components.EV_GATHERED, owner, e, o.target_, g.cargo.data[cargo].res, g.transform.data[pools.row(g.transform, e)].pos))
-			g.cargo.data[cargo].amount = num.zero()
-			if o.param==components.GATHER_ONCE_PARAM {
-				return true
-			}
-			// next trip requires a new owner decision
-			let g_ = components.new_order()
-			g_.type_ = components.OrderType.Gather
-			if g.cargo.data[cargo].field {
-				g_.target_ = pools.nobody()
-				g_.point = g.cargo.data[cargo].last_pos
-				g_.param = g.cargo.data[cargo].res
-			} else {
-				g_.target_ = pools.alive(g.living, g.cargo.data[cargo].last_node) ? g.cargo.data[cargo].last_node : pools.nobody()
-				if !(g_.target_.index!=4294967295) {
-					g_.target_ = find_nearest_resource(g, owner, g.cargo.data[cargo].last_pos, g.cargo.data[cargo].res, num.of(14))
-				}
-				if !(g_.target_.index!=4294967295) {
-					return true
-				}
-			}
-			components.become_order(o, components.clone_order(g_))
-			return false
-		}
-		if m!=none&&!pairs.the(m).moving {
-			o.state = 0
-		}
-		return false
-	} else if o.type_==components.OrderType.Build {
-		return run_build(g, e, o)
 	} else if o.type_==components.OrderType.Dig {
 		return dungeon.run_dig(g, e, o)
 	} else if o.type_==components.OrderType.ClaimCell {
@@ -1583,16 +1590,28 @@ fn sys_movement(g: game.Game) {
 	}
 }
 
+// Orders mark standing units in dense order, including shared characters.
+fn _order_obstacle(grid: map_grid.MapGrid, p: vec.V3) {
+	if grid.surf==none {
+		let x = map_grid.cell_x(grid, p.x)
+		let y = map_grid.cell_y(grid, p.z)
+		if map_grid.inside(grid, x, y) { map_grid.mark_soft(grid, x, y) }
+	} else {
+		let cell = map_grid.cell_of(grid, p)
+		if cell>=0&&cell/grid.w<grid.h { map_grid.mark_soft(grid, cell%grid.w, cell/grid.w) }
+	}
+}
+
 fn sys_orders(g: game.Game) {
 	let rules = pairs.the(g.core.rules)
 	let ents: [pools.Entity] = []
 	for i in 0..len(g.orders.owner) {
-		if i>=len(g.orders.owner) { break }
 		let e = g.orders.owner[i]
 		let ord = pools.at(g.orders, i)
+		if len(ord.queue)==0 { continue }
 		let u = pools.row_at(g.unit, e.index)
 		if u<0 { continue }
-		if len(ord.queue)>0&&g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED))==0 {
+		if g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED))==0 {
 			push(ents, e)
 		}
 	}
@@ -1602,12 +1621,8 @@ fn sys_orders(g: game.Game) {
 	let scratch = game_core.core_scratch(g)
 	pairs.clear(scratch.slot_claims)
 	scratch.gather_count_tick = 18446744073709551615
-	// Both cell_xy paths overwrite both coordinates, including off-map points.
-	let x: [int] = [0]
-	let y: [int] = [0]
 	// orders may have changed since a pre-step query
 	for i in 0..len(g.mobile.owner) {
-		if i>=len(g.mobile.owner) { break }
 		let e = g.mobile.owner[i]
 		let m = pools.at(g.mobile, i)
 		if m.moving { continue }
@@ -1618,25 +1633,17 @@ fn sys_orders(g: game.Game) {
 		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||(rules.types[g.unit.data[u].type_].layer&game_data.LAYER_GROUND)==0 {
 			continue
 		}
-		map_grid.cell_xy(g_, g.transform.data[tr].pos, x, y)
-		if map_grid.inside(g_, x[0], y[0]) {
-			map_grid.mark_soft(g_, x[0], y[0])
-		}
+		_order_obstacle(g_, g.transform.data[tr].pos)
 	}
 	for i in 0..len(g.character_unit.owner) {
-		if i>=len(g.character_unit.owner) { break }
 		let e = g.character_unit.owner[i]
 		// characters of a shared match
 		if (g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)!=0 {
 			continue
 		}
-		map_grid.cell_xy(g_, g.transform.data[pools.row(g.transform, e)].pos, x, y)
-		if map_grid.inside(g_, x[0], y[0]) {
-			map_grid.mark_soft(g_, x[0], y[0])
-		}
+		_order_obstacle(g_, g.transform.data[pools.row(g.transform, e)].pos)
 	}
 	for i in 0..len(g.combat.owner) {
-		if i>=len(g.combat.owner) { break }
 		let e = g.combat.owner[i]
 		let c = pools.at(g.combat, i)
 		if c.slot>=0&&pools.alive(g.living, c.slot_target)&&g.tick<c.slot_tick+20 {
@@ -1651,19 +1658,19 @@ fn sys_orders(g: game.Game) {
 		if !pools.alive(g.living, e) {
 			continue
 		}
-		let b = pools.find(g.buffs, e)
-		if b!=none&&pairs.the(b).stun_until>g.tick {
-			continue
-		}
+		// Check the current columns: a previous order can add a stun or a
+		// backswing. is_stunned already includes Buffs in advanced mode.
 		if rules.advanced_effects {
-			if effects.is_stunned(g, e) {
-				continue
+			if (len(g.statuses.owner)>0||len(g.buffs.owner)>0)&&effects.is_stunned(g, e) { continue }
+			if len(g.ability_state.owner)>0 {
+				if let ability = pools.find(g.ability_state, e) {
+					if ability.busy_until>g.tick { continue }
+				}
 			}
-			let as_ = pools.find(g.ability_state, e)
-			if as_!=none&&pairs.the(as_).busy_until>g.tick {
-				continue
+		} else if len(g.buffs.owner)>0 {
+			if let b = pools.find(g.buffs, e) {
+				if b.stun_until>g.tick { continue }
 			}
-			// backswing
 		}
 		let q0 = pools.get(g.orders, e).queue
 		if len(q0)==0 {
