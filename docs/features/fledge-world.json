@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/digest.fdg",
+    "tests/fledge/modules/restore_digest_test.fdg",
+    "docs/agent-handoffs/fledge-world-restore-digest.md",
     "tests/fledge/modules/headless_project_test.fdg",
     "docs/agent-handoffs/fledge-world-restore-parsing.md",
     "tests/fledge/modules/headless_lab_test.fdg",

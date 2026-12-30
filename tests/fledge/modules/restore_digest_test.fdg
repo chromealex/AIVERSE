@@ -1,0 +1,45 @@
+use game/digest
+use game/num
+use game/pools
+
+// engine/core/Hash.h Hasher, alternating u32 and u64 for every short input.
+test "restore digest reproduces native small words, signed widths and boundaries" {
+	let h = digest.new_hasher()
+	for i in 0..65536 {
+		digest.narrow(h,i)
+		digest.wide(h,i)
+	}
+	assert h.at==6720924447283092261
+	let edges:[long] = [65536,65537,4294967295,4294967296,4294967297,unchecked(long(u64(0x8000000000000000))),-1]
+	for x in edges {
+		digest.wide(h,x)
+		digest.narrow(h,x)
+		digest.signed_wide(h,x)
+		digest.signed_narrow(h,unchecked(int(x)))
+	}
+	assert h.at==1082573046354818397
+}
+
+test "restore digest preserves primitive diagnostics and the full byte stream" {
+	let fast = digest.new_hasher()
+	let slow = digest.new_hasher()
+	let trace = digest.new_hasher()
+	trace.by_parts = true
+	for x in [0,1,255,256,257,65535,65536] {
+		let entity = pools.Entity {index:x,gen:0}
+		for h in [fast,trace] {
+			digest.number(h,num.zero())
+			digest.entity(h,entity)
+			digest.signed_narrow(h,x)
+		}
+		digest._fold(slow,0,8)
+		digest._fold(slow,x,8)
+		digest._fold(slow,x,4)
+		assert fast.at==slow.at
+		let at = len(trace.said)-6
+		assert trace.said[at]==digest.NUMBER&&trace.said[at+1]==0
+		assert trace.said[at+2]==digest.WIDE&&trace.said[at+3]==x
+		assert trace.said[at+4]==digest.SIGNED_NARROW&&trace.said[at+5]==x
+	}
+	assert trace.at==digest.new_hasher().at&&len(trace.said)==42
+}
