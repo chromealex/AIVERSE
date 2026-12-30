@@ -51,6 +51,17 @@ if(NEMI_BUILD_TESTS)
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_restore.py"
             $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
     endif()
+    if(NOT NEMI_FLEDGE_RULES AND NEMI_NUMERIC_MODE STREQUAL "deterministic")
+        if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
+           AND EXISTS "${NEMI_TEMPLATES_DIR}/shroomwars/game.json")
+            add_test(NAME fledge_headless_bw_finish COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_bw_finish.py"
+                $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
+        elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo/native")
+            add_test(NAME fledge_headless_planet COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_planet.py" $<TARGET_FILE:nemi_headless>)
+        endif()
+    endif()
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic")
         add_test(NAME fledge_headless_ai_staging COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_ai_staging.py")
