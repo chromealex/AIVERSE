@@ -43,19 +43,25 @@ fn _required(text: str, todo: [str]) {
 	}
 }
 
-fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
-	let todo: [str] = []
-	for key in ["scripts", "viewScripts"] {
-		for part in [rules, map_] {
-			let listed = data.member(part, key)
-			if listed.kind!=data.LIST { continue }
-			for file in listed.items {
-				if file.kind==data.TEXT&&!contains(todo, file.text) { push(todo, file.text) }
-			}
+// Script.cpp scriptFiles deduplicates per domain, preserving first use.
+fn script_files(rules,map_:data.Node,key:str) -> [str] {
+	let files:[str] = []
+	for part in [rules,map_] {
+		let list = data.member(part,key)
+		if list.kind!=data.LIST { continue }
+		for item in list.items {
+			if item.kind==data.TEXT&&!contains(files,item.text) { push(files,item.text) }
 		}
 	}
+	return files
+}
+
+fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
+	let todo = script_files(rules,map_,"scripts")
+	for file in script_files(rules,map_,"viewScripts") { push(todo,file) }
 	let count = len(todo)
 	if count==0 { return }
+	var missing = ""
 	let sources = data.new_object()
 	var i = 0
 	while i<len(todo) {
@@ -66,10 +72,11 @@ fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
 			_required(text, todo)
 			data.put(sources, file, data.text_of(text))
 		} else _ {
-			if i<=count { fail("scripts: script not found: "+file) }
+			if i<=count&&missing=="" { missing = file }
 		}
 	}
 	data.put(rules, "$scriptSources", sources)
+	if missing!="" { fail("scripts: script not found: "+missing) }
 }
 
 fn _has_scripts(x: data.Node) -> bool {

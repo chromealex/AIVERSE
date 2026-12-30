@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-map-scripts.md",
+    "tests/tools/fledge_headless_map_rules.py",
     "docs/agent-handoffs/fledge-apps-bot-descriptor.md",
     "tests/fledge/modules/bot_descriptor_test.fdg",
     "docs/agent-handoffs/fledge-apps-softlock-options.md",

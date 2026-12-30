@@ -68,3 +68,23 @@ test "standard rule bindings require the exact entry points and order" {
 		assert rule_scripts.has_function(attached.fresh(chosen),"chain_heal")
 	} else { assert false }
 }
+
+test "map binding merges duplicate rules and map entries once in native order" {
+	let a = "scripts/a.lua"
+	let b = "scripts/b.lua"
+	let r = data.parse(@"{""scripts"":[""scripts/a.lua"",4,""scripts/a.lua""]}")?
+	let m = data.parse(@"{""scripts"":[""scripts/b.lua"",""scripts/a.lua""],""viewScripts"":[""ui""]}")?
+	let binding = attached.Binding {names:[a,b],hashes:{a:_hash(a),b:_hash(b)},register:_register}
+	assert attached.load(r,m,name=>name,binding)?.script!=none
+	assert attached.bind(r,m,binding)?.script!=none
+	assert data.text_in(data.member(r,"$scriptSources"),"ui","")=="ui"
+	assert join(attached.entries(r,m),",")==a+","+b
+}
+
+test "map binding retains available sources after a missing listed file" {
+	let r = data.parse(@"{""viewScripts"":[""gone"",""present"",""missing""]}")?
+	let read:fn(str)->str! = name=>name=="present" ? "require 'optional'" : fail("missing")
+	if let _ = attached.load(r,data.new_object(),read,none) { assert false }
+	else why { assert why=="scripts: script not found: gone" }
+	assert data.text_in(data.member(r,"$scriptSources"),"present","")=="require 'optional'"
+}

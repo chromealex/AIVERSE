@@ -527,7 +527,10 @@ director project against its native factory, including saves and replay.
 
 Pass the project's compiled rule module via NEMI_FLEDGE_RULES when building
 with NEMI_FLEDGE_HEADLESS=ON. Match the ordered scripts and source bytes of
-NEMI_CONTENT_DIR. Check the Lua lab against the old runtime.
+NEMI_CONTENT_DIR. For additional map scripts, set NEMI_FLEDGE_RULES_MAP
+to the project-relative map file (or pass --rules-map to build_battle.py).
+The compiled installer must cover the ordered union of rules and map entries.
+Check the Lua lab against the old runtime.
 
 ### Waypoint planning
 
@@ -733,3 +736,5 @@ Gather Lab sessions. Keep the bare planning module available to local inspection
 Softlock authoring API. Restore the native map options and a query-only grid snapshot. Verify repeated checks against the same match without changing blocked cells.
 
 Bot descriptor and terrain. Preserve caller settings across independent matches, restore the multi-source range query and check registry replacement against the native controller host.
+
+Map scripts. Use Script.cpp ordering and deduplication for rules and map entries in local and network games. Allow a compiled installer to cover map-specific scripts and test the bound input order.

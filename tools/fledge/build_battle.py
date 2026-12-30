@@ -77,13 +77,24 @@ def rules_document(project):
     return inside(_document(inside("game.json")).get("rules", "rules.json"))
 
 
-def stage_rules(folder, module, project):
+def stage_rules(folder, module, project, rules_map=None):
     """Bind the compiled module to the ordered rules entries and their source bytes."""
     root = project.resolve()
     rules = _document(rules_document(root))
-    names = rules.get("scripts")
-    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
-        raise ValueError("expected an ordered scripts list in the project rules")
+    docs = [rules]
+    if rules_map is not None:
+        path = (root / rules_map).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("rule map outside project")
+        docs.append(_document(path))
+    names = []
+    for doc in docs:
+        entries = doc.get("scripts", [])
+        if isinstance(entries, list):
+            names.extend(n for n in entries if isinstance(n, str))
+    names = list(dict.fromkeys(names))
+    if not names:
+        raise ValueError("expected an ordered scripts list in the project rules or map")
     hashes = {}
     for source in sorted((root / "scripts").rglob("*.lua")):
         if not source.resolve().is_relative_to(root):
@@ -133,6 +144,7 @@ def main():
     parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
     parser.add_argument("--server-extensions", type=Path, help="Fledge server extension registry for --app server")
     parser.add_argument("--ai", type=Path, help="Fledge module defining policies() for the headless runner")
+    parser.add_argument("--rules-map", type=Path, help="map under --rules-project whose scripts follow the rules entries")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
     if args.app in NETWORK and args.app != "voxel-server" and args.numeric_mode == "float":
@@ -141,7 +153,7 @@ def main():
         parser.error("--emit-c-only requires --app headless or community with --release")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
-    if args.rules or args.rules_project:
+    if args.rules or args.rules_project or args.rules_map:
         if args.app != "headless" or not args.rules or not args.rules_project:
             parser.error("--rules and --rules-project must be paired with --app headless")
         sys.path.insert(0, str(ROOT))
@@ -167,7 +179,7 @@ def main():
         stage_sources(folder, args.rules, args.native, args.ai, registry)
         if args.rules:
             try:
-                stage_rules(folder, args.rules, args.rules_project)
+                stage_rules(folder, args.rules, args.rules_project, args.rules_map)
             except (OSError, ValueError) as error:
                 parser.error(str(error))
         stage_host(folder, args.app)

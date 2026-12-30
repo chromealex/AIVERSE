@@ -78,16 +78,7 @@ fn select_binding(names:[str], binding: Binding?) -> Binding? {
 	return none
 }
 
-fn entries(rules,map_:data.Node) -> [str] {
-	let scripts: [str] = []
-	for part in [rules, map_] {
-		let list = data.member(part, "scripts")
-		if list.kind==data.LIST {
-			for item in list.items { if item.kind==data.TEXT { push(scripts, item.text) } }
-		}
-	}
-	return scripts
-}
+fn entries(rules,map_:data.Node) -> [str] = battle_project.script_files(rules,map_,"scripts")
 
 // A script-free project stays script-free even in a project-specific executable.
 fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
