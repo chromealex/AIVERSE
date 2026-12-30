@@ -19,3 +19,5 @@ Budgets: simulation tick at 20 Hz has 50 ms for everything on phones (sim + rend
 7. Report only measured numbers with device, build and scene; a target is not a result.
 
 Runtime library: none. Workflow over engine budgets and benchmarks.
+
+8. Android startup and exit attribution, root screen retries, and device checks follow [Android startup diagnostics](../../../docs/android-startup.md).
