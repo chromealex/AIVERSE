@@ -867,3 +867,8 @@ Shared arena grid records. Use the existing visibility and nearest-object
 selection, match the C++ packet budget and verify [entity and solid body
 records](../agent-handoffs/fledge-sim-actor-wire-grid.md). Check shared
 damage through the shared match setup with one project reader.
+
+Client prediction in non-streamed arenas. Keep a replica host, reconcile
+structure colliders from accepted views and run the existing motor with
+unacknowledged inputs. Verify [client motion](../agent-handoffs/fledge-sim-actor-prediction.md)
+against the shared authority before and after removing a wall.

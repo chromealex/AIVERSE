@@ -226,7 +226,7 @@ fn walk_asks(h: host.Host, n: [num.Num], kind: int, hit: [long]) -> bool {
 	return false
 }
 
-fn _walk(h: host.Host, k, ahead, aside, keys, action: int) {
+fn motor(h: host.Host, k, ahead, aside, keys, action: int) {
 	let p = h.people
 	if actor_people.health(p, k)>0&&actor_people.vehicle(p, k)==0&&!actor_people.mark(p, k, m.FROZEN) {
 		p.body[m.BODY*(k-1)+m.YAW] = actor_people.key_yaw(p, k)
@@ -238,6 +238,10 @@ fn _walk(h: host.Host, k, ahead, aside, keys, action: int) {
 			walked(p, k, n, body_walk.walk(n, walk_marks(p, k), ahead, aside, keys, (kind, _) => walk_asks(h, n, kind, hit)))
 		}
 	}
+}
+
+fn _walk(h: host.Host, k, ahead, aside, keys, action: int) {
+	motor(h,k,ahead,aside,keys,action)
 	_apart(h, k)
 	actor_regions.person_moved(h, k)
 }

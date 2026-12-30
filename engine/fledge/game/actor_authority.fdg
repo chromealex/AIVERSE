@@ -6,6 +6,8 @@ use game/actor
 use game/actor_host as host
 use game/actor_people as people
 use game/actor_wire as wire
+use game/actor_prediction as prediction
+use game/headless_actor as arena
 use game/command
 use game/match_run as run
 use game/num
@@ -127,15 +129,22 @@ fn step(s:Server) -> bool {
 	return true
 }
 
-// A headless client consumes confirmed states. Rendering and prediction are
-// outside the admission probe. The sequence floor comes from the first view.
+// The admission probe only consumes confirmed states. Prediction requires
+// a separate replica host with its own local collision world.
 struct Client {
 	conn:net.Conn, content:u64, sent:bool, latest:wire.Snapshot?
-	seq:long, receiver:delta.Receiver
+	seq:long, receiver:delta.Receiver, predicted:prediction.State?
 }
 
 fn client(conn:net.Conn,content:u64) -> Client =
-	Client {conn,content,sent:false,latest:none,seq:0,receiver:delta.new_receiver(32)}
+	Client {conn,content,sent:false,latest:none,seq:0,receiver:delta.new_receiver(32),predicted:none}
+
+fn replica(conn:net.Conn,content:u64,m:arena.Match) -> Client! {
+	if m.r.role!=run.Role.ReplicaClient||m.h.land!=none { fail("prediction requires a non-streamed replica") }
+	let c = client(conn,content)
+	c.predicted = prediction.begin(m.h)
+	return c
+}
 
 fn _accept(c:Client,b:[u8]) {
 	if len(b)<9||len(b)>wire.MAX_BYTES { return }
@@ -143,10 +152,12 @@ fn _accept(c:Client,b:[u8]) {
 	if wire.header(a,0)!=wire.SNAPSHOT_DELTA||!a.ok { return }
 	if let packet = delta.receive(c.receiver,b[9..]) {
 		if let v = wire.snapshot(packet.state) {
+			if let p = c.predicted { if v.slot>p.h.people.count { return } }
 			if let old = c.latest {
 				if v.tick<=old.tick||v.slot!=old.slot||v.ack<old.ack||v.ack>c.seq { return }
 			} else { c.seq = v.ack }
 			c.latest = v
+			if let p = c.predicted { prediction.reconcile(p,v,packet.state) }
 		}
 	}
 }
@@ -170,6 +181,7 @@ fn submit(c:Client,args:[long]) -> bool {
 		if !actor.are_keys(input) { return false }
 		c.seq+=1
 		net.say(c.conn,wire.input_packet(c.seq,input))
+		if let p = c.predicted { prediction.submit(p,v,c.seq,input) }
 		return true
 	}
 	return false

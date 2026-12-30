@@ -1,0 +1,170 @@
+// tests/shared_match_test.cpp::overTheNetwork, original arena and timing.
+use game/actor_authority as auth
+use game/actor_host as host
+use game/actor_people as people
+use game/actor_prediction as prediction
+use game/actor_wire as wire
+use game/game_core
+use game/game_data as kinds
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use game_data as data
+use net_conn as net
+use world_solids
+
+struct Pair { s:auth.Server, c:auth.Client }
+
+fn _start(slot:int) -> Pair! {
+	let rules = @"{""victory"":{""mode"":""survive"",""seconds"":3000},""resources"":{""gold"":{""kind"":""stock""}},
+		""armorTypes"":[""flesh"",""stone""],""damageTable"":{""bullet"":{""stone"":0.5},""arrow"":{""flesh"":1}},
+		""types"":{
+			""guard"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8,
+				""weapons"":[{""id"":""bow"",""range"":6,""damage"":10,""cooldown"":1,""damageType"":""arrow""}]},
+			""porter"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8},
+			""keep"":{""health"":{""max"":200,""armorType"":""stone""},""structure"":{""footprint"":[4,2]}}},
+		""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128,""roundTicks"":1000000,""respawnTicks"":40,
+			""weapon"":{""damage"":25,""intervalTicks"":4,""damageType"":""bullet""}}}"
+	let map_ = @"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""spawns"":[[8.5,0.01,4.5],[28.5,0.01,28.5]],
+		""colliders"":[{""id"":1,""min"":[-64,-2,-64],""max"":[96,0,96]}]}"
+	let doc = data.parse(map_)?
+	let content = wire.content(data.parse(rules)?,doc)
+	let w = setup.Wish {rules,map_,seed:7,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let game = arena.mixed(w,doc,name=>"")?
+	let s = auth.server(game.r,game.h,content)
+	let links = net.pair(net.usual_pair())
+	assert auth.attach(s,slot,links[1])
+	w.seed = 1
+	w.role = run.Role.ReplicaClient
+	let local = arena.mixed(w,doc,name=>"")?
+	let c = auth.replica(links[0],content,local)?
+	return Pair {s,c}
+}
+
+fn _place(s:auth.Server,id:str,x:num.Num,z:int) -> pools.Entity {
+	let g = s.m.g
+	let at = vec.V3 {x,y:num.zero(),z:num.of(z)}
+	return game_core.spawn_(g,kinds.find_type(pairs.the(g.core.rules),id),2,at,false)
+}
+
+test "actor prediction follows the shared server around a unit and through a demolished wall" {
+	let pair = _start(1)?
+	let s = pair.s
+	let c = pair.c
+	let p = pairs.the(c.predicted)
+	let keep = _place(s,"keep",num.of(8),11)
+	let porter = _place(s,"porter",num.ratio(35,4),7)
+	let wall = host.BUILDINGS+keep.index
+	var total:long = 0
+	var compared:long = 0
+	var born:u64 = 0
+	for i in 0..130 {
+		let now = long(i+1)*50
+		auth.update(c,now)
+		if i==20 {
+			let grid = pairs.the(c.latest).grid
+			assert len(grid)==2&&grid[0].entity==keep&&grid[1].entity==porter
+			born = world_solids.born(p.h.solids,wall)
+			assert born!=0&&len(p.buildings)==1
+		}
+		if i==80 {
+			let at = people.pos(p.h.people,1)
+			assert at.z>num.of(8)&&at.z<num.of(10)
+			if !num.FLOAT { assert num.steps(at.z)==635633 }
+			assert world_solids.born(p.h.solids,wall)==born
+			var unit = pools.get(s.m.g.unit,keep)
+			unit.hp = num.zero()
+			pools.put(s.m.g.unit,keep,unit)
+		}
+		if i==90 {
+			let grid = pairs.the(c.latest).grid
+			assert len(grid)==1&&grid[0].entity==porter
+			assert world_solids.row(p.h.solids,wall)<0&&world_solids.row(p.h.solids,1)>=0
+		}
+		let moving = i>=20&&i<80||i>=90
+		if let v = c.latest {
+			let before = people.pos(v.characters,1)
+			assert auth.submit(c,[moving ? 1000 : 0,0,0,0,0,0,0,0])
+			assert people.pos(v.characters,1)==before
+		}
+		let at = people.pos(p.h.people,1)
+		auth.poll(s,now)
+		assert auth.step(s)
+		if moving {
+			assert at==people.pos(s.h.people,1)
+			compared+=1
+			total+=compared*(num.steps(at.x)+3*num.steps(at.y)+7*num.steps(at.z))
+		}
+	}
+	assert compared==100
+	let end = people.pos(p.h.people,1)
+	assert end.z>num.of(12)
+	if !num.FLOAT { assert total==33113156661&&num.steps(end.z)==1291033 }
+	c.conn.close()
+	auth.poll(s,6600)
+}
+
+test "actor prediction replays only unacknowledged input on the second seat" {
+	let pair = _start(2)?
+	let s = pair.s
+	let c = pair.c
+	let p = pairs.the(c.predicted)
+	auth.update(c,0)
+	auth.poll(s,0)
+	for _ in 0..4 { assert auth.step(s) }
+	auth.update(c,200)
+	let v = pairs.the(c.latest)
+	assert v.slot==2
+	let floor = people.pos(p.h.people,2)
+	let args:[long] = [1000,0,0,0,0,0,0,0]
+	assert auth.submit(c,args)
+	let first = people.pos(p.h.people,2)
+	assert auth.submit(c,args)
+	let last = people.pos(p.h.people,2)
+	assert last!=first&&floor!=first&&len(p.pending)==2
+	args[0] = -1000
+	auth.poll(s,250)
+	assert auth.step(s)
+	assert people.pos(s.h.people,2)==first
+	auth.broadcast(s)
+	auth.update(c,250)
+	assert len(p.pending)==1&&people.pos(p.h.people,2)==last
+	assert auth.step(s)
+	auth.broadcast(s)
+	auth.update(c,300)
+	assert len(p.pending)==0&&people.pos(p.h.people,2)==last&&people.pos(s.h.people,2)==last
+	c.conn.close()
+	auth.poll(s,350)
+}
+
+test "actor prediction refreshes the same building id when its bounds change" {
+	let pair = _start(1)?
+	let s = pair.s
+	let p = pairs.the(pair.c.predicted)
+	let e = _place(s,"keep",num.of(8),11)
+	let id = host.BUILDINGS+e.index
+	for _ in 0..4 { assert auth.step(s) }
+	let r = pairs.the(wire.records(s.h,1,run.result(s.m)))
+	let v = pairs.the(wire.snapshot(r))
+	prediction.reconcile(p,v,r)
+	let born = world_solids.born(p.h.solids,id)
+	assert born!=0
+	let building = v.grid[0]
+	let old = building.body.min_
+	let offset = vec.V3 {x:num.of(6),y:num.zero(),z:num.zero()}
+	building.body.min_ = old+offset
+	building.body.max_ = building.body.max_+offset
+	prediction.sync(p,v.grid)
+	assert world_solids.born(p.h.solids,id)>born
+	let at = 6*world_solids.row(p.h.solids,id)
+	assert people.three(p.h.solids.sides,at)==old+offset
+	assert people.three(s.h.solids.sides,6*world_solids.row(s.h.solids,id))==old
+	prediction.sync(p,[])
+	assert world_solids.row(p.h.solids,id)<0
+	pair.c.conn.close()
+	auth.poll(s,250)
+}
