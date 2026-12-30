@@ -236,3 +236,36 @@ fn validate_restore(a: Args, rate, tick: long) -> ! {
 		fail("restore verification requires 1..100000 ticks within the match interval")
 	}
 }
+
+// ActorRunner.h: validate only after reading the project and any explicit map.
+fn actor_mode(record,generate:bool) -> str =
+	record||generate ? "FPS runner: recording and RTS map generation are not supported" : ""
+
+// At most two one-shot actions and the final tick. Unlike grid verification,
+// each action runs AFTER a step, even when loading beyond its requested time.
+// A tied boundary verifies first, saves the restored state second.
+@c value struct ActorBoundary { tick:long, verify,save:bool }
+
+fn actor_plan(tick,rate,seconds:long,verify:bool,restore_at:long,save:bool,save_at:long) -> [ActorBoundary] {
+	let limit = seconds*rate
+	let out:[ActorBoundary] = []
+	if tick>=limit { return out }
+	let first = tick+1
+	let test_at = verify ? max(first,restore_at*rate) : limit+1
+	let write_at = save ? max(first,save_at*rate) : limit+1
+	var at = tick
+	while at<limit {
+		var stop = limit
+		if test_at>at { stop = min(stop,test_at) }
+		if write_at>at { stop = min(stop,write_at) }
+		push(out,ActorBoundary {tick:stop,verify:stop==test_at,save:stop==write_at})
+		at = stop
+	}
+	return out
+}
+
+fn actor_stall(elapsed_ns:long) -> str =
+	elapsed_ns>30000000000 ? "world: collision loading stalled (budget, missing/corrupt asset or incompatible terrain seam)" : ""
+
+fn actor_result(winner:int,tick,ms:long,sum:u64) -> str =
+	$"Result: winner={winner} ticks={tick} sim={ms} ms\nChecksum: {sum}"

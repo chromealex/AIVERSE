@@ -204,3 +204,15 @@ fn _run_at(g: game.Game, i: int) {
 	near[0] = s.near
 	return join(lines,"\n")
 }
+
+// The native host retains its own simulation, snapshots and file handles.
+// Plan once after loading. No call across the ABI for a successful tick.
+@export(nemi_game_fdg_actor_mode) fn actor_mode(record,generate:bool) -> str = cli.actor_mode(record,generate)
+
+@export(nemi_game_fdg_actor_plan) fn actor_plan(tick,rate,seconds:long,verify:bool,restore_at:long,save:bool,save_at:long) -> [cli.ActorBoundary] =
+	cli.actor_plan(tick,rate,seconds,verify,restore_at,save,save_at)
+
+@export(nemi_game_fdg_actor_stall) fn actor_stall(elapsed_ns:long) -> str = cli.actor_stall(elapsed_ns)
+
+@export(nemi_game_fdg_actor_result) fn actor_result(winner:int,tick,ms:long,sum:u64) -> str =
+	cli.actor_result(winner,tick,ms,sum)
