@@ -722,3 +722,10 @@ Apply the complete standing capsule set to a scene owner. Preserve existing
 handles through preflight and creation, roll back partial additions, and
 retire only the publisher's previous handles after success.
 See [source publisher](../agent-handoffs/fledge-world-source-publisher.md).
+
+### Planet structure sources
+
+Bind structural colliders to live FRACTURE members. Check planetary
+ownership, stable identity, mesh budgets, acknowledged collapse and
+repair in the same complete-set publication as standing trees.
+See [structure sources](../agent-handoffs/fledge-world-structure-sources.md).
