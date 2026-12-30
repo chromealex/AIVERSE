@@ -37,6 +37,16 @@ function(nemi_headless_default result)
            AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native" AND NOT EXISTS "${_native_dir}")
         # This example uses only data. Reconsider if a native project appears.
         set(supported ON)
+    elseif(NEMI_NUMERIC_MODE STREQUAL "deterministic"
+           AND EXISTS "${_native_dir}/CMakeLists.txt"
+           AND EXISTS "${_native_dir}/project_native.fdg"
+           AND NOT EXISTS "${_native_dir}/project_ai.fdg"
+           AND ((NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse"
+                 AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
+                OR (NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
+                    AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"
+                    AND NEMI_NATIVE_DIR STREQUAL _native_dir)))
+        set(supported ON)
     elseif(name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
         if(NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt")
             set(supported ON)
@@ -69,6 +79,13 @@ function(nemi_select_headless result)
         return()
     elseif(NOT mode MATCHES "^(AUTO|ON|TRUE|YES|1)$")
         message(FATAL_ERROR "NEMI_FLEDGE_HEADLESS must be AUTO, ON or OFF")
+    endif()
+    # Only the native content reader enforces the protected-build policy.
+    if(NEMI_PROTECTED_KEY OR NEMI_PROTECT_CONTENT OR NEMI_PROTECT_SERVER_URL)
+        if(mode STREQUAL "AUTO")
+            return()
+        endif()
+        message(FATAL_ERROR "Protected content requires native headless")
     endif()
     if(NOT NEMI_FLEDGE_SOURCE AND DEFINED ENV{NEMI_FLEDGE_SOURCE})
         set(NEMI_FLEDGE_SOURCE "$ENV{NEMI_FLEDGE_SOURCE}")

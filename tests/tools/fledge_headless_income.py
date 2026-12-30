@@ -8,6 +8,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 EDIT = r"""--[==[ invalid Lua must stay in the comment ]=] end ]==]
 function tick(s)
+    local function sum(n)
+        if n == 0 then return 0 end
+        return n + sum(n - 1)
+    end
+    if sum(4) ~= 10 then error('recursion') end
     local k = 'am\x6f\117nt'
     if k ~= [=[amount]=] then error('wrong key') end
     local mask = 1 | 2 ~ 3 & 1 << 2 + 1

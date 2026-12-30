@@ -223,7 +223,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `engine/game/Localize.cpp`: `game/localize.fdg` uses game_texts and string_table on display rules.
 
-- `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. The POSIX build remains opt-in until native interoperability is tested.
+- `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
 
 - `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
 - `engine/game/ComputerPlayer.h`: `game/computer_player.fdg` and `game/computer_player_host.fdg` for configured descriptors, seat state and sidecars.
@@ -921,3 +921,19 @@ Actor client acceptance. Port SessionProbe.cpp remote for the supported
 deathmatch arena. Run the Fledge client against the native host and
 the Fledge host on UDP and WebSocket. Add explicit CMake targets to the
 standalone network build without changing the existing actor defaults.
+
+Automatic project selection. Enable the verified deterministic Strategy
+installer with installed Skirmish and the Pulse fixture with either native
+revision. Test cache reuse, source identity, hot reload and real CMake targets.
+Extend the Income comparison to cover a recursive helper in a live hook.
+
+Community interoperability. Compare live pending advice at tick 162,
+shutdown while waiting and expiry against CommunityLlmHost.cpp. Replay
+each capture in both runners. Exercise the host filesystem transport.
+
+Keep protected projects on the native content reader. Diagnose a forced
+standalone selection before configuring a target without protected assets.
+
+Use the standalone community host by default for fresh deterministic
+macOS arm64 builds with standalone headless. Keep explicit choices and
+recompute the implicit value when changing numeric mode or architecture.

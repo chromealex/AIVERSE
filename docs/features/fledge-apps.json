@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-community-pending.md",
+    "docs/agent-handoffs/fledge-apps-auto-installers.md",
     "docs/agent-handoffs/fledge-apps-actor-probe.md",
     "apps/actor/fledge/probe.fdg",
     "docs/agent-handoffs/fledge-apps-actor-server.md",
