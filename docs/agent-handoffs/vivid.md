@@ -6912,3 +6912,21 @@ end and cancel at 390x844. Chrome warned of a non-cancelable touchcancel event.
 No physical phone check. The required vivid-layers-facade manifest still has
 four open checks. Next verify actual Studio and inspector coverage, appearance
 quality, droplet transport and performance. No release or site publication.
+
+### Cheek runoff · df0f483d6f
+
+Fledge advances three per-actor cheek paths at 120 Hz, with drift, shedding,
+renewal and freezing. Skin graph decodes UV pairs in fixedLight.xyz and
+preserves SSS in W. Upright VividHead surface highlights only. No airborne
+droplets, collision or arbitrary gravity. Creator stills checked on Iris and
+Omar. Studio uses authored wetness, web continues transport after sampling
+three seconds of weather. The first Studio reimport assertion failed after
+a fast build and ActorMouth layout change. Rebuilding the Metal fixture
+with three wet submissions passed, 17 pipelines and zero failures.
+
+Fledge 12/12. Mac 8/8 in 35.97 s plus MCP, layers and 354 skills passed.
+See docs/evidence/vivid-living-face-runoff.log.txt. Local Chrome ready
+1029/639 ms cold/warm, age edit 324/321 ms. Wet samples changed 185/193
+pixels in cheek regions at threshold 3/255. Frozen and dry samples stable.
+Both grips, nose miss, six controls and reset passed. Next refine child
+proportions and verify Studio, inspector, performance and platforms.
