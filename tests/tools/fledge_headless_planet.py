@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the compiled planet-demo project_native.fdg in a single Fledge runner."""
 import argparse
+import json
 from pathlib import Path
 import re
 import struct
@@ -52,7 +53,29 @@ def effects(raw, mode):
     suite.equal("powered receiver", nodes.get(receiver), 1)
 
 
+def forest_admission(program, root):
+    """Match main.cpp, whose SimConfig never grants singleAuthorityPhysics."""
+    suite.project("forest", root)
+    path = root / "planet-demo/rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))
+    cfg = rules["nativeModules"][0]["config"]
+    for value, error in ((False, None),
+                         (True, "planetForestPhysics requires a linked single-authority native host"),
+                         (1, "planetForestPhysics requires Boolean")):
+        cfg["planetForestPhysics"] = value
+        path.write_text(json.dumps(rules) + "\n", encoding="utf-8")
+        p = subprocess.run([program, "--project", "planet-demo", "--seed", str(suite.SEED),
+                            "--max-seconds", "1"], cwd=root, capture_output=True, text=True, timeout=600)
+        suite.equal(f"physics request {value!r} status", p.returncode, 2 if error else 0)
+        if error:
+            suite.equal("physics rejection", p.stderr.strip(), "error: " + error)
+            suite.equal("refused before start", p.stdout.strip(), "")
+        elif not any(line.startswith("Checksum:") for line in p.stdout.splitlines()):
+            raise AssertionError("forest without physics failed to run")
+
+
 def check(program, root, mode):
+    forest_admission(program, root / "admission")
     suite.project("demo", root)
 
     def invoke(*args):
