@@ -102,7 +102,12 @@ fn _event(s: State, b: Bot, e: client.Event) {
 		if msg!="" { _say(s,b,msg) }
 		_say(s,b,$"match over, winner team {e.value}")
 		b.done++
-		b.requested = false
+		// A new start can already follow MatchEnd in the same receive batch.
+		if !client.is_match_ready(b.net) { client.finish_match(b.net) }
+		b.players = []
+		// Only matchmade rooms release their players at the end.
+		b.requested = s.a.queue==""&&b.net.room!=none
+		if s.a.queue==""&&!b.requested { b.room_set_up = false }
 		b.started = false
 	}
 }
@@ -220,7 +225,7 @@ fn update(s: State, now: long) -> bool! {
 		done = false
 		client.update(b.net,now)
 		for e in client.take_events(b.net) { _event(s,b,e) }
-		if client.phase(b.net)!=client.Phase.Online { continue }
+		if b.done>=s.a.matches||client.phase(b.net)!=client.Phase.Online { continue }
 		_lobby(s,b)?
 		if client.is_match_ready(b.net) {
 			if let m = b.net.start { _attach(s,b,m)? }

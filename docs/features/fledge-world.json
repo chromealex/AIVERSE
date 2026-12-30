@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/match_client.fdg",
+    "tests/fledge/modules/netbot_test.fdg",
+    "docs/agent-handoffs/fledge-world-netbot-repeat.md",
     "engine/fledge/game/netbot.fdg",
     "engine/fledge/game/match_peer.fdg",
     "tests/fledge/modules/netbot_stream_test.fdg",

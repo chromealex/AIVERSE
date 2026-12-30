@@ -828,3 +828,9 @@ checks input admission on the first frame, resending unconfirmed commands,
 reconnection and ownership of streamed collisions when the peer leaves.
 For a room created by the bot, derive the actor clock from its map and
 rules. Preserve the server's clock on joins, queues and resumption.
+
+### Repeated network matches
+
+Finish a bot session at MatchEnd before asking for the next game.
+Rejoin matchmade queues, retain manual room seats and stop at
+the configured count. See [repeated games](../agent-handoffs/fledge-world-netbot-repeat.md).

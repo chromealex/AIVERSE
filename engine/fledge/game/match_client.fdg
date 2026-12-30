@@ -368,12 +368,16 @@ fn advance(c: Client, seconds: f64) -> int {
 	return int(c.tell(ADVANCE, 0, 0))
 }
 
-// Also gives the match free.
-fn leave_match(c: Client) {
+// Release the local simulation without giving up the room seat.
+fn finish_match(c: Client) {
 	c.payload = none
 	_drop_match(c)
 	c.start = none
 	c.tell(LEAVE, 0, 0)
+}
+
+fn leave_match(c: Client) {
+	finish_match(c)
 	leave_room(c)
 }
 

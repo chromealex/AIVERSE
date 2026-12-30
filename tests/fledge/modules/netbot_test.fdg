@@ -1,3 +1,4 @@
+use game_data as data
 use game/chance
 use game/match_client as client
 use game/match_letters as letters
@@ -162,3 +163,54 @@ test "netbot queue and human lobby with a spectator use the same match loader" {
 	bot.close(owner)
 	host.close(server)
 }
+
+fn _short(name:str) -> str! {
+	let doc = data.parse(_file(name)?)?
+	if name=="tiny/map.json" { pop(data.member(doc,"entities").items) }
+	if name=="tiny/rules.json" { data.put(doc,"victory",data.parse("{\"mode\":\"survive\",\"seconds\":1}")?) }
+	return data.write(doc)
+}
+
+fn _repeat(queue:bool) -> ! {
+	if num.FLOAT { return } // online lockstep refuses float during the handshake
+	let rng = chance.make_random(9,1)
+	let cfg = host.usual(bytes => _fill(rng,bytes))
+	cfg.logs = false
+	cfg.udp_port = 0
+	cfg.web_port = 0
+	push(cfg.queues,host.QueueSettings { id:"1v1", title:"Duel", teams:2, size:1, rules:host.usual_rules(), bots_after:0, range:150, widen:10 })
+	let server = host.new_server(cfg)
+	let log: [str] = []
+	let args = queue ? ["--clients","2","--queue","1v1","--matches","2"] : ["--create","lab","--bots","1","--matches","2"]
+	let s = _state(bot.parse(args,"tiny")?,log)
+	s.read = _short
+	bot.start(s,"arena",x => _connect(server))?
+	var now:long = 1000
+	for i in 0..800 {
+		now += 20
+		host.update(server,now)
+		if bot.update(s,now)? { break }
+	}
+	// Flush any unintended third start or queue request.
+	for i in 0..20 { now += 20; host.update(server,now) }
+	let stats = host.stats(server)
+	assert stats.started==2&&stats.finished==2&&stats.matches==0&&stats.queued==0
+	assert s.code==0&&stats.desyncs==0
+	var rooms = 0
+	var wins = 0
+	for line in log {
+		if contains(line,"created, waiting for players") { rooms++ }
+		if contains(line,"match over, winner team 1") { wins++ }
+		assert !contains(line,"error: ")
+	}
+	assert rooms==(queue ? 0 : 1)&&wins==2*len(s.bots)
+	for b in s.bots {
+		assert b.done==2&&b.net.peer==none&&b.net.run==none&&!client.is_in_match(b.net)
+		assert (b.net.room==none)==queue
+	}
+	bot.close(s)
+	host.close(server)
+}
+
+test "netbot repeat rejoins matchmaking for exactly two games" { _repeat(true)? }
+test "netbot repeat retains manual room seats and stops after two games" { _repeat(false)? }
