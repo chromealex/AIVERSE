@@ -1,0 +1,68 @@
+// apps/headless/main.cpp::play checks the grid before runPlaytest makes directories.
+use game/headless_cli as cli
+use game/match_run as run
+use game/match_setup as setup
+use game/playtest
+use game/replay
+use game/rule_scripts as scripts
+use game_data as data
+use process
+
+fn _file(name:str) -> [u8]! {
+	if name=="p/game.json" { return data.bytes_of(@"{""module"":""game"",""maps"":[{""file"":""a.json""}]}") }
+	if name=="p/rules.json" {
+		return data.bytes_of(@"{""blocks"":[{""name"":""stone""},{""name"":""water"",""fluid"":1}],""voxelGen"":{""stone"":""stone"",""water"":""water"",""biomes"":[{""surface"":""stone"",""filler"":""stone""}]},""voxelGame"":{""simRadius"":2,""maxMobs"":0,""world"":{""minChunkY"":0,""maxChunkY"":0}}}")
+	}
+	if name=="p/a.json" { return data.bytes_of(@"{""players"":[{}],""spawn"":[-1,4]}") }
+	fail("unexpected read")
+}
+
+fn _run(flag:str,seconds:str,quiet:bool) -> cli.Reply {
+	// An existing regular file cannot hold subdirectories. An attempt to
+	// start file output would mask the required host diagnostic.
+	let out = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/rules.json/out"
+	let args = ["--playtest",out,flag,"1","--max-seconds",seconds,"--no-frames","--no-twin"]
+	if quiet { push(args,"--quiet") }
+	return cli.run(args,"p","test",_file,(path,b)=>false)
+}
+
+test "playtest admission checks each benchmark against the installed voxel host" {
+	for flag in ["--bench-group","--bench-nav","--bench-paths"] {
+		let r = _run(flag,"1",true)
+		assert r.code==2&&r.out==""
+		assert r.error=="--bench-paths/--bench-nav/--bench-group: not supported on voxel projects (no grid state)"
+	}
+}
+
+test "playtest admission preserves setup output and the zero second exit" {
+	let a = _run("--bench-paths","1",false)
+	assert a.code==2&&starts_with(a.error,"--bench-paths/")&&starts_with(a.out,"Setup: ")&&ends_with(a.out," ms")
+	let b = _run("--bench-group","0",false)
+	assert b.code==0&&b.out==""&&b.error==""
+}
+
+fn _start(w:setup.Wish,starts:[int]) -> run.Run! {
+	starts[0]++
+	return setup.begin(w)?.run
+}
+
+test "playtest admission reuses the initial host and starts only the replay twin" {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[8,8]}]}")
+	wish.rules = @"{""victory"":{""mode"":""score"",""seconds"":1000,""keyLoses"":false},""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}}}}"
+	let current = scripts.scripts()
+	wish.script = current
+	let starts = [0]
+	let initial = _start(wish,starts)?
+	let limits = playtest.usual()
+	limits.pictures = false
+	let ticks:[long] = []
+	let test_ = playtest.Test {
+		wish,scripts:scripts.scripts,limits,seconds:1.0,level:1,twice:true,folder:"",names:replay.new_replay("test")
+		each_second:(r,rep)=>push(ticks,r.g.tick)
+	}
+	let result = playtest.observe_started(test_,0,w=>_start(w,starts),initial,current)?
+	assert starts[0]==2
+	assert initial.g.tick==20
+	assert len(ticks)==1&&ticks[0]==20
+	assert result.replay.last_sum==run.checksum(initial)&&data.member(result.run,"deterministic").text=="true"
+}

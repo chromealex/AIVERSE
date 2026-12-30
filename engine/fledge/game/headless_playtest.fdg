@@ -3,6 +3,8 @@
 use amounts
 use c
 use fs
+use game/game_core
+use game/headless_generate as generate
 use game/headless_project as projects
 use game/headless_replay as files
 use game/headless_rules
@@ -15,7 +17,9 @@ use game_data as data
 use game_rows as rows
 use headless_binding
 use headless_options as cli
+use places
 use playtest_report as reports
+use time as clock
 
 struct Reply { code: int, out, error: str }
 
@@ -92,8 +96,34 @@ fn _result(run: data.Node, id, path: str) -> Reply {
 }
 
 fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> Reply! {
+	let setup = clock.monotonic()
 	let p = projects.prepare(a, read)?
+	let map_ = data.parse(p.wish.map_)?
 	let dir = a.playtest
+	var scripts: fn() -> rule_scripts.Scripts = rule_scripts.scripts
+	if p.wish.script!=none {
+		let doc = data.parse(p.wish.rules)?
+		let names_ = headless_rules.entries(doc,map_)
+		let f = headless_rules.factory(names_,headless_binding.compiled(),data.member(doc,"$scriptSources"),"headless")?
+		scripts = () => headless_rules.make(f)
+	}
+	// A game manifest can install a voxel host. Check the real state,
+	// after setup and generation but before creating any playtest files.
+	let current = scripts()
+	p.wish.script = current
+	let launched = projects._launch(p.wish,name=>read(a.project+"/"+name))?
+	let r = launched.run
+	r.g.core.vision_debug = a.vision_debug
+	let lines:[str] = []
+	if !a.quiet&&(a.bench_paths>0||data.member(map_, "world").kind==data.OBJECT) {
+		let cost = places.fixed(f64(clock.monotonic()-setup)/1000000.0,0)
+		push(lines,$"Setup: {cost} ms")
+	}
+	let note = generate.report(a,launched.generated,write)?
+	if note!="" { push(lines,note) }
+	if let _ = cli.validate_grid(a,game_core.has_grid(r.g)) {} else why {
+		return Reply {code:2,out:join(lines,"\n"),error:why}
+	}
 	for sub in ["frames", "replays", "runs"] { fs.make_dir(fs.join(dir, sub))? }
 	let id = _name(p.map_path)+"-s"+str(a.seed)
 	let partial = fs.join(dir, "replays/"+id+".partial.rpl")
@@ -102,19 +132,12 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	names.rules_path = p.rules_path
 	names.map_path = p.map_path
 	names.data_sum = files.data_sum(p.rules_path, p.map_path, read)
-	var scripts: fn() -> rule_scripts.Scripts = rule_scripts.scripts
-	if p.wish.script!=none {
-		let doc = data.parse(p.wish.rules)?
-		let names_ = headless_rules.entries(doc,data.parse(p.wish.map_)?)
-		let f = headless_rules.factory(names_,headless_binding.compiled(),data.member(doc,"$scriptSources"),"headless")?
-		scripts = () => headless_rules.make(f)
-	}
 	let test_ = playtest.Test {
-		wish: p.wish, scripts, limits: _limits(a, data.parse(p.wish.map_)?)
+		wish: p.wish, scripts, limits: _limits(a, map_)
 		seconds: f64(a.max_seconds), level: a.difficulty, twice: a.playtest_twin, folder: "frames/"+id+"-", names
 		each_second: (r, rep) => _progress(write, partial, r, rep)
 	}
-	let done = playtest.observe(test_, a.workers, w=>projects.start(w,name=>read(a.project+"/"+name)))?
+	let done = playtest.observe_started(test_,a.workers,w=>projects.start(w,name=>read(a.project+"/"+name)),r,current)?
 	let run = done.run
 	for frame in done.pictures {
 		let path = fs.join(dir, test_.folder+frame.label+".png")
@@ -134,7 +157,10 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	data.put(run, "replayCommand", data.text_of("nemi_headless --replay "+saved))
 	let path = fs.join(dir, "runs/"+id+".json")
 	_save(write, path, data.write(run))?
-	return _result(run, id, path)
+	let reply = _result(run,id,path)
+	push(lines,reply.out)
+	reply.out = join(lines,"\n")
+	return reply
 }
 
 fn _softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -> bool) -> Reply! {

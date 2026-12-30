@@ -742,3 +742,9 @@ See [consequence publisher](../agent-handoffs/fledge-world-consequence-publisher
 Preserve the native sequence of setup, match load, optional AI restore
 and exit. Test malformed AI JSON, invalid encodings and state failures
 in both output modes. See [headless load](../agent-handoffs/fledge-world-headless-load.md).
+
+### Headless playtest admission
+
+Check the installed host before creating observer output. Preserve setup
+and generation reports and run the same match through the observer.
+See [playtest admission](../agent-handoffs/fledge-world-playtest-admission.md).

@@ -183,7 +183,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	if mode=="play" { generate.stage(a, read, write)? }
 	if mode=="playtest-report"||mode=="play"&&(part=="playtest"||part=="softlock") {
 		var prefix = ""
-		if mode=="play"&&(a.generate!=""||a.gen_out!="") {
+		if mode=="play"&&part=="softlock"&&(a.generate!=""||a.gen_out!="") {
 			let note = generate.report(a, projects.open(a, text)?.generated, write)?
 			if note!="" { prefix = note+"\n" }
 		}
