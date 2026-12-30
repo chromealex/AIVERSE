@@ -1,0 +1,11 @@
+{
+  "sha": "25fe39db22f704b50fdae8b0995f87fbd7179c0d",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 tests/vivid/portrait_pigment.py build/nb-flow3/live build/age2-iris build/tone-iris build/age2-omar build/tone-omar; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-eyes\" \"build/output/playwright/$actor-optic-check\"; python3 -B tests/vivid/portrait_eyes.py build/nb-flow3/live \"build/fiber-$actor\" \"build/optic-$actor\" \"build/output/playwright/$actor-optic-check\"; python3 -B tests/vivid/portrait_strands.py \"build/fiber-$actor\" \"build/fit-$actor\"; python3 -B tests/vivid/portrait_bust.py \"build/tone-$actor\" \"build/fit-$actor\" \"build/output/playwright/$actor-optic-check\"; n=0; for img in build/output/playwright/\"$actor-optic\"/*.png;do cmp \"$img\" \"build/output/playwright/$actor-optic-check/${img##*/}\";n=$((n+1));done; echo \"$n matching captures $actor\";done; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/optic-iris/VividHeads/Female/iris-short.gltf --look build/optic-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/optic-omar/VividHeads/Male/omar-short.gltf --look build/optic-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-catalog-optics.log.txt",
+  "sha256": "9f835a9dc11621db2f15e6b13c0d0e1a6632d08db5d38f1104c135b9e83c8f47"
+}

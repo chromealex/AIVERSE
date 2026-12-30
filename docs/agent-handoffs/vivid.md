@@ -7772,3 +7772,19 @@ root distance, tangent frame, collar, 38 reproduced Chrome frames,
 two linked Studio profile round trips and nine Mac tests.
 Next improve eyes, brows and neck shading. Platform, performance and
 release checks remain open. No generated packs or new frames uploaded.
+
+### 2026-12-31 · Catalog eye transfer · 25fe39db22
+
+tools/vivid-creator/transfer_eyes.py replaces the shared eye mesh
+with the two Nobody globes. HumanMaterials.cpp applies the original
+catalog pigment over the measured iris luminance. The first browser
+test assumed gaze and pupil edits moved the same area. Omar's smaller
+light response changed 39 pixels in one eye. tests/vivid/portrait_eyes.py
+now checks pupil and iris areas separately with minima of 25 and 144
+changed pixels per eye. Both actors passed in Chrome.
+
+docs/evidence/vivid-living-face-catalog-optics.json records 38 repeat
+captures, Studio save and restore through MCP and nine Mac tests.
+Next address age relief around the lids and cheeks. The catalog still
+has its original lids and brows. Full platform and performance gates
+remain open. No generated packs or new frames uploaded.
