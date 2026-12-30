@@ -56,11 +56,13 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	}
 	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
 	let mark = len(names)
-	if node.op=="each" {
-		_check(node.args[0],names,depth+1)?
+	if node.op=="each"||node.op=="range" {
+		let each = node.op=="each"
+		let count = each ? 1 : 3
+		for i in 0..count { _check(node.args[i],names,depth+1)? }
 		push(names,node.text)
-		if node.args[1].text!="" { push(names,node.args[1].text) }
-		_check(node.args[2],names,depth+1)?
+		if each&&node.args[1].text!="" { push(names,node.args[1].text) }
+		_check(node.args[len(node.args)-1],names,depth+1)?
 		while len(names)>mark { pop(names) }
 		return
 	}
@@ -294,6 +296,34 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 
 fn _players(h:Hook,g:game.Game) -> Value = _list(map(api.players(g),p=>long(p)),h.budget,false)
 
+enum Flow { Next, Broke, Returned }
+
+// lvm.c forprep and OP_FORLOOP evaluate the header once and keep
+// the visible variable separate from the internal control index.
+fn _range(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let first = _expr(h,g,node.args[0])?
+	let limit = _expr(h,g,node.args[1])?
+	let stride = _expr(h,g,node.args[2])?
+	var index = _integer(first)?
+	let step = _integer(stride)?
+	if step==0 { fail("'for' step is zero") }
+	let last = _integer(limit)?
+	let mark = len(h.locals)
+	while step>0 ? index<=last : index>=last {
+		_spend(h)?
+		push(h.locals,Local {name:node.text,value:_number(index)})
+		let flow = _block(h,g,node.args[3])?
+		while len(h.locals)>mark { pop(h.locals) }
+		if flow!=Flow.Next { return flow==Flow.Returned }
+		// Once the next mathematical value is outside int64, it cannot
+		// reach a valid bound. Never negate the minimum signed step.
+		let next = unchecked(index+step)
+		if step>0 ? next<index : next>index { break }
+		index = next
+	}
+	return false
+}
+
 // Lua's ipairsaux reads the next element from the original table on
 // every iteration. Mutations of that table affect even the exit test.
 fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
@@ -310,25 +340,31 @@ fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 		if value!="" { push(h.locals,Local {name:value,value:_number(row.items[i])}) }
 		let done = _block(h,g,body)?
 		while len(h.locals)>mark { pop(h.locals) }
-		if done { return true }
+		if done!=Flow.Next { return done==Flow.Returned }
 		i++
 	}
 	return false
 }
 
-fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
+fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	let mark = len(h.locals)
 	for node in body.args {
 		_spend(h)?
+		if node.op=="break" { return Flow.Broke }
 		if node.op=="return" {
 			if len(node.args)>0 { h.answer = _expr(h,g,node.args[0])? }
-			return true
+			return Flow.Returned
 		}
 		if node.op=="if" {
 			let branch = _truth(_expr(h,g,node.args[0])?) ? 1 : 2
-			if branch<len(node.args)&&_block(h,g,node.args[branch])? { return true }
+			if branch<len(node.args) {
+				let flow = _block(h,g,node.args[branch])?
+				if flow!=Flow.Next { return flow }
+			}
+		} else if node.op=="range" {
+			if _range(h,g,node)? { return Flow.Returned }
 		} else if node.op=="for"||node.op=="each" {
-			if _each(h,g,node)? { return true }
+			if _each(h,g,node)? { return Flow.Returned }
 		} else if node.op=="local" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})
@@ -364,7 +400,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 		} else { fail("unsupported tick statement") }
 	}
 	while len(h.locals)>mark { pop(h.locals) }
-	return false
+	return Flow.Next
 }
 
 // A failed script_command refuses payment. A failed filter permits

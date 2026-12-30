@@ -5,7 +5,7 @@ struct Node { op: str, text: str, args: [Node] }
 const _DEPTH = 32
 struct _Reader {
 	tokens: [str]
-	at: int
+	at, loops: int
 	extended: bool
 	state, command, definition: str
 }
@@ -262,18 +262,33 @@ fn _loop_name(r: _Reader) -> str! {
 	return _local(r)?
 }
 
-// The expression has the surrounding scope. Only the body can use
+fn _loop_body(r: _Reader, depth: int) -> Node! {
+	_need(r,"do")?
+	r.loops++
+	let body = _block(r,depth+1)?
+	r.loops--
+	_need(r,"end")?
+	return body
+}
+
+// Expressions run in the surrounding scope. Only the loop body can use
 // the new index and optional value binding.
-fn _each(r: _Reader, depth: int) -> Node! {
-	if _parameter(r,"ipairs") { fail("twin: ipairs conflicts with a parameter") }
+fn _loop(r: _Reader, depth: int) -> Node! {
 	let index = _loop_name(r)?
+	if _take(r,"=") {
+		let first = _expr(r,1,depth+1)?
+		_need(r,",")?
+		let last = _expr(r,1,depth+1)?
+		let step = _take(r,",") ? (_expr(r,1,depth+1)?) : Node {op:"int",text:"1",args:[]}
+		let body = _loop_body(r,depth)?
+		return Node {op:"range",text:index,args:[first,last,step,body]}
+	}
+	if _parameter(r,"ipairs") { fail("twin: ipairs conflicts with a parameter") }
 	let value = _take(r,",") ? (_loop_name(r)?) : ""
 	for word in ["in","ipairs","("] { _need(r,word)? }
 	let source = _expr(r,1,depth+1)?
 	_need(r,")")?
-	_need(r,"do")?
-	let body = _block(r,depth+1)?
-	_need(r,"end")?
+	let body = _loop_body(r,depth)?
 	return Node {op:"each",text:index,args:[source,Node {op:"binding",text:value,args:[]},body]}
 }
 
@@ -283,8 +298,12 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		_need(r,"end")?
 		return branch
 	}
+	if r.extended&&_take(r,"break") {
+		if r.loops==0 { fail("twin: break outside loop") }
+		return Node {op:"break",text:"",args:[]}
+	}
 	if _take(r,"for") {
-		if r.extended { return _each(r,depth)? }
+		if r.extended { return _loop(r,depth)? }
 		if _parameter(r,"game")||_parameter(r,"ipairs")||_parameter(r,"_") {
 			fail("twin: player loop conflicts with a parameter")
 		}
@@ -358,7 +377,7 @@ fn _body(r: _Reader) -> Node! {
 }
 
 fn parse(source: str) -> Node! {
-	let r = _Reader { tokens:_lex(source)?,at:0,extended:false,state:"s",command:"",definition:"" }
+	let r = _Reader { tokens:_lex(source)?,at:0,loops:0,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
@@ -368,7 +387,7 @@ fn parse(source: str) -> Node! {
 // The state and command parameters resolve directly to their field
 // operations. The evaluator binds script_command's second argument as id.
 fn hooks(source: str) -> {str:Node}! {
-	let r = _Reader { tokens:_lex(source)?,at:0,extended:true,state:"",command:"",definition:"" }
+	let r = _Reader { tokens:_lex(source)?,at:0,loops:0,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	while _peek(r)!="" {
 		_need(r,"function")?

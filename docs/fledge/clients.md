@@ -1055,6 +1055,12 @@ The multi-hook importer can iterate a local array, a state row, command
 arguments or units, and the result of `game.players()` via `ipairs`.
 See [the loop checks](../agent-handoffs/fledge-clients-twin-ipairs.md).
 
+### Run integer loops in native twins
+
+Imported hooks support inclusive numeric `for` loops with a signed step
+and a scoped `break` in both numeric and `ipairs` loops.
+See [integer loop checks](../agent-handoffs/fledge-clients-twin-ranges.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

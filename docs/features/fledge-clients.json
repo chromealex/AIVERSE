@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_ranges_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-ranges.md",
     "docs/agent-handoffs/fledge-clients-bw-interface.md",
     "engine/fledge/game/bw_ai_config.fdg",
     "tests/fledge/modules/bw_ai_config_test.fdg",
