@@ -301,7 +301,9 @@ bool StudioFacialGpuPreview::sync(
             pristine=std::make_unique<render::Model>(*prepared.model);
             prepared.model->images=std::move(images);
         }
-        if(binding.face())vivid::applyHumanFaceShape(*prepared.model,vivid::resolveHumanAge(*binding.face(),binding.appearance()?&*binding.appearance():nullptr));
+        const auto* selection=binding.face()?&*binding.face():nullptr;
+        if(binding.appearance())selection=vivid::portraitSelection(*prepared.model,selection);
+        if(selection)vivid::applyHumanFaceShape(*prepared.model,vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr));
         // Sculpt picking needs CPU triangles; GPU publication may drop them.
         vivid::HumanFacePickSurface nextPick;
         if(binding.face() && !binding.face()->meshes.empty()) {
@@ -345,7 +347,7 @@ bool StudioFacialGpuPreview::sync(
         appearanceOnly_=binding.appearanceOnly();
         pickSurface_=std::move(nextPick);
         pristine_=std::move(pristine);
-        appliedFace_=binding.face()?binding.face()->toJson():Json();
+        appliedFace_=selection?selection->toJson():Json();
         appliedLook_=binding.appearance()?binding.appearance()->toJson():Json();
         appliedWardrobe_=binding.wardrobe();
         metaRig_=std::move(nextRig);
@@ -374,6 +376,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         const bool original=binding.compareOriginal();
         const vivid::HumanFaceShape* shape=!original&&binding.face()?&*binding.face():nullptr;
         const vivid::HumanAppearance* appearance=!original&&binding.appearance()?&*binding.appearance():nullptr;
+        if(appearance)shape=vivid::portraitSelection(*pristine_,shape);
         const Json face=original?Json::string("original"):shape?shape->toJson():Json();
         const Json look=original?Json::string("original"):appearance?appearance->toJson():Json();
         const bool faceChanged=!(face==appliedFace_) ||
@@ -405,7 +408,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         if(lookChanged) {
             model_->materials=pristine_->materials;
             if(appearance)vivid::applyHumanAppearance(*model_,*appearance);
-            if(shape && shape->isPortraitLibrary())
+            if(shape && binding.face() && shape->isPortraitLibrary())
                 vivid::syncHumanHairFringes(model_->materials,vivid::HairCardLayout::FittedQuarterAtlas);
             model_->markMaterialChanged();
             renderer.invalidateModelCachesFor(model_);

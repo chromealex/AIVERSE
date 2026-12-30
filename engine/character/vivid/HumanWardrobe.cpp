@@ -161,7 +161,8 @@ std::unique_ptr<Model> assembleHumanCharacter(const std::string& base,const File
   for(size_t i=0;i<model->nodes.size();++i)if(model->nodes[i].name==bone){need(parent<0,"Ambiguous socket parent");parent=int(i);}
   need(parent>=0,"Socket parent missing: "+bone);Node n;n.name=name;n.parent=parent;n.t=vec(socket["translation"],{});const auto r=vec(socket["rotation"],{});n.r=quat::axisAngle({0,0,1},r.z)*quat::axisAngle({0,1,0},r.y)*quat::axisAngle({1,0,0},r.x);n.s=vec(socket["scale"],{1,1,1});model->nodes.push_back(n);
  }
- model->finalize();if(face)applyHumanFaceShape(*model,resolveHumanAge(*face,&look));const auto bodyMin=model->boundsMin,bodyMax=model->boundsMax;
+ model->finalize();face=portraitSelection(*model,face);
+ if(face)applyHumanFaceShape(*model,resolveHumanAge(*face,&look));const auto bodyMin=model->boundsMin,bodyMax=model->boundsMax;
  bakeHumanAppearance(*model,look,size);hide(*model,wardrobe["hiddenMeshes"]);
  for(const auto& item:wardrobe["items"].items())if(item.getBool("enabled")){
   hide(*model,item["hideMeshes"]);for(const auto& entry:item["masks"].items())mask(*model,entry,read,size);

@@ -2362,6 +2362,14 @@ coordinates on VividHead Skin and the blush controls only on other material layo
 With Emscripten, configure NEMI_VIVID_FLEDGE to the host compiler. The asset target
 uses wasm32-emscripten output rather than the native ABI.
 
+In VIVID Appearance, expand **Age and gray lock** for age, temperature,
+wind, frost, lighting and cheek pressure. Use the skin section for wetness.
+An appearance-only profile can drive geometry in Studio and wardrobe
+assembly when exactly one scene node references a mesh named VividHead.
+Other meshes require an explicit facial selection. The inferred selection
+is transient. Saving the profile keeps it portable and preserves manual
+sculpts when supplied. Each age edit starts from the original mesh.
+
 From 8 to 24 the lowerFaceHeight control shortens the lower face around
 the eye line and fades out at the collar. orbitalScale adjusts the eye area
 and lids together. The juvenile offsets on these controls, mouth width,

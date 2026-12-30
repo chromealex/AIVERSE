@@ -28,6 +28,9 @@ struct HumanLookPreset {
     Json document() const;
     Json result(const std::string& name) const;
 };
+// An appearance-only edit can infer a unique catalog head. Never infer a
+// generic body or replace an explicit sculpt selection.
+const HumanFaceShape* portraitSelection(const render::Model&,const HumanFaceShape* authored);
 // Resolve from the original profile on each edit. Never save derived offsets.
 HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look);
 void applyHumanFaceShape(render::Model&,const HumanFaceShape&);

@@ -235,6 +235,17 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
  model.finalize();
 }
 }
+const HumanFaceShape* portraitSelection(const Model& model,const HumanFaceShape* authored){
+ if(authored)return authored;
+ static const HumanFaceShape catalog=[] {HumanFaceShape s;s.meshes={"VividHead"};return s;}();
+ bool found=false;
+ for(const auto& node:model.nodes){
+  if(node.mesh<0 || model.meshes.at(size_t(node.mesh)).name!="VividHead")continue;
+  if(found)return nullptr;
+  found=true;
+ }
+ return found?&catalog:nullptr;
+}
 HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look){
 #if NEMI_VIVID_AGE
  if(look && !std::isfinite(look->get("portrait.age")))throw std::invalid_argument("Invalid portrait age");

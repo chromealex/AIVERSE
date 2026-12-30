@@ -41,7 +41,9 @@
     "engine/cloth/Volume.h",
     "engine/cloth/Volume.cpp",
     "engine/cloth/VolumeTypes.inc",
-    "engine/cloth/VolumeStep.inc"
+    "engine/cloth/VolumeStep.inc",
+    "tests/vivid/human_wardrobe.cpp",
+    "apps/studio-native/tests/StudioHumanLookSessionTests.cpp"
   ],
   "traits": {
     "editable": true,
@@ -183,8 +185,16 @@
     "mcp_tools": [
       "human_look_save"
     ],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "plugin:human-creator/appearance"
+    ],
+    "studio_methods": [
+      "studio.humanAppearanceInfo",
+      "studio.humanAppearanceApply",
+      "studio.humanAppearanceSave",
+      "studio.humanAppearanceLoad",
+      "studio.humanAppearanceList"
+    ]
   },
   "test_reports": [
     "docs/evidence/vivid-living-face-age-pivot.json"

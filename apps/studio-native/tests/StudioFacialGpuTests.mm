@@ -62,7 +62,7 @@ int nemiMain(int,char**) {
                          "extras":{"targetNames":["jawOpen"]}}],
               "nodes":[{"name":"Face","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
             {std::ofstream file(root/"content/face.gltf");file<<gltf;}
-            const float data[18]={-1,-1,0,1,-1,0,0,1,0, 0,0,0,0,0,0,0,.2f,0};
+            const float data[18]={-1,-1,0,1,-1,0,0,1,.25f, 0,0,0,0,0,0,0,.2f,0};
             {std::ofstream file(root/"content/face.bin",std::ios::binary);
              file.write(reinterpret_cast<const char*>(data),sizeof(data));}
             studio::StudioAssetCatalog catalog(root);
@@ -168,6 +168,14 @@ int nemiMain(int,char**) {
             look.values["portrait.wind"]=-4;
             binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
             NEMI_TEST_CHECK(waitReady());
+            const float neutral=preview.model()->boundsMax.y;
+            look.values["portrait.age"]=8;
+            binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && !binding.face());
+            NEMI_TEST_CHECK(preview.model()->boundsMax.y<neutral-.01f);
+            look.values["portrait.age"]=34;
+            binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && std::abs(preview.model()->boundsMax.y-neutral)<1e-5f);
             const auto shader=preview.model()->materials.front().shaderGraph;
             NEMI_TEST_CHECK(shader && shader->msl.find("m.light.xyz")!=std::string::npos);
             for(int i=0;i<3;++i) {

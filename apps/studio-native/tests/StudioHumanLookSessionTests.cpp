@@ -15,7 +15,12 @@ int main() {
   {std::ofstream f(project/"rules.json");f<<R"({"resources":{},"types":{"person":{"name":"Person","health":{"max":1}}}})";}
   {std::ofstream f(project/"content/Ada/model.gltf");f<<"{}";}
   vivid::HumanAppearance look;look.materials["Face"]="skin";look.values["skin.roughness"]=.8f;
-  look.values["portrait.age"]=34;look.values["portrait.lockGray"]=1;look.values["hair.gray"]=.75f;
+  look.values["portrait.age"]=12.5f;
+  look.values["portrait.pressLeft"]=.25f;look.values["portrait.pressRight"]=.75f;
+  look.values["portrait.temperature"]=-10;look.values["portrait.wind"]=-5;
+  look.values["portrait.frost"]=.5f;look.values["portrait.light"]=-.25f;
+  look.values["skin.wetness"]=.75f;
+  look.values["portrait.lockGray"]=1;look.values["hair.gray"]=.75f;
   look.values["brows.gray"]=.1f;look.hairstyle="abcdef0123456789abcdef0123456789";
   {std::ofstream f(project/"content/Ada/appearance.json");f<<look.toJson().dump();}
   studio::StudioSession session(root.string(),project.string());
@@ -36,6 +41,13 @@ int main() {
   auto save=Json::object();save.set("name",Json::string("matte"));save.set("look",look.toJson());
   NEMI_TEST_CHECK(!call("studio.humanAppearanceSave",save).has("error"));
   NEMI_TEST_CHECK(call("studio.humanAppearanceLoad",save)["result"]["look"]==look.toJson());
+  {
+   studio::StudioSession reopened(root.string(),project.string());
+   const auto query=Json::parse(R"({"id":2,"method":"studio.humanAppearanceLoad","params":{"name":"matte"}})");
+   const auto loaded=reopened.dispatch(query);
+   NEMI_TEST_CHECK(loaded["result"]["look"]==look.toJson());
+   NEMI_TEST_CHECK(loaded["result"]["face"].isNull());
+  }
   NEMI_TEST_CHECK(call("studio.humanAppearanceList")["result"]["looks"].size()==1);
   {
   auto fit=params;
