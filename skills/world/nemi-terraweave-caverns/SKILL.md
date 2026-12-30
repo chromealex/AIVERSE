@@ -956,3 +956,10 @@ from integer gradients and x.5 tie vertices are finished on the CPU with the mes
 `caveMeshVertex` / `caveEdgeVertex` / `caveFacetDegenerate`). Use the `first` / `count` windows on mobile GPUs. When you
 change the field or the mesh extraction, change the kernel text in the same commit and rerun `compute_gpu_vulkan` /
 `compute_gpu_gles` / `compute_gpu_metal`.
+
+## Fledge navigation trial
+
+For the port, run `fledge test game/cave_trials.fdg` from `engine/fledge`
+and repeat with `--feature float`. The area filter is unsigned. The
+all-areas branch must consume no random draw, so both modes continue
+to compare the same four C++ cave fixtures.

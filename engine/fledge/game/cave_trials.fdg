@@ -120,7 +120,7 @@ fn _seeker(t: Trial, seed, b: int) -> Seeker {
 	let step = 100+int(_below(t, 60))
 	let probe = 100+int(_below(t, 100))
 	let apart = 20+int(_below(t, 40))
-	let areas: u32 = b==1 ? 0xffffffff : 0xff^(1<<int(_below(t, 8)))
+	let areas: u32 = b==1 ? u32(0xffffffff) : u32(0xff^(1<<int(_below(t, 8))))
 	let body = cave_walk.CaveWalker { way: b==0 ? 0 : seed%2==1 ? b : 3, radius: radius, high: high, step: step, probe: probe, apart: apart, areas: areas }
 	let cells = cave_ways.usual()
 	cells.size = 90+int(_below(t, 60))

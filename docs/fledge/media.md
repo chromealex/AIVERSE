@@ -545,3 +545,8 @@ Local strategy tickets. Port the trusted local table from LocalTickets.h
 and the server's admission reload and lease logic. Check invalid and
 duplicate entries, slot reservation, expiry and revocation against the
 original SessionProbe and actor server before using it with an authority.
+
+### Cave trial area selection
+
+Keep all 32 area bits and the original draw order on the new compiler.
+Verify four C++ cave digests in each numeric mode.
