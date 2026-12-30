@@ -6930,3 +6930,21 @@ See docs/evidence/vivid-living-face-runoff.log.txt. Local Chrome ready
 pixels in cheek regions at threshold 3/255. Frozen and dry samples stable.
 Both grips, nose miss, six controls and reset passed. Next refine child
 proportions and verify Studio, inspector, performance and platforms.
+
+### Lower face and orbital proportions · f79a9a2c43
+
+Fledge fades eight juvenile offsets by 24. HumanFaceShape applies the
+lower face scale below eye level with a collar falloff and moves the eye
+area together. The first Creator pass compressed the lids too much.
+Revised the orbital field and texture response. Updated the two age 8
+Creator captures under docs/evidence/vivid-living-face-{iris,omar}-8.png.
+Omar still has adult features. No artist signoff. Existing age 90
+captures retained because the new offsets vanish at 24.
+
+Fledge 13/13. Mac 8/8 in 33.70 s plus MCP, layers and 354 skills passed.
+See docs/evidence/vivid-living-face-age-pivot.log.txt. Native checks cover
+the collar, chin, mouth, eye pivot, upper head and topology. Local HTML5
+Chrome cold/warm age edits at 8 took 1361/333 ms and at 90 took 355/358 ms.
+Both runs covered cheek drags, nose miss, wet motion, freeze and reset.
+First input latency remains variable. Next check age detail in the source
+atlas, Studio and inspector, performance and platform coverage.

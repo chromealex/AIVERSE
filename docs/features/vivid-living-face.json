@@ -52,7 +52,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU and Metal tangential movement and release tested. Web holds a pose per edit. Three cheek paths per actor, freeze and dry controls checked. Age cues pending.",
+      "note": "CPU and Metal tangential movement and release tested. Web holds a pose per edit. Three cheek paths per actor, freeze and dry controls checked. Juvenile pivot and orbital controls checked. Omar still reads older than intended.",
       "evidence": []
     },
     "architecture": {
@@ -105,14 +105,14 @@
       "status": "pass",
       "note": "Material detail binding compiled for GLSL and MSL. Verified asymmetric and resting overrides, layered graph budget, neutral bake, native Metal portrait and isolated browser pixel changes.",
       "evidence": [
-        "docs/evidence/vivid-living-face-runoff.json",
+        "docs/evidence/vivid-living-face-age-pivot.json",
         "tests/vivid/human_appearance.cpp",
         "docs/agent-handoffs/vivid.md"
       ]
     },
     "performance": {
       "status": "not_run",
-      "note": "Local Chrome cold and warm age edit 324/321 ms after pointer checks. Full performance suite outstanding.",
+      "note": "Local Chrome cold and warm age edit 1361/333 ms at 8 and 355/358 ms at 90. Full performance suite outstanding.",
       "evidence": []
     },
     "platforms": {
@@ -131,7 +131,7 @@
       "status": "pass",
       "note": "Standalone MCP schema, save, rejected overwrite and reopen with --no-editor. Fledge scalar tests and CPU volume recovery exercised separately.",
       "evidence": [
-        "docs/evidence/vivid-living-face-runoff.json",
+        "docs/evidence/vivid-living-face-age-pivot.json",
         "tests/vivid/portrait_mcp.py"
       ]
     },
@@ -150,9 +150,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Eight Mac CTests, MCP, layer edges and catalog on df0f483d6f.",
+      "note": "Eight Mac CTests, MCP, layer edges and catalog on f79a9a2c43.",
       "evidence": [
-        "docs/evidence/vivid-living-face-runoff.json"
+        "docs/evidence/vivid-living-face-age-pivot.json"
       ]
     },
     "handoff": {
@@ -187,6 +187,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-runoff.json"
+    "docs/evidence/vivid-living-face-age-pivot.json"
   ]
 }

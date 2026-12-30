@@ -1,0 +1,11 @@
+{
+  "sha": "f79a9a2c4392d2f3c4e29b8dac9fec9c07c5f54e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; ctest --test-dir build/debug -R \"^(cloth_runtime|shader_graph|vivid_face_shape|vivid_human_appearance|vivid_human_import|studio_facial_gpu|studio_human_creator|studio_human_appearance_session)$\" --no-tests=error | sed -n \"/Start  *[0-9]/,$ p\"; python3 tests/vivid/portrait_mcp.py build/debug/nemimcp .; python3 tools/layers/check_layers.py; python3 tools/skills/catalog.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-age-pivot.log.txt",
+  "sha256": "b8be0d779c56db6d98b2da4321ec0d077604e0e39a5d6a23c9606bd96efe4f6c"
+}
