@@ -9,6 +9,8 @@
     "tests/fledge/modules/actor_content_test.fdg",
     "docs/agent-handoffs/fledge-sim-actor-content.md",
     "examples/native/strategy/project_native.fdg",
+    "tests/fledge/modules/actor_wire_objects_test.fdg",
+    "docs/agent-handoffs/fledge-sim-actor-wire-objects.md",
     "engine/fledge/game/actor_authority.fdg",
     "engine/fledge/game/actor_wire.fdg",
     "engine/fledge/game/strategy_demo.fdg",

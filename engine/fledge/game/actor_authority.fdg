@@ -92,9 +92,12 @@ fn poll(s:Server,now:long) {
 }
 
 fn broadcast(s:Server) {
+	if !any(s.peers,p=>p.ready) { return }
+	let all_ = wire.objects(s.h)
+	let winner = run.result(s.m)
 	for p in s.peers {
 		if !p.ready { continue }
-		if let records = wire.records(s.h,p.slot,run.result(s.m)) {
+		if let records = wire.view(s.h,all_,p.slot,winner) {
 			let bytes = delta.packet(p.sender,s.m.g.tick,records)
 			if len(bytes)==0||len(bytes)+9>wire.MAX_BYTES { continue }
 			let a = io.writer()

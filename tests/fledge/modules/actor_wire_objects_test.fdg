@@ -1,0 +1,157 @@
+// Session.cpp snapshotRecords, recordsSnapshot and Server::broadcast.
+use game/actor_authority as auth
+use game/actor_host as host
+use game/actor_people as people
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use game_data as data
+use hashes
+use match_people as m
+use net_conn as net
+use snapshot_delta as delta
+
+fn _server() -> auth.Server! {
+	let rules = @"{""actor"":{""mode"":""deathmatch"",""maxPlayers"":2,""tickRate"":60,""snapshotRate"":20,""interestRadius"":200}}"
+	let map_ = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}]}"
+	let w = setup.Wish {rules,map_,seed:1,rate:60,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let doc = data.parse(map_)?
+	let game = arena.arena(w,doc,name=>"")?
+	return auth.server(game.r,game.h,wire.content(data.parse(rules)?,doc))
+}
+
+fn _v(x,y,z:int) -> vec.V3 = host.v3(num.of(x),num.of(y),num.of(z))
+
+fn _seed(h:host.Host) {
+	let p = host.empty_shot()
+	p.w[0] = 23
+	p.w[m.F_EXPIRES] = 456
+	p.b[m.F_OWNER] = 2
+	p.b[m.F_KIND] = 1
+	people.put(p.n,m.F_AT,_v(1,2,3))
+	people.put(p.n,m.F_VELOCITY,_v(-5,0,6))
+	p.w[m.F_HARM] = 37
+	p.n[m.F_LEFT] = num.of(17)
+	p.b[m.F_GUN] = 3
+	p.n[m.F_THROUGH] = num.of(2)
+	p.w[m.F_PASSED] = 121
+	p.w[m.F_PASSED+1] = people.as_int(0xf0000012)
+	p.b[m.F_COUNT] = 2
+	p.speed[0] = num.of(7)
+	host.throw(h,p)
+	host.lay(h,host.Lying {id:11,pos:_v(3,2,1),kind:101,count:1,ammo:27,reserve:83,extras:3})
+	h.next[0] = 7
+	host.park(h,_v(2,4,6),num.of(13))
+	people.put(h.cars.n,m.C_VELOCITY,_v(0,-1,2))
+	h.cars.n[m.C_YAW] = num.ratio(1,4)
+	h.cars.b[m.C_DRIVER] = 1
+	h.cars.w[m.C_HEALTH] = 475
+	h.next[0] = 24
+}
+
+fn _native(r:delta.Records,key:long,bytes:int,digest:u64) {
+	let i = delta.place(r,key)
+	assert r.ids[i]==key&&r.ends[i]-delta.start(r,i)==bytes
+	if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,r.bytes[delta.start(r,i)..r.ends[i]])==digest }
+}
+
+test "actor object wire matches compact C++ records without projectile programs" {
+	let h = _server()?.h
+	_seed(h)
+	let r = pairs.the(wire.records(h,1,0))
+	_native(r,536870935,112,8605334764947466758)
+	_native(r,805306379,45,1086216128923228275)
+	_native(r,1073741831,73,2273794847218360418)
+	let v = pairs.the(wire.snapshot(r))
+	assert len(v.shots)==1&&len(v.loot)==1&&len(v.cars.owner)==1
+	assert v.shots[0].speed[0]==num.zero()&&pools.at(h.shots,0).speed[0]==num.of(7)
+	assert people.as_long(v.shots[0].w[m.F_PASSED+1])==0xf0000012
+	assert v.loot[0].id==11&&v.loot[0].reserve==83&&v.loot[0].extras==3
+	assert host.car_id(v.cars,0)==7&&host.car_driver(v.cars,0)==1&&host.car_health(v.cars,0)==475
+	assert host.car_pos(v.cars,0)==_v(2,4,6)&&v.cars.n[m.C_YAW]==num.ratio(1,4)
+}
+
+test "actor object wire uses per-seat range before ID caps and orders masked keys" {
+	let h = _server()?.h
+	for i in 0..131 {
+		let id = 131-i
+		let at = _v(id==1 ? 201 : 200,1,0)
+		let p = host.empty_shot()
+		p.w[0] = id
+		people.put(p.n,m.F_AT,at)
+		host.throw(h,p)
+		host.lay(h,host.Lying {id,pos:at,kind:1,count:1,ammo:0,reserve:0,extras:0})
+	}
+	host.park(h,_v(201,1,0),num.one())
+	let all_ = wire.objects(h)
+	let a = pairs.the(wire.snapshot(pairs.the(wire.view(h,all_,1,0))))
+	let b = pairs.the(wire.snapshot(pairs.the(wire.view(h,all_,2,0))))
+	assert len(a.shots)==128&&len(a.loot)==128&&len(a.cars.owner)==0
+	assert a.shots[0].w[0]==2&&a.shots[127].w[0]==129&&a.loot[0].id==2&&a.loot[127].id==129
+	assert b.shots[0].w[0]==1&&b.loot[0].id==1&&len(b.cars.owner)==1
+	let another = _server()?.h
+	for id in [long(8),0x80000002,0xf0000008] {
+		let p = host.empty_shot()
+		p.w[0] = people.as_int(id)
+		host.throw(another,p)
+	}
+	let v = pairs.the(wire.snapshot(pairs.the(wire.records(another,1,0))))
+	assert len(v.shots)==2&&people.as_long(v.shots[0].w[0])==0x80000002&&people.as_long(v.shots[1].w[0])==0xf0000008
+}
+
+test "actor object wire rejects invalid or unbounded records" {
+	let h = _server()?.h
+	_seed(h)
+	let r = pairs.the(wire.records(h,1,0))
+	for fault in [[3,8,201],[3,9,5],[3,70,4],[3,111,9],[4,32,0],[4,32,21],[5,68,201],[5,69,255]] {
+		let at = delta.start(r,fault[0])+fault[1]
+		let old = r.bytes[at]
+		r.bytes[at] = fault[2]
+		assert wire.snapshot(r)==none
+		r.bytes[at] = old
+	}
+	let i = delta.start(r,4)
+	let loot = r.bytes[i..r.ends[4]]
+	let many = delta.no_records()
+	for k in 0..3 { delta.add(many,r.ids[k],r.bytes,delta.start(r,k),r.ends[k]) }
+	for k in 1..130 {
+		loot[0] = k
+		delta.add(many,wire.LOOT+k,loot,0,len(loot))
+	}
+	assert wire.snapshot(many)==none
+	assert wire.snapshot(r)!=none
+}
+
+test "actor object wire sends changes and removals against the confirmed view" {
+	let s = _server()?
+	let pair = net.pair(net.usual_pair())
+	assert auth.attach(s,1,pair[1])
+	let c = auth.client(pair[0],s.content)
+	auth.update(c,0)
+	auth.poll(s,0)
+	assert auth.step(s)
+	_seed(s.h)
+	auth.broadcast(s)
+	auth.update(c,1)
+	let first = pairs.the(c.latest)
+	assert first.tick==1&&len(first.shots)==1&&first.loot[0].ammo==27
+	assert auth.submit(c,[0,0,0,0,0,0,0,0])
+	auth.poll(s,2)
+	assert s.peers[0].sender.confirmed==1
+	host.end_shot(s.h,s.h.shots.owner[0])
+	pools.at(s.h.things,0).ammo = 24
+	assert auth.step(s)
+	auth.broadcast(s)
+	auth.update(c,3)
+	let second = pairs.the(c.latest)
+	assert !s.peers[0].sender.whole&&second.tick==2&&second.ack==1
+	assert len(second.shots)==0&&second.loot[0].ammo==24&&first.loot[0].ammo==27
+	assert host.car_id(second.cars,0)==7
+	c.conn.close()
+	auth.poll(s,4)
+}

@@ -850,3 +850,7 @@ Headless actor streaming on disk. Compare the native and Fledge CLI with
 one collision cell in a loose project, a stored pack and a local split pack.
 [The disk check](../agent-handoffs/fledge-sim-actor-content-disk.md) must
 prefer packed bytes to a corrupt loose cell during play and verification.
+
+Actor authority snapshots. Extend [the wire records](../agent-handoffs/fledge-sim-actor-wire-objects.md)
+to projectiles, loot and vehicles. Compare bytes to Session.cpp and exercise
+visibility limits, invalid records, changes and removals through the delta channel.

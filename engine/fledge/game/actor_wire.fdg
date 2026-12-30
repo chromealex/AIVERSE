@@ -1,4 +1,4 @@
-// Wire.h and Session.cpp for a character-only arena. GPU-TWIN and SIMD exempt
+// Wire.h and Session.cpp for an arena. GPU-TWIN and SIMD exempt
 // for ordered archive fields and the per-recipient privacy boundary.
 use archive as io
 use data_fields
@@ -10,6 +10,8 @@ use game/command
 use game/fnv_sum
 use game/match_setup as setup
 use game/num
+use game/pairs
+use game/pools
 use game/vec
 use game_data as data
 use match_people as m
@@ -19,6 +21,13 @@ const HELLO = 1
 const INPUT = 2
 const SNAPSHOT_DELTA = 4
 const CHAR = 268435456
+const SHOT = 2*CHAR
+const LOOT = 3*CHAR
+const VEHICLE = 4*CHAR
+const MASK = CHAR-1
+const MAX_SHOTS = 128
+const MAX_LOOT = 128
+const MAX_CARS = 32
 const MAX_BYTES = 131072
 
 fn content(rules,map_:data.Node) -> u64 {
@@ -100,10 +109,59 @@ fn _hide(p:people.Crowd,k:int) {
 }
 
 fn supported(h:host.Host) -> bool =
-	h.last==none&&h.rides.race==none&&h.modes==none&&h.shared==none&&
-	len(h.shots.owner)==0&&len(h.things.owner)==0&&len(h.cars.owner)==0
+	h.last==none&&h.rides.race==none&&h.modes==none&&h.shared==none
+
+// ActorModule.cpp orders each collection by unsigned object id once per
+// broadcast. The distance test and cap precede truncation to the wire id.
+value struct Object { id:long, row:int, pos:vec.V3 }
+struct Objects { shots,loot,cars:[Object] }
+
+fn objects(h:host.Host) -> Objects {
+	let shots:[Object] = []
+	for row in 0..len(h.shots.owner) {
+		let p = pools.at(h.shots,row)
+		push(shots,Object {id:people.as_long(p.w[0]),row,pos:people.three(p.n,m.F_AT)})
+	}
+	sort_by(shots,p=>p.id)
+	let loot:[Object] = []
+	for e in host.things_in_order(h) {
+		let t = pools.get(h.things,e)
+		push(loot,Object {id:t.id,row:pools.row(h.things,e),pos:t.pos})
+	}
+	let cars:[Object] = []
+	for row in host.rows_of_cars(h) {
+		push(cars,Object {id:host.car_id(h.cars,row),row,pos:host.car_pos(h.cars,row)})
+	}
+	return Objects {shots,loot,cars}
+}
+
+fn _nearby(r:delta.Records,from:vec.V3,radius:num.Num,rows:[Object],kind,limit:int,write:fn(io.Archive,int)) {
+	if len(rows)==0 { return }
+	let ids:[long] = []
+	let visible:{long:int} = {}
+	var count = 0
+	for o in rows {
+		if vec.square(o.pos-from)>radius*radius { continue }
+		let key = kind|(o.id&MASK)
+		if !has(visible,key) { push(ids,key) }
+		visible[key] = o.row
+		count+=1
+		if count==limit { break }
+	}
+	// A later object replaces an older entry with the same masked id.
+	sort(ids)
+	for key in ids {
+		let a = io.writer()
+		write(a,visible[key])
+		delta.add(r,key,a.data,0,len(a.data))
+	}
+}
 
 fn records(h:host.Host,slot,winner:int) -> delta.Records? {
+	return view(h,objects(h),slot,winner)
+}
+
+fn view(h:host.Host,all_:Objects,slot,winner:int) -> delta.Records? {
 	if !supported(h)||slot<1||slot>h.people.count { return none }
 	let r = delta.no_records()
 	let a = io.writer()
@@ -128,6 +186,10 @@ fn records(h:host.Host,slot,winner:int) -> delta.Records? {
 		people.person(row,copy,k)
 		delta.add(r,CHAR+k,row.data,0,len(row.data))
 	}
+	let center = people.pos(copy,slot)
+	_nearby(r,center,radius,all_.shots,SHOT,MAX_SHOTS,(out,i)=>actor.shot_bytes(out,pools.at(h.shots,i)))
+	_nearby(r,center,radius,all_.loot,LOOT,MAX_LOOT,(out,i)=>actor.thing_bytes(out,pools.at(h.things,i)))
+	_nearby(r,center,radius,all_.cars,VEHICLE,MAX_CARS,(out,i)=>actor.car_bytes(out,h.cars,i))
 	return r
 }
 
@@ -136,13 +198,18 @@ struct Snapshot {
 	slot,winner,round:int
 	match_:[num.Num], match4:[int], match1:[u8]
 	gear:actor_gear.Loadout
+	shots:[host.Shot], loot:[host.Lying], cars:host.Cars
 	characters:people.Crowd // packed in visible slot order
 }
 
-fn _valid(p:people.Crowd,k:int) -> bool {
-	let pos = people.pos(p,k)
+fn _inside(pos:vec.V3) -> bool {
 	let edge = num.of(100000)
 	for n in [pos.x,pos.y,pos.z] { if !(n>=num.of(-100000)&&n<=edge) { return false } }
+	return true
+}
+
+fn _valid(p:people.Crowd,k:int) -> bool {
+	if !_inside(people.pos(p,k)) { return false }
 	if people.team(p,k)==0||people.health(p,k)<0||people.health(p,k)>100||people.arm1(p,k,0)>=4||people.arm1(p,k,m.OWNED)>15 { return false }
 	let armor = people.hurt(p,k,m.ARMOR)
 	if armor<0||armor>100||p.money[k-1]<0||p.money[k-1]>16000||len(p.bags[k-1])>24 { return false }
@@ -156,7 +223,10 @@ fn _valid(p:people.Crowd,k:int) -> bool {
 }
 
 fn snapshot(r:delta.Records) -> Snapshot? {
-	if len(r.ids)<2||len(r.ids)>201||r.ids[0]!=0 { return none }
+	if len(r.ids)<2||len(r.ids)>201+MAX_SHOTS+MAX_LOOT+MAX_CARS||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
+	var end = 1
+	while end<len(r.ids)&&r.ids[end]<SHOT { end+=1 }
+	if end<2||end>201 { return none }
 	let a = io.reader(r.bytes[0..r.ends[0]])
 	let tick = io.wide(a,0,4)
 	let ack = io.wide(a,0,4)
@@ -171,10 +241,10 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 	let gear = actor_gear.bare()
 	actor_gear.bytes(a,gear)
 	if io.flag(a,false)||len(gear.pieces)>16||!a.ok||io.left(a)!=0 { return none }
-	let characters = people.crowd(len(r.ids)-1)
+	let characters = people.crowd(end-1)
 	var own = false
 	var previous = 0
-	for k in 1..len(r.ids) {
+	for k in 1..end {
 		let record = io.reader(r.bytes[r.ends[k-1]..r.ends[k]])
 		people.person(record,characters,k)
 		let id = int(characters.id1[(k-1)*m.ID1])
@@ -183,5 +253,37 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 		if id==slot { own = true }
 	}
 	if !own { return none }
-	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,gear,characters}
+	let shots:[host.Shot] = []
+	let loot:[host.Lying] = []
+	let cars = host.cars()
+	for i in end..len(r.ids) {
+		let row = io.reader(r.bytes[r.ends[i-1]..r.ends[i]])
+		let key = r.ids[i]
+		if key<=r.ids[i-1] { return none }
+		let kind = key&~MASK
+		if kind==SHOT {
+			if len(shots)>=MAX_SHOTS { return none }
+			let p = host.empty_shot()
+			actor.shot_bytes(row,p)
+			if (people.as_long(p.w[0])&MASK)!=(key&MASK)||p.b[m.F_KIND]>4||p.b[m.F_GUN]>=4||p.b[m.F_OWNER]>200||p.b[m.F_COUNT]>8||!_inside(people.three(p.n,m.F_AT)) { return none }
+			push(shots,p)
+		} else if kind==LOOT {
+			if len(loot)>=MAX_LOOT { return none }
+			let t = host.blank_thing()
+			actor.thing_bytes(row,t)
+			if (t.id&MASK)!=(key&MASK)||t.count<1||t.count>20||!_inside(t.pos) { return none }
+			push(loot,t)
+		} else if kind==VEHICLE {
+			if len(cars.owner)>=MAX_CARS { return none }
+			let c = host.blank_car()
+			actor.car_bytes(row,c,0)
+			if (host.car_id(c,0)&MASK)!=(key&MASK)||host.car_driver(c,0)>200||host.car_health(c,0)<0||host.car_health(c,0)>500||!_inside(host.car_pos(c,0)) { return none }
+			push(cars.owner,pools.nobody())
+			pairs.append(cars.n,c.n)
+			pairs.append(cars.w,c.w)
+			pairs.append(cars.b,c.b)
+		} else { return none }
+		if !row.ok||io.left(row)!=0 { return none }
+	}
+	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,gear,characters,shots,loot,cars}
 }
