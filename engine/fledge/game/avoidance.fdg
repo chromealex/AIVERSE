@@ -145,6 +145,7 @@ struct Workspace {
 }
 
 struct Neighbours {
+	reserved: [orca.Line[num.Num]]
 	lines: [orca.Line[num.Num]]
 	out: [orca.Two[num.Num]]
 	others: [crowd.CrowdOther]
@@ -153,7 +154,7 @@ struct Neighbours {
 }
 
 fn _neighbours() -> Neighbours = Neighbours {
-	others: [], nb: [], orca_row: [], lines: [],
+	others: [], nb: [], orca_row: [], lines: [], reserved: [],
 	out: [orca.Two { x:num.zero(), y:num.zero() }]
 }
 
@@ -195,11 +196,13 @@ fn normalize(v: vec.V2) -> vec.V2 {
 // The flat-row entry remains available for packed callers and comparisons.
 fn steer(local_: Neighbours, a: Agent, ahead, step: num.Num) -> vec.V2 {
 	pairs.clear(local_.lines)
-	let velocity = orca.Two { x:a.v.x, y:a.v.y }
-	for b in local_.others {
-		let p = orca.Two { x:b.place.x-a.p.x, y:b.place.y-a.p.y }
-		let v = orca.Two { x:a.v.x-b.velocity.x, y:a.v.y-b.velocity.y }
-		push(local_.lines, orca.boundary(velocity, p, v, a.r+b.radius, ahead, step, b.share))
+	for i in 0..len(local_.others) {
+		let b = local_.others[i]
+		if i==len(local_.reserved) { push(local_.reserved,orca.empty_line(num.zero())) }
+		let line = local_.reserved[i]
+		orca.boundary_into(line,a.v.x,a.v.y,b.place.x-a.p.x,b.place.y-a.p.y,
+			a.v.x-b.velocity.x,a.v.y-b.velocity.y,a.r+b.radius,ahead,step,b.share)
+		push(local_.lines,line)
 	}
 	let result = orca.nearest_velocity(local_.lines, a.speed, orca.Two { x:a.pref.x, y:a.pref.y }, local_.out)
 	return vec.V2 { x:result.x, y:result.y }
@@ -529,6 +532,32 @@ fn order_neighbours(nb: [Candidate]) {
 	}
 }
 
+// If every neighbour consumes a slot, no candidate beyond the closest
+// k can affect the solve. Keep ties in visit order. Idle allies can yield
+// and flow followers may be skipped, so those cases keep the full list.
+fn order_for_agent(nb:[Candidate],agents:[Agent],goal:int,air:bool,k:int) {
+	if goal>=0||k<=0||k>16||len(nb)<=2*k {
+		order_neighbours(nb)
+		return
+	}
+	if !air {
+		for c in nb {
+			if agents[c.agent].idle { order_neighbours(nb); return }
+		}
+	}
+	for i in 1..len(nb) {
+		let p = nb[i]
+		if i>=k&&!_before(p,nb[k-1]) { continue }
+		var j = min(i,k-1)
+		while j>0&&_before(p,nb[j-1]) {
+			nb[j] = nb[j-1]
+			j -= 1
+		}
+		nb[j] = p
+	}
+	while len(nb)>k { pop(nb) }
+}
+
 fn _step_move_agents(g: game.Game, agents: [Agent], a: Agent, reach_sq: num.Num, nb: [Candidate], j: int) {
 	let b = agents[j]
 	if b.e==a.e {
@@ -625,7 +654,7 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 		pairs.clear(others2)
 		pairs.clear(orca_row)
 		if len(nb)==0&&(air||colliders.static_colliders_empty(gs.colliders)) { continue }
-		if len(nb)>1 { order_neighbours(nb) }
+		if len(nb)>1 { order_for_agent(nb,agents,a.goal,air,k) }
 		let dir = normalize(a.pref)
 		var used = 0
 		for ni in 0..len(nb) {

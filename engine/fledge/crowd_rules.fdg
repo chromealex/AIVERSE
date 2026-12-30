@@ -34,27 +34,52 @@ struct Line[T] {
 // The velocities of one body with which it does not touch another for the time 1/ahead, or parts from it within 1/step if they
 // overlap. `share` is the part of the change that the first one makes.
 // p = other position - position, v = velocity - other velocity, r = combined radius.
-fn boundary[T: real.Real](velocity, p, v: Two[T], r, ahead, step, share: T) -> Line[T] {
+fn empty_line[T: real.Real](zero:T) -> Line[T] =
+	Line { point: Two { x:zero, y:zero }, along: Two { x:zero, y:zero } }
+
+// Each lane owns its constraints. Write both vectors in place so the
+// number of temporary allocations does not grow with the number of pairs.
+fn boundary_into[T: real.Real](line:Line[T], x,y,px,py,vx,vy,r,ahead,step,share:T) {
 	let zero = real.whole(r, 0)
-	let square = _dot(p, p)
-	if !(r*r<square) { return _away(velocity, Two { x:v.x-p.x*step, y:v.y-p.y*step }, r*step, share) }
-	let w = Two { x:v.x-p.x*ahead, y:v.y-p.y*ahead }
-	let far = _dot(w, w)
-	let d = _dot(w, p)
-	if d<zero&&r*r*far<d*d { return _away(velocity, w, r*ahead, share) }
+	let square = px*px+py*py
+	if !(r*r<square) {
+		_away(line,x,y,vx-px*step,vy-py*step,r*step,share)
+		return
+	}
+	let wx = vx-px*ahead
+	let wy = vy-py*ahead
+	let far = wx*wx+wy*wy
+	let d = wx*px+wy*py
+	if d<zero&&r*r*far<d*d {
+		_away(line,x,y,wx,wy,r*ahead,share)
+		return
+	}
 	let leg = real.root(square-r*r)
-	var along = Two { x: p.x*leg-p.y*r, y: p.x*r+p.y*leg }
-	if !(zero<_turn(p, w)) { along = Two { x: real.minus(p.x*leg+p.y*r), y: real.minus(real.minus(p.x)*r+p.y*leg) } }
-	along = _over(along, square)
-	return Line { point: _plus(velocity, _times(_gap(_times(along, _dot(v, along)), v), share)), along: along }
+	var ax = px*leg-py*r
+	var ay = px*r+py*leg
+	if !(zero<px*wy-py*wx) {
+		ax = real.minus(px*leg+py*r)
+		ay = real.minus(real.minus(px)*r+py*leg)
+	}
+	ax = ax/square
+	ay = ay/square
+	let projection = vx*ax+vy*ay
+	line.point.x = x+(ax*projection-vx)*share
+	line.point.y = y+(ay*projection-vy)*share
+	line.along.x = ax
+	line.along.y = ay
 }
 
-fn _away[T: real.Real](velocity, w: Two[T], r, share: T) -> Line[T] {
+fn _away[T: real.Real](line:Line[T],x,y,wx,wy,r,share:T) {
 	let zero = real.whole(r, 0)
-	let l = _length(w)
-	var out = Two { x: real.whole(r, 1), y: zero }
-	if zero<l { out = _over(w, l) }
-	return Line { point: _plus(velocity, _times(_times(out, r-l), share)), along: Two { x: out.y, y: real.minus(out.x) } }
+	let l = real.root(wx*wx+wy*wy)
+	var ax = real.whole(r, 1)
+	var ay = zero
+	if zero<l { ax = wx/l; ay = wy/l }
+	line.point.x = x+ax*(r-l)*share
+	line.point.y = y+ay*(r-l)*share
+	line.along.x = ay
+	line.along.y = real.minus(ax)
 }
 
 // Goes on in `out` along line i to the best velocity that the lines before it allow; false if there is none.
@@ -147,11 +172,12 @@ fn _two[T: real.Real](row: [T], i: int) -> Two[T] = Two { x: row[i], y: row[i+1]
 // highest speed; the result goes behind them. Each of `others`: place, velocity, radius and the share that the body takes.
 fn avoid[T: real.Real](me, others: [T], ahead, step: T) {
 	let lines: [Line[T]] = []
-	let place = _two(me, 0)
-	let velocity = _two(me, 2)
 	for i in 0..len(others)/6 {
 		let o = i*6
-		push(lines, boundary(velocity, _gap(_two(others, o), place), _gap(velocity, _two(others, o+2)), me[6]+others[o+4], ahead, step, others[o+5]))
+		let line = empty_line(real.whole(step,0))
+		boundary_into(line,me[2],me[3],others[o]-me[0],others[o+1]-me[1],
+			me[2]-others[o+2],me[3]-others[o+3],me[6]+others[o+4],ahead,step,others[o+5])
+		push(lines,line)
 	}
 	let wish = _two(me, 4)
 	let answer = nearest_velocity(lines, me[7], wish, [wish])

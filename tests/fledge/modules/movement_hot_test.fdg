@@ -1,3 +1,4 @@
+use crowd_rules as solver
 use game/avoidance
 use game/crowd
 use game/dense_cell_lists as cells
@@ -101,4 +102,40 @@ test "movement ORCA workspace agrees with packed solver through dense and empty 
 		assert avoidance.steer(lane,a,ahead,step)==reference
 		assert len(lane.lines)==n&&len(lane.out)==1
 	}
+}
+
+test "movement ORCA slots refresh both axes without aliasing another constraint" {
+	let a=solver.empty_line(num.zero())
+	let b=solver.empty_line(num.zero())
+	let x=num.one()
+	let z=num.zero()
+	solver.boundary_into(a,z,z,z,z,z,z,x,x,x,x)
+	assert a.point.x==x&&a.point.y==z&&a.along.x==z&&a.along.y== -x
+	solver.boundary_into(a,z,z,z,z,z,x,x,x,num.of(2),x)
+	assert a.point.x==z&&a.point.y==x&&a.along.x==x&&a.along.y==z
+	assert b.point.x==z&&b.point.y==z&&b.along.x==z&&b.along.y==z
+}
+
+test "movement dense neighbour limit keeps the nearest prefix and preserves yielding agents" {
+	let agents:[avoidance.Agent]=[]
+	let rows:[avoidance.Candidate]=[]
+	for i in 0..91 {
+		push(agents,avoidance.new_agent())
+		push(rows,avoidance.Candidate {distance:num.of(i*17%11),index:91-i,agent:i})
+	}
+	let expected=rows[..]
+	avoidance.order_neighbours(expected)
+	for k in [1,3,8,16] {
+		let row=rows[..]
+		avoidance.order_for_agent(row,agents,-1,false,k)
+		assert len(row)==k
+		for i in 0..k { assert row[i].agent==expected[i].agent }
+	}
+	let flow=rows[..]
+	avoidance.order_for_agent(flow,agents,1,false,3)
+	assert len(flow)==91
+	agents[expected[0].agent].idle=true
+	avoidance.order_for_agent(rows,agents,-1,false,3)
+	assert len(rows)==91
+	for i in 0..len(rows) { assert rows[i].agent==expected[i].agent }
 }

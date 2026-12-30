@@ -907,3 +907,9 @@ with both system families. Compare command order, scripted grid AI, actor and
 grid results, save replacement, rollback and replay with the native scenario.
 Include the real typed car and road_race template plus the remaining
 visibility and isolated host checks in the same verification.
+
+### ORCA constraint storage
+
+Reuse velocity constraints within each worker and use scalar intermediates
+in the shared CPU solver. Compare against the pre-switch movement benchmark
+and the existing packed solver results in fixed and float modes.
