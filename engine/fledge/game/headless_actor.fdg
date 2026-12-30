@@ -1,6 +1,5 @@
 // apps/headless/ActorRunner.h. GPU-TWIN and SIMD exempt for serial file access and tick scheduling.
 use actor_project
-use data_fields
 use game/actor_content
 use fs
 use game/actor
@@ -34,20 +33,29 @@ fn _join(s: match_start.Start, r: run.Run, hosts: [host.Host]) -> ! {
 }
 
 fn _shared(rules,map_:data.Node,seed:u64,rate:long,ways:int,read:fn(str)->str!) -> Match! {
-	return _shared_sources(rules,map_,seed,rate,ways,read,read)?
+	return _bind(_new_shared(rules,map_,seed,rate,ways,read)?,read)?
 }
 
-fn _shared_sources(rules, map_: data.Node, seed: u64, rate: long, ways:int, read,world: fn(str)->str!) -> Match! {
+fn _new_shared(rules, map_: data.Node, seed: u64, rate: long, ways:int, read: fn(str)->str!) -> Match! {
 	let script = headless_rules.load(rules, map_, read, headless_binding.compiled())?.script
-	return mixed(setup.Wish {
+	return _new_mixed(setup.Wish {
 		rules: data.write(rules), map_: data.write(map_), seed, rate, ways,
 		host: none, script, delay: 0, record: true, role: run.Role.Offline
-	}, map_, world)?
+	}, map_)?
+}
+
+fn _bind(m:Match,world:fn(str)->str!) -> Match! {
+	actor_land.reads(m.h,world,false)?
+	return m
 }
 
 // Ordinary game projects use the simulation clock and delay from their
 // recording. Only the dedicated FPS runner chooses its own defaults.
 fn mixed(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
+	return _bind(_new_mixed(w,map_)?,read)?
+}
+
+fn _new_mixed(w:setup.Wish,map_:data.Node) -> Match! {
 	let hosts: [host.Host] = []
 	let hook = setup.Host { characters: true, begin: (s, r) => _join(s, r, hosts) }
 	let m = setup.begin(setup.Wish {
@@ -55,12 +63,15 @@ fn mixed(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
 		host:hook,script:w.script,delay:w.delay,record:w.record,role:w.role
 	})?
 	let h = hosts[0]
-	actor_land.reads(h, read, false)?
 	let generated = map_made.wanted(map_) ? rules_doc.json(m.s.r.b,m.s.map_) : ""
 	return Match { r:m.run, h, generated }
 }
 
 fn arena(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
+	return _bind(_new_arena(w,map_)?,read)?
+}
+
+fn _new_arena(w:setup.Wish,map_:data.Node) -> Match! {
 	let r = run.new_run(w.seed,w.rate,w.delay,w.record,w.role)
 	r.g.chance = chance.make_random(w.seed, 0xda3e39cb94b95bdb)
 	match_new.seats(r.g, data.member(map_, "players"))
@@ -70,7 +81,6 @@ fn arena(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
 	// registers its systems and before the save registry is sealed.
 	if data.has_name(map_,"physis") { nature_setup.setup(r,actor_rules.book(w.map_)?)? }
 	run.finish_setup(r)
-	actor_land.reads(h, read, false)?
 	return Match{r, h, generated:""}
 }
 
@@ -85,15 +95,15 @@ fn match_tick_rate(enabled:bool,rules:str,m:data.Node) -> long! {
 }
 
 fn _configured(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Match! {
-	return _sources(p,seed,ways,read,read)?
+	return _bind(_prepare(p,seed,ways,read)?,read)?
 }
 
-fn _sources(p:actor_project.Project,seed:u64,ways:int,read,world:fn(str)->str!) -> Match! {
+fn _prepare(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Match! {
 	let map_ = data.parse(p.map_)?
 	let rate = actor_rules.read(p.rules)?.rate
 	let rules = data.parse(p.rules)?
 	let space = setup.world_space(map_)
-	if space&&setup.grid_content(rules,map_) { return _shared_sources(rules,map_,seed,rate,ways,read,world)? }
+	if space&&setup.grid_content(rules,map_) { return _new_shared(rules,map_,seed,rate,ways,read)? }
 	let wish = setup.Wish {
 		rules:p.rules,map_:p.map_,seed,rate,ways,host:none,script:none,
 		delay:0,record:true,role:run.Role.Offline
@@ -103,7 +113,7 @@ fn _sources(p:actor_project.Project,seed:u64,ways:int,read,world:fn(str)->str!) 
 		setup.begin(wish)?
 		fail("actor::host: the simulation does not run a world-space map")
 	}
-	return arena(wish,map_,world)?
+	return _new_arena(wish,map_)?
 }
 
 fn _step(r: run.Run) -> ! {
@@ -132,7 +142,7 @@ fn _verify(r: run.Run, p: actor_project.Project, ticks: long, ways:int, read: fn
 }
 
 fn _check(r:run.Run,p:actor_project.Project,ticks:long,ways:int,read,world:fn(str)->str!) -> ! {
-	let m = _sources(p,r.seed,ways,read,world)?
+	let m = _bind(_prepare(p,r.seed,ways,read)?,world)?
 	if let _ = _continue(r, m.r, ticks) { actor_land.close_land(m.h) }
 	else why { actor_land.close_land(m.h); fail(why) }
 }
@@ -206,10 +216,11 @@ fn play_with_files(a:options.Args,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,f
 		p.map_ = data.write(headless_json.parse_file(path,read)?)
 	}
 	if a.record!=""||a.generate!="" { fail("FPS runner: recording and RTS map generation are not supported") }
-	// The manifest, rules and explicit map remain ordinary project files.
-	let streamed = data_fields.flag_in(data.member(data.parse(p.map_)?,"world"),"async",false)
-	let world = streamed ? actor_content.reader(files,a.project) : asset
-	let m = _sources(p,a.seed,a.planet_hpa,asset,world)?
+	// ActorRunner creates the content reader after Simulation::setup,
+	// then reuses that same mount when checking a fresh simulation.
+	let m = _prepare(p,a.seed,a.planet_hpa,asset)?
+	let world = m.h.land!=none ? actor_content.reader(files,a.project) : asset
+	actor_land.reads(m.h,world,false)?
 	if let answer = _play(a, p, m.r, asset, world, read, write) {
 		actor_land.close_land(m.h)
 		return answer
