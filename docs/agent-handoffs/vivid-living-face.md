@@ -1,0 +1,19 @@
+# VIVID 6.0.0 · age controls
+
+Base 675baf33fc, registration adcef72bc8, implementation fce18a7e7a on feature/vivid60-nobody.
+See docs/features/vivid-living-face.json for paths. engine/fledge/vivid_face.fdg owns artistic offsets.
+HumanFaceShape and HumanMaterials adapt existing recipes. HumanWardrobe and StudioFacialGpuPreview
+apply them to the selected head from pristine data. CMake compiles the emitted C because the version branch
+does not yet have the shared Fledge port. No external portrait measurements or code copied.
+
+Fledge daf7494932 initially rejected bare clamp. math.clamp resolved it. Linking the host static
+archive failed twice with arm64 vs x86_64. Compiling emitted C with the engine toolchain resolved it.
+Generated C has 45 Clang warnings. No claims for Werror, Linux, Windows, mobile or web.
+Mac Debug, Fledge enabled, on the source committed as fce18a7e7a:
+- fledge test engine/fledge/vivid_face.fdg passed 3/3.
+- ctest --test-dir "$BUILD_ROOT" -R '^vivid_(face_shape|human_appearance)$' passed 2/2 (7.10 s).
+  BUILD_ROOT here denotes the configured debug tree. Geometry fixture uses a box. No visual acceptance.
+- python3 tools/skills/catalog.py check passed 354 skills. Manifest structural check passed.
+
+Studio GPU build in progress. Next check Studio, then use cloth::simulateVolume for cheek response.
+No live MCP, saved asset reopening, characters, GPU parity, perf, HTML5 or merged quick verification yet.
