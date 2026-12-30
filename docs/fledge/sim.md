@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Heat and soft ground registration](../agent-handoffs/fledge-sim-matter-setup.md) | `game/matter_setup.fdg`, `heat_world.fdg`, `ground_world.fdg` | Optional map sections, declared access, initial walls and walker loads |
 | [Netbot random stream](../agent-handoffs/fledge-sim-netbot-random.md) | `game/netbot_random.fdg`, `apps/netbot/fledge/main.fdg` | One MT19937-64 stream for the CLI rating identities and AI seat seeds |
 | [Reliable transport and lockstep mode](../agent-handoffs/fledge-sim-lockstep-mode.md) | `lockstep_mode.fdg`, `net_channel.fdg`, `net_link.fdg` | Numeric admission at the server, client, peer and battle host, and ordered packet delivery |
 | [Standalone server and bot parity](../agent-handoffs/fledge-sim-server-parity.md) | `game/server_session.fdg`, `game/match_judge.fdg`, `game/netbot.fdg` | Extension cleanup, default command recording and the registered bot turn |
@@ -396,6 +397,9 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `engine/game/HeatMap.h`: `game/matter_setup.fdg`, `game/nature_setup.fdg`, `heat_world.fdg`
+- `engine/game/GroundMap.h`: `game/matter_setup.fdg`, `ground_world.fdg`
 
 - `engine/net/Reliable.h`: `net_link.fdg`, `net_channel.fdg`, `net_end.fdg`, `net_udp.fdg`, `net_air.fdg`
 - `engine/net/LockstepMode.h`: `lockstep_mode.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `match_host.fdg`, `net_tickets.fdg`

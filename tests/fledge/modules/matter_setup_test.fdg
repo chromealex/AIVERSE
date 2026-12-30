@@ -1,0 +1,78 @@
+use game/game_core as core
+use game/map_grid as grid
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use ground_world as ground
+use ecs_world as world
+
+fn _match(extra:str) -> setup.Played! {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
+	wish.map_ = wish.map_[..len(wish.map_)-1]+extra+"}"
+	return setup.begin(wish)?
+}
+
+fn _systems(r:run.Run) -> [run.System] = filter(r.systems,x=>starts_with(x.name,"ground.")||starts_with(x.name,"heat."))
+
+test "Matter setup explicit null preserves the unmodified registry and archive" {
+	let plain = _match("")?.run
+	let empty = _match(@",""heat"":null,""ground"":null")?.run
+	assert len(_systems(empty))==0&&empty.g.heat==none&&empty.g.soft_ground==none
+	assert run.checksum(plain)==run.checksum(empty)
+	assert str(run.write(plain))==str(run.write(empty))
+	let present = _match(@",""heat"":{},""ground"":{}")?.run
+	assert len(_systems(present))==3
+	let ids = kept.component_ids(present.parts)
+	for name in ["heat.volume","heat.source","ground.body","ground.volume","ground.walker"] {
+		assert contains(ids,name)&&!contains(kept.component_ids(plain.parts),name)
+	}
+}
+
+test "Matter setup declares native access and preserves the initial wall contribution" {
+	let wish = setup._matter_fixture()
+	// Explicit move blocks distinguish a mobile walker from a static rock.
+	wish.rules = @"{""types"":{""walker"":{""move"":{""speed"":3}},""tank"":{""move"":{""speed"":2}},""rock"":{""move"":{""speed"":0}}}}"
+	let m = setup.begin(wish)?
+	let list = _systems(m.run)
+	assert join(map(list,s=>s.name),",")=="heat.step,heat.walls,ground.walkers,ground.step"
+	for s in list {
+		if let a = s.access {
+			assert a.name==s.name&&!a.structural&&len(a.world_reads)==0
+			if s.name=="heat.step" {
+				assert join(a.reads,",")=="heat::HeatSource,Transform"&&join(a.writes,",")=="heat::HeatVolume"&&a.stage==""
+			} else if s.name=="heat.walls" {
+				assert a.stage==s.name&&join(a.writes,",")=="heat::HeatVolume"&&join(a.world_writes,",")=="GameState"
+			} else if s.name=="ground.walkers" {
+				assert a.stage==s.name&&join(a.reads,",")=="Unit,Transform"&&join(a.writes,",")=="ground::GroundWalker"
+			} else {
+				assert a.stage==""&&join(a.reads,",")=="Transform"&&join(a.writes,",")=="ground::GroundVolume,ground::GroundBody,ground::GroundWalker"
+			}
+		} else { assert false }
+	}
+	let g = core.state(m.g).grid
+	assert g.blocked[grid.index(g,9,10)]==1&&g.blocked[grid.index(g,10,10)]==1
+	let stamp = g.flow_stamp
+	list[1].run(m.g)
+	assert g.flow_stamp==stamp
+	list[2].run(m.g)
+	let walkers = pairs.the(m.g.soft_ground).walkers
+	assert len(walkers.owner)==len(m.g.unit.owner)
+	for i in 0..len(m.g.unit.owner) {
+		let row = world.row(walkers,pools.in_world(m.g.unit.owner[i]))
+		let load = walkers.data[row].load
+		let name = pairs.the(m.g.core.rules).types[m.g.unit.data[i].type_].name
+		assert load.kind==(name=="walker" ? ground.FEET : ground.NOTHING)&&load.mass==80.0
+	}
+}
+
+test "Matter setup ground loads override defaults and report the first unknown type" {
+	if let _ = _match(@",""ground"":{""loads"":{""z"":{""kind"":""feet""},""a"":{""kind"":""feet""}}}") { assert false }
+	else why { assert why=="ground.loads: unknown type 'a'" }
+	let m = _match(@",""ground"":{""loads"":{""scout"":{""kind"":""tracks"",""mass"":23000}}}")?
+	let systems = _systems(m.run)
+	systems[0].run(m.g)
+	let w = pairs.the(m.g.soft_ground).walkers
+	assert len(w.data)==2&&all(w.data,x=>x.load.kind==ground.TRACKS&&x.load.mass==23000.0)
+}

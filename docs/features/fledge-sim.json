@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/matter_setup.fdg",
+    "tests/fledge/modules/matter_setup_test.fdg",
+    "docs/agent-handoffs/fledge-sim-matter-setup.md",
     "engine/fledge/game/netbot_random.fdg",
     "tests/fledge/modules/netbot_random_test.fdg",
     "docs/agent-handoffs/fledge-sim-netbot-random.md",
