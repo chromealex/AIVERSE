@@ -1050,3 +1050,14 @@ enabling the deterministic default. Keep explicit overrides.
 Headless script output. Mirror attachScriptLog at setup and on each live
 message, including errors under --quiet. Check the original Lua runner and
 test ordinary, playtest and fresh restore log attachment.
+
+Hosted battle switch. Use the existing Fledge command and its 21-case
+acceptance suite independently of the server and netbot switch. Confirm
+that normal deterministic desktop builds with the pinned checkout do
+not compile UnitBattle.cpp. Keep the editor load harness and explicit
+native builds. Exercise server-only and test-only configurations.
+
+Bunker Wars acceptance switch. Run all ten BwAITests.inc cases through
+match_run and the project controller on the original Shroomwars data.
+Preserve the optional external game fixture and corrupt-seat rejection.
+Keep the separate mind suite and verify test registration in CMake.
