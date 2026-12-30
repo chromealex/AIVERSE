@@ -1023,3 +1023,16 @@ Float native project factories. Exercise the original C++ registry on the
 same architecture as Fledge, comparing both maps of Fog Memory, the other
 native demos, mechanics520, eight RTS genres and three AI labs. Cover all
 restore modes, playback and cross-loading before enabling AUTO.
+
+Float Pulse. Compare both project installer versions with native Lua twins,
+saves, continuation and replay compatibility before selecting them in AUTO.
+
+Float Strategy. Exercise the version-four factory through the configured
+Skirmish project. Compare saves and checkpoints with Strategy.cpp and
+test that AUTO keeps rejecting unrelated source and content pairs.
+
+Compiled sparse ground benchmark. Compare the two different PCG sampling
+budgets through the public runner against the C++ reference.
+
+Compiled fx text. Verify the table methods and display conversion on
+per-player payments through the native and standalone match runner.

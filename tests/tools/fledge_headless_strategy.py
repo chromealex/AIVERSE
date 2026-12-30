@@ -24,7 +24,7 @@ def project(template, dest):
     (dest / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
 
 
-def check(program, root):
+def check(program, root, floating):
     def run(*options):
         result = subprocess.run([program, "--project", "skirmish", "--quiet", "--seed", "3",
                                  "--max-seconds", "12", *options], cwd=root,
@@ -35,10 +35,16 @@ def check(program, root):
     lines = run("--record", "strategy.rpl", "--save", "strategy.sav", "--save-at", "5",
                 "--checksum-log", "strategy.log")
     log = (root / "strategy.log").read_text(encoding="ascii")
-    assert log.splitlines()[5] == "100 7b44b8fb7e67385f"
-    assert hashlib.sha256(log.encode("ascii")).hexdigest() == (
-        "c1a248f32a3637ab7fc668af48cd0f8a5e10f0711af14a37ed27e6ccae34c819")
-    final = "Checksum: 4897042b5c5d3b07"
+    if floating:
+        from fledge_headless_float_catalog import checkpoints
+        rate, rows = checkpoints(log)
+        assert rate == 20 and rows[-1][0] == 240
+        final = "Checksum: " + rows[-1][1]
+    else:
+        assert log.splitlines()[5] == "100 7b44b8fb7e67385f"
+        assert hashlib.sha256(log.encode("ascii")).hexdigest() == (
+            "c1a248f32a3637ab7fc668af48cd0f8a5e10f0711af14a37ed27e6ccae34c819")
+        final = "Checksum: 4897042b5c5d3b07"
     assert final in lines and final in run("--load", "strategy.sav")
     assert "Replay OK: 240 ticks, 18 commands, 12 checkpoints" in run("--replay", "strategy.rpl")
     print("Strategy v4, seed 3, 240 ticks, replay and save OK", flush=True)
@@ -49,10 +55,15 @@ if __name__ == "__main__":
     parser.add_argument("runner", type=Path)
     parser.add_argument("skirmish", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--float", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         project(args.skirmish, folder / "skirmish")
-        check(args.runner.resolve(), folder)
-        if args.native:
+        check(args.runner.resolve(), folder, args.float)
+        if args.native and args.float:
+            from fledge_headless_float_catalog import compare as compare_float
+            print("Strategy float", compare_float(args.native.resolve(), args.runner.resolve(),
+                                                   folder / "skirmish", folder))
+        elif args.native:
             compare(args.native.resolve(), args.runner.resolve(), folder / "skirmish", folder)
