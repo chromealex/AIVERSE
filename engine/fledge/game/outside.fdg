@@ -347,8 +347,8 @@ fn system_registration_minimum_save_version(g: game.Game, me: system_registratio
 }
 
 fn system_registration_owns_command(me: system_registration.SystemRegistration, c: command.Command) -> bool {
-	let invoke = me.owns_command
-	return invoke(c)
+	if let invoke = me.owns_command { return invoke(c) }
+	return false
 }
 
 fn system_registration_apply_command(g: game.Game, me: system_registration.SystemRegistration, c: command.Command) {

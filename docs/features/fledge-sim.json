@@ -3,6 +3,12 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/system_registration.fdg",
+    "engine/fledge/game/outside.fdg",
+    "engine/fledge/game/actor_run.fdg",
+    "tests/fledge/modules/system_registration_test.fdg",
+    "tests/fledge/modules/registration_access_test.fdg",
+    "docs/agent-handoffs/fledge-sim-registration-access.md",
     "engine/fledge/game/timeline.fdg",
     "tests/fledge/modules/step_timing_test.fdg",
     "docs/agent-handoffs/fledge-sim-step-timing.md",

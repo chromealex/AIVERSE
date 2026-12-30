@@ -6,6 +6,7 @@ use game/actor_save
 use game/actor_regions
 use game/actor_region_archive as regions
 use game/system_registration
+use game/system_access as access
 use game/archive as game_archive
 use game/crossing
 use game/digest
@@ -18,11 +19,36 @@ use match_bytes
 
 const _KEYS = 1
 
+fn _declare_result(a: access.Access) { access.read_world(a,["State"]) }
+
+// ActorGridBodies.cpp. These are also touched by grid hits and the actor's
+// ordered projectile stages, which run inside the same actor tick here.
+fn _declare_characters(a: access.Access) {
+	access.write(a,["CharacterId","CharacterBody","CharacterHealth","CharacterWeapons","CharacterInventory",
+		"CharacterControl","CharacterAction","CharacterMelee","Projectile","Vehicle","Loot","lib::systems::GearLoadout"])
+	access.read(a,["GridBody"])
+	access.read_world(a,["CharacterIndex"])
+	access.write_world(a,["State","world::RegionDirtyQueue"])
+	a.structural = true
+	a.ordered = true
+}
+
+fn _actor_system(r: run.Run,h: host.Host) {
+	let a = access.named("actor")
+	_declare_characters(a)
+	if r.g.grid_hits!=none { access.write_world(a,["GridHits"]) }
+	access.write(a,["BotMemory","LocomotionBody","vehicles::VehicleDrive","vehicles::VehicleOccupant"])
+	access.read(a,["world::RegionStableIdentity","world::RegionDormantAnchor"])
+	access.read_world(a,["world::RegionEntityLedger"])
+	access.write_world(a,["world::SimulationLodDiagnostics","vehicles::RaceState"])
+	push(r.systems,run.System {name:a.name,access:a,always:false,run:g=>actor.tick(h)})
+}
+
 fn join(r: run.Run, h: host.Host) {
 	r.g.core.gameplay_run = true
 	r.shared[_KEYS] = c => _keys(h, c)
 	push(r.gates, () => actor.ready(h))
-	run.add(r, "actor", false, g => actor.tick(h))
+	_actor_system(r,h)
 }
 
 fn _keys(h: host.Host, c: command.Command) { if actor.owns(c) { actor.command(h, c.player, c.seq, c.args_) } }
@@ -43,13 +69,14 @@ fn shared(r: run.Run, h: host.Host) {
 		line_clear: (from,to) => actor.line_clear(h,from,to),
 		result: () => h.state[1],
 		minimum_save_version: () => long(actor.least_version(h)),
+		declare_result: _declare_result, declare_characters: _declare_characters,
 		owns_command: actor.owns, apply_command: c => _keys(h,c),
 		// ActorModule.cpp excludes drive and occupant, which the grid saves.
 		touch_save_pools: () => 14,
 		serialize_state: a => _through(h,a), hash_state: s => _hash(h,s)
 	}
 	push(r.gates, () => actor.ready(h))
-	run.add(r, "actor", false, g => actor.tick(h))
+	_actor_system(r,h)
 	run.add_snapshot(r, words => _keep(h,words), row => _restore(h,row))
 }
 

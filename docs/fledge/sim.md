@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Shared host access](../agent-handoffs/fledge-sim-registration-access.md) | `game/system_registration.fdg`, `game/actor_run.fdg`, `game/match_setup.fdg` | Command ownership admission, character declarations and result dependencies |
 | [Completed step timing](../agent-handoffs/fledge-sim-step-timing.md) | `game/match_run.fdg` | Nested caller scopes for elapsed milliseconds, independent of bounded profiling |
 | [Server match data and arbiter](../agent-handoffs/fledge-sim-server-arbiter.md) | `game/server_data.fdg`, `game/match_judge.fdg`, `game/battle_project.fdg` | Game directory snapshot, file diagnostics and complete command replay |
 | [Heat and soft ground registration](../agent-handoffs/fledge-sim-matter-setup.md) | `game/matter_setup.fdg`, `heat_world.fdg`, `ground_world.fdg` | Optional map sections, declared access, initial walls and walker loads |

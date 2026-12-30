@@ -331,9 +331,13 @@ fn add_core(r: Run) -> ! {
 		add(r, "matchstats", true, g => modes.sys_match_stats(g, points))
 	}
 	if traffic.traffic_data(g)!=none { add(r, "traffic", false, g => traffic.tick_traffic_collect(g)) }
+	let outcome = len(r.systems)
 	add(r, "outcome", true, g => game_core.freeze_outcome(g))
 	// Keep project systems independent even if a project reuses a core label.
 	for i in first..len(r.systems) { r.systems[i].access = core_access.declared(r.systems[i].name)? }
+	if let host = g.core.systems {
+		if let declare = host.declare_result { declare(pairs.the(r.systems[outcome].access)) }
+	}
 	r.command_access = core_access.declared("commands")?
 	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true, access: core_access.declared("gameplayClock")? })
 }

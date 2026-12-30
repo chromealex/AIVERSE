@@ -1,0 +1,71 @@
+use game/actor
+use game/actor_run
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts
+use game/system_access as access
+use game/system_registration as systems
+
+const RULES = @"{""actor"":{""tickRate"":20,""snapshotRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch""},
+""types"":{""character"":{""health"":{""max"":100}}}}"
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[],
+""spawns"":[[3,0.01,3],[8,0.01,8]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[12,0,12]}]}"
+
+fn _join(r:run.Run) -> ! {
+	let h = actor.begin(r.g,RULES,MAP,map(run.seats(r),p=>p.team),r.g.shared_match)?
+	actor_run.shared(r,h)
+}
+
+fn _access(r:run.Run,name:str) -> access.Access! {
+	for s in r.systems {
+		if s.name==name {
+			if let a = s.access { return a }
+		}
+	}
+	fail("missing declaration "+name)
+}
+
+test "Registration access combines shared damage with actors and the outcome" {
+	let w = setup._small(MAP)
+	w.rules = RULES
+	w.host = setup.Host {characters:true,begin:(s,r)=>_join(r)}
+	let scripts = rule_scripts.scripts()
+	rule_scripts.before_damage(scripts,(g,b)=>b.amount)
+	w.script = scripts
+	let r = setup.begin(w)?.run
+	for name in ["shared.bodies","shared.characters","shared.damage"] {
+		let a = _access(r,name)?
+		assert a.name==name&&a.structural&&a.ordered
+		assert access.may_write(a,"CharacterHealth")&&access.may_write(a,"CharacterUnit")
+		assert access.may_write_world(a,"GridHits")&&access.may_write_world(a,"ScriptTimers")
+		assert contains(a.world_reads,"CharacterIndex")&&contains(a.world_reads,"CharacterType")
+	}
+	let main = _access(r,"actor")?
+	assert access.may_write(main,"BotMemory")&&access.may_write_world(main,"GridHits")
+	assert contains(_access(r,"outcome")?.world_reads,"State")
+	let plain = setup.begin(setup._small(MAP))?.run
+	assert !contains(_access(plain,"outcome")?.world_reads,"State")
+}
+
+fn _empty(r:run.Run) -> ! { r.g.core.systems = systems.empty() }
+
+test "Registration access rejects a shared host without command ownership" {
+	let w = setup._small(MAP)
+	w.host = setup.Host {characters:false,begin:(s,r)=>_empty(r)}
+	if let _ = setup.begin(w) { assert false }
+	else why { assert starts_with(why,"this project's host systems cannot share a match") }
+}
+
+fn _no_orders(r:run.Run) -> ! {
+	let host = systems.empty()
+	host.owns_command = c=>false
+	r.g.core.systems = host
+}
+
+test "Registration access permits an owner claiming no commands and no optional declarations" {
+	let w = setup._small(MAP)
+	w.host = setup.Host {characters:false,begin:(s,r)=>_no_orders(r)}
+	let r = setup.begin(w)?.run
+	assert !contains(_access(r,"outcome")?.world_reads,"State")
+	assert !any(r.systems,s=>starts_with(s.name,"shared."))
+}

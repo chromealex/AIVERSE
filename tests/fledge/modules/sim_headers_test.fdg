@@ -6,6 +6,7 @@ use game/host_systems as host
 use game/live_command
 use game/match_run as run
 use game/replay
+use game/outside
 use game/system_registration as systems
 
 test "Sim headers server seat commands preserve initial status through replay" {
@@ -56,5 +57,5 @@ test "Sim headers shared events wrap and grid hostility respects neutral teams" 
 	assert host.hostile_to(b,255)
 	let r = systems.empty()
 	assert r.minimum_save_version()==0&&r.result()==0&&r.touch_save_pools()==0
-	assert len(r.characters())==0&&!r.owns_command(cmd.new_command())
+	assert len(r.characters())==0&&!outside.system_registration_owns_command(r,cmd.new_command())
 }

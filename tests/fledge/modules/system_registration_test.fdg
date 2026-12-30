@@ -33,6 +33,7 @@ fn _host(hp: [int], orders: [long]) -> systems.SystemRegistration = systems.Syst
 	line_clear: (a,b)=>a==_point(3)&&b==_point(6),
 	result: ()=>hp[0],
 	minimum_save_version: ()=>long(14),
+	declare_result:none, declare_characters:none,
 	owns_command: c=>c.type_==36000&&len(c.args_)==1,
 	apply_command: c=>push(orders,c.args_[0]),
 	touch_save_pools: ()=>7,

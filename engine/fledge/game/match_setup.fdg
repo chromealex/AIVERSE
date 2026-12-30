@@ -3,6 +3,8 @@
 use game/ai_controllers
 use game/chance
 use game/commerce
+use game/core_access
+use game/system_access as access
 use game/deformation_collision
 use game/deformation_reader
 use game/drive_setup
@@ -176,20 +178,47 @@ fn _characters(s: start.Start) -> ! {
 
 // ---- What a step does, and what a save keeps by its name.
 
+// SharedMatch.cpp sharedAccess. Queued hits take the full weapons path.
+fn _shared_access(g: game.Game,name: str) -> access.Access! {
+	let a = access.named(name)
+	access.include(a,core_access.declared("weapons")?)
+	if let scripts = g.core.script {
+		if scripts.hooks&script.HOOK_DAMAGE!=0 { access.include(a,core_access.declared("scripts")?) }
+	}
+	access.read(a,["BridgeLaid","Footprint"])
+	access.read_world(a,["CharacterType"])
+	access.write(a,["CharacterUnit","GridBody","Unit","Owner","Transform","Buffs","Statuses","PlayerEconomy"])
+	access.write_world(a,["GridHits","GameState"])
+	a.structural = true
+	a.ordered = true
+	if let host = g.core.systems {
+		if let declare = host.declare_characters { declare(a) }
+	}
+	return a
+}
+
 fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
 	let g = s.g
 	if let h = host {
+		let at = len(run.systems)
 		if h.characters { match_run.add(run, "shared.bodies", false, g => shared_match.sys_shared_bodies(g)) }
 		let more = h.begin
 		more(s, run)?
-		if h.characters { match_run.add(run, "shared.characters", false, g => shared_match.sys_shared_characters(g)) }
+		if let registered = g.core.systems {
+			if registered.owns_command==none { fail(@"this project's host systems cannot share a match with grid content (map ""size"" + rules ""types"")") }
+		} else if h.characters { fail("missing character host") }
+		if h.characters {
+			// Registration provides the declarations, but bodies run before the host.
+			run.systems[at].access = _shared_access(g,"shared.bodies")?
+			push(run.systems,match_run.System {name:"shared.characters",access:_shared_access(g,"shared.characters")?,always:false,run:g=>shared_match.sys_shared_characters(g)})
+		}
 	}
 	match_run.add_core(run)?
 	if host!=none&&pairs.the(host).characters {
 		// The last hits of a step reach the characters before "death" takes what has no health.
 		var at = 0
 		for i in 0..len(run.systems) { if run.systems[i].name=="death" { at = i } }
-		insert(run.systems, at, match_run.System { name: "shared.damage", access: none, run: g => shared_match.sys_shared_damage(g), always: false })
+		insert(run.systems, at, match_run.System { name: "shared.damage", access: _shared_access(g,"shared.damage")?, run: g => shared_match.sys_shared_damage(g), always: false })
 	}
 	return
 }
