@@ -246,3 +246,31 @@ the Nobody lighting rig and 16° orbit. The tighter crop accommodates a
 catalog bust without shoulders. Run portrait_bench.cjs with
 VIVID_REQUIRE_LIGHT=1 to require shadows, key control and the combined
 gaze and pressure age round trip.
+
+### Fit the catalog bust
+
+Export the live Nobody pack with `--shirt`. Run the following after
+the pigment bake. Choose new output directories and retain the MIT
+notice alongside the geometry.
+
+```sh
+python3 tools/vivid-creator/transfer_bust.py "$ANCHORS/live" "$IRIS_SKIN" "$IRIS_BUST"
+python3 tools/vivid-creator/transfer_bust.py "$ANCHORS/live" "$OMAR_SKIN" "$OMAR_BUST"
+```
+
+The fitter joins the 46 catalog neck vertices to the inner edge of the
+160-column Nobody jersey. It trims six hidden rows under the collar
+after computing the fabric normals. A smooth vertical adjustment below the jaw accommodates different
+neck lengths. Five rings continue the skin,
+using the same morph coefficients as the face. The fitted garment
+retains its four age samples. Its drape is baked and does not simulate
+cloth at runtime. The fit is specific to the named actor in each pack.
+
+Point NEMI_VIVID_DEMO_ASSETS to the bust pack and rebuild the portrait.
+The camera and cheek picking now use the same framing as Nobody.
+Verify each build using the corresponding skin and bust directories.
+
+```sh
+VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 node tests/vivid/portrait_bench.cjs "$WEB/portrait" "$FRAMES"
+python3 -B tests/vivid/portrait_bust.py "$IRIS_SKIN" "$IRIS_BUST" "$FRAMES"
+```

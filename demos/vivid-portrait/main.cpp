@@ -40,6 +40,7 @@ struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expr
 };
 struct Contact {
     vivid::HumanPortraitBlink lids;
+    bool bust=false;
     double elapsed=0;
 #ifdef NEMI_PORTRAIT_MEASURED
     vivid::HumanFaceBrushPreview brushes;
@@ -225,6 +226,7 @@ int nemiMain(int,char**){
 #endif
         original=render::loadModel("portrait.gltf",readFile);
         if(!original||!renderer.init(dev))throw std::runtime_error("Portrait initialization failed");
+        scene.get<Contact>(subject).bust=original->findMaterial("Jersey")>=0;
         render::prepareModelUpload(*original);
         renderer.lighting.fogDensity=0;
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
@@ -261,7 +263,7 @@ int nemiMain(int,char**){
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f,120*axis(14)-60,int(std::round(2*axis(15)))};
             auto& current=scene.get<Settings>(subject);
-            if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait);
+            if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait || scene.get<Contact>(subject).bust);
         }
         auto& current=scene.get<Settings>(subject);
         const auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
@@ -287,8 +289,9 @@ int nemiMain(int,char**){
         // EV and EVI in sayfa/kamera.ts, relative to the exported eye midpoint.
         camera.target={-.004f,-.034502f,-.044472f};
         camera.distance=1.5f;
-        const float height=studioPortrait?.385f:.335f;
-        if(!studioPortrait)camera.target.y=-.018f;
+        const bool wide=studioPortrait || contact.bust;
+        const float height=wide?.385f:.335f;
+        if(!wide)camera.target.y=-.018f;
         camera.fovY=2.f*std::atan(height/(2.f*camera.distance));
         constexpr float degree=.01745329252f;
         camera.yaw=16.f*degree;

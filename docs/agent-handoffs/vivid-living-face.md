@@ -209,3 +209,10 @@ The Studio session integration test returned a running result after
 500 sleeps and could accept it as success if it had no error. Require
 an actual terminal response before starting the next character operation.
 Report a bounded timeout separately from a failed asset build.
+
+### Catalog bust and collar
+
+Fit the exported Nobody jersey to the changing Iris and Omar neckline.
+Join the two open rings with an age-aware skin surface. Keep facial
+bounds and UVs intact. Check seam positions, topology, camera framing,
+browser interactions and linked Studio save/load on both portraits.

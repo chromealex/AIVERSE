@@ -100,7 +100,7 @@ async function checkRecovery(page, visit) {
   const box = await canvas.boundingBox();
   const move = (x, y) => page.mouse.move(box.x+x*box.width, box.y+y*box.height);
   const rest = await canvas.screenshot();
-  const studio = await page.locator('h1').innerText() === 'Nobody';
+  const studio = !!process.env.VIVID_REQUIRE_BUST || await page.locator('h1').innerText() === 'Nobody';
   await move(studio ? .462 : .5, studio ? .506 : .56);
   await page.mouse.down();
   await move(.54, .51);
