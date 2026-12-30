@@ -574,3 +574,9 @@ Fledge headless runner. Either module can be used alone. Direct builds
 can select an AI file with `tools/fledge/build_battle.py --app headless
 --ai path/to/project_ai.fdg output`. See the
 [staging checks](../agent-handoffs/fledge-world-headless-ai-staging.md).
+
+### Bunker Wars map scripts
+
+Read recorded openings and bot triggers with the shared AI configuration
+reader. Preserve map order for simultaneous actions, timer names and
+group switches. See [the script data checks](../agent-handoffs/fledge-world-bw-ai-scripts.md).
