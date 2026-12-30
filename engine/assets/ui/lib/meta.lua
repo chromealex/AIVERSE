@@ -8,6 +8,8 @@
 local ctx = rmlui.contexts["main"]
 
 -- ------------------------------------------------------------------ events
+local startup = _aiverseStartup
+local retryRoot, generation = nil, 0
 local handlers = {}
 -- Optional host observer for individual callbacks. Keep the original pcall in
 -- yieldable coroutines and when there is no standalone diagnostic session.
@@ -349,9 +351,10 @@ local active = true          -- screens show on the engine's menu screen only
 local preview = false
 
 local function call(fn, ...)
-    if not fn then return end
+    if not fn then return true end
     local ok, err = pcall(fn, ...)
     if not ok then print("ui: " .. tostring(err)) end
+    return ok
 end
 
 local function load(name, p)
@@ -383,12 +386,18 @@ end
 
 local function current() return popups[#popups] or stack[#stack] end
 
-local function enter(name)
+local function enter(name, root)
+    generation = generation + 1
+    retryRoot = nil
+    local serial = generation
     model.params = params[name] or {}
     model.screen = name
     apply()
-    call(hooks[name] and hooks[name].open, params[name] or {}, docs[name])
+    if root then startup(1, name) end
+    local ok = call(hooks[name] and hooks[name].open, params[name] or {}, docs[name])
+    if root and not ok then return false, serial end
     game._emit("open", {screen = name, params = params[name]})
+    return true, serial
 end
 
 local function leave(name)
@@ -435,13 +444,58 @@ function ui.replace(name, p)
 end
 
 -- Clears the history: the screen becomes the root (home after a match, after a tutorial)
+-- Android startup. A failed document load must not consume the only
+-- scheduled transition. Never replay a transition superseded by a nested open.
+local function resetRoot(name, p, attempt)
+    local before = generation
+    if startup then startup(0, name, attempt) end
+    local loaded, err = pcall(load, name, p)
+    local serial = before
+    if loaded then
+        if stack[#stack] then leave(stack[#stack]) end
+        stack = {name}
+        params[name] = p
+        loaded, serial = enter(name, startup ~= nil)
+    elseif not startup then error(err, 0)
+    else print("ui: " .. tostring(err)) end
+    if not startup or generation ~= serial then return end
+    if loaded then startup(2, name, attempt); return end
+    startup(3, name, attempt)
+    -- Retry transient I/O, then reopen the configured entry point.
+    -- Do not keep re-running a partially executed script hook forever.
+    if attempt < 3 then
+        retryRoot = {name=name, params=p, serial=serial, attempt=attempt+1,
+                     delay=0.25 * 2^attempt}
+    else
+        game._emit("screenError", {screen=name})
+        if generation ~= serial then return end
+        local cfg = game.json("ui/screens.json") or {}
+        if cfg.start and cfg.start ~= name then ui.reset(cfg.start)
+        else
+            active = false
+            apply()
+            game.engineMenu(true)
+        end
+    end
+end
+
 function ui.reset(name, p)
-    p = p or {}
-    load(name, p)
-    if stack[#stack] then leave(stack[#stack]) end
-    stack = {name}
-    params[name] = p or {}
-    enter(name)
+    retryRoot = nil
+    resetRoot(name, p or {}, 0)
+end
+
+if startup then
+    game.on("update", function(dt)
+        local r = retryRoot
+        if not r then return end
+        r.delay = r.delay - dt
+        if r.delay > 0 then return end
+        retryRoot = nil
+        if generation == r.serial then
+            startup(4, r.name, r.attempt)
+            resetRoot(r.name, r.params, r.attempt)
+        end
+    end)
 end
 
 function ui.popup(name, p)
