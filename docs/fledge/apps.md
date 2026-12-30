@@ -12,6 +12,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Combined catalog scripts](../agent-handoffs/fledge-apps-catalog-layers.md) match independent pinned handlers in native order, preserving maps without scripts. Check imports, line endings and conflicting global names.
 
+[Playtest observer](../agent-handoffs/fledge-apps-playtest-observer.md) shares incident names, failure classification, stuck episode selection and frozen-world transitions between native and standalone observers. Check ignored rows, repeated and dropped findings, first goals and report timing.
+
 [Playtest CLI output](../agent-handoffs/fledge-apps-playtest-output.md) shares reproduction commands and terminal verdicts for observed matches and softlocks.
 
 [Playtest run documents](../agent-handoffs/fledge-apps-playtest-run.md) share player, incident and frame JSON between the standalone runner, native headless and editor. Verify counters, position flags and picture indices.

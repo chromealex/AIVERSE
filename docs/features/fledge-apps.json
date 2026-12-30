@@ -11,6 +11,8 @@
     "docs/agent-handoffs/fledge-apps-softlock-boundary.md",
     "tests/fledge/modules/softlock_boundary_test.fdg",
     "tests/softlock_check_test.cpp",
+    "tests/fledge/modules/playtest_observer_test.fdg",
+    "docs/agent-handoffs/fledge-apps-playtest-observer.md",
     "docs/agent-handoffs/fledge-apps-headless-only.md",
     "tests/tools/fledge_headless_only.py",
     "apps/headless/fledge/Only.cmake",

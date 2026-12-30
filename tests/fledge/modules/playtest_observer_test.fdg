@@ -1,0 +1,74 @@
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/playtest
+use game/pools
+use game/vec
+use playtest_watch as watch
+
+test "playtest observer selects the first stuck intent in each cell after filtering" {
+	let ids:[long] = [11,-7,44,55]
+	let rows:[f64] = [1.0,1.0,7.0,7.0, 3.2,2.3,25.0,16.0, -0.1,-1.1,19.0,20.0, 3.8,2.7,40.0,41.0]
+	let cells = [watch.PlaytestCell{x:3,z:2,incident:7}]
+	let episodes = watch.episodes(ids,rows,[0,1,1,1],0.5,cells)
+	assert len(episodes)==2
+	let a = episodes[0]
+	let b = episodes[1]
+	assert a.cell_x== -1&&a.cell_z== -2&&a.incident== -1&&a.entity==44&&a.goal_z==20.0
+	assert b.incident==7&&b.entity== -7&&b.count==2&&b.goal_x==25.0&&b.goal_z==16.0
+	assert b.x==3.5&&b.z==2.5
+	assert len(watch.episodes(ids,rows,[0,0,0,0],1.0,cells))==0
+}
+
+test "playtest observer reuses accepted episodes and counts rejected cells again" {
+	let wish = setup._small(@"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,3]},{""type"":""scout"",""owner"":2,""pos"":[14,3]}]}")
+	let r = setup.begin(wish)?.run
+	let limits = playtest.usual()
+	limits.pictures = false
+	limits.stuck_seconds = 1.0
+	limits.sample_ticks = 1
+	limits.incidents = 1
+	let w = playtest.begin(limits,r)
+	for wave in 0..2 {
+		for m in r.g.mobile.data {
+			m.moving = true
+			m.goal = vec.V3 {x:num.of(27+wave),y:num.zero(),z:num.of(23)}
+		}
+		r.g.tick += 1
+		playtest.after_step(w,r)
+		r.g.tick += 20
+		let before = run.checksum(r)
+		playtest.after_step(w,r)
+		assert run.checksum(r)==before
+		assert len(w.cells)==1&&len(w.incidents)==1&&w.dropped==wave+1
+		let i = w.incidents[0]
+		assert i.kind==playtest.Kind.Stuck&&i.player==1&&i.tick==21
+		assert i.entity==pools.packed(r.g.mobile.owner[0])&&i.goal_x==27.0
+		assert i.count==wave+1&&i.repeats==wave+1
+		for m in r.g.mobile.data { m.moving = false }
+		r.g.tick += 1
+		playtest.after_step(w,r)
+	}
+}
+
+test "playtest observer freeze latches until movement and respects result and uint32 ticks" {
+	let a = watch.freeze(300,0,20,15.0,false,false)
+	assert a.reported&&a.tell&&a.quiet==15.0
+	let b = watch.freeze(301,0,20,15.0,a.reported,false)
+	assert b.reported&&!b.tell
+	let c = watch.freeze(302,302,20,15.0,b.reported,false)
+	assert !c.reported&&!c.tell
+	assert !watch.freeze(602,302,20,15.0,false,true).tell
+	assert watch.freeze(299,4294967295,20,15.0,false,false).tell
+}
+
+test "playtest observer keeps all eight native incident kinds and three failure classes" {
+	let kinds = [playtest.Kind.Crash,playtest.Kind.ScriptError,playtest.Kind.Stuck,playtest.Kind.DeadEnd,
+		playtest.Kind.Idle,playtest.Kind.Frozen,playtest.Kind.Timeout,playtest.Kind.Nondeterministic]
+	let names = ["crash","script-error","stuck","dead-end","idle","frozen","timeout","nondeterministic"]
+	for i in 0..len(kinds) {
+		assert playtest.kind_name(kinds[i])==names[i]
+		assert playtest.is_failure(kinds[i])==(i==0||i==1||i==7)
+	}
+	assert !watch.failure(255)
+}
