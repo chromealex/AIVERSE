@@ -1,3 +1,4 @@
+use liquid_gpu
 use compute_choice
 use compute_twins
 use game/ability_data
@@ -388,7 +389,7 @@ fn match_team(g: game.Game, player: int) -> int {
 
 fn set_liqua_compute(g: game.Game) {
 	if g.core.compute.policy!=none {
-		compute_choice.set_gpu(pairs.the(g.core.compute.policy), liqua_twin(), g.core.compute_device!=none&&outside.liqua_gpu_step_supported(pairs.the(g.core.compute_device)))
+		compute_choice.set_gpu(pairs.the(g.core.compute.policy), liqua_twin(), g.core.compute_device!=none&&liquid_gpu.particle_step_supported(pairs.the(g.core.compute_device).g))
 	}
 }
 

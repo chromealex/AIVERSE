@@ -21,7 +21,6 @@ use game/game
 use game/game_core
 use game/game_data
 use game/game_state
-use game/gfx
 use game/graphs
 use game/grid_field_data
 use game/harm
@@ -232,11 +231,6 @@ fn perks_step_orbs(numbers: [num.Num], rules: [long], rows: perks.PickupRows, ne
 fn in_place_in_place6(first: num.Num) -> [num.Num] {
 	pairs.stop("in_place_in_place6")
 	return []
-}
-
-fn liqua_gpu_step_supported(d: gfx.Device) -> bool {
-	pairs.stop("liqua_gpu_step_supported")
-	return false
 }
 
 fn senses_sense_step(words: [long], ask: senses.SenseQuestions, out: [long]) {

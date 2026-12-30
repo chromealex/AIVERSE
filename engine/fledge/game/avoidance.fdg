@@ -228,6 +228,7 @@ fn set_compute(g: game.Game, c: compute_choice.Context, d: gfx.Device?) {
 	g.core.compute = c
 	g.core.compute_device = d
 	set_orca_availability(g)
+	game_core.set_liqua_compute(g)
 }
 
 // A device whose results come some frames later. What is under way on the one before is solved on the CPU.

@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/liquid_gpu.fdg",
+    "tests/fledge/modules/match_compute_device_test.fdg",
+    "docs/agent-handoffs/fledge-sim-match-compute-device.md",
     "engine/fledge/battle_options.fdg",
     "engine/fledge/battle_commands.fdg",
     "tests/fledge/modules/battle_numbers_test.fdg",

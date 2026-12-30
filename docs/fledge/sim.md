@@ -914,3 +914,10 @@ visibility and isolated host checks in the same verification.
 Reuse velocity constraints within each worker and use scalar intermediates
 in the shared CPU solver. Compare against the pre-switch movement benchmark
 and the existing packed solver results in fixed and float modes.
+
+### Match compute device changes
+
+Check synchronous ORCA and LIQUA availability together on host changes.
+An asynchronous render device may serve only ORCA. Check failure, detachment
+and replacement against GameCore::setCompute before migrating live substeps.
+See [device checks](../agent-handoffs/fledge-sim-match-compute-device.md).
