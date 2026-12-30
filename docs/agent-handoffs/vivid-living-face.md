@@ -31,3 +31,9 @@ the original topology in Creator at 8, 24, 58 and 90 with the generic
 head library. Use an offline Node bridge to the upstream TypeScript mesh
 builder at 285b40c7970913da2d9d978711de83ea645ffe45. Keep reference data
 local. Static geometry cannot establish appearance or interaction parity.
+
+### Live age targets
+Use the existing registered Creator bridge and native identity baker
+to consume independent VIVID_AGE_8, VIVID_AGE_24 and VIVID_AGE_90
+channels on the 58-year bind pose. Fledge owns slider conversion.
+Verify the reference poses in Creator and keep ordinary heads unchanged.

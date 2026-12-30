@@ -3,7 +3,7 @@ use math
 // GPU-TWIN: exempt — bounded scalar control mapping, no mesh processing.
 // SIMD: exempt — one scalar recipe per authoring edit, no hot data loop.
 // Artistic offsets in the normalized bind frame, not biological predictions.
-// Four age anchors inspired by Nobody. No portrait measurements or assets.
+// Ordinary heads use authored controls. Imported age morphs use vivid_age_weight.
 
 fn _curve(age, young, adult, mature, elder: f64) -> f64 {
 	if age<=24.0 { return _blend(young, adult, (age-8.0)/16.0) }
@@ -433,5 +433,81 @@ test "juvenile proportions ease out before the mature anchors" {
 		assert math.abs(teen-child*0.5)<0.00001
 		assert vivid_age_control(i32(i), 24.0, 0.0, -1.0, 1.0)==0.0
 		assert vivid_age_control(i32(i), 90.0, 0.0, -1.0, 1.0)==0.0
+	}
+}
+
+// MIT License
+//
+// Copyright (c) 2026 Ediz Ege Mercan
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// Age slider adapted from Nobody src/yas/yas.ts, revision 285b40c.
+// The neutral mesh is 58. The other three targets carry relative deltas.
+fn _age_segment(y, a, b, p, q, m, n: f64) -> f64 {
+	let h = b-a
+	let t = (y-a)/h
+	let r = 1.0-t
+	return r*r*(p*(1.0+2.0*t)+h*t*m)+t*t*(q*(3.0-2.0*t)-h*r*n)
+}
+
+fn _internal_age(y: f64) -> f64 {
+	if y<=18.0 { return _age_segment(y, 8.0, 18.0, 8.0, 16.3, 1.0, 1.0) }
+	if y<=24.0 { return _age_segment(y, 18.0, 24.0, 16.3, 24.0, 1.0, 1.25) }
+	if y<=42.0 { return _age_segment(y, 24.0, 42.0, 24.0, 40.5, 1.25, 0.95) }
+	if y<58.0 { return _age_segment(y, 42.0, 58.0, 40.5, 58.0, 0.95, 1.0) }
+	return y
+}
+
+fn _age_ramp(u, tilt: f64) -> f64 {
+	let x = u+tilt*u*(1.0-u)
+	let t = math.min(x, 1.0-x)
+	let w = t<0.16 ? t*t/0.32 : t-0.08
+	if x<0.5 { return w/0.84 }
+	return 1.0-w/0.84
+}
+
+@export fn vivid_age_weight(anchor: i32, years: f64) -> f64 {
+	let y = _internal_age(math.clamp(years, 8.0, 90.0))
+	if y<24.0 {
+		let t = _age_ramp((y-8.0)/16.0, 0.12)
+		return match anchor { 8 => 1.0-t, 24 => t, _ => 0.0 }
+	}
+	if y<58.0 {
+		let t = _age_ramp((y-24.0)/34.0, 0.0)
+		return match anchor { 24 => 1.0-t, 58 => t, _ => 0.0 }
+	}
+	let t = _age_ramp((y-58.0)/32.0, 0.28)
+	return match anchor { 58 => 1.0-t, 90 => t, _ => 0.0 }
+}
+
+test "Nobody slider matches upstream icYas and agirlik" {
+	assert vivid_age_weight(8, 8.0)==1.0
+	assert vivid_age_weight(24, 24.0)==1.0
+	assert vivid_age_weight(58, 58.0)==1.0
+	assert vivid_age_weight(90, 90.0)==1.0
+	assert math.abs(vivid_age_weight(8, 16.0)-0.5789137676190474)<1e-10
+	assert math.abs(vivid_age_weight(24, 34.0)-0.7541036990928056)<1e-10
+	assert math.abs(vivid_age_weight(58, 42.0)-0.48249299719887956)<1e-10
+	assert math.abs(vivid_age_weight(90, 70.0)-0.42931547619047616)<1e-10
+	for i in 0..101 {
+		let y = f64(i)
+		let sum = vivid_age_weight(8, y)+vivid_age_weight(24, y)+vivid_age_weight(58, y)+vivid_age_weight(90, y)
+		assert math.abs(sum-1.0)<1e-10
 	}
 }

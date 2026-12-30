@@ -11,6 +11,8 @@ struct HumanFaceShape {
  // Named glTF identity targets, blended from the unchanged bind mesh.
  // The residual weight belongs to the source. Expression channels are separate.
  std::map<std::string,float> identities;
+ // Transient glTF age channels. Rebuild from the look, never serialize.
+ std::map<std::string,float> ageTargets;
  // An actor and a standalone portrait share the same face shape schema.
  bool isPortraitLibrary() const {return meshes.size()==1 && meshes.front()=="VividHead";}
  static HumanFaceShape fromJson(const Json&);
@@ -32,7 +34,7 @@ struct HumanLookPreset {
 // generic body or replace an explicit sculpt selection.
 const HumanFaceShape* portraitSelection(const render::Model&,const HumanFaceShape* authored);
 // Resolve from the original profile on each edit. Never save derived offsets.
-HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look);
+HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,const render::Model* source=nullptr);
 void applyHumanFaceShape(render::Model&,const HumanFaceShape&);
 // A scan supplies sparse surface correspondences in aligned world coordinates.
 // This is bounded template fitting, not topology/rig generation from a scan.

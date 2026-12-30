@@ -2519,3 +2519,18 @@ layout in Metal and WebGL. The wet colour resolution is 1/63.
 The native material test checks all 4096 pairs against paused droplets,
 a retained expression and the original graph, plus one-sided contact,
 frozen runoff and rejection of invalid input before clock advancement.
+
+### Measured portrait age
+
+Pass the pristine model to resolveHumanAge when applying a look. A single
+VividHead may supply glTF targets VIVID_AGE_8, VIVID_AGE_24 and VIVID_AGE_90
+relative to the 58-year mesh. All three are required together. Use zero
+default weights. The authoring pass applies the position and normal deltas
+before sculpt and contact. Identity weights retain their own budget.
+The saved look stores portrait.age alone for this control. Each preview
+starts from the original mesh. Ordinary heads retain procedural proportions.
+
+The Fledge slider curve is adapted from [Nobody](https://github.com/EddizEge/nobody/blob/285b40c7970913da2d9d978711de83ea645ffe45/src/yas/yas.ts)
+by Ediz Ege Mercan under MIT. See tools/vivid-creator/README.md for generation.
+Normals interpolate between endpoint normals. Intermediate poses do not
+include the original runtime eyelid correction or physical deformation.

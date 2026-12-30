@@ -40,7 +40,8 @@ function normals(p) {
 }
 
 mkdirSync(output);
-for (const age of [8, 24, 58, 90]) {
+const poses = new Map();
+for (const age of [8, 24, 90, 58]) {
   const dir = join(output, String(age));
   mkdirSync(dir);
   const [left, right] = yasGozler(age);
@@ -52,7 +53,9 @@ for (const age of [8, 24, 58, 90]) {
     min[i%3] = Math.min(min[i%3], v);
     max[i%3] = Math.max(max[i%3], v);
   });
-  const chunks = [positions, normals(positions), uv, indices];
+  const directions = normals(positions);
+  poses.set(age, [positions, directions]);
+  const chunks = [positions, directions, uv, indices];
   let size = 0;
   const bufferViews = chunks.map(({byteLength}) => {
     const byteOffset = size;
@@ -75,13 +78,55 @@ for (const age of [8, 24, 58, 90]) {
     }}],
     buffers: [{uri: 'head.bin', byteLength: size}], bufferViews, accessors
   };
-  writeFileSync(join(dir, 'LICENSE'), license);
-  writeFileSync(join(dir, 'head.bin'), Buffer.concat(chunks.map(a =>
-    Buffer.from(a.buffer, a.byteOffset, a.byteLength))));
-  writeFileSync(join(dir, 'head.gltf'), JSON.stringify(gltf));
-  writeFileSync(join(dir, 'asset.json'), JSON.stringify({
-    version: 1, model: 'head.gltf', authoredHair: true
-  }));
+  function writeAsset(dir) {
+    writeFileSync(join(dir, 'LICENSE'), license);
+    writeFileSync(join(dir, 'head.bin'), Buffer.concat(chunks.map(a =>
+      Buffer.from(a.buffer, a.byteOffset, a.byteLength))));
+    writeFileSync(join(dir, 'head.gltf'), JSON.stringify(gltf));
+    writeFileSync(join(dir, 'asset.json'), JSON.stringify({
+      version: 1, model: 'head.gltf', authoredHair: true
+    }));
+  }
+  writeAsset(dir);
+  if (age === 58) {
+    // Relative glTF morphs share the same index and UV streams.
+    const mesh = gltf.meshes[0];
+    const targets = mesh.primitives[0].targets = [];
+    mesh.extras = {targetNames: []};
+    mesh.weights = [0, 0, 0];
+    const addDelta = (sample, base, bounds) => {
+      const delta = sample.map((v, i) => v - base[i]);
+      const bufferView = bufferViews.length;
+      const accessor = {bufferView, componentType: 5126, count: seam.length, type: 'VEC3'};
+      if (bounds) {
+        accessor.min = [Infinity, Infinity, Infinity];
+        accessor.max = accessor.min.map(v => -v);
+        delta.forEach((v, i) => {
+          accessor.min[i%3] = Math.min(accessor.min[i%3], v);
+          accessor.max[i%3] = Math.max(accessor.max[i%3], v);
+        });
+      }
+      accessors.push(accessor);
+      bufferViews.push({buffer: 0, byteOffset: size, byteLength: delta.byteLength});
+      size += delta.byteLength;
+      chunks.push(delta);
+      return bufferView;
+    };
+    for (const anchor of [8, 24, 90]) {
+      const [p, n] = poses.get(anchor);
+      mesh.extras.targetNames.push('VIVID_AGE_' + anchor);
+      targets.push({POSITION: addDelta(p, positions, true), NORMAL: addDelta(n, directions, false)});
+    }
+    gltf.buffers[0].byteLength = size;
+    const live = join(output, 'live');
+    mkdirSync(live);
+    writeAsset(live);
+    for (const years of [8, 16, 24, 34, 58, 70, 90]) {
+      writeFileSync(join(live, years + '.json'), JSON.stringify({
+        version: 1, materials: {}, values: {'portrait.age': years}
+      }));
+    }
+  }
   console.log(age, seam.length, indices.length / 3, 'eye spacing mm',
     (1000 * Math.abs(left[0] - right[0])).toFixed(2));
 }

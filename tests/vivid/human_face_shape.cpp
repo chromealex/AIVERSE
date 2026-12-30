@@ -60,6 +60,32 @@ int main(){try{
   auto child=vivid::resolveHumanAge(shape,&look);
   vivid::HumanFaceShape portrait;
   portrait.meshes={"VividHead"};
+  {
+   auto source=*base.model;
+   auto& mesh=source.meshes.front();
+   mesh.name="VividHead";
+   mesh.morphTargetNames={"VIVID_AGE_90","VIVID_AGE_8","VIVID_ID_actor","VIVID_AGE_24"};
+   for(auto& part:mesh.primitives){
+    part.morphTargets=4;
+    part.morphDeltas.resize(size_t(part.vertexCount)*24);
+    for(size_t i=0;i<part.vertexCount;++i){
+     part.morphDeltas[6*(part.vertexCount+i)]=.02f;
+     part.morphDeltas[6*(2*part.vertexCount+i)+1]=.03f;
+    }
+   }
+   auto actor=portrait;
+   actor.identities["actor"]=1;
+   auto resolved=vivid::resolveHumanAge(actor,&look,&source);
+   check(resolved.toJson()==actor.toJson() && resolved.ageTargets.size()==1,"age polluted sculpt");
+   const auto before=source.vertices.front().pos;
+   vivid::applyHumanFaceShape(source,resolved);
+   const auto delta=source.vertices.front().pos-before;
+   check(std::abs(delta.x-.02f)<1e-5f && std::abs(delta.y-.03f)<1e-5f,"identity and age must coexist");
+   source.meshes.front().morphTargetNames.pop_back();
+   bool missing=false;
+   try{(void)vivid::resolveHumanAge(actor,&look,&source);}catch(const std::invalid_argument&){missing=true;}
+   check(missing,"incomplete measured age set accepted");
+  }
   portrait.values["chinWidth"]=.05f;
   auto young=vivid::resolveHumanAge(portrait,&look);
   check(young.landmarks.size()==6 && young.landmarks[2].to.z>young.landmarks[2].from.z &&

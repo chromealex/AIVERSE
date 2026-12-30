@@ -303,7 +303,7 @@ bool StudioFacialGpuPreview::sync(
         }
         const auto* selection=binding.face()?&*binding.face():nullptr;
         if(binding.appearance())selection=vivid::portraitSelection(*prepared.model,selection);
-        if(selection)vivid::applyHumanFaceShape(*prepared.model,vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr));
+        if(selection)vivid::applyHumanFaceShape(*prepared.model,vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr,prepared.model.get()));
         // Sculpt picking needs CPU triangles; GPU publication may drop them.
         vivid::HumanFacePickSurface nextPick;
         if(binding.face() && !binding.face()->meshes.empty()) {
@@ -389,7 +389,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         if(faceChanged) {
             if(!model_->vb.valid() || model_->geometryPoolPage)return false; // pooled: full reload
             render::Model work=*pristine_;
-            if(shape)vivid::applyHumanFaceShape(work,vivid::resolveHumanAge(*shape,appearance));
+            if(shape)vivid::applyHumanFaceShape(work,vivid::resolveHumanAge(*shape,appearance,&work));
             if(work.vertices.size()*sizeof(render::ModelVertex)==0 ||
                work.vertices.size()!=pristine_->vertices.size())return false;
             vivid::HumanFacePickSurface nextPick;

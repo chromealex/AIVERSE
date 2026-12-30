@@ -91,7 +91,7 @@ void refresh(){
             selection.meshes={"VividHead"};
             auto geometry=look;
             if(contact.cheeks[0].remaining)geometry.values["portrait.pressLeft"]=0;
-            auto shape=vivid::resolveHumanAge(selection,&geometry);
+            auto shape=vivid::resolveHumanAge(selection,&geometry,work.get());
             for(int i=0;i<2;++i){
                 const auto& stream=contact.cheeks[i];
                 if(stream.remaining)vivid::appendCheekContact(shape,stream.sample,i==0);

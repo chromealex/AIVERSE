@@ -1472,8 +1472,19 @@ for age in 8 24 58 90; do
 done
 ```
 
-Each folder contains the upstream license and a fixed clay bust with
-original UVs. Coordinates in metres are relative to the midpoint between
-the eyes at that age. Keep Creator controls neutral during comparison.
-The four files do not drive the age slider. Eyes, hair, clothing and
-skin shading require separate passes. Keep generated assets local.
+Each folder contains the upstream license. The numbered folders are
+static references. The live folder contains one VividHead with a neutral
+58-year bind pose and three position and normal morphs. Use an age-enabled
+Fledge build. Compare a preset against its static reference at the same
+distance, then check intermediate ages.
+
+```sh
+base=build/nb-reference/live
+"$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+  --asset "$base/asset.json" --appearance "$base/16.json"
+```
+
+Coordinates in metres are relative to the midpoint between the eyes at
+each age. Keep sculpt controls neutral during comparison. The clay model
+tests geometry only. Eyes, hair, clothing and skin shading require separate
+passes. Keep generated assets local.

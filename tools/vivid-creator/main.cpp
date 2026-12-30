@@ -572,7 +572,7 @@ struct CreatorApp {
                         HumanFaceShape shape;
                         shape.meshes={"VividHead"};
                         if(!portraitIdentity.empty())shape.identities[portraitIdentity]=1.f;
-                        applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearance));
+                        applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearance,proposed.head.get()));
                     }
                     applyHumanAppearance(*proposed.head,*appearance);
                 }

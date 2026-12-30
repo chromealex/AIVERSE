@@ -194,6 +194,12 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
    require(it!=names.end(),"Selected mesh lacks requested VIVID identity");
    channels.emplace_back(size_t(it-names.begin()),w);
   }
+  for(const auto& [name,w]:shape.ageTargets){
+   const auto& names=mesh.morphTargetNames;
+   const auto it=std::find(names.begin(),names.end(),name);
+   require(it!=names.end() && std::isfinite(w) && w>=0 && w<=1,"Invalid age morph");
+   channels.emplace_back(size_t(it-names.begin()),w);
+  }
   for(const auto& part:mesh.primitives){
    // Index-only LODs and hair fringes share their source vertex span.
    if(part.morphAliasMesh>=0){
@@ -247,10 +253,29 @@ const HumanFaceShape* portraitSelection(const Model& model,const HumanFaceShape*
  }
  return found?&catalog:nullptr;
 }
-HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look){
+HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,const Model* source){
+ shape.ageTargets.clear();
 #if NEMI_VIVID_AGE
  if(look && !std::isfinite(look->get("portrait.age")))throw std::invalid_argument("Invalid portrait age");
- if(look && look->get("portrait.age")!=34.f){
+ // Use measured shapes exclusively on heads declaring the complete set.
+ // A missing anchor would silently mix two incompatible bind poses.
+ bool measured=false;
+ if(look && source && shape.isPortraitLibrary())for(const auto& mesh:source->meshes){
+  if(mesh.name!="VividHead")continue;
+  const auto& names=mesh.morphTargetNames;
+  int count=0;
+  for(int anchor:{8,24,90}){
+   const std::string name="VIVID_AGE_"+std::to_string(anchor);
+   if(std::find(names.begin(),names.end(),name)==names.end())continue;
+   ++count;
+   const float w=float(vivid_age_weight(anchor,look->get("portrait.age")));
+   if(w>0)shape.ageTargets[name]=w;
+  }
+  require(count==0 || count==3,"Incomplete VIVID age targets");
+  measured=count==3;
+  break;
+ }
+ if(look && !measured && look->get("portrait.age")!=34.f){
   static constexpr struct {int index;const char* key;} controls[]={
    {0,"jawWidth"},{1,"chinLength"},{2,"cheekWidth"},{3,"cheekForward"},{4,"noseLength"},
    {5,"lipVolume"},{6,"browHeight"},{9,"height"},{10,"width"},{11,"noseWidth"},
@@ -295,7 +320,7 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
   }
  }
 #else
- (void)look;
+ (void)look; (void)source;
 #endif
 #if NEMI_VIVID_CONTACT
  if(look && shape.landmarks.size()<=1022)for(bool left:{false,true}){
@@ -309,8 +334,9 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
 // GPU-TWIN: exempt — editor recipe application needs the CPU bind mesh for picking and export.
 // SIMD: exempt — scattered skin bindings and sparse landmark neighborhoods vary per selected point.
 void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
- const auto checked=HumanFaceShape::fromJson(recipe.toJson());
- if(!checked.identities.empty())applyIdentities(model,checked);
+ auto checked=HumanFaceShape::fromJson(recipe.toJson());
+ checked.ageTargets=recipe.ageTargets;
+ if(!checked.identities.empty() || !checked.ageTargets.empty())applyIdentities(model,checked);
  bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
  auto value=[&](const char* key){auto i=recipe.values.find(key);return i==recipe.values.end()?0.f:i->second;};
  // Four field samples per vertex share the same controls and mesh selection.
