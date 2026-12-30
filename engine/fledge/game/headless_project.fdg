@@ -79,7 +79,7 @@ fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> hosts.Started! {
 
 fn _from_nodes(w:match_setup.Wish,m,rules:data.Node,asset:fn(str)->str!) -> hosts.Started! {
 	if let found = hosts.make(hosts.registry(true,true),w,rules,m,asset)?.found { return found }
-	let played = match_setup.begin(w)?
+	let played = match_setup.begin_loaded(w,rules,m)?
 	let generated = map_made.wanted(m) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
 	return hosts.Started {run:played.run,generated,actor:none}
 }

@@ -417,7 +417,7 @@ fn _planet(rules_: data.Node, text: str, policies: [ai_controllers.Policy]) -> m
 fn begin(w: Wish) -> Played! = begin_with_policies(w,project_ai.policies())
 
 // SimConfig.singleAuthorityPhysics is opt-in even offline. The host still
-// owns scene creation and publication. Ordinary headless always uses begin.
+// owns scene creation and publication. The default grid runner keeps it disabled.
 fn begin_with_physics(w: Wish) -> Played! = _play(w,project_ai.policies(),true,project_modules.attach)
 
 fn begin_with_policies(w: Wish, policies: [ai_controllers.Policy]) -> Played! = _play(w,policies,false,project_modules.attach)
@@ -427,7 +427,17 @@ fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,d
 
 fn _play(w: Wish, policies: [ai_controllers.Policy], physics: bool, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
 	let map_ = _node(w.map_, "map")?
-	let rules_ = rules_ready.for_map(data.resolve(_node(w.rules, "rules")?)?, map_)?
+	return _prepared(w,_node(w.rules,"rules")?,map_,policies,physics,attach)
+}
+
+// Host selection has parsed both documents already. Keep the same expansion,
+// map overrides and project policy checks as the string entry point.
+fn begin_loaded(w:Wish,rules,map_:data.Node) -> Played! =
+	_prepared(w,rules,map_,project_ai.policies(),false,project_modules.attach)
+
+fn _prepared(w:Wish,rules,map_:data.Node,policies:[ai_controllers.Policy],physics:bool,
+	attach:fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity])->!) -> Played! {
+	let rules_ = rules_ready.for_map(data.resolve(rules)?,map_)?
 	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, physics, attach)
 }
 
