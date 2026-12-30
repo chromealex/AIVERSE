@@ -9,6 +9,7 @@ use game/gather_llm_strategy as strategy
 use game/gather_story as story
 use game/match_run as run
 use game/pairs
+use game/replay
 
 fn describe(catalog: u64, option: bool, id: long) -> str? {
 	if catalog==strategy.CATALOG {
@@ -54,13 +55,20 @@ fn ticks(text: str) -> long! {
 fn live(lab: gather_lab.Lab, pump: host.Pump, rules,map_file,path,build: str, limit: long,
 	log: fn(str), sleep: fn(long)) -> files.Reply {
 	let m = lab.c.l.m
+	let rep = files.begin(m,rules,map_file,build)
+	if let submitted = advance(lab,pump,rep,limit,log,sleep) {
+		return files.save(rep,m,path,submitted)
+	} else why { return files.Reply {code:2,out:"",error:why} }
+}
+
+fn advance(lab:gather_lab.Lab,pump:host.Pump,rep:replay.Replay,limit:long,log:fn(str),sleep:fn(long)) -> long! {
+	let m = lab.c.l.m
 	let bridge = pairs.the(lab.bridge)
 	let actor = lab.c.l.agents[0].actor
-	let rep = files.begin(m,rules,map_file,build)
 	var submitted: long = 0
 	while m.g.tick<limit {
 		let before = m.g.tick
-		if !run.step(m)||m.g.tick==before { return files.Reply { code:2,out:"",error:"Simulation did not advance" } }
+		if !run.step(m)||m.g.tick==before { fail("Simulation did not advance") }
 		files.observe(rep,m)
 		let report = host.pump(pump,bridge,[actor],gather_lab.REPLY,m.g.tick+1,true,false,
 			(a,q)=>session.authorize(lab,a,q),describe,c=>session.submit(lab,c,limit))
@@ -70,7 +78,7 @@ fn live(lab: gather_lab.Lab, pump: host.Pump, rules,map_file,path,build: str, li
 			if b.phase==llm.WAITING { sleep(50) }
 		}
 	}
-	return files.save(rep,m,path,submitted)
+	return submitted
 }
 
 fn usage() -> files.Reply = files.Reply {

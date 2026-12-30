@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. The POSIX build remains opt-in until native interoperability is tested.
+
 - `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
 - `engine/game/ComputerPlayer.h`: `game/computer_player.fdg` and `game/computer_player_host.fdg` for configured descriptors, seat state and sidecars.
 - `engine/game/ComputerPlayerTerrain.cpp`: `game/computer_player_terrain.fdg` and `game/outside.fdg` use rival_ground for survey, routes and distances.
@@ -752,3 +754,5 @@ Derived state in headless. Reproduce the flat ecs_derived observer and harvestin
 Planetary ecs_derived. Check drift for a boat with both components and matching debris, as well as native access declarations in shell and conserved-heightfield worlds.
 
 Command-line errors. Preserve the native exit status and output channels for unknown options, incomplete options and conflicting verification modes.
+
+Community host. Exercise the live authority loop, pump timing and replay checkpoints for dialogue, strategy and both features together without an external provider.

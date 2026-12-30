@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-community-loop.md",
     "docs/agent-handoffs/fledge-apps-cli-errors.md",
     "docs/agent-handoffs/fledge-apps-derived.md",
     "tests/fledge/modules/headless_derived_test.fdg",
