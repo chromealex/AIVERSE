@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import time
 
+from fledge_headless_actor_content import create as create_world
+
 RULES = {"actor": {"mode": "deathmatch", "maxPlayers": 2, "tickRate": 60,
                    "snapshotRate": 20, "interestRadius": 200}}
 MAP = {"players": [{"name": "Alice", "team": 1}, {"name": "Bob", "team": 2}],
@@ -38,7 +40,7 @@ def baseline(exe, root, checksum):
     return last
 
 
-def exchange(exe, root, probe, objects):
+def exchange(exe, root, probe, expectation="", project="."):
     token = "local-probe"
     (root / "ticket.txt").write_text(token + "\n", encoding="ascii")
     table = root / "tickets.json"
@@ -46,7 +48,7 @@ def exchange(exe, root, probe, objects):
         {"token": token, "player": "alice", "audience": "match", "slot": 1,
          "expires": int(time.time()) + 240}]}), encoding="utf-8")
     n = port()
-    server = subprocess.Popen([exe, "--project", ".", "--port", str(n), "--loopback",
+    server = subprocess.Popen([exe, "--project", str(project), "--port", str(n), "--loopback",
                                "--admission-file", table.name, "--audience", "match"],
                               cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
@@ -63,9 +65,9 @@ def exchange(exe, root, probe, objects):
             raise TimeoutError("actor host did not start")
         for protocol, number in (("udp", n), ("ws", n + 1)):
             revoke = protocol == "ws"
-            command = [probe, ".", f"{protocol}://127.0.0.1:{number}", "ticket.txt"]
-            if objects:
-                command.append("--expect-objects")
+            command = [probe, str(project), f"{protocol}://127.0.0.1:{number}", "ticket.txt"]
+            if expectation:
+                command.append("--expect-" + expectation)
             if revoke:
                 command.append("--expect-revoke")
             with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -113,4 +115,12 @@ if __name__ == "__main__":
                 assert baseline(args.native.resolve(), root, digest) == result
             if args.probe:
                 exchange(args.runner.resolve(), root, args.probe.resolve(),
-                         level is objects and not args.native_probe)
+                         "objects" if level is objects and not args.native_probe else "")
+    # The loose file is damaged. Only the split content pack can supply
+    # the collision data to the streaming authority.
+    with tempfile.TemporaryDirectory() as folder:
+        project = Path(folder) / "split"
+        create_world(project)
+        baseline(args.runner.resolve(), project, 7576565886808094901)
+        if args.native:
+            baseline(args.native.resolve(), project, 7576565886808094901)

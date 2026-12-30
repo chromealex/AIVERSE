@@ -4,6 +4,7 @@ use actor_project
 use game/actor_admission as admission
 use game/actor_authority as authority
 use game/actor_rules
+use game/actor_land
 use game/actor_wire as wire
 use game/headless_actor as arena
 use game/match_run as run
@@ -58,18 +59,25 @@ struct Server {
 }
 
 fn open(a:Args,read:fn(str)->str!) -> Server! {
+	return open_with_reader(a,read,read)?
+}
+
+fn open_with_reader(a:Args,read,world:fn(str)->str!) -> Server! {
 	let gate = admission.host(a.file,a.audience)?
 	let p = actor_project.read_project(read,0)?
 	let rules = data.parse(p.rules)?
 	let level = data.parse(p.map_)?
 	let config = actor_rules.read(p.rules)?
-	if config.mode!="deathmatch"||setup.grid_content(rules,level)||data.has_name(level,"world") {
-		fail("actor server requires a nonpersistent deathmatch")
+	if setup.grid_content(rules,level) {
+		fail("actor server does not support shared grids")
 	}
 	let wish = setup.Wish {rules:p.rules,map_:p.map_,seed:a.seed,rate:config.rate,
 		delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
-	let m = arena.arena(wish,level,read)?
-	if !wire.supported(m.h) { fail("unsupported actor snapshot content") }
+	let m = arena.arena(wish,level,world)?
+	if !wire.supported(m.h) {
+		actor_land.close_land(m.h)
+		fail("unsupported actor snapshot content")
+	}
 	let s = authority.server(m.r,m.h,wire.content(rules,level))
 	let slots = admission.Slots {count:s.h.people.count,occupied:i=>authority.occupied(s,i),
 		attach:(i,c)=>authority.attach(s,i,c),poll:now=>authority.poll(s,now)}
@@ -92,4 +100,5 @@ fn update(s:Server,now,utc,elapsed:long,udp,ws:[net.Conn]) -> ! {
 fn close(s:Server) {
 	for p in s.gate.gate.pending { p.pipe.close() }
 	for p in s.game.peers { p.conn.close() }
+	actor_land.close_land(s.game.h)
 }

@@ -1,6 +1,7 @@
 // ContentReader.cpp for the headless actor world. GPU-TWIN and SIMD exempt
 // for file admission, table lookup and ordered reads. Only open packs here.
 use encoding
+use fs
 use hashes
 use pack_file as pack
 use world_papers
@@ -18,6 +19,15 @@ struct Index {
 	base:Source, content:long, entries:{str:pack.PackEntry}
 	names:[str], sizes:[long]
 }
+
+fn _source(path:str) -> Source? {
+	if let info = fs.info(path) {
+		if info.is_file { return Source {size:info.size,read:(at,n)=>fs.read(path,at,n)} }
+	}
+	return none
+}
+
+fn disk() -> Files = Files {open:_source}
 
 fn _memory(read:fn(str)->[u8]!,path:str) -> Source? {
 	if let b = read(path) { return Source {size:len(b),read:(at,n)=>str(b[int(at)..int(at+n)])} }

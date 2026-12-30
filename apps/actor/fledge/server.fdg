@@ -4,6 +4,7 @@ use cli
 use fs
 use game/actor_admission as admission
 use game/actor_server as server
+use game/actor_content
 use game/match_run as run
 use net_udp
 use net_ways
@@ -45,7 +46,7 @@ fn _serve(a:server.Args,s:server.Server,d:net_udp.Door,w:net_ways.WebDoor) -> ! 
 
 fn _main() -> ! {
 	let a = server.parse(args())?
-	let s = server.open(a,path=>_read(fs.join(a.project,path)))?
+	let s = server.open_with_reader(a,path=>_read(fs.join(a.project,path)),actor_content.reader(actor_content.disk(),a.project))?
 	if let port = net_ways.udp_port(a.port,a.loopback) {
 		let door = net_ways.udp_door(port)
 		if let web = net_ways.web_door(a.port+1,a.loopback) {
@@ -57,6 +58,7 @@ fn _main() -> ! {
 		}
 		net_udp.close(door)
 	}
+	server.close(s)
 	fail("cannot bind FPS listeners")
 }
 

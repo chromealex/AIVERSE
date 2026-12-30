@@ -31,7 +31,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 # The native target still supports other snapshot types and persistent worlds.
-option(NEMI_FLEDGE_ACTOR_ARENA "Build standalone deathmatch and its session probe" OFF)
+option(NEMI_FLEDGE_ACTOR_ARENA "Build standalone actor arenas and their session probe" OFF)
 if(NEMI_FLEDGE_ACTOR_ARENA)
     foreach(_role IN ITEMS server probe)
         nemi_fledge_standalone_program(nemi_fledge_actor_${_role} actor-${_role} actor/${_role} actor_${_role})
@@ -41,5 +41,12 @@ if(NEMI_FLEDGE_ACTOR_ARENA)
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_actor_server.py"
             $<TARGET_FILE:nemi_fledge_actor_server> --probe $<TARGET_FILE:nemi_fledge_actor_probe>)
         set_tests_properties(fledge_actor_arena PROPERTIES TIMEOUT 180)
+        if(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND EXISTS "${NEMI_TEMPLATES_DIR}/fps_training/game.json")
+            add_test(NAME fledge_actor_catalog COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_actor_catalog.py"
+                $<TARGET_FILE:nemi_fledge_actor_server> "${NEMI_TEMPLATES_DIR}"
+                --probe $<TARGET_FILE:nemi_fledge_actor_probe>)
+            set_tests_properties(fledge_actor_catalog PROPERTIES TIMEOUT 300)
+        endif()
     endif()
 endif()
