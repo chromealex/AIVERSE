@@ -129,6 +129,7 @@ test "hero and bullet rows, pending commands and result rewind with the match" {
 test "hero duel is a direct simulation module and keeps its owner on rewind" {
 	let d=battle.create(duel.map(2,45,50),7,20,2,none,run.Role.Offline)?
 	let r=d.match_
+	assert run.module_name(r)=="heroduel"
 	assert run.nested_binding(r)==none&&systems.get_if(run.module_binding(r),run.as_game)==none
 	let owner=systems.require_as(run.module_binding(r),battle.as_duel)?
 	let saved=run.moment(r)

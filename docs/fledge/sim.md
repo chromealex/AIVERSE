@@ -12,6 +12,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | [GameCore map and placement](../agent-handoffs/fledge-sim-core-map.md) | `game/game.fdg`, `game/game_core.fdg`, `game/match_setup.fdg` | Preserve the resolved match document and authored entity indices at setup, expose generated data to project modules and reject planet arrays for shared hosts |
 | [Worker path searches](../agent-handoffs/fledge-sim-path-workers.md) | `game/map_grid.fdg` | Apply the native lane bound to two and three deferred searches, observe actual concurrent path solves and compare the mixed match with serial execution |
 | [Voxel and HeroDuel registration](../agent-handoffs/fledge-sim-voxel-duel-services.md) | `game/voxel_match.fdg`, `game/battle_duel.fdg` | Nested VoxelHost and top-level HeroDuelModule lookup, command dispatch, rollback and save continuity |
+| [Local PHYSIS permissions](../agent-handoffs/fledge-sim-field-permissions.md) | `game/field_permissions.fdg`, `game/nature_setup.fdg`, `field_changes.fdg` | Bind an opt-in module service and verify tick admission, conflicts and rollback against the live edit host. Record and verify the installed module name in scenario timelines |
 | [Simulation owners and frame timing](../agent-handoffs/fledge-sim-module-services.md) | `game/system_registration.fdg`, `game/match_run.fdg`, `game/actor_run.fdg` | Typed module and explicit service lookup, isolation of nested hosts and automatic step capture for standalone main-thread frames |
 | [Module callbacks and timing scopes](../agent-handoffs/fledge-sim-module-callbacks.md) | `game/match_run.fdg`, `game/actor_run.fdg`, `game/nature_setup.fdg` | Standalone actor commands, PHYSIS callbacks, simulation module dispatch, snapshot preparation, archived hash, frame admission and step timing for runs acquired during a frame |
 | [Community host float replay checks](../agent-handoffs/fledge-sim-community-float.md) | `tests/tools/fledge_community_host.py`, `game/community_replay.fdg` | Compare native and Fledge Gather Lab records, enforce same-build float playback and preserve deterministic exchange |
@@ -421,6 +422,7 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+- `engine/sim/SystemRegistration.h`: `game/system_registration.fdg`, `game/match_run.fdg`, `game/match_setup.fdg`, `game/actor_run.fdg`, `game/field_permissions.fdg`, `game/battle_duel.fdg`, `game/timeline.fdg`
 - `examples/native/strategy/Strategy.cpp`: `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg`, `examples/native/strategy/project_native.fdg`
 - `examples/native/strategy/Definitions.h`: `game/strategy_state.fdg`, `game/strategy_wire.fdg`
 

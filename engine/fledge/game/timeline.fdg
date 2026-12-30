@@ -74,7 +74,7 @@ fn branch(make: fn() -> match_run.Run, options: Options, name: str) -> Branch! {
 	if !_is_fresh(live) { fail("expected a fresh simulation") }
 	if name==""||len(name)>128||options.every<1||options.whole_every<1||options.most<1||options.most>LARGEST { fail("invalid timeline options") }
 	let r = replay.new_replay(options.build)
-	r.module = "game"
+	r.module = match_run.module_name(live)
 	r.seed = live.seed
 	r.tick_rate = live.g.tick_rate
 	r.delay = live.delay
@@ -87,7 +87,7 @@ fn branch(make: fn() -> match_run.Run, options: Options, name: str) -> Branch! {
 	return b
 }
 
-fn _fits(r: replay.Replay, s: match_run.Run) -> bool = s.ready&&r.module=="game"&&r.seed==s.seed&&r.tick_rate==s.g.tick_rate&&r.delay==s.delay
+fn _fits(r: replay.Replay, s: match_run.Run) -> bool = s.ready&&r.module==match_run.module_name(s)&&r.seed==s.seed&&r.tick_rate==s.g.tick_rate&&r.delay==s.delay
 
 fn _pages(bytes: [u8]) -> deltas.Records {
 	let o = deltas.no_records()

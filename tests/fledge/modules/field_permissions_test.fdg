@@ -1,0 +1,160 @@
+// tests/physis_live_edit_test.cpp, initialMap and Host.
+use ecs_world
+use field_changes
+use game/command
+use game/field_permissions as edit
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/system_registration as systems
+use game/timeline
+use real
+use rules_doc
+
+const MAP = @"{""physis"":{""enabled"":true,""grid"":{""originX"":-2,""originZ"":-2,""width"":4,""height"":4,""cellSizeMeters"":80,""seed"":13},""climate"":{""baseTemperature"":12,""baseHumidity"":0.4},""enableWindZones"":true,""enableGravityFields"":true,""enableStorms"":true,""floodMode"":""ExternalAuthority"",""windZones"":[{""id"":""wind-1"",""center"":[0,0,0],""radiusMeters"":100,""velocity"":[5,0,0]}],""storms"":[{""id"":""storm-1"",""kind"":""Tornado"",""center"":[0,0,40],""eyeRadiusMeters"":10,""outerRadiusMeters"":200,""heightMeters"":500}],""gravityFields"":[{""id"":""gravity-1"",""mode"":""Uniform"",""center"":[0,20,0],""radiusMeters"":70,""acceleration"":[0,-2,0]}]}}"
+const KIND = 51001
+struct Project { allowed, applies:bool, code:int }
+impl systems.Owner for Project {}
+fn _map(speed:int) -> rules_doc.Book[num.Num]! = setup._book(replace(MAP,"[5,0,0]","["+str(speed)+",0,0]"))
+fn _ignore() {}
+fn _execute(r:run.Run,p:Project,c:command.Command) {
+	if p.applies&&edit.apply(r,c) { return }
+}
+fn _make(p:Project) -> run.Run! {
+	let r=run.new_run(1,20,2,true,run.Role.Offline)
+	let cb=run.module_callbacks(c=>_execute(r,p,c))
+	cb.name=()=>"physis-stage24-test-host"
+	cb.binding=systems.bind(p)
+	let m=run.MatchModule {hash:s=>_ignore(),result:()=>0,keep:w=>_ignore(),restore:row=>_ignore()}
+	run.register_module(r,m,run.ModuleArchive {minimum:()=>long(0),through:a=>a.ok},cb)?
+	run.set_seats(r,[])
+	edit.install(r,_map(5)?,sim=>p.allowed,()=>p.code)?
+	run.finish_setup(r)
+	return r
+}
+fn _project() -> Project = Project {allowed:true,applies:true,code:KIND}
+fn _registry(r:run.Run) -> field_changes.Editable = pairs.the(edit.host(r)).registry
+fn _wind(r:run.Run) -> long {
+	let n=pairs.the(r.g.nature)
+	for f in _registry(r).fields {
+		if f.name=="wind-1" { return n.gust.data[ecs_world.row(n.gust,f.entity)].speed_x }
+	}
+	return -1
+}
+
+test "field permissions check the live project and never submit via a network sink" {
+	let p=_project()
+	let r=_make(p)?
+	let s=edit.session(r)
+	let desired=_map(11)?
+	let before=run.checksum(r)
+	p.allowed=false
+	assert !edit.submit(s,desired)&&s.status==edit.Status.Unavailable
+	p.allowed=true
+	p.code=0
+	assert !edit.submit(s,desired)
+	p.code=KIND
+	r.session=true
+	assert !edit.submit(s,desired)
+	r.session=false
+	edit.observe(s)
+	assert s.status==edit.Status.Idle
+	assert !edit.submit(s,_map(500)?)&&s.status==edit.Status.Rejected
+	assert !edit.submit(s,setup._book(replace(MAP,"80","81"))?)
+	assert !edit.submit(s,setup._book("{}")?)
+	assert run.checksum(r)==before&&_registry(r).revision==0
+}
+
+test "field permissions confirm the exact edited world through save and rollback" {
+	let r=_make(_project())?
+	let s=edit.session(r)
+	edit.observe(s)
+	assert s.status==edit.Status.Idle
+	let original=run.share_moment(r)
+	let desired=_map(22)?
+	assert edit.submit(s,desired)&&!edit.submit(s,desired)
+	edit.observe(s)
+	assert s.status==edit.Status.Queued&&s.scheduled==2
+	assert run.step(r)&&run.step(r)
+	assert _wind(r)==real.bits(num.of(5))&&_registry(r).revision==0
+	assert run.step(r)
+	edit.observe(s)
+	assert s.status==edit.Status.Applied
+	assert _wind(r)==real.bits(num.of(22))&&_registry(r).revision==1
+	let saved=run.write(r)
+	assert len(saved)>0
+	let copy_=_make(_project())?
+	assert run.read(copy_,saved)==""
+	assert run.checksum(copy_)==run.checksum(r)&&_wind(copy_)==real.bits(num.of(22))
+	run.go_back(r,original)
+	edit.observe(s)
+	assert s.status==edit.Status.Conflict&&_registry(r).revision==0
+	assert _wind(r)==real.bits(num.of(5))
+	edit.replace_source(s,none)
+	assert s.status==edit.Status.Unavailable
+}
+
+test "field permissions distinguish the winning command and a missing handler" {
+	let r=_make(_project())?
+	let s=edit.session(r)
+	assert edit.submit(s,_map(16)?)
+	let c=command.new_command()
+	c.tick=s.scheduled
+	c.type_=KIND
+	c.args_=field_changes.encode_map(pairs.the(r.g.nature),_registry(r),_map(27)?)?
+	run.inject(r,c)
+	assert run.step(r)&&run.step(r)&&run.step(r)
+	edit.observe(s)
+	assert s.status==edit.Status.Conflict&&_registry(r).revision==1
+	assert _wind(r)==real.bits(num.of(27))
+	let p=_project()
+	p.applies=false
+	let skipped=_make(p)?
+	edit.replace_source(s,skipped)
+	assert edit.submit(s,_map(11)?)
+	assert run.step(skipped)&&run.step(skipped)&&run.step(skipped)
+	edit.observe(s)
+	assert s.status==edit.Status.Rejected&&_registry(skipped).revision==0
+}
+
+fn _fresh() -> run.Run {
+	if let r=_make(_project()) { return r } else why { pairs.stop(why) }
+	return run.new_run(1,20,2,true,run.Role.Offline)
+}
+
+test "field permissions record the outer installer name and reject a timeline for game" {
+	let opts=timeline.Options {content:7,most:1048576,every:5,whole_every:2,build:"test"}
+	let b=timeline.branch(_fresh,opts,"wind")?
+	assert b.replay.module=="physis-stage24-test-host"
+	let restored=timeline.at(b,0)?
+	assert edit.denied(restored)==""&&_registry(restored).revision==0
+	b.replay.module="game"
+	if let _=timeline.at(b,0) { assert false } else why { assert why=="different simulation setup" }
+}
+
+test "field permissions require an explicit service and preserve authoritative replay metadata" {
+	let p=_project()
+	let r=_make(p)?
+	let b=pairs.the(run.module_binding(r))
+	let offered=b.service
+	b.service=none
+	assert edit.denied(r)=="GameModule не разрешает PHYSIS Live Editing."
+	b.service=offered
+	let c=command.new_command()
+	c.type_=KIND
+	c.args_=field_changes.encode_map(pairs.the(r.g.nature),_registry(r),_map(41)?)?
+	c.player=3
+	assert !edit.apply(r,c)
+	c.player=0
+	c.flags=1
+	assert !edit.apply(r,c)
+	c.flags=0
+	c.tick=1
+	assert !edit.apply(r,c)&&_registry(r).revision==0
+	c.tick=0
+	p.allowed=false
+	assert edit.denied(r)!=""&&edit.apply(r,c)
+	assert _wind(r)==real.bits(num.of(41))&&!edit.apply(r,c)
+	assert _registry(r).revision==1
+}

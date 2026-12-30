@@ -480,6 +480,11 @@ fn _fields[T: real.Real](book: rules_doc.Book[T], o: nature_world.Options[T]) ->
 
 // PHYSIS for a map whose fields can be edited. False if it has none. Tornadoes and fires of a map are not for this way.
 fn install_editable[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Book[T], rate: long) -> bool! {
+	return open_editable(n, t, book, rate)?.there
+}
+
+// Keep the installed options for the ordinary PHYSIS tick and archive owners.
+fn open_editable[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Book[T], rate: long) -> nature_map.Installed[T]! {
 	if let o = nature_map.options_of(files.options(book)?, n.zero) {
 		if n.begun||t.there { fail("PHYSIS authored field registry already installed; choose exactly one runtime") }
 		let list = _fields(book, o)?
@@ -496,13 +501,17 @@ fn install_editable[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_d
 		}
 		for b in sky.banks { skies.add_bank(n, b)? }
 		t.there = true
-		return true
+		return nature_map.Installed { there: true, options: o, fires: [], fields: list, tracked: false }
 	}
-	return false
+	return nature_map._nothing(n.zero)
 }
 
 // The words of a command that brings the fields of an edited map. Its grid and climate must be those of the world.
 fn encode_map[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Book[T]) -> [long]! {
+	return encode(n.zero, edit_of(n, t, book)?)
+}
+
+fn edit_of[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Book[T]) -> FieldEdit! {
 	if !t.there { fail("PHYSIS editable field registry not installed") }
 	if let o = nature_map.options_of(files.options(book)?, n.zero) {
 		if !n.begun { fail("PHYSIS simulation climate state missing") }
@@ -511,7 +520,7 @@ fn encode_map[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Boo
 		if a.x0!=b.x0||a.z0!=b.z0||a.wide!=b.wide||a.deep!=b.deep||a.side!=b.side||n.seed!=o.seed||!(n.warm==o.warm)||!(n.damp==o.damp) {
 			fail("PHYSIS field-only edit cannot replace climate/grid settings")
 		}
-		return encode(n.zero, FieldEdit { expects: t.revision, fields: _fields(book, o)? })
+		return FieldEdit { expects: t.revision, fields: _fields(book, o)? }
 	}
 	fail("PHYSIS map is disabled or absent")
 }
