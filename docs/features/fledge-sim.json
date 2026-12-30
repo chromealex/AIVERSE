@@ -18,6 +18,8 @@
     "tests/fledge/modules/actor_wire_grid_test.fdg",
     "docs/agent-handoffs/fledge-sim-actor-wire-grid.md",
     "engine/fledge/game/actor_authority.fdg",
+    "tests/fledge/modules/shared_crowd_test.fdg",
+    "docs/agent-handoffs/fledge-sim-shared-crowd.md",
     "engine/fledge/game/actor_prediction.fdg",
     "engine/fledge/game/actor_land.fdg",
     "tests/fledge/modules/actor_prediction_stream_test.fdg",

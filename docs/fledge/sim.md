@@ -882,3 +882,7 @@ Classic protocol 6 snapshots. Reuse existing character, entity and round
 codecs, preserve vector order, and feed the same client reconciliation path
 as deltas. Verify [classic packets](../agent-handoffs/fledge-sim-actor-wire-classic.md)
 against the native encoder including sparse traversal and malformed tails.
+
+Shared combat and path workers. Follow the [shared arena fixture](../agent-handoffs/fledge-sim-shared-crowd.md)
+for 240 guards, changing worker counts and rollback. Exercise projectile,
+blade, grenade, body, character type and save checks against native results.
