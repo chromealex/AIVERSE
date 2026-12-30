@@ -209,7 +209,10 @@ def verify(directory, arch, mode, options):
     path = directory / "manifest.json"
     if directory.is_symlink() or path.is_symlink() or not path.is_file():
         raise KitError("missing or linked manifest")
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+    raw = path.read_bytes()
+    if options.manifest_sha256 is not None and hashlib.sha256(raw).hexdigest() != options.manifest_sha256:
+        raise KitError("distribution manifest mismatch")
+    manifest = json.loads(raw.decode("utf-8"))
     expected = metadata(arch, mode, options.app) | selection(options)[0]
     if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
@@ -237,7 +240,10 @@ def main():
     parser.add_argument("--rules-project", type=Path, help="project with the original simulation scripts")
     parser.add_argument("--rules", type=Path, help="Fledge registration module or JSON map index")
     parser.add_argument("--rules-map", help="relative map adding script entries")
+    parser.add_argument("--manifest-sha256", help="expected manifest digest from the source distribution")
     args = parser.parse_args()
+    if args.command == "create" and args.manifest_sha256 is not None:
+        parser.error("manifest digests are for verification only")
     sys.path.insert(0, str(ROOT))
     for key in ("native_dir", "rules", "rules_project"):
         path = getattr(args, key)
