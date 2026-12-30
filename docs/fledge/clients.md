@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Mixed NativeLua constructors](../agent-handoffs/fledge-clients-twin-constructors.md) combine positional, named and computed keys, preserving Lua field evaluation, list writes and sparse lengths during hook execution.
+
 [NativeLua ordered iteration](../agent-handoffs/fledge-clients-twin-pairs.md) snapshots sorted keys, looks up values during iteration, and counts raw table entries in imported simulation hooks.
 
 [Wizard tutorial](../agent-handoffs/fledge-clients-wizard-tutorial.md) uses the match script state for the panel, command gate, event counters and automatic play.

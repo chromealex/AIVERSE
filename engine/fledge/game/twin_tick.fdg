@@ -498,9 +498,45 @@ fn _initial_values(nodes:[syntax.Node],start:int,scope:Initializers,tables:bool)
 	return values
 }
 
+// Lua 5.4 lparser.c emits each record write immediately. OP_SETLIST
+// writes pending positional values after 50 fields or at constructor
+// end. A collision with an explicit integer key depends on that timing.
+fn _mixed(h:Hook,fields:[syntax.Node],evaluate:fn(syntax.Node)->Value!,tail:fn(syntax.Node)->[Value]!) -> Value! {
+	let table = _record(h,{})
+	let pending:[Value] = []
+	var index = 0
+	var i = 0
+	while i<len(fields) {
+		let key = fields[i]
+		let expr = fields[i+1]
+		i+=2
+		if key.op!="implicit" {
+			let k = evaluate(key)?
+			let v = evaluate(expr)?
+			_put(h,table,k,v)?
+		} else if i==len(fields) {
+			// Only the final positional expression can expand.
+			for v in tail(expr)? { push(pending,v) }
+		} else { push(pending,evaluate(expr)?) }
+		if len(pending)==50||i==len(fields) {
+			let start = index
+			index+=len(pending)
+			while len(pending)>0 {
+				let at = start+len(pending)
+				_put(h,table,_number(at),pop(pending))?
+			}
+		}
+	}
+	h.records[int(table.n)].border = index
+	return table
+}
+
 // ScriptIeee's point and segment operations accept raw Lua tables.
 // Only literals passed to the pure API may allocate these scratch records.
 fn _initial_arg(n:syntax.Node,scope:Initializers) -> Value! {
+	if n.op=="mixed" {
+		return _mixed(scope.hook,n.args,v=>_initial_arg(v,scope)?,v=>_initial_values([v],0,scope,true)?)?
+	}
 	if n.op!="record"&&n.op!="list" { return _initializer(n,scope)? }
 	let table = _record(scope.hook,{})
 	if n.op=="record" {
@@ -860,10 +896,30 @@ fn _fields(h:Hook,table:Value) -> {str:Value}! {
 fn _length(h:Hook,table:Value) -> long! {
 	if table.kind==RECORD {
 		let seq = h.records[int(table.n)].sequence
-		var n = long(h.records[int(table.n)].border)
-		while n>0&&!has(seq,n) { _spend(h)?; n-=1 }
-		while has(seq,n+1) { _spend(h)?; n+=1 }
-		return n
+		// ltable.c luaH_getn: a constructor preallocates positional
+		// slots including nils. Search that interval before the hash tail.
+		let limit = long(h.records[int(table.n)].border)
+		var lo = long(0)
+		var hi = limit
+		if limit>0&&!has(seq,limit) {
+			if limit>=2&&has(seq,limit-1) { return limit-1 }
+		} else {
+			if !has(seq,limit+1) { return limit }
+			hi = limit>0 ? limit : long(1)
+			while true {
+				_spend(h)?
+				lo = hi
+				hi = lo>4611686018427387903 ? 9223372036854775807 : lo*2
+				if !has(seq,hi) { break }
+				if hi==9223372036854775807 { return hi }
+			}
+		}
+		while hi-lo>1 {
+			_spend(h)?
+			let middle = lo+(hi-lo)/2
+			if has(seq,middle) { lo = middle } else { hi = middle }
+		}
+		return lo
 	}
 	if table.kind==STRING { return long(len(table.text)) }
 	return long(len(_row(table)?.items))
@@ -896,6 +952,7 @@ fn _index(h:Hook,table,key:Value) -> Value! {
 }
 
 fn _put(h:Hook,table,key,value:Value) -> ! {
+	if key.kind==NIL&&table.kind!=USERDATA { fail("table index is nil") }
 	if table.kind==USERDATA {
 		_store(h,syntax.Node {line:0,op:table.text=="a" ? "store" : "set",text:"",args:[]},key,value)?
 		return
@@ -1036,6 +1093,9 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		let owner = len(h.meta)>0 ? (base.access(h,table,key,false)?) : table
 		return _index(h,owner,key)?
 	}
+	if op=="mixed" {
+		return _mixed(h,node.args,v=>_expr(h,g,v)?,v=>_values(h,g,[v],0)?)?
+	}
 	if op=="record" {
 		let result = _record(h,{})
 		var i = 0
@@ -1057,9 +1117,9 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			for i in 0..len(values) {
 				if values[i].kind!=NIL {
 					h.records[int(list.n)].sequence[long(i)+1] = values[i]
-					h.records[int(list.n)].border = i+1
 				}
 			}
+			h.records[int(list.n)].border = len(values)
 			return list
 		}
 		let items:[long] = []
