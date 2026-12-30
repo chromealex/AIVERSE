@@ -3,6 +3,10 @@
 // its own registry and hand independent copies to simultaneous matches.
 use game/match_run as run
 use game/native
+use game/native_fields as wire
+use game/command
+use game/game
+use game/system_access as access
 use game/live_command
 use game/live_edits as edits
 use game/pools
@@ -57,4 +61,51 @@ fn live_field(x:Context,f:edits.Field,write:fn(pools.Entity,[long])->bool,read:(
 		fail("native module '"+x.id+"': live edit field "+f.component+"."+f.name+" is invalid or already registered")
 	}
 	push(g.core.native.live_fields,edits.Binding {id:x.id,field:edits.copy_field(f),write,read})
+}
+
+// NativeModule::bind for the open NativeState format. Unlike typed
+// projections, both maps may gain or lose keys at any tick. The two
+// tables are borrowed in place across restores and code revisions.
+fn legacy(x:Context,version:long,a:access.Access?,setup:fn(game.Game,wire.Projection,data.Node)->!,
+		tick:(fn(game.Game,wire.Projection))?,direct:(fn(game.Game,wire.Projection,command.Command))?) -> native.Entry! {
+	let g = x.r.g
+	let n = g.core.native
+	let id = x.id
+	if x.r.ready||has(n.legacy,id)||has(n.encoded,id)||has(n.persistent,id) { fail("native module already registered") }
+	let state = wire.empty()
+	setup(g,state,data.twin(x.config))?
+	n.legacy_ticks[id] = true
+	n.open_state[id] = true
+	n.legacy[id] = state.arrays
+	if let call = direct { n.commands[id] = c=>call(g,state,c) }
+	// A legacy factory without a tick still reserves the system for overlays.
+	push(x.r.systems,run.System {name:"native."+id,always:false,access:a,run:world=>_step(tick,world,state)})
+	return native.Entry {id,version,command:x.command,config:data.write(x.config),fields:state.fields,valid:(old,next)=>true}
+}
+
+fn _step(tick:(fn(game.Game,wire.Projection))?,g:game.Game,state:wire.Projection) {
+	if let call = tick { call(g,state) }
+}
+
+// openNativeLua for compiled rules. Resolve the first available factory
+// in rules order without running its simulation setup. Only the typed
+// library table is visible to an opener. Invalid module lists are still
+// diagnosed by attach_registered. The script host verifies source hashes.
+fn rule_binding[T](rules:data.Node,defs:[Definition],openers:{str:fn(T)},fresh:fn()->T,
+		register_:fn(rule_scripts.Scripts,T)) -> fn(rule_scripts.Scripts) {
+	let calls:[fn(T)] = []
+	let list = data.member(rules,"nativeModules")
+	if list.kind==data.LIST {
+		for item in list.items {
+			if item.kind!=data.OBJECT { continue }
+			let id = data.text_in(item,"id","")
+			if has(openers,id)&&any(defs,d=>d.id==id&&d.create!=none) { push(calls,openers[id]) }
+		}
+	}
+	return s=>_open(s,calls,fresh(),register_)
+}
+
+fn _open[T](s:rule_scripts.Scripts,calls:[fn(T)],globals:T,register_:fn(rule_scripts.Scripts,T)) {
+	for call in calls { call(globals) }
+	register_(s,globals)
 }

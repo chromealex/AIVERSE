@@ -4,6 +4,7 @@ use game/director_module
 use game/fog_tour
 use game/gather_lab
 use game/gather_module
+use game/game
 use game/game_core
 use game/match_run
 use game/outpost_rules
@@ -178,12 +179,19 @@ fn attach_registered(r:match_run.Run,s:rule_scripts.Scripts,rules,map_:data.Node
 		let label = "native."+id
 		if any(r.systems,t=>t.name==label) { fail(prefix+"ambiguous native tick") }
 		let create = pairs.the(plan.def.create)
-		let entry = create(registry.Context {r,s,id,config,map_,placed,command})?
+		let entry = create(registry.Context {r,s,id,config:data.twin(config),map_,placed,command})?
 		if entry.id!=id||entry.command!=command||entry.version<1||entry.version>4294967295||
 			plan.def.version!=0&&entry.version!=plan.def.version||entry.config!=data.write(config) {
 			fail(prefix+"inconsistent project registration")
 		}
-		push(r.g.core.native.entries,entry)
+		// NativeModules::load flushes deferred ECS changes after each setup.
+		game.flush(r.g)
+		let modules = r.g.core.native
+		var mask = get(modules.declared,id,long(0))
+		if has(modules.filters,id) { mask |= native.NATIVE_HOOK_COMMAND }
+		modules.declared[id] = mask
+		modules.hooks |= mask
+		push(modules.entries,entry)
 		var scheduled = false
 		for t in r.systems {
 			if t.name!=label { continue }

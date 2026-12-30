@@ -854,3 +854,14 @@ Let a trusted project offer compiled Fledge callbacks for an existing
 module. Validate declarations and state before a code edit. Restore the
 selected version from the existing log on rollback, replay and load.
 See [linked versions](../agent-handoffs/fledge-world-native-code.md).
+
+### Legacy project module state
+
+Reproduce the NativeProbe lifecycle, including arrays populated before
+tick zero, new scalar keys, command replay and save restoration.
+Apply deferred world changes between module installers. See
+[legacy probe](../agent-handoffs/fledge-world-native-probe.md).
+
+The same stage opens typed project libraries for compiled rule scripts.
+Preserve the order and visibility checks of openNativeLua before the
+first script registers its callbacks.

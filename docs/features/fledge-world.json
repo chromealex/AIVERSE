@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/native_probe_test.fdg",
+    "docs/agent-handoffs/fledge-world-native-probe.md",
     "engine/fledge/game/native_code.fdg",
     "tests/fledge/pulse/native/project_native.fdg",
     "tests/fledge/pulse/live_test.fdg",

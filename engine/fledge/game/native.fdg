@@ -33,6 +33,8 @@ struct NativeModules {
 	encoded:{str:native_fields.Codec}
 	// Imported modules keep open scalar and array maps, unlike typed systems.
 	legacy: {str:{str:[long]}}
+	// NativeModule::bind explicitly owns variable maps even without edits.
+	open_state: {str:bool}
 	legacy_ticks: {str:bool}
 	can_tick: {str:fn()->bool}
 	bindings: {str: twin_hook.Binding}
@@ -52,7 +54,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
 fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)
@@ -64,6 +66,19 @@ fn loaded_configuration(me:NativeModules,id:str) -> data.Node? {
 }
 fn has_hook(me:NativeModules,mask:long) -> bool = (me.hooks&mask)!=0
 fn lua_twin_active(me:NativeModules,id:str) -> bool = has(me.bindings,id)&&me.bindings[id].current!="static"
+
+fn active_code(me:NativeModules,id:str) -> str {
+	if has(me.code,id) { return me.code[id].active }
+	return loaded(me,id) ? "static" : ""
+}
+
+struct TwinErrors { count:long,last:str }
+fn lua_twin_errors(me:NativeModules,id:str) -> TwinErrors {
+	if has(me.bindings,id) {
+		if let h = me.bindings[id].active { return TwinErrors {count:h.errors,last:h.last} }
+	}
+	return TwinErrors {count:0,last:""}
+}
 
 // Keep the same snapshot layout before, during and after a code swap.
 fn prepare_legacy(me: NativeModules, e: Entry, modded: bool) {
@@ -157,7 +172,8 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 			continue
 		}
 		let owner = "lua:"+e.id
-		let ordinary = !a.writing&&has(me.setup,owner)&&!me.setup[owner].modded&&!has(me.twin_history,owner)
+		let ordinary = !a.writing&&has(me.setup,owner)&&!get(me.open_state,e.id,false)&&
+			!me.setup[owner].modded&&!has(me.twin_history,owner)
 		if has(me.legacy,e.id)&&!ordinary {
 			if a.writing {
 				if !native_fields.write(a,e.fields,me.legacy[e.id]) { return false }
