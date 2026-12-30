@@ -5,6 +5,7 @@ import os
 import time
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -74,6 +75,21 @@ def exercise(base, source):
     configure("ON")
     time.sleep(2.1)
     (project / "native").mkdir()
+    installer = project / "native/project_native.fdg"
+    pulse = Path(__file__).resolve().parents[1] / "fledge/pulse"
+    installer.write_bytes((pulse / "native/project_native.fdg").read_bytes())
+    rules.write_bytes((pulse / "rules.json").read_bytes())
+    # Even when CMake misses the directory change, an old unbound build
+    # must refuse the new project.
+    stale = subprocess.run([sys.executable, "-B", "-m", "tools.fledge.headless_data", project, "--check"],
+                           cwd=pulse.parents[2], capture_output=True, text=True, timeout=30)
+    if stale.returncode == 0 or "Project inputs changed" not in stale.stderr:
+        raise AssertionError("unbound build accepted a project installer")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    configure("ON", "-DNEMI_NUMERIC_MODE=float")
+    configure("OFF", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+    configure("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
+    time.sleep(2.1)
     (project / "native/CMakeLists.txt").write_text("# custom factory\n")
     verify("OFF", "--build", build, "--target", "selection_check")
 

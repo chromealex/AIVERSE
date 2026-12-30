@@ -39,8 +39,12 @@ get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
 if(_data_only)
     # A same-timestamp edit can escape CMake's reconfigure check on
     # coarse filesystems. Do not silently build with the wrong runner.
+    set(_installer_arg)
+    if(_project_fledge)
+        set(_installer_arg --installer)
+    endif()
     add_custom_target(nemi_headless_data_check
-        COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" --check
+        COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" --check ${_installer_arg}
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
     add_dependencies(nemi_headless nemi_headless_data_check)
 endif()

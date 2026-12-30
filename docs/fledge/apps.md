@@ -1036,3 +1036,7 @@ budgets through the public runner against the C++ reference.
 
 Compiled fx text. Verify the table methods and display conversion on
 per-player payments through the native and standalone match runner.
+
+Project-local Fledge installer. Select standalone AUTO for self-contained
+projects whose only native input is project_native.fdg. Compare against the
+Pulse C++ factory and test reconfiguration when other sources appear.

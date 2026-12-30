@@ -62,14 +62,14 @@ function(nemi_headless_default result)
             set(supported ON)
         endif()
     endif()
-    # A user project can share the generic program if all its simulation
+    # A user project can supply its own Fledge installer if all its simulation
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
        AND NEMI_FLEDGE_SOURCE AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP
        AND NOT NEMI_NATIVE_DIR AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
-       AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json"
-       AND NOT EXISTS "${_native_dir}")
-        file(GLOB extensions CONFIGURE_DEPENDS "${_native_dir}" "${NEMI_CONTENT_DIR}/scripts"
+       AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
+        file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
+        file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts"
             "${NEMI_CONTENT_DIR}/content.rpak")
         if(NOT extensions)
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}"

@@ -1,4 +1,4 @@
-"""CMake AUTO eligibility for a project with no compiled game extensions."""
+"""CMake AUTO eligibility for a project with data and an optional Fledge installer."""
 from pathlib import Path
 import re
 import sys
@@ -8,8 +8,14 @@ from tools.fledge.build_battle import _document
 
 def inputs(root):
     root = root.resolve(strict=True)
-    if any((root / marker).exists() for marker in ("native", "scripts", "content.rpak")):
+    if any((root / marker).exists() for marker in ("scripts", "content.rpak")):
         raise ValueError("project extensions")
+    native = root / "native"
+    installer = native / "project_native.fdg"
+    if native.is_symlink() or (native.exists() and (
+            not native.is_dir() or installer.is_symlink() or not installer.is_file()
+            or list(native.iterdir()) != [installer])):
+        raise ValueError("unsupported native inputs")
     names = {}
 
     def read(name):
@@ -25,7 +31,9 @@ def inputs(root):
         doc = _document(root / path)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
-        if any(doc.get(key) for key in ("nativeModules", "scripts", "viewScripts", "include", "extends",
+        if doc.get("nativeModules") and not installer.is_file():
+            raise ValueError("missing project installer")
+        if any(doc.get(key) for key in ("scripts", "viewScripts", "include", "extends",
                                        "$scriptSources", "plugins", "generate")):
             raise ValueError("requires additional project inputs")
         names[name] = None
@@ -45,7 +53,10 @@ def inputs(root):
 
 if __name__ == "__main__":
     try:
-        names = inputs(Path(sys.argv[1]))
+        project = Path(sys.argv[1])
+        names = inputs(project)
+        if "--check" in sys.argv and (project / "native").exists() != ("--installer" in sys.argv):
+            raise ValueError("project binding changed")
         if "--check" not in sys.argv:
             print(";".join(names))
     except (OSError, ValueError, RecursionError, RuntimeError):
