@@ -7219,3 +7219,15 @@ skin relief and different lighting. No simulated exported strands.
 Next compare coverage and shading at the reference camera, then profile
 the pressure deformation. Other identities, full Studio and merged-tree
 gates remain open.
+
+### WebGL coverage · 7289d112a6
+
+Direct portrait canvas only. PlatformWeb honours NEMI_WEB_CANVAS_MSAA
+on context creation. Chrome reported four samples for Nobody, zero for
+Iris. Both passed cold and warm portrait_bench.cjs including dry and
+damp recovery on both sides (build/bench-{nobody,iris}-aa.log). Nobody
+also passed pupil and expression resets. The four measured PNGs matched
+the forced-MSAA A/B captures byte for byte. Brows, lashes and silhouette
+resolve better, but sparse temples and stubble remain. Structural feature
+check passed. Warm median age submission 64 ms and pressure 448–464 ms
+for Nobody. Next skip unrelated face edits during localized contact.
