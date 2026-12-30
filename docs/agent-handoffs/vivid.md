@@ -7656,3 +7656,29 @@ to 12.351 at 2x. Some older brow patches regressed. This measures
 brightness only. Next address the older brow tone, strand aliasing
 and additional character identities. Native tools, platform coverage
 and release integration remain open.
+
+## Authored face variants · 2026-12-31
+
+On feature/vivid60-nobody, 6c9a421b41 adds demos/vivid-portrait/roman.json
+and miron.json as HumanFaceShape recipes. Creator --face-shape and the
+HTML5 selector use the same normalized landmarks. InputFlow routes
+the selector. The shared brush preview captures both cheek supports
+and the selected shape when age or identity changes. The first recipe
+pulled the centre of the upper lip. Refined the nose and chin supports
+and rerendered both variants. A first comparison assumed a fixed shirt,
+but a different jaw casts a different shadow. Check the upper image
+and three facial regions instead. An early Creator capture logged a
+slow frame during linking. No latency improvement claimed.
+
+See tests/vivid/portrait_identities.py and
+docs/evidence/vivid-living-face-sculpts.json. Compared eight native
+variant captures to the original at 8, 24, 58 and 90. Both Chrome
+densities passed shape switches and reset, gaze, blink and pressure.
+Verified the actual selector and reset button plus five layout widths.
+All 50 previous measured frames stayed identical. Reproduced those
+plus 16 new and 15 catalog frames. Nine Mac tests passed.
+Signed Human Creator in Studio retained all eight landmarks through
+age, pressure, wetness, save, reset, load and apply for both variants.
+These sculpts share anatomy, textures and groom with the same measured
+source. General transfer to other topologies, independent skin and
+groom authoring, full tool coverage and release checks remain open.
