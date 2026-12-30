@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Legacy save validation](../agent-handoffs/fledge-world-native-legacy-load.md) checks unmodified saves against setup fields and permits dynamic maps for validated twins, including a recorded return to static code.
+
 [Native command dispatch](../agent-handoffs/fledge-world-native-dispatch.md) runs declared filters in project order and delivers a custom command to its first matching module.
 
 [NativeState fields and arrays](../agent-handoffs/fledge-world-native-fields.md) use the native checksum and save order. Restore validates both maps before replacing any live data.

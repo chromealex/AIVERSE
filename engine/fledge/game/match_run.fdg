@@ -797,9 +797,10 @@ fn _run_piece(r: Run, c: command.Command) {
 	game.flush(r.g)
 }
 
-// Reloadable native modules validate their configuration from the log
-// before loading any world state. Other owners fold against the restored world.
-fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, configs: bool) -> bool {
+// Native configs and twin sources fold before any world data is read.
+// Other owners fold against the restored world.
+fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history: {str:bool}?) -> bool {
+	let early = history!=none
 	let pieces = live_command.assembler()
 	for c in commands {
 		if !live_command.is_data(c) {
@@ -809,13 +810,16 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, configs:
 		let whole = live_command.feed(pieces, c)
 		if whole==none { continue }
 		let p = pairs.the(whole)
-		if has(r.g.core.native.reload,p.target)!=configs { continue }
+		let twin = has(r.g.core.native.setup,p.target)
+		if (twin||has(r.g.core.native.reload,p.target))!=early { continue }
 		let at = _owner(r, p.target)
-		if at<0||configs&&len(p.data)>r.owners[at].most { return false }
+		if at<0||early&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
 		let next = _after(r.owners[at], states[p.target], str(p.data))
 		if next==none { return false }
 		states[p.target] = pairs.the(next)
+		// Reverting to static changes the code, not the maps it inherits.
+		if twin&&states[p.target]!="static" { pairs.the(history)[p.target] = true }
 	}
 	return true
 }
@@ -823,7 +827,7 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, configs:
 // After a save was read: what owners keep outside of the match is made again from the record.
 fn _install_record(r: Run, states: {str:str}) -> bool {
 	live_command.reset(r.pieces)
-	if !_fold_record(r,r.executed,states,false) { return false }
+	if !_fold_record(r,r.executed,states,none) { return false }
 	for target in pairs.in_order_of_keys(r.reloaded) {
 		if !has(states, target)&&!_install(r, target, r.reloaded[target].base) { return false }
 	}
@@ -834,7 +838,12 @@ fn _install_record(r: Run, states: {str:str}) -> bool {
 			if has(r.g.core.native.reload,target)&&states[target]==base { continue }
 			r.reloaded[target] = Reloaded { base: base, current: base, sum: _sum(base) }
 		}
-		if !_install(r, target, states[target]) { return false }
+		// The same source can now see different fields. In particular a
+		// twin that switched back to static may have removed required keys.
+		if has(r.g.core.native.setup,target)&&r.reloaded[target].current==states[target] {
+			let install = r.owners[_owner(r,target)].install
+			if !install(states[target], false) { return false }
+		} else if !_install(r, target, states[target]) { return false }
 	}
 	return true
 }
@@ -1256,12 +1265,19 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	if len(players)!=len(seats(r)) { return "player count differs (load into simulation set up from same map)" }
 	let g = r.g
 	let configs: {str:str} = {}
-	for target in keys(g.core.native.reload) {
+	let targets = keys(g.core.native.reload)
+	// A mod present at setup may rely on the static tick even if no live
+	// edit was recorded. Recheck that owner against the restored maps.
+	for target in keys(g.core.native.setup) {
+		if g.core.native.setup[target].modded { push(targets,target) }
+	}
+	for target in targets {
 		let at = _owner(r,target)
 		if at<0 { return "unknown configuration owner" }
 		configs[target] = has(r.reloaded,target) ? r.reloaded[target].base : _saved(r.owners[at])
 	}
-	if len(configs)>0&&!_fold_record(r,executed,configs,true) { return "invalid native configuration record" }
+	let history: {str:bool} = {}
+	if (len(configs)>0||len(g.core.native.setup)>0)&&!_fold_record(r,executed,configs,history) { return "invalid native configuration record" }
 	let before = r.sharing!=none ? share_moment(r) : moment(r)
 	before_write(r)
 	let old_executed = r.executed
@@ -1280,7 +1296,7 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	g.events = []
 	g.sent = []
 	r.behind = 0.0
-	let why = _read_rest(r, a, version, mode, players, configs)
+	let why = _read_rest(r, a, version, mode, players, configs, history)
 	if why!="" {
 		_put_back(r, before)
 		r.executed = old_executed
@@ -1291,12 +1307,14 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	return why
 }
 
-fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo], configs: {str:str}) -> str {
+fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo], configs: {str:str}, history: {str:bool}) -> str {
 	let g = r.g
 	if !_restore_seats(r, players) { return "player entities differ from the save state" }
 	g.core.native.expected = configs
+	g.core.native.twin_history = history
 	let ok = _state(r, a)
 	g.core.native.expected = {}
+	g.core.native.twin_history = {}
 	if !ok||!a.ok { return "corrupt module state" }
 	if !_install_record(r,configs) { return "live data reload in the save state does not apply to this game" }
 	if a.legacy_planet_v11&&planets.minimum_save_version(g)!=12 { return "missing legacy planetary terrain payload" }
