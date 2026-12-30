@@ -907,3 +907,7 @@ against the native Lua host.
 Strategy demo integration. Recreate the skirmish registration from the
 original library test. Exercise the version 4 archive, checksum logs,
 replays and rollback in the compiled headless runners.
+
+Actor server admission. Match apps/actor/server.cpp's one-second table
+reload, revocation, per-poll reservations and open-server allocation.
+Use the same gate on both transports and check lease expiry after edits.

@@ -1,0 +1,106 @@
+// apps/actor/server.cpp. One queue and one lease table for UDP and WS.
+// GPU-TWIN and SIMD exempt for host polling and ordered slot assignment.
+use fs
+use game_data as data
+use net_conn as net
+use net_admission as auth
+use net_local_tickets as tickets
+
+struct Slots {
+	count:int
+	occupied:fn(int)->bool
+	attach:fn(int,net.Conn)->bool
+	poll:fn(long)
+}
+
+struct Lease { token:str,access:auth.Access }
+struct Host {
+	file:str
+	gate:auth.Gate
+	table:tickets.Table
+	leases:[Lease]
+	last:long
+}
+
+fn host(file,audience:str) -> Host! {
+	if len(audience)>128 { fail("match audience exceeds 128 bytes") }
+	if (file=="")!=(audience=="") { fail("admission file and match audience must be specified together") }
+	return Host {file,gate:auth.gate(audience),table:tickets.table(),leases:[],last:-1}
+}
+
+const MAX_BYTES = 1048576
+
+fn read_file(name:str) -> str! {
+	let info = fs.info(name)?
+	if !info.is_file||info.size>MAX_BYTES { fail("invalid local admission table") }
+	return fs.read(name,0,MAX_BYTES+1)?
+}
+
+fn _load(h:Host,read:fn(str)->str!) -> bool {
+	if let text = read(h.file) {
+		if len(text)>MAX_BYTES { return false }
+		if let doc = data.parse(text) { return tickets.read(h.table,doc) }
+	}
+	return false
+}
+
+// A renewed file can only shorten an existing lease. A player or seat
+// change requires a new admission, even if the bearer string did not change.
+fn reload(h:Host,now,utc:long,read:fn(str)->str!) -> bool {
+	if h.file==""||h.last>=0&&now>=h.last&&now-h.last<1000 { return true }
+	let ok = now>=0&&_load(h,read)
+	h.last = now
+	if !ok { tickets.clear(h.table) }
+	let keep:[Lease] = []
+	for lease in h.leases {
+		let a = lease.access
+		if a.revoked { continue }
+		if let p = tickets.verify(h.table,lease.token,h.gate.audience,utc,now) {
+			if p.player==a.principal.player&&p.slot==a.principal.slot {
+				a.principal.expires = min(a.principal.expires,p.expires)
+				push(keep,lease)
+				continue
+			}
+		}
+		a.revoked = true
+	}
+	h.leases = keep
+	return ok
+}
+
+fn _free(s:Slots) -> int {
+	for i in 1..(s.count+1) { if !s.occupied(i) { return i } }
+	return 0
+}
+
+fn _incoming(h:Host,s:Slots,now:long,connections:[net.Conn]) {
+	for c in connections {
+		if h.file!="" { auth.enqueue(h.gate,c,now); continue }
+		let slot = _free(s)
+		if slot==0||!s.attach(slot,c) { c.close() }
+	}
+}
+
+fn _reserve(h:Host,s:Slots,utc:long,taken:{int:str},token,audience:str,at:long) -> auth.Principal? {
+	let p = tickets.verify(h.table,token,audience,utc,at)?
+	if p.slot>s.count||has(taken,p.slot)||s.occupied(p.slot) { return none }
+	taken[p.slot] = token
+	return p
+}
+
+// The host reloads before polling the listeners. Existing connections
+// process disconnections before the gate hands out any reserved slots.
+fn poll(h:Host,s:Slots,now,utc:long,udp,ws:[net.Conn]) {
+	_incoming(h,s,now,udp)
+	_incoming(h,s,now,ws)
+	s.poll(now)
+	if h.file=="" { return }
+	let taken:{int:str} = {}
+	let accepted = auth.poll(h.gate,now,(token,name,at)=>_reserve(h,s,utc,taken,token,name,at))
+	for a in accepted {
+		let slot = a.access.principal.slot
+		if s.attach(slot,a.connection) {
+			push(h.leases,Lease {token:taken[slot],access:a.access})
+		} else { a.connection.close() }
+	}
+}

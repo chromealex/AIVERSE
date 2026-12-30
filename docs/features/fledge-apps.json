@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-actor-admission.md",
+    "engine/fledge/game/actor_admission.fdg",
+    "tests/fledge/modules/actor_admission_test.fdg",
     "docs/agent-handoffs/fledge-apps-headless-ai-restore.md",
     "docs/agent-handoffs/fledge-apps-headless-genres-auto.md",
     "docs/agent-handoffs/fledge-sim-headless-turn-based.md",
