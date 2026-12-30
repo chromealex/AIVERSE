@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <nemilib/modeling/Modeling.h>
 #include <thread>
+#include <chrono>
 using namespace nemi;
 namespace fs=std::filesystem;
 int main() {
@@ -116,7 +117,20 @@ int main() {
   NEMI_TEST_CHECK(presetResult["result"]["items"][0]["scale"].size()==3&&presetResult["result"]["items"][0].getStr("finish")=="source");
   NEMI_TEST_CHECK(call("studio.humanWardrobeInfo",build)["result"]["meshes"].size()>0);
   NEMI_TEST_CHECK(call("studio.humanCharacterBuild",build)["result"].getBool("running"));
-  auto poll=[&](){Json status;for(int n=0;n<500;++n){status=call("studio.humanCharacterBuildStatus")["result"];if(!status.getBool("running"))return status;std::this_thread::sleep_for(std::chrono::milliseconds(10));}return status;};
+  // The next operation shares the same future. Never let a still-running
+  // response satisfy a caller that checks only for the absence of an error.
+  auto poll=[&](){
+   const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
+   for(;;){
+    const auto reply=call("studio.humanCharacterBuildStatus");
+    NEMI_TEST_CHECK(!reply.has("error")&&reply["result"].has("running"));
+    auto status=reply["result"];
+    if(!status.getBool("running"))return status;
+    if(std::chrono::steady_clock::now()>=deadline)
+     throw std::runtime_error("Studio character operation still running after 90 seconds");
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+   }
+  };
   auto result=poll();NEMI_TEST_CHECK(!result.getBool("running")&&!result.has("error")&&result.has("guid"));
   NEMI_TEST_CHECK(fs::file_size(project/"content/Characters/assembled/model.glb")>100);
   NEMI_TEST_CHECK(fs::is_regular_file(project/"content/Characters/assembled/source.json"));

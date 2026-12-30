@@ -204,3 +204,8 @@ Reproject the four Nobody pigment anchors into the shared VIVID Heads UV
 layout while retaining each actor's albedo. Keep catalog expression and
 contact coordinates. Compare under the same portrait key, fill and rim
 lighting. Verify actual Chrome draws, age changes and native materials.
+
+The Studio session integration test returned a running result after
+500 sleeps and could accept it as success if it had no error. Require
+an actual terminal response before starting the next character operation.
+Report a bounded timeout separately from a failed asset build.
