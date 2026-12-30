@@ -7843,3 +7843,23 @@ frames, relighting, linked Studio MCP persistence and nine Mac tests.
 Next address childhood skin texture, remaining adult proportions and
 eyelid motion. Brow density remains high in youth. No generated packs
 or additional frames uploaded. Platform and release gates remain open.
+
+### 2026-12-31 · Childhood surface and skin · 80530f2a4a
+
+tools/vivid-creator/transfer_youth.py registers the measured child
+mouth and front envelope, replaces adult shading in the first skin
+tile and retains the other three. transfer_strands.py --brows reduces
+the eight-year ribbon width to 48% while keeping fibre centrelines.
+The first fit accentuated the zygomatic ridge. Nearest normal sampling
+then produced spurious lines beside the lips. The final pass derives
+the shading direction from the smoothed surface envelope.
+
+tests/vivid/portrait_youth.py compares twelve depth windows, 21 blend
+states, cheek normals, tile contrast and brow geometry. Mean local
+depth errors dropped from 4.989 to 1.292 mm for Iris and 7.185 to
+2.594 mm for Omar. The 24/34/58/80/90 frames matched the prior builds.
+docs/evidence/vivid-living-face-catalog-youth.json covers 38 repeated
+frames, linked Studio MCP persistence and nine Mac tests.
+Next address catalog lid motion and the remaining heavy eye shadows.
+The local measurements do not establish overall age perception.
+No new frames uploaded. Full platform and release checks remain open.

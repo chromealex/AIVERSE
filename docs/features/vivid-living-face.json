@@ -177,7 +177,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "74bef1702b records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
+      "note": "80530f2a4a records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -205,7 +205,8 @@
         "docs/evidence/vivid-living-face-catalog-optics.json",
         "docs/evidence/vivid-living-face-catalog-relief.json",
         "docs/evidence/vivid-living-face-catalog-neck.json",
-        "docs/evidence/vivid-living-face-catalog-brows.json"
+        "docs/evidence/vivid-living-face-catalog-brows.json",
+        "docs/evidence/vivid-living-face-catalog-youth.json"
       ]
     },
     "platforms": {
@@ -230,7 +231,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Use transfer_strands.py --brows after transfer_relief.py. The new ribbons share the scalp pigment materials and follow the final skin.",
+      "note": "Use transfer_youth.py after relief and before transfer_strands.py --brows. Only the eight-year anchor is adjusted.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -264,12 +265,13 @@
         "docs/evidence/vivid-living-face-catalog-optics.json",
         "docs/evidence/vivid-living-face-catalog-relief.json",
         "docs/evidence/vivid-living-face-catalog-neck.json",
-        "docs/evidence/vivid-living-face-catalog-brows.json"
+        "docs/evidence/vivid-living-face-catalog-brows.json",
+        "docs/evidence/vivid-living-face-catalog-youth.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "74bef1702b verified 5,255 brow roots per actor, segment lengths, optical samples, age 90 relighting and binocular response for Iris and Omar, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
+      "note": "80530f2a4a verified child cheek depths, intermediate surface orientation, unchanged frames at 24/34/58/80/90, age 90 relighting and binocular response for Iris and Omar, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -295,7 +297,8 @@
         "docs/evidence/vivid-living-face-catalog-optics.json",
         "docs/evidence/vivid-living-face-catalog-relief.json",
         "docs/evidence/vivid-living-face-catalog-neck.json",
-        "docs/evidence/vivid-living-face-catalog-brows.json"
+        "docs/evidence/vivid-living-face-catalog-brows.json",
+        "docs/evidence/vivid-living-face-catalog-youth.json"
       ]
     },
     "handoff": {
@@ -338,6 +341,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-catalog-brows.json"
+    "docs/evidence/vivid-living-face-catalog-youth.json"
   ]
 }
