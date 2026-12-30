@@ -934,3 +934,10 @@ Follow GameCore setup for both `game` and `voxel` manifests during
 `--lua-twin-parity`. Exercise a voxel world and a grid with the voxel
 alias in [the baseline checks](../agent-handoffs/fledge-clients-voxel-twins.md).
 A run without a compared twin must still fail.
+
+### Read legacy twin tick functions
+
+Parse the bounded Lua subset used by the income and pulse examples into
+Fledge nodes. Validate the complete source before play. Check all three
+tracked twin files, malformed syntax, unsupported operations and depth
+limits in [the syntax handoff](../agent-handoffs/fledge-clients-twin-syntax.md).

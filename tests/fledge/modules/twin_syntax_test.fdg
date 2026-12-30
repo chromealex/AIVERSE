@@ -1,0 +1,83 @@
+use fs
+use game/twin_syntax as syntax
+use process
+
+fn _file(name: str) -> syntax.Node! {
+	let path = (process.env("CPATH")??"../..")+"/"+name
+	return syntax.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+test "twin syntax reads the income example" {
+	let root = _file("examples/native/income/income.twin.lua")?
+	assert root.op=="block"&&len(root.args)==4
+	let guard = root.args[0]
+	assert guard.op=="if"&&guard.args[0].op=="~="&&guard.args[0].args[0].op=="%"
+	assert guard.args[1].args[0].op=="return"
+	let resource = root.args[1]
+	assert resource.op=="local"&&resource.text=="resource"&&resource.args[0].text=="twin.resource_name"
+	assert resource.args[0].args[0].op=="field"&&resource.args[0].args[0].text=="resource"
+	assert root.args[2].args[0].text=="fx.raw"
+	let loop = root.args[3]
+	assert loop.op=="for"&&loop.text=="p"
+	let alive = loop.args[0].args[0]
+	assert alive.op=="if"&&alive.args[0].text=="game.player_alive"
+	let give = alive.args[1].args[0]
+	assert give.op=="call"&&give.text=="game.give"&&len(give.args)==3
+	assert give.args[0].op=="var"&&give.args[0].text=="p"
+}
+
+test "twin syntax distinguishes both generated Pulse twins" {
+	for id in ["pulse","pulse_v2"] {
+		let guard = _file("tests/livepatch/twins/"+id+".twin.lua")?.args[0]
+		assert guard.op=="if"&&guard.args[0].op=="=="
+		let mod_ = guard.args[0].args[0]
+		assert mod_.op=="%"&&mod_.args[0].text=="game.tick"&&mod_.args[1].text=="cfg.period"
+		let set_ = guard.args[1].args[0]
+		assert set_.op=="set"&&set_.text=="pulse"&&set_.args[0].op=="+"
+		let amount = set_.args[0].args[1]
+		if id=="pulse" { assert amount.op=="field"&&amount.text=="cfg.amount" }
+		else { assert amount.op=="*"&&amount.args[0].text=="2"&&amount.args[1].text=="cfg.amount" }
+	}
+}
+
+test "twin syntax respects whitespace comments groups and left associativity" {
+	let root = syntax.parse("-- hi\rfunction\ttick ( s )\r\nlocal x=10-4-1 if (x + 2)*3 >= 9 then s.v['cfg.a']=x else error('bad -- key') end end -- tail")?
+	let sub = root.args[0].args[0]
+	assert sub.op=="-"&&sub.args[0].op=="-"&&sub.args[1].text=="1"
+	let cond = root.args[1]
+	assert cond.args[0].op==">="&&cond.args[0].args[0].op=="*"&&cond.args[0].args[0].args[0].op=="+"
+	assert cond.args[1].args[0].text=="cfg.a"&&cond.args[2].args[0].args[0].text=="bad -- key"
+	for op in ["<",">","<=",">=","==","~="] {
+		assert syntax.parse("function tick(s) if 1"+op+"2 then return end end")?.args[0].args[0].op==op
+	}
+}
+
+fn _reject(source: str) {
+	if let _ = syntax.parse(source) { assert false } else e { assert starts_with(e,"twin:") }
+}
+
+test "twin syntax rejects non tick code invalid names and unsupported constructs" {
+	for source in ["","function tick(s)","tick=5","function tick() end","function damage(s) end",
+		"local t=game.tick() function tick(s) end","function tick(s) end game.tick()",
+		"function tick(s) end function tick(s) end","function tick(s) end --[[\nerror('x')\n]]"] {
+		_reject(source)
+	}
+	for body in ["return 1","return s.v.a=1","s.v.a=1.5","s.v.a=1e2","s.v.a=0x9","s.v.a=9223372036854775808",
+		"s.v.pulse=","s.v.a=-1","s.v.a=2/3","s.v.a=2^3","s.v.a=1..2","s.v.a=1oops()",
+		"s.v[k]=3","s.v['']=1","s.a.x=4","s.v.end=0","s=4","s.v.x=game.players()","s.v.a=twin.type_name(1)",
+		"counter=1","local s=1","local _ENV=1","local game=1","local if=1","local x,y=1,2",
+		"for _,s in ipairs(game.players()) do end","for _,p in pairs(game.players()) do end","while 1 do end",
+		"if 1 then","if 1 then elseif 2 then end","error('x\\n')","error('x)","error()","game.give(1,2)",
+		"game.tick(1)","game:tick()","require('module')","if 0 then os.exit() end"] {
+		_reject("function tick(s) "+body+" end")
+	}
+}
+
+test "twin syntax rejects oversized input tokens keys deep blocks and flat chains" {
+	_reject("function tick(s) end --"+join(array(16384,"a"),""))
+	_reject("function tick(s) "+join(array(260,"game.tick()")," ")+" end")
+	_reject("function tick(s) s.v['"+join(array(129,"k"),"")+"']=1 end")
+	_reject("function tick(s) "+join(array(50,"if 1 then "),"")+join(array(51,"end "),""))
+	_reject("function tick(s) s.v.x="+join(array(50,"("),"")+"1"+join(array(50,")"),"")+" end")
+	_reject("function tick(s) s.v.x="+join(array(50,"1"),"+")+" end")
+}

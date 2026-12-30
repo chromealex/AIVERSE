@@ -1,0 +1,217 @@
+// The small tick(s) language used by the legacy income and pulse twins.
+// Only a complete function produces a tree. No expression runs during parsing.
+struct Node { op: str, text: str, args: [Node] }
+
+const _DEPTH = 32
+struct _Reader { tokens: [str], at: int }
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+fn _letter(c: int) -> bool = c=='_'||c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+fn _lex(s: str) -> [str]! {
+	if len(s)>16384 { fail("twin: source exceeds 16384 bytes") }
+	let out: [str] = []
+	var i = 0
+	while i<len(s) {
+		let from = i
+		let c = int(s[i])
+		i++
+		if c==' '||c>=9&&c<=13 { continue }
+		if c=='-'&&i<len(s)&&s[i]=='-' {
+			i++
+			// A long comment must never be treated as a line comment.
+			if i<len(s)&&s[i]=='[' {
+				var j = i+1
+				while j<len(s)&&s[j]=='=' { j++ }
+				if j<len(s)&&s[j]=='[' { fail("twin: long comments are unsupported") }
+			}
+			while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
+			continue
+		}
+		if len(out)>=1024 { fail("twin: too many tokens") }
+		if _letter(c) {
+			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
+			if i-from>128 { fail("twin: identifier too long") }
+		} else if _digit(c) {
+			while i<len(s)&&_digit(s[i]) { i++ }
+			if i<len(s)&&(_letter(s[i])||s[i]=='.') { fail("twin: expected decimal integer") }
+			if i-from>19||!is_long(s[from..i]) { fail("twin: integer out of range") }
+		} else if c==34||c==39 {
+			while i<len(s)&&s[i]!=c {
+				if s[i]<32||s[i]==92 { fail("twin: unsupported character or escape in string") }
+				i++
+			}
+			if i==len(s) { fail("twin: unfinished string") }
+			i++
+		} else if (c=='='||c=='<'||c=='>'||c=='~')&&i<len(s)&&s[i]=='=' {
+			i++
+		} else if !contains("().,[]=+-*%<>",s[from..i]) {
+			fail("twin: unsupported character")
+		}
+		push(out,s[from..i])
+	}
+	push(out,"")
+	return out
+}
+
+fn _peek(r: _Reader) -> str = r.tokens[r.at]
+
+fn _take(r: _Reader, word: str) -> bool {
+	if _peek(r)!=word { return false }
+	r.at++
+	return true
+}
+
+fn _need(r: _Reader, word: str) -> ! {
+	if !_take(r,word) { fail("twin: expected "+word+" at token "+str(r.at+1)) }
+}
+
+fn _name(r: _Reader) -> str! {
+	let name = _peek(r)
+	if name==""||!_letter(name[0])||contains(["and","break","do","else","elseif","end","false","for","function","goto","if","in","local","nil","not","or","repeat","return","then","true","until","while"],name) {
+		fail("twin: expected identifier at token "+str(r.at+1))
+	}
+	r.at++
+	return name
+}
+
+fn _local(r: _Reader) -> str! {
+	let name = _name(r)?
+	if contains(["s","_","_ENV","_G","tick","game","fx","twin","ipairs","error"],name) {
+		fail("twin: reserved name "+name)
+	}
+	return name
+}
+
+fn _quoted(word: str) -> bool = len(word)>=2&&(word[0]==34||word[0]==39)
+
+fn _field(r: _Reader) -> str! {
+	_need(r,"s")?
+	_need(r,".")?
+	_need(r,"v")?
+	if _take(r,".") { return _name(r)? }
+	_need(r,"[")?
+	let key = _peek(r)
+	if !_quoted(key)||len(key)<3||len(key)>130 { fail("twin: expected a state key of 1..128 bytes") }
+	r.at++
+	_need(r,"]")?
+	return key[1..len(key)-1]
+}
+
+fn _power(op: str) -> int {
+	if op=="*"||op=="%" { return 3 }
+	if op=="+"||op=="-" { return 2 }
+	if contains(["==","~=","<",">","<=",">="],op) { return 1 }
+	return 0
+}
+
+fn _atom(r: _Reader, depth: int) -> Node! {
+	let word = _peek(r)
+	if _take(r,"(") {
+		let n = _expr(r,1,depth+1)?
+		_need(r,")")?
+		return n
+	}
+	if _quoted(word) {
+		r.at++
+		return Node { op:"string",text:word[1..len(word)-1],args:[] }
+	}
+	if word!=""&&_digit(word[0]) {
+		r.at++
+		return Node { op:"int",text:word,args:[] }
+	}
+	if word=="s" { return Node { op:"field",text:_field(r)?,args:[] } }
+	var name = _name(r)?
+	if _take(r,".") { name = name+"."+_name(r)? }
+	if !_take(r,"(") {
+		if contains(name,".") { fail("twin: unsupported field") }
+		return Node { op:"var",text:name,args:[] }
+	}
+	var count = 0
+	if name=="game.give" { count = 3 }
+	else if contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
+	else if name!="game.tick"&&name!="game.tick_rate" { fail("twin: unsupported call "+name) }
+	let args: [Node] = []
+	for i in 0..count {
+		if i>0 { _need(r,",")? }
+		push(args,_expr(r,1,depth+1)?)
+	}
+	_need(r,")")?
+	return Node { op:"call",text:name,args }
+}
+
+fn _expr(r: _Reader, minimum, depth: int) -> Node! {
+	if depth>_DEPTH { fail("twin: expression too deep") }
+	var left = _atom(r,depth)?
+	while _power(_peek(r))>=minimum {
+		let op = _peek(r)
+		r.at++
+		let right = _expr(r,_power(op)+1,depth+1)?
+		left = Node { op,text:"",args:[left,right] }
+	}
+	return left
+}
+
+fn _statement(r: _Reader, depth: int) -> Node! {
+	if _take(r,"if") {
+		let condition = _expr(r,1,depth+1)?
+		_need(r,"then")?
+		let args = [condition,_block(r,depth+1)?]
+		if _take(r,"else") { push(args,_block(r,depth+1)?) }
+		_need(r,"end")?
+		return Node { op:"if",text:"",args }
+	}
+	if _take(r,"for") {
+		_need(r,"_")?
+		_need(r,",")?
+		let name = _local(r)?
+		for word in ["in","ipairs","(","game",".","players","(",")",")","do"] { _need(r,word)? }
+		let body = _block(r,depth+1)?
+		_need(r,"end")?
+		return Node { op:"for",text:name,args:[body] }
+	}
+	if _take(r,"return") {
+		if _peek(r)!="end"&&_peek(r)!="else" { fail("twin: return must end the block without a value") }
+		return Node { op:"return",text:"",args:[] }
+	}
+	if _take(r,"local") {
+		let name = _local(r)?
+		_need(r,"=")?
+		return Node { op:"local",text:name,args:[_expr(r,1,depth+1)?] }
+	}
+	if _peek(r)=="s" {
+		let key = _field(r)?
+		_need(r,"=")?
+		return Node { op:"set",text:key,args:[_expr(r,1,depth+1)?] }
+	}
+	if _peek(r)=="(" { fail("twin: unsupported statement") }
+	let n = _atom(r,depth)?
+	if n.op!="call" { fail("twin: expected a call or assignment") }
+	return n
+}
+
+fn _block(r: _Reader, depth: int) -> Node! {
+	if depth>_DEPTH { fail("twin: block too deep") }
+	let args: [Node] = []
+	while _peek(r)!="end"&&_peek(r)!="else" {
+		push(args,_statement(r,depth+1)?)
+	}
+	return Node { op:"block",text:"",args }
+}
+
+// A long left-associative chain need not have nested parentheses. Bound
+// the actual tree depth as well as recursive descent into the source.
+fn _check(n: Node, depth: int) -> ! {
+	if depth>_DEPTH { fail("twin: tree too deep") }
+	for child in n.args { _check(child,depth+1)? }
+}
+
+fn parse(source: str) -> Node! {
+	let r = _Reader { tokens:_lex(source)?,at:0 }
+	for word in ["function","tick","(","s",")"] { _need(r,word)? }
+	let root = _block(r,1)?
+	_need(r,"end")?
+	if _peek(r)!="" { fail("twin: trailing input") }
+	_check(root,1)?
+	return root
+}
