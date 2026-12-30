@@ -13,6 +13,8 @@
     "docs/agent-handoffs/fledge-sim-actor-wire-objects.md",
     "tests/fledge/modules/actor_wire_views_test.fdg",
     "docs/agent-handoffs/fledge-sim-actor-wire-views.md",
+    "tests/fledge/modules/actor_wire_modes_test.fdg",
+    "docs/agent-handoffs/fledge-sim-actor-wire-modes.md",
     "engine/fledge/game/actor_authority.fdg",
     "engine/fledge/game/actor_wire.fdg",
     "engine/fledge/game/strategy_demo.fdg",

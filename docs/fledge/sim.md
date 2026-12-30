@@ -858,3 +858,7 @@ visibility limits, invalid records, changes and removals through the delta chann
 Actor authority views. Add [the local standing and racing fields](../agent-handoffs/fledge-sim-actor-wire-views.md)
 to the global record through the existing match views. Compare the original
 authority's per-seat bytes on the actor match fixtures and check malformed counts.
+
+Actor locomotion over protocol 6. Keep [the full body](../agent-handoffs/fledge-sim-actor-wire-modes.md)
+private to its owner. Verify the C++ records, remote wall running and grapple
+poses, life and seat visibility, and refusal of malformed mode records.

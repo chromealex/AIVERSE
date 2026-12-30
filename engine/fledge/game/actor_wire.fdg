@@ -5,6 +5,9 @@ use data_fields
 use game/actor
 use game/actor_gear
 use game/actor_host as host
+use game/actor_modes
+use game/actor_save
+use locomotion as loco
 use game/actor_people as people
 use game/actor_standing
 use game/actor_vehicles
@@ -27,6 +30,10 @@ const CHAR = 268435456
 const SHOT = 2*CHAR
 const LOOT = 3*CHAR
 const VEHICLE = 4*CHAR
+const MOVEMENT = 5*CHAR
+const POSE = 6*CHAR
+const WALL_RUN = 1
+const GRAPPLE = 2
 const MASK = CHAR-1
 const MAX_SHOTS = 128
 const MAX_LOOT = 128
@@ -111,8 +118,7 @@ fn _hide(p:people.Crowd,k:int) {
 	p.act4[i*m.ACT4+m.A_TARGET] = 0
 }
 
-fn supported(h:host.Host) -> bool =
-	h.modes==none&&h.shared==none
+fn supported(h:host.Host) -> bool = h.shared==none
 
 // ActorModule.cpp orders each collection by unsigned object id once per
 // broadcast. The distance test and cap precede truncation to the wire id.
@@ -229,6 +235,24 @@ fn _race(a:io.Archive,v:race_session.RaceView) {
 	for i in 0..count { v.order[i] = io.wide(a,v.order[i],8) }
 }
 
+// The local body has private contact points, keys and timers. Other seats
+// only publish a sparse pose if the character made it into this exact view.
+fn _movement(h:host.Host,modes:actor_modes.Modes,r:delta.Records,slot:int) {
+	let own = io.writer()
+	actor_modes.bytes(own,modes.who[slot-1])
+	delta.add(r,MOVEMENT,own.data,0,len(own.data))
+	for i in 1..len(r.ids) {
+		if r.ids[i]>=SHOT { break }
+		let k = int(r.ids[i]-CHAR)
+		if k==slot||people.health(h.people,k)<=0||people.vehicle(h.people,k)!=0 { continue }
+		let remote = modes.who[k-1]
+		if remote.life!=people.life(h.people,k) { continue }
+		let mode = remote.m.f[loco.MODE]
+		if mode==loco.WALL_RUN { delta.add(r,POSE+k,[WALL_RUN],0,1) }
+		if mode==loco.GRAPPLE { delta.add(r,POSE+k,[GRAPPLE],0,1) }
+	}
+}
+
 fn records(h:host.Host,slot,winner:int) -> delta.Records? {
 	return view(h,objects(h),slot,winner)
 }
@@ -263,6 +287,7 @@ fn view(h:host.Host,all_:Objects,slot,winner:int) -> delta.Records? {
 	_nearby(r,center,radius,all_.shots,SHOT,MAX_SHOTS,(out,i)=>actor.shot_bytes(out,pools.at(h.shots,i)))
 	_nearby(r,center,radius,all_.loot,LOOT,MAX_LOOT,(out,i)=>actor.thing_bytes(out,pools.at(h.things,i)))
 	_nearby(r,center,radius,all_.cars,VEHICLE,MAX_CARS,(out,i)=>actor.car_bytes(out,h.cars,i))
+	if let modes = h.modes { _movement(h,modes,r,slot) }
 	return r
 }
 
@@ -272,6 +297,7 @@ struct Snapshot {
 	match_:[num.Num], match4:[int], match1:[u8]
 	standing:actor_standing.View?, gear:actor_gear.Loadout, race:race_session.RaceView
 	shots:[host.Shot], loot:[host.Lying], cars:host.Cars
+	locomotion:actor_modes.Ways?, traversal:[u8] // remote pose indexed by visible slot
 	characters:people.Crowd // packed in visible slot order
 }
 
@@ -296,7 +322,7 @@ fn _valid(p:people.Crowd,k:int) -> bool {
 }
 
 fn snapshot(r:delta.Records) -> Snapshot? {
-	if len(r.ids)<2||len(r.ids)>201+MAX_SHOTS+MAX_LOOT+MAX_CARS||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
+	if len(r.ids)<2||len(r.ids)>401+MAX_SHOTS+MAX_LOOT+MAX_CARS||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
 	var end = 1
 	while end<len(r.ids)&&r.ids[end]<SHOT { end+=1 }
 	if end<2||end>201 { return none }
@@ -332,6 +358,9 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 	let shots:[host.Shot] = []
 	let loot:[host.Lying] = []
 	let cars = host.cars()
+	var locomotion:actor_modes.Ways? = none
+	let traversal:[u8] = array(201,0)
+	var visible = 1
 	for i in end..len(r.ids) {
 		let row = io.reader(r.bytes[r.ends[i-1]..r.ends[i]])
 		let key = r.ids[i]
@@ -358,8 +387,20 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 			pairs.append(cars.n,c.n)
 			pairs.append(cars.w,c.w)
 			pairs.append(cars.b,c.b)
+		} else if key==MOVEMENT {
+			let body = actor_modes.new_ways()
+			actor_modes.bytes(row,body)
+			if !row.ok||!actor_save.sound_ways(body) { return none }
+			locomotion = body
+		} else if kind==POSE {
+			let k = int(key&MASK)
+			let pose = io.wide(row,0,1)
+			if k<1||k>200||k==slot||(pose!=WALL_RUN&&pose!=GRAPPLE) { return none }
+			while visible<end&&r.ids[visible]<CHAR+k { visible+=1 }
+			if visible>=end||r.ids[visible]!=CHAR+k||people.health(characters,visible)<=0 { return none }
+			traversal[k] = int(pose)
 		} else { return none }
 		if !row.ok||io.left(row)!=0 { return none }
 	}
-	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,standing,gear,race,characters,shots,loot,cars}
+	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,standing,gear,race,characters,shots,loot,cars,locomotion,traversal}
 }
