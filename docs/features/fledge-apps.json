@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/bw_ai_environment.fdg",
+    "tests/fledge/modules/bw_ai_environment_test.fdg",
+    "docs/agent-handoffs/fledge-apps-bw-environment.md",
     "docs/agent-handoffs/fledge-apps-bot-turn.md",
     "engine/fledge/game/bw_ai_commands.fdg",
     "tests/fledge/modules/bw_ai_commands_test.fdg",

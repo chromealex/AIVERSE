@@ -699,3 +699,5 @@ Stage existing project decision modules for the BW controller and its tests, kee
 BW commands. Preserve pending reservations, casts and weather restrictions when sending orders to the shared simulation.
 
 Registered controller turns. Bind submission and command history to the active match during headless updates and restored continuations. Test delayed execution and rollback.
+
+BW environment. Read weather restrictions and hill scoring from match modes with the native trigger fallbacks.
