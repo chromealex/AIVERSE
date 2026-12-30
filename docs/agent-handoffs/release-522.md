@@ -7,3 +7,5 @@ The original PR site check failed on the missing 5.2.2 release entry. Added the 
 Still running at this stage: Mac quick, deterministic matches, CI 52719452915 and package dry run 52719448950. Recheck the combined tree before main, then verify the site and release assets. No game-specific deployment or remote analytics test.
 
 CI on the original PR found a missing diagnostic entry in compute_twin_catalog on Linux arm64 and Windows. Reproduced on Mac. 5653360f0a registers the existing CPU-only startup journal. The catalog check and focused Android tests now pass. Interrupted the first Mac quick run after the code change and restarted on the new tree without an exported CMake generator. Next check full suite, release builds and templates before publication.
+
+The catalog API check required updated compute-profiler evidence and its compute-gpu-twins dependency still referenced a superseded GL implementation. Reran the policy, profiler, catalog, GL program pool, GLES source, WebGPU results, cloth GPU and Metal parity tests. All passed. Historical coverage stays in the archive.

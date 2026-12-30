@@ -1,0 +1,11 @@
+{
+  "sha": "6d3f4a0ef0dc9dbdadfe0f99f2fa997df8742168",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; cd \"$BUILD_ROOT/metal\"; ctest -R \"^cloth_gpu(_parity_metal)?$\" --no-tests=error | grep -E \"Test +#|tests passed|Total Test time\"; cd \"$BUILD_ROOT/all-tests\"; ctest -R \"^(compute_profile|compute_policy|compute_twin_catalog|gl_program_build_pool|gles_compute_source|webgpu_twin_results)$\" --no-tests=error |grep -E \"Test +#|tests passed|Total Test time\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-twins-522-6d3f4a0e.log.txt",
+  "sha256": "e60005e80e83f3de23219a05295751511a792f2f26067a5fb917d50f601abdc2"
+}
