@@ -6,10 +6,13 @@
     "CMakeLists.txt",
     "apps/client/ClientScript.cpp",
     "apps/client/ClientSplash.cpp",
+    "docs/agent-handoffs/android-startup-recovery-522.md",
     "docs/agent-handoffs/android-startup-recovery-initial.md",
     "docs/agents/feature-policy.json",
     "docs/android-startup.md",
     "docs/devlog/systems.json",
+    "docs/evidence/android-startup-522-e2d22333.json",
+    "docs/evidence/android-startup-522-e2d22333.log.txt",
     "docs/features/android-startup-recovery.json",
     "engine/assets/ui/lib/meta.lua",
     "engine/gfx/StartupImage.h",
@@ -37,101 +40,132 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Android screen recovery, surface retries, input watchdog, program cache, shared splash images and consented startup diagnostics.",
+      "evidence": [
+        "engine/platform/android/PlatformAndroid.cpp",
+        "engine/assets/ui/lib/meta.lua"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Platform and UI lifecycle changes only. Shared GLES and splash owners retain their existing roles.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The platform loop uses the existing Android activity, analytics and render callbacks. No game ABI change.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The mobile performance skill links to the startup workflow. Catalog check passed.",
+      "evidence": [
+        "skills/verification/aiverse-mobile-perf/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No authored setting or editor operation.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Runtime-only change without an editable surface.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new scene component or inspector property.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Host checks cover consent, checkpoint recovery and time limits.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md",
+        "docs/evidence/android-startup-522-e2d22333.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph authoring or execution changes.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Trace bounds and retries tested. Prior device observations are separate. No benchmark on this port.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "NDK 27 arm64 API 26 object compilation and Java API 35 compilation. Device check pending on this port.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses the existing Android framework, RmlUi and analytics bridge. No new SDK.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No simulation or server behavior.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Lua failure fixture shows transient, persistent and superseded root changes.",
+      "evidence": [
+        "tests/android_startup.lua"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Five C++ host checks and Lua screen recovery fixtures passed.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md",
+        "docs/evidence/android-startup-522-e2d22333.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tested source revision, real results, failure history, paths and remaining limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Explains stages, checkpoint lifetime, exit attribution and limitations.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Android reliability and diagnostics. No new site content or changed visual design.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-mobile-perf"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/android-startup-522-e2d22333.json"
+  ]
 }
