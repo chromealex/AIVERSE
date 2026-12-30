@@ -123,7 +123,12 @@ endfunction()
 
 # Cache the user's choice, never the project-dependent result. Existing
 # boolean caches remain explicit overrides, including older OFF builds.
+# Optional second output is a verified checkout for the independent
+# Gather host when only the game requires a native runner.
 function(nemi_select_headless result)
+    if(ARGC GREATER 1)
+        set(${ARGV1} "" PARENT_SCOPE)
+    endif()
     if(NOT DEFINED NEMI_FLEDGE_HEADLESS)
         set(NEMI_FLEDGE_HEADLESS AUTO CACHE STRING "Standalone Fledge headless (AUTO, ON or OFF)")
         set_property(CACHE NEMI_FLEDGE_HEADLESS PROPERTY STRINGS AUTO ON OFF)
@@ -155,6 +160,14 @@ function(nemi_select_headless result)
     if(mode STREQUAL "AUTO")
         nemi_headless_default(eligible)
         if(NOT eligible)
+            if(ARGC GREATER 1 AND APPLE AND NEMI_DESKTOP AND NOT CMAKE_CROSSCOMPILING
+               AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$"
+               AND NOT NEMI_NATIVE_HOT_RELOAD AND NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$")
+                list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
+                if(arch_count LESS 2)
+                    set(${ARGV1} "${checkout}" PARENT_SCOPE)
+                endif()
+            endif()
             return()
         endif()
     endif()
