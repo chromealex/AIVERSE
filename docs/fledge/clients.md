@@ -1061,6 +1061,15 @@ Imported hooks support inclusive numeric `for` loops with a signed step
 and a scoped `break` in both numeric and `ipairs` loops.
 See [integer loop checks](../agent-handoffs/fledge-clients-twin-ranges.md).
 
+### Check the income twin and planet demo independently
+
+[Source and runner checks](../agent-handoffs/fledge-clients-income-twin-cap.md)
+cover the income twin's storage limit and the boundary of the planet installer's
+optional single-authority physics mode. Keep both files out of Ready. The income
+twin needs a source-independent Fledge entry for the original example while
+retaining import of edited sources. The planet installer still needs an owner
+for the optional forest physics authority.
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.
