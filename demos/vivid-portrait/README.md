@@ -56,6 +56,12 @@ again after reset. Neither frozen nor dry skin should show moving highlights.
 
 ## Edit latency
 
+The measured portrait requests WebGL canvas MSAA for subpixel hair.
+This applies to the direct Renderer3D pass. The browser chooses the
+sample count and can decline it. Iris retains the single-sample default.
+Set `NEMI_WEB_CANVAS_MSAA=0` in the Emscripten environment before startup
+to compare coverage. The benchmark expects the default settings.
+
 With Chrome and Playwright installed, run from the engine root.
 
 ```sh

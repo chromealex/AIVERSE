@@ -26,6 +26,14 @@ const server = http.createServer((req, res) => {
 });
 
 function observeUploads() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+    const gl = getContext.call(this, type, ...args);
+    if (this.id === 'canvas' && type === 'webgl2' && gl && !window.canvasCoverage) {
+      window.canvasCoverage = { requested: args[0]?.antialias, samples: gl.getParameter(gl.SAMPLES) };
+    }
+    return gl;
+  };
   const proto = WebGL2RenderingContext.prototype;
   const link = proto.linkProgram;
   proto.linkProgram = function(...args) {
@@ -107,7 +115,11 @@ async function run(browser) {
     else await page.reload();
     await page.waitForSelector('fieldset:not([disabled])', {timeout: 60000});
     console.log(visit, 'ready ms', Date.now() - start);
-    if (await page.locator('h1').innerText() === 'Nobody') {
+    const measured = await page.locator('h1').innerText() === 'Nobody';
+    const coverage = await page.evaluate(() => window.canvasCoverage);
+    assert.equal(coverage.requested, measured, 'unexpected canvas antialias request');
+    console.log(visit, 'canvas samples', coverage.samples);
+    if (measured) {
       const canvas = page.locator('canvas');
       const neutral = await canvas.screenshot();
       for (const [id,value] of [['light',100],['expression',1]]) {

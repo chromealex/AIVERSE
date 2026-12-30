@@ -3,6 +3,7 @@
   "id": "vivid-living-face",
   "owner": "vivid",
   "changed_paths": [
+    "engine/platform/web/PlatformWeb.cpp",
     "tools/vivid-creator/README.md",
     "tools/vivid-creator/nobody.mjs",
     "engine/fledge/vivid_face.fdg",

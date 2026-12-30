@@ -12,6 +12,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/Renderer3D.h"
 #include <emscripten.h>
+#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 using namespace nemi;
@@ -129,6 +130,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void portraitInput(int slot,float value){
     dirty=true;
 }
 int nemiMain(int,char**){
+#ifdef NEMI_PORTRAIT_MEASURED
+    // This portrait draws subpixel strand ribbons directly to the canvas.
+    setenv("NEMI_WEB_CANVAS_MSAA","1",0);
+#endif
     platform::AppConfig cfg;
     cfg.width=640;cfg.height=640;cfg.highDpi=false;cfg.title="VIVID";
     platform::AppCallbacks cb;

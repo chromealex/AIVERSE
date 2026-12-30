@@ -59,3 +59,9 @@ reduced preview in Creator. The original shader dynamics remain open.
 Let the same Renderer3D target take the generator's live directory or
 the Iris pack. Verify the default age on first upload and cold and warm
 interactions after rebuilding each variant. Keep the upstream license.
+
+### Subpixel hair coverage
+Compare the same imported geometry with and without canvas MSAA on the
+direct Renderer3D path. Preserve the single-sample default for PRISMA
+and Iris. Verify coverage and contact recovery after rebuilding Chrome
+assets. The web platform owns context attributes.
