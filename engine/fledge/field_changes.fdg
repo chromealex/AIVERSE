@@ -1,0 +1,517 @@
+// The fields of a running world (winds, storms, pulls) that keep their names, so that a game, an editor or a server can change them: a whole new set at a
+// tick, all of it or nothing (engine/physis/PhysisFieldRuntime.h, PhysisRuntimeFields.h, PhysisFieldCommands.h, PhysisFieldJournal.h, PhysisFieldCommandHost.h).
+// A world has one of two ways: `Tracked`, sets in a queue of its host, or `Editable`, sets with a revision that travel as commands of the game.
+// GPU-TWIN: exempt, control.
+use archive
+use climate_edits as edits
+use climate_files as files
+use ecs
+use ecs_world
+use game_rows as doc
+use nature_air as skies
+use nature_map
+use nature_parts as parts
+use nature_world
+use packet
+use real
+use rules_doc
+use world_saves as saves
+
+const MOST = 2048
+const PROTOCOL = 1
+const MOST_WORDS = 4096 // of a command; the first tells how many bytes follow
+const MOST_BYTES = 32760
+
+// What a name stands for.
+struct Named {
+	name: str
+	kind: int // files.WIND and so on
+	entity: ecs.Entity
+	print: str // its bytes in a save; only of `Editable`
+}
+
+fn _has[T](n: parts.Nature[T], e: ecs.Entity, kind: int) -> bool {
+	if !ecs_world.alive(n.w.entities, e) { return false }
+	return kind==files.WIND ? ecs_world.has(n.gust, e) : kind==files.STORM ? ecs_world.has(n.storm, e) : kind==files.GRAVITY&&ecs_world.has(n.pull, e)
+}
+
+fn _give[T](n: parts.Nature[T], e: ecs.Entity, f: nature_map.Field) {
+	if f.kind==files.WIND { ecs_world.put(n.gust, e, f.gust) }
+	if f.kind==files.STORM { ecs_world.put(n.storm, e, f.storm) }
+	if f.kind==files.GRAVITY { ecs_world.put(n.pull, e, f.pull) }
+}
+
+// ---- tracked: sets in a queue
+
+struct Tracked {
+	there: bool
+	fields: [Named] // by name
+}
+
+fn tracked() -> Tracked = Tracked { there: false, fields: [] }
+
+fn _sound_names[T](n: parts.Nature[T], t: Tracked) -> ! {
+	for i in 0..len(t.fields) {
+		let b = t.fields[i]
+		if b.name==""||i>0&&!files.before(t.fields[i-1].name, b.name) { fail("PHYSIS runtime bindings must have unique sorted IDs") }
+		if !ecs_world.alive(n.w.entities, b.entity) { fail("PHYSIS runtime field entity is not alive") }
+		if !_has(n, b.entity, b.kind) { fail("PHYSIS runtime field component mismatch") }
+	}
+}
+
+fn _by_name(wanted: [nature_map.Field]) -> [nature_map.Field]! {
+	let list = copy(wanted)
+	for f in list {
+		if f.name=="" { fail("PHYSIS empty authored field ID") }
+	}
+	sort_by(list, (a, b) => files.before(a.name, b.name))
+	for i in 1..len(list) {
+		if list[i-1].name==list[i].name { fail("PHYSIS duplicate authored field ID") }
+	}
+	return list
+}
+
+// The fields of the world become `wanted`. One that keeps its name and kind keeps its entity. After an error nothing has changed.
+fn change[T: real.Real](n: parts.Nature[T], t: Tracked, wanted: [nature_map.Field]) -> ! {
+	_sound_names(n, t)?
+	let list = _by_name(wanted)?
+	_change(n, t, list)
+	return
+}
+
+fn _change[T](n: parts.Nature[T], t: Tracked, list: [nature_map.Field]) {
+	t.there = true
+	let kinds: {str: int} = {}
+	for f in list { kinds[f.name] = f.kind }
+	let had: {str: ecs.Entity} = {}
+	for old in t.fields {
+		if has(kinds, old.name)&&kinds[old.name]==old.kind { had[old.name] = old.entity } else { ecs_world.destroy(n.w, old.entity) }
+	}
+	t.fields = []
+	for f in list {
+		let e = has(had, f.name) ? had[f.name] : ecs_world.create(n.w.entities)
+		_give(n, e, f)
+		push(t.fields, Named { name: f.name, kind: f.kind, entity: e, print: "" })
+	}
+}
+
+// Only for initial map setup. nature_map has parsed all sources and ordered them by name.
+fn _initial[T: real.Real](n: parts.Nature[T], t: Tracked, list: [nature_map.Field]) {
+	t.there = true
+	t.fields = []
+	for f in list {
+		push(t.fields, Named { name: f.name, kind: f.kind, entity: nature_map.spawn_field(n, f), print: "" })
+	}
+}
+
+// Respect autoInstall and trackedFields for normal matches. A static map never publishes a registry.
+fn auto_install[T: real.Real](n: parts.Nature[T], t: Tracked, book: rules_doc.Book[T], rate: long, depth: fn(T, T) -> T) -> nature_map.Installed[T]! {
+	return nature_map.install(n, book, rate, depth, list => _initial(n, t, list))
+}
+
+// Shared map setup also owns tornadoes, weather, the water query and the ignition schedule.
+fn install_tracked[T: real.Real](n: parts.Nature[T], t: Tracked, book: rules_doc.Book[T], rate: long, depth: fn(T, T) -> T) -> nature_map.Installed[T]! {
+	if t.there&&!n.begun&&nature_map.options_of(files.options(book)?, n.zero)!=none { fail("PHYSIS authored fields already installed") }
+	return nature_map.install_now(n, book, rate, true, depth, list => _initial(n, t, list))
+}
+
+fn tracked_part(t: Tracked) -> saves.Part = saves.Part { name: "physis.authored_field_registry", version: 1, go: a => _tracked(a, t) }
+
+fn _tracked(a: archive.Archive, t: Tracked) {
+	if !saves.once(a, t.there, () => go_tracked(a, t)) { a.ok = false }
+}
+
+fn go_tracked(a: archive.Archive, t: Tracked) {
+	let size = archive.count(a, len(t.fields), 13)
+	if a.writing {
+		for f in t.fields {
+			archive.text(a, f.name)
+			archive.wide(a, f.kind, 1)
+			archive.entity(a, f.entity)
+		}
+		return
+	}
+	t.fields = []
+	for _ in 0..size {
+		if !a.ok { return }
+		let name = archive.text(a, "")
+		let kind = int(archive.wide(a, 0, 1))
+		push(t.fields, Named { name, kind, entity: archive.entity(a, ecs.nobody()), print: "" })
+	}
+	if a.ok { t.there = true }
+}
+
+fn _go_named(a: archive.Archive, v: Named) -> Named {
+	let name = archive.text(a, v.name)
+	let entity = archive.entity(a, v.entity)
+	let kind = int(archive.wide(a, v.kind, 1))
+	return Named { name, kind, entity, print: archive.text(a, v.print) }
+}
+
+// ---- the queue of a host and its journal
+
+struct FieldSet {
+	tick, number: u64 // numbers only grow
+	fields: [nature_map.Field]
+}
+
+struct FieldQueue {
+	waiting: [FieldSet]
+	last, last_tick, last_done: u64
+	any, done: bool
+}
+
+fn queue() -> FieldQueue = FieldQueue { waiting: [], last: 0, last_tick: 0, last_done: 0, any: false, done: false }
+
+// Native commands own their values. Neither a caller nor a pending command may rewrite history.
+fn _copy(s: FieldSet) -> FieldSet {
+	return FieldSet { tick: s.tick, number: s.number, fields: map(s.fields, f => nature_map.Field { name: f.name, kind: f.kind, gust: f.gust, storm: f.storm, pull: f.pull }) }
+}
+
+fn enqueue(q: FieldQueue, s: FieldSet) -> ! {
+	if q.any&&s.number<=q.last { fail("PHYSIS command sequence must increase") }
+	if len(q.waiting)>0&&s.tick<q.waiting[len(q.waiting)-1].tick { fail("PHYSIS command tick order must not decrease") }
+	if q.done&&(s.tick<q.last_tick||s.tick==q.last_tick&&s.number<=q.last_done) { fail("PHYSIS command precedes committed history") }
+	_validate(s)?
+	push(q.waiting, _copy(s))
+	q.last = s.number
+	q.any = true
+}
+
+fn _validate(s: FieldSet) -> ! {
+	if len(s.fields)>MOST { fail("PHYSIS command exceeds field cap") }
+	let names: {str: bool} = {}
+	for f in s.fields {
+		if f.name==""||len(f.name)>64 { fail("PHYSIS command field ID invalid") }
+	}
+	for f in s.fields {
+		if has(names, f.name) { fail("PHYSIS command contains duplicate IDs") }
+		names[f.name] = true
+	}
+}
+
+// All sets of this tick, before the systems of PHYSIS. One that is late is an error, and after an error all still wait.
+fn apply[T: real.Real](n: parts.Nature[T], t: Tracked, q: FieldQueue, tick: u64) -> int! {
+	if len(q.waiting)>0&&q.waiting[0].tick<tick { fail("PHYSIS late field command") }
+	var many = 0
+	while many<len(q.waiting)&&q.waiting[many].tick==tick { many++ }
+	if many==0 { return 0 }
+	_sound_names(n, t)?
+	// Validate the whole tick before publishing any ECS change.
+	let prepared: [[nature_map.Field]] = []
+	for i in 0..many { push(prepared, _by_name(q.waiting[i].fields)?) }
+	for list in prepared { _change(n, t, list) }
+	q.done = true
+	q.last_tick = tick
+	q.last_done = q.waiting[many-1].number
+	q.waiting = q.waiting[many..len(q.waiting)]
+	return many
+}
+
+// What was sent is kept, since a world that is put back needs the later sets again. The host keeps it on disk and sends it to others.
+struct FieldHost {
+	journal: [FieldSet]
+	queue: FieldQueue
+	done: u64 // of the world: its last set, "physis.field_command_checkpoint"
+}
+
+fn host() -> FieldHost = FieldHost { journal: [], queue: queue(), done: 0 }
+
+fn checkpoint(h: FieldHost) -> saves.Part = saves.Part { name: "physis.field_command_checkpoint", version: 1, go: a => _checkpoint(a, h) }
+
+fn _checkpoint(a: archive.Archive, h: FieldHost) {
+	if !saves.once(a, true, () => _sequence(a, h)) { a.ok = false }
+}
+
+fn _sequence(a: archive.Archive, h: FieldHost) { h.done = archive.unsigned(a, h.done) }
+
+fn submit(h: FieldHost, s: FieldSet) -> ! {
+	keep(h.journal, s, () => enqueue(h.queue, s))?
+}
+
+// Adds to a journal if `then` has no error.
+fn keep(journal: [FieldSet], s: FieldSet, then: fn() -> !) -> ! {
+	if len(journal)>0 {
+		let last = journal[len(journal)-1]
+		if s.number<=last.number||s.tick<last.tick { fail("PHYSIS journal order violation") }
+	}
+	_validate(s)?
+	let entry = _copy(s)
+	then()?
+	push(journal, entry)
+}
+
+// The sets behind number `after`, up to a tick.
+fn again(journal: [FieldSet], after, through: u64) -> FieldQueue! {
+	let q = queue()
+	for s in journal {
+		if s.number<=after { continue }
+		if s.tick>through { break }
+		enqueue(q, s)?
+	}
+	return q
+}
+
+const ALWAYS: u64 = 0xffffffffffffffff
+
+// After the world was put back.
+fn restored(h: FieldHost) -> ! {
+	h.queue = again(h.journal, h.done, ALWAYS)?
+}
+
+fn host_tick[T: real.Real](n: parts.Nature[T], t: Tracked, h: FieldHost, tick: u64) -> int! {
+	let many = apply(n, t, h.queue, tick)?
+	if many>0 { h.done = h.queue.last_done }
+	return many
+}
+
+// ---- editable: sets with a revision, as commands of the game
+
+struct Editable {
+	there: bool
+	revision: u64
+	fields: [Named] // by name
+}
+
+fn editable() -> Editable = Editable { there: false, revision: 0, fields: [] }
+
+struct FieldEdit {
+	expects: u64 // the revision that the editor saw
+	fields: [nature_map.Field]
+}
+
+// A command of the game as far as this needs it.
+struct FieldCommand {
+	kind, player, flags: int
+	tick: long
+	bare: bool // no units and no target
+	words: [long]
+}
+
+fn _go_field[T: real.Real](a: archive.Archive, zero: T, f: nature_map.Field) -> nature_map.Field {
+	let out = nature_map.Field { name: archive.text(a, f.name), kind: int(archive.wide(a, f.kind, 1)), gust: f.gust, storm: f.storm, pull: f.pull }
+	if !a.ok { return out }
+	if out.kind==files.WIND {
+		out.gust = parts.gust(a, zero, f.gust)
+	} else if out.kind==files.STORM {
+		out.storm = parts.storm(a, zero, f.storm)
+	} else if out.kind==files.GRAVITY {
+		out.pull = parts.pull(a, zero, f.pull)
+	} else {
+		a.ok = false
+	}
+	return out
+}
+
+fn blank() -> nature_map.Field = nature_map.Field { name: "", kind: files.WIND, gust: parts.no_gust(), storm: parts.no_storm(), pull: parts.no_pull() }
+
+fn _print[T: real.Real](zero: T, f: nature_map.Field) -> str! {
+	let a = archive.writer()
+	_go_field(a, zero, f)
+	if !a.ok { fail("PHYSIS cannot serialize authored field") }
+	// Archive strings are byte strings, including zero and non-UTF8 octets.
+	return str(a.data)
+}
+
+fn numbers_of(f: nature_map.Field) -> [long] {
+	if f.kind==files.WIND {
+		let g = f.gust
+		return [g.x, g.y, g.z, g.radius, g.speed_x, g.speed_y, g.speed_z, g.strength, unchecked(long(g.seed)), unchecked(long(g.start)), g.lasts, g.period]
+	}
+	if f.kind==files.STORM {
+		let s = f.storm
+		return [
+			s.x, s.y, s.z, s.drift_x, s.drift_y, s.drift_z, s.eye, s.rim, s.height, s.around, s.inwards, s.upwards, s.rain, s.pressure, unchecked(long(s.start)), s.lasts,
+			s.kind, s.clockwise ? 1 : 0, s.on ? 1 : 0
+		]
+	}
+	let p = f.pull
+	return [p.kind, p.x, p.y, p.z, p.radius, p.even_x, p.even_y, p.even_z, p.strength, p.rank, p.alone ? 1 : 0, p.on ? 1 : 0]
+}
+
+// Why these may not be the fields of a world, or "".
+fn wrong[T: real.Real](zero: T, list: [nature_map.Field]) -> str {
+	if len(list)>MOST { return "PHYSIS field edit exceeds 2048 sources" }
+	for i in 0..len(list) {
+		let f = list[i]
+		if !edits.sound(f.name, f.kind, packet.opened(numbers_of(f)), zero) { return "PHYSIS field edit has invalid data" }
+		if i>0&&!files.before(list[i-1].name, f.name) { return "PHYSIS field edit IDs must be unique and sorted" }
+	}
+	return ""
+}
+
+// The words of a command.
+fn encode[T: real.Real](zero: T, e: FieldEdit) -> [long]! {
+	let why = wrong(zero, e.fields)
+	if why!="" { fail(why) }
+	let a = archive.writer()
+	archive.wide(a, PROTOCOL, 4)
+	archive.unsigned(a, e.expects)
+	archive.wide(a, len(e.fields), 4)
+	for f in e.fields { _go_field(a, zero, f) }
+	if !a.ok||len(a.data)>MOST_BYTES { fail("PHYSIS edit command exceeds binary payload limit") }
+	let out: [long] = [len(a.data)]
+	for i in 0..(len(a.data)+7)/8 {
+		var word: u64 = 0
+		for j in 0..min(8, len(a.data)-8*i) { word |= u64(a.data[8*i+j])<<8*j }
+		push(out, unchecked(long(word)))
+	}
+	return out
+}
+
+fn decode[T: real.Real](zero: T, words: [long]) -> FieldEdit! {
+	if len(words)==0||words[0]<=0||words[0]>MOST_BYTES { fail("PHYSIS invalid edit command size") }
+	let size = int(words[0])
+	if len(words)!=1+(size+7)/8 { fail("PHYSIS invalid edit command word count") }
+	let bytes: [u8] = array(size, 0)
+	for i in 0..size { bytes[i] = int(words[1+i/8]>>8*(i%8)&255) }
+	let a = archive.reader(bytes)
+	let version = archive.wide(a, 0, 4)
+	let expects = archive.unsigned(a, 0)
+	let many = archive.wide(a, 0, 4)
+	if !a.ok||version!=PROTOCOL||many>MOST { fail("PHYSIS invalid edit protocol or count") }
+	let list: [nature_map.Field] = []
+	for _ in 0..int(many) {
+		if !a.ok { break }
+		let f = _go_field(a, zero, blank())
+		if a.ok { push(list, f) }
+	}
+	if !a.ok||archive.left(a)!=0||wrong(zero, list)!="" { fail("PHYSIS edit command payload validation failed") }
+	return FieldEdit { expects, fields: list }
+}
+
+// The new set at a tick, before the systems of PHYSIS. After an error nothing has changed. A set that is the same counts as a revision too, so that a second
+// one from the same editor is late.
+fn edit[T: real.Real](n: parts.Nature[T], t: Editable, e: FieldEdit) -> ! {
+	if !n.begun||!t.there { fail("PHYSIS live field editing not installed") }
+	if t.revision!=e.expects { fail("PHYSIS stale field edit revision") }
+	if t.revision==ALWAYS { fail("PHYSIS field edit revision overflow") }
+	let why = wrong(n.zero, e.fields)
+	if why!="" { fail(why) }
+	if len(t.fields)>MOST { fail("PHYSIS live registry exceeds bound") }
+	for f in t.fields {
+		if !_has(n, f.entity, f.kind) { fail("PHYSIS field registry has stale Entity binding") }
+	}
+	let prints: [str] = []
+	for f in e.fields { push(prints, _print(n.zero, f)?) }
+	let old = t.fields
+	let steps = edits.plan(map(old, f => f.name), map(old, f => f.kind), map(old, f => f.print), map(e.fields, f => f.name), map(e.fields, f => f.kind), prints)
+	if len(steps)==0 {
+		t.revision += 1
+		return
+	}
+	// The planner emits indices in the order of the two sorted lists. Keep the
+	// exact destroy/create sequence as it determines the free list and generations.
+	let now: [Named] = []
+	var before = 0
+	var after = 0
+	for i in 0..len(steps)/2 {
+		let at = steps[2*i+1]
+		let op = steps[2*i]
+		while (op==edits.REMOVE ? before : after)<at {
+			push(now, old[before])
+			before++
+			after++
+		}
+		if op==edits.REMOVE {
+			ecs_world.destroy(n.w, old[before].entity)
+			before++
+		} else {
+			let f = e.fields[after]
+			let entity = op==edits.UPDATE ? old[before].entity : ecs_world.create(n.w.entities)
+			if op==edits.UPDATE { before++ }
+			_give(n, entity, f)
+			push(now, Named { name: f.name, kind: f.kind, entity, print: prints[after] })
+			after++
+		}
+	}
+	while before<len(old) {
+		push(now, old[before])
+		before++
+	}
+	t.fields = now
+	t.revision += 1
+}
+
+// Only for a command of the system itself: who may send one is for the host to know, and a client must not be able to speak for player 0.
+fn obey[T: real.Real](n: parts.Nature[T], t: Editable, c: FieldCommand, kind: int, tick: long) -> ! {
+	if c.kind!=kind||c.player!=0||c.tick!=tick||!c.bare||c.flags!=0 { fail("PHYSIS unauthorized or mistimed field edit command") }
+	edit(n, t, decode(n.zero, c.words)?)?
+}
+
+// A command that a client sent. `may` looks at who the connection belongs to, not at what the command says of itself. Gives the words for a command of player
+// 0, which the host then submits; it is not done yet.
+fn admit[T: real.Real](zero: T, t: Editable, c: FieldCommand, kind: int, may: fn() -> bool) -> [long]! {
+	if kind==0||c.kind!=kind||c.player==0||c.flags!=0||!c.bare { fail("PHYSIS untrusted field command has forbidden metadata") }
+	if !may() { fail("PHYSIS field editing denied by server permissions") }
+	let e = decode(zero, c.words)?
+	if !t.there||t.revision!=e.expects { fail("PHYSIS remote edit has stale revision") }
+	return encode(zero, e)
+}
+
+// Only the authoritative channel chooses the scheduled tick. Admission never edits the world.
+fn route[T: real.Real](zero: T, t: Editable, c: FieldCommand, kind: int, may: fn() -> bool, send: fn(FieldCommand) -> long) -> long! {
+	let words = admit(zero, t, c, kind, may)?
+	let tick = send(FieldCommand { kind, player: 0, tick: 0, bare: true, flags: 0, words })
+	if tick==0 { fail("PHYSIS authoritative command channel rejected request") }
+	return tick
+}
+
+fn editable_part(t: Editable) -> saves.Part = saves.Part { name: "physis.field_runtime", version: 1, go: a => _editable(a, t) }
+
+fn _editable(a: archive.Archive, t: Editable) {
+	t.there = saves.once(a, t.there, () => go_editable(a, t))
+	if !t.there {
+		t.fields = []
+		t.revision = 0
+	}
+}
+
+fn go_editable(a: archive.Archive, t: Editable) {
+	t.revision = archive.unsigned(a, t.revision)
+	t.fields = archive.many(a, t.fields, 17, () => Named { name: "", kind: 0, entity: ecs.nobody(), print: "" }, v => _go_named(a, v))
+	if a.ok { t.there = true }
+}
+
+fn _fields[T: real.Real](book: rules_doc.Book[T], o: nature_world.Options[T]) -> [nature_map.Field]! {
+	let block = rules_doc.at(book, doc.At { row: 0 }, "physis")
+	return nature_map.fields_of(files.fields(files.source(book, block.row, 1, 0), [o.winds, o.storms, o.pulls])?)
+}
+
+// PHYSIS for a map whose fields can be edited. False if it has none. Tornadoes and fires of a map are not for this way.
+fn install_editable[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Book[T], rate: long) -> bool! {
+	if let o = nature_map.options_of(files.options(book)?, n.zero) {
+		if n.begun||t.there { fail("PHYSIS authored field registry already installed; choose exactly one runtime") }
+		let list = _fields(book, o)?
+		let block = rules_doc.at(book, doc.At { row: 0 }, "physis")
+		let sky = nature_map.sky_of(files.weathers(files.source(book, block.row, rate, 1))?, n.zero)
+		let prints: [str] = []
+		for f in list { push(prints, _print(n.zero, f)?) }
+		o.winds = true
+		o.storms = true
+		o.pulls = true
+		nature_world.begin(n, o, rate)?
+		for i in 0..len(list) {
+			push(t.fields, Named { name: list[i].name, kind: list[i].kind, entity: nature_map.spawn_field(n, list[i]), print: prints[i] })
+		}
+		for b in sky.banks { skies.add_bank(n, b)? }
+		t.there = true
+		return true
+	}
+	return false
+}
+
+// The words of a command that brings the fields of an edited map. Its grid and climate must be those of the world.
+fn encode_map[T: real.Real](n: parts.Nature[T], t: Editable, book: rules_doc.Book[T]) -> [long]! {
+	if !t.there { fail("PHYSIS editable field registry not installed") }
+	if let o = nature_map.options_of(files.options(book)?, n.zero) {
+		if !n.begun { fail("PHYSIS simulation climate state missing") }
+		let a = n.grid
+		let b = o.grid
+		if a.x0!=b.x0||a.z0!=b.z0||a.wide!=b.wide||a.deep!=b.deep||a.side!=b.side||n.seed!=o.seed||!(n.warm==o.warm)||!(n.damp==o.damp) {
+			fail("PHYSIS field-only edit cannot replace climate/grid settings")
+		}
+		return encode(n.zero, FieldEdit { expects: t.revision, fields: _fields(book, o)? })
+	}
+	fail("PHYSIS map is disabled or absent")
+}

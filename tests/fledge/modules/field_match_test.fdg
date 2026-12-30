@@ -1,0 +1,22 @@
+// Initial and first-step sums from tools/fledge/compare_match/old_match.cpp, seed 7.
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+
+test "field changes tracked resource belongs to the match through a COW restore and a file restart" {
+	let m = setup.begin(setup._matter_fixture())?
+	let r = m.run
+	assert has(r.parts.world_parts, "physis.authored_field_registry")&&!has(r.parts.world_parts, "physis.field_runtime")
+	let start = run.checksum(r)
+	assert unchecked(u64(start))==(num.FLOAT ? 16137395712086727853 : 433308118526272052)
+	let moment = run.share_moment(r)
+	assert run.step(r)
+	let first = run.checksum(r)
+	assert unchecked(u64(first))==(num.FLOAT ? 1796082732529264439 : 5828861463181340598)
+	let saved = run.write(r)
+	run.go_back(r, moment)
+	assert run.checksum(r)==start&&run.step(r)&&run.checksum(r)==first
+	let copy_ = setup.begin(setup._matter_fixture())?
+	assert run.read(copy_.run,saved)==""&&run.checksum(copy_.run)==first
+	assert run.step(r)&&run.step(copy_.run)&&run.checksum(r)==run.checksum(copy_.run)
+}
