@@ -1,4 +1,5 @@
 """Use the real headless builder with a tiny local compiler double."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -74,6 +75,76 @@ else:
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_offline_distribution(self):
+        fixture = "tests/tools/fledge_headless_targets"
+        shutil.copytree(REPO / fixture, self.repo / fixture)
+        app = Path("apps/headless/fledge")
+        for script in (REPO / app).glob("*.cmake"):
+            shutil.copyfile(script, self.repo / app / script.name)
+        kit = self.repo / app / "distribution" / f"{sys.platform}-x86_64-float"
+        shutil.copytree(self.kit, kit)
+        pin = kit.with_suffix(".sha256")
+        manifest = kit / "manifest.json"
+        original = manifest.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        self.checkout.rename(self.root / "compiler unavailable")
+        env = os.environ.copy()
+        for key in ("FLEDGE", "FLEDGE_HOME", "NEMI_FLEDGE_SOURCE", "NEMI_FLEDGE_HEADLESS_KIT"):
+            env.pop(key, None)
+        build = self.root / "one cache"
+
+        def configure(expected, *options):
+            result = subprocess.run(["cmake", "-S", self.repo / fixture, "-B", build,
+                                     f"-DEXPECT={expected}", *options],
+                                    capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        if sys.platform == "darwin":
+            processor = "CMAKE_OSX_ARCHITECTURES"
+            flags = []
+        else:
+            processor = "TEST_PROCESSOR"
+            hook = self.root / "cpu.cmake"
+            hook.write_text('set(CMAKE_SYSTEM_PROCESSOR "${TEST_PROCESSOR}")\n')
+            flags = [f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={hook}"]
+        configure("OFF", "-DNEMI_NUMERIC_MODE=float", f"-D{processor}=x86_64", *flags)
+        pin.write_text("0" * 64)
+        configure("OFF")
+        pin.write_text(digest + "\n")
+        configure("ON")
+        for option, blocked, restored in (
+            ("NEMI_FLEDGE_HEADLESS", "OFF", "AUTO"),
+            ("NEMI_NUMERIC_MODE", "deterministic", "float"),
+            (processor, "arm64", "x86_64"),
+            ("NEMI_FLEDGE_HEADLESS_KIT", self.root / "absent", ""),
+            ("NEMI_FLEDGE_SOURCE", self.root / "missing", ""),
+            ("NEMI_PROTECT_CONTENT", "ON", "OFF"),
+            ("NEMI_NATIVE_HOT_RELOAD", "ON", "OFF"),
+            ("NEMI_FLEDGE_RULES", "custom.fdg", ""),
+            ("NEMI_NATIVE_DIR", "custom", ""),
+        ):
+            configure("OFF", f"-D{option}={blocked}")
+            configure("ON", f"-D{option}={restored}")
+        # A self-consistent replacement after configuration still has to
+        # match the manifest pinned by the source distribution.
+        program = kit / "program.c"
+        program.write_bytes(program.read_bytes() + b" ")
+        changed = json.loads(original)
+        changed["files"]["program.c"] = hashlib.sha256(program.read_bytes()).hexdigest()
+        manifest.write_text(json.dumps(changed))
+        result = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_kit_check"],
+                                capture_output=True, text=True, env=env, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("distribution manifest mismatch", result.stdout + result.stderr)
+        configure("OFF")
+        # An explicitly trusted matching kit can still override the distribution.
+        configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT={self.kit}")
+        pin.write_text(hashlib.sha256(manifest.read_bytes()).hexdigest())
+        configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=")
+        (self.engine / "shared.fdg").write_text("stale input")
+        configure("OFF")
 
     def test_community_entry(self):
         flags = ["--app", "community"]

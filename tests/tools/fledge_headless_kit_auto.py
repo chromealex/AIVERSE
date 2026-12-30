@@ -106,6 +106,9 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
     # the very same build directory and changes only the option under test.
     configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", "-DNEMI_CONTENT_DIR=templates/skirmish",
               f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}", *settings)
+    # Exercise the explicit kit even in a source distribution which also
+    # supplies a generic kit. A configured checkout disables discovery.
+    configure("ON", f"-DNEMI_FLEDGE_SOURCE:PATH={work / 'missing checkout'}")
     for option, blocked, restored in (
         ("NEMI_CONTENT_DIR", ROOT / "tests/fledge/pulse", "templates/skirmish"),
         ("NEMI_NATIVE_DIR", ROOT / "examples/native/strategy", ""),
