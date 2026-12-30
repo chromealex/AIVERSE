@@ -750,3 +750,5 @@ Script arithmetic. Expose the ScriptIeee bit operations to compiled Fledge rules
 Derived state in headless. Reproduce the flat ecs_derived observer and harvesting scenario at the Fledge match boundary, including generation reuse, same-tick restores and both snapshot modes.
 
 Planetary ecs_derived. Check drift for a boat with both components and matching debris, as well as native access declarations in shell and conserved-heightfield worlds.
+
+Command-line errors. Preserve the native exit status and output channels for unknown options, incomplete options and conflicting verification modes.

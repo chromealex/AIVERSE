@@ -44,3 +44,17 @@ test "headless records a game and resumes to the same checksum" {
 	assert _run(files, ["--replay", "a.rpl"]).error=="replay: data files changed"
 	assert _run(files, ["--replay", "absent"]).code==2
 }
+
+test "headless option errors use native exit status and streams before reading the game" {
+	let files:{str:[u8]} = {}
+	for args in [["--bad"],["--unknown","data"],["--quiet","--invalid"]] {
+		let r = _run(files,args)
+		assert r.code==2&&starts_with(r.out,"usage: nemi_headless --project DIR")&&ends_with(r.out,"--desync-diff A B")&&r.error==""
+	}
+	for args in [["--project"],["--seed"],["--planet-hpa"],["--desync-diff"],["--desync-diff","one"]] {
+		let r = _run(files,args)
+		assert r.code==2&&r.out==""&&r.error==""
+	}
+	let conflict = _run(files,["--verify-restore-at","0","--replay","r"])
+	assert conflict.code==2&&conflict.out==""&&conflict.error=="restore verification requires a normal match"
+}

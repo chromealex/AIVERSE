@@ -112,6 +112,15 @@ fn _ratio(s: str) -> num.Num {
 
 fn _bench(a: Args) -> bool = a.bench_paths>0||a.bench_nav>0||a.bench_group>0
 
+const USAGE = "usage: nemi_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B"
+const MISSING = "missing option value"
+const CONFLICT = "restore verification requires a normal match"
+
+fn _value(args:[str],i:int) -> str! {
+	if i>=len(args) { fail(MISSING) }
+	return args[i]
+}
+
 fn parse(args: [str], default_project: str) -> Args! {
 	return parse_with_hpa(args,default_project,"")?
 }
@@ -134,58 +143,55 @@ fn parse_with_hpa(args:[str],default_project,hpa:str) -> Args! {
 		else if k=="--no-frames" { a.playtest_frames = false }
 		else if k=="--no-twin" { a.playtest_twin = false }
 		else {
-			if i==len(args) { fail(k+": missing value or unknown option") }
-			let v = args[i]
-			i++
-			if k=="--project" { a.project = v }
-			else if k=="--map" { a.map_file = v }
-			else if k=="--seed" { a.seed = _integer(k, v, false)? }
-			else if k=="--max-seconds" { a.max_seconds = _word(k, v)? }
-			else if k=="--record" { a.record = v }
-			else if k=="--save" { a.save_file = v }
-			else if k=="--save-at" { a.save_at = _word(k, v)? }
-			else if k=="--load" { a.load_file = v }
-			else if k=="--verify-restore-at" { a.verify_restore = true; a.restore_at = _word(k, v)? }
-			else if k=="--verify-restore-ticks" { a.verify_restore = true; a.restore_ticks = _word(k, v)? }
-			else if k=="--replay" { a.replay = v }
-			else if k=="--desync-report" { a.desync_report = v }
-			else if k=="--at" { a.desync_at = _word(k, v)? }
-			else if k=="--detail" { a.desync_detail = _int(k, v)?>=2 ? 2 : 1 }
+			if k=="--project" { a.project = _value(args,i)? }
+			else if k=="--map" { a.map_file = _value(args,i)? }
+			else if k=="--seed" { a.seed = _integer(k, _value(args,i)?, false)? }
+			else if k=="--max-seconds" { a.max_seconds = _word(k, _value(args,i)?)? }
+			else if k=="--record" { a.record = _value(args,i)? }
+			else if k=="--save" { a.save_file = _value(args,i)? }
+			else if k=="--save-at" { a.save_at = _word(k, _value(args,i)?)? }
+			else if k=="--load" { a.load_file = _value(args,i)? }
+			else if k=="--verify-restore-at" { a.verify_restore = true; a.restore_at = _word(k, _value(args,i)?)? }
+			else if k=="--verify-restore-ticks" { a.verify_restore = true; a.restore_ticks = _word(k, _value(args,i)?)? }
+			else if k=="--replay" { a.replay = _value(args,i)? }
+			else if k=="--desync-report" { a.desync_report = _value(args,i)? }
+			else if k=="--at" { a.desync_at = _word(k, _value(args,i)?)? }
+			else if k=="--detail" { a.desync_detail = _int(k, _value(args,i)?)?>=2 ? 2 : 1 }
 			else if k=="--desync-diff" {
-				if i==len(args) { fail(k+": expected two files") }
-				a.desync_diff_a = v
-				a.desync_diff_b = args[i]
+				a.desync_diff_a = _value(args,i)?
+				a.desync_diff_b = _value(args,i+1)?
 				i++
 			}
-			else if k=="--twin-ticks" { a.twin_ticks = _integer(k, v, false)? }
-			else if k=="--workers" { a.workers = _int(k, v)? }
-			else if k=="--tick-times" { a.tick_times = v }
-			else if k=="--checksum-log" { a.checksum_log = v }
-			else if k=="--bench-paths" { a.bench_paths = _int(k, v)? }
-			else if k=="--bench-nav" { a.bench_nav = _int(k, v)? }
-			else if k=="--bench-clear" { a.bench_clear = _int(k, v)? }
-			else if k=="--bench-ratio" { a.bench_ratio = _ratio(v) }
-			else if k=="--bench-body" { a.bench_body = _int(k, v)? }
-			else if k=="--bench-group" { a.bench_group = _int(k, v)? }
-			else if k=="--bench-flow" { a.bench_flow = v=="on" ? 1 : 0 }
-			else if k=="--planet-hpa" { a.planet_hpa = v=="off" ? 0 : 1 }
-			else if k=="--generate" { a.generate = v }
-			else if k=="--players" { a.players = _int(k, v)? }
-			else if k=="--symmetry" { a.symmetry = v }
-			else if k=="--gen-params" { a.gen_params = v }
-			else if k=="--gen-out" { a.gen_out = v }
-			else if k=="--playtest" { a.playtest = v }
-			else if k=="--softlock" { a.softlock = v }
-			else if k=="--playtest-report" { a.playtest_report = v }
-			else if k=="--difficulty" { a.difficulty = _int(k, v)? }
-			else if k=="--stuck-seconds" { a.stuck_seconds = _seconds(k, v)? }
-			else if k=="--dead-end-seconds" { a.dead_end_seconds = _seconds(k, v)? }
-			else if k=="--idle-seconds" { a.idle_seconds = _seconds(k, v)? }
-			else if k=="--frozen-seconds" { a.frozen_seconds = _seconds(k, v)? }
+			else if k=="--twin-ticks" { a.twin_ticks = _integer(k, _value(args,i)?, false)? }
+			else if k=="--workers" { a.workers = _int(k, _value(args,i)?)? }
+			else if k=="--tick-times" { a.tick_times = _value(args,i)? }
+			else if k=="--checksum-log" { a.checksum_log = _value(args,i)? }
+			else if k=="--bench-paths" { a.bench_paths = _int(k, _value(args,i)?)? }
+			else if k=="--bench-nav" { a.bench_nav = _int(k, _value(args,i)?)? }
+			else if k=="--bench-clear" { a.bench_clear = _int(k, _value(args,i)?)? }
+			else if k=="--bench-ratio" { a.bench_ratio = _ratio(_value(args,i)?) }
+			else if k=="--bench-body" { a.bench_body = _int(k, _value(args,i)?)? }
+			else if k=="--bench-group" { a.bench_group = _int(k, _value(args,i)?)? }
+			else if k=="--bench-flow" { a.bench_flow = _value(args,i)?=="on" ? 1 : 0 }
+			else if k=="--planet-hpa" { a.planet_hpa = _value(args,i)?=="off" ? 0 : 1 }
+			else if k=="--generate" { a.generate = _value(args,i)? }
+			else if k=="--players" { a.players = _int(k, _value(args,i)?)? }
+			else if k=="--symmetry" { a.symmetry = _value(args,i)? }
+			else if k=="--gen-params" { a.gen_params = _value(args,i)? }
+			else if k=="--gen-out" { a.gen_out = _value(args,i)? }
+			else if k=="--playtest" { a.playtest = _value(args,i)? }
+			else if k=="--softlock" { a.softlock = _value(args,i)? }
+			else if k=="--playtest-report" { a.playtest_report = _value(args,i)? }
+			else if k=="--difficulty" { a.difficulty = _int(k, _value(args,i)?)? }
+			else if k=="--stuck-seconds" { a.stuck_seconds = _seconds(k, _value(args,i)?)? }
+			else if k=="--dead-end-seconds" { a.dead_end_seconds = _seconds(k, _value(args,i)?)? }
+			else if k=="--idle-seconds" { a.idle_seconds = _seconds(k, _value(args,i)?)? }
+			else if k=="--frozen-seconds" { a.frozen_seconds = _seconds(k, _value(args,i)?)? }
 			else { fail("unknown option: "+k) }
+			i++
 		}
 	}
-	if a.verify_restore&&(a.replay!=""||_bench(a)||a.max_seconds==0) { fail("restore verification requires a normal match") }
+	if a.verify_restore&&(a.replay!=""||_bench(a)||a.max_seconds==0) { fail(CONFLICT) }
 	return a
 }
 
