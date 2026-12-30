@@ -4,6 +4,7 @@ use game/match_run as run
 use game/match_setup as setup
 use game_data as data
 use hashes
+use headless_bot_file as codec
 use match_bytes
 use relaunch
 
@@ -81,4 +82,41 @@ test "missing sidecar, bad hex, wrong seat, broken archive and failed writes" {
 	if let _ = _load(r, files) { assert false } else why { assert starts_with(why, "Load failed: ") }
 	if let _ = disk.save(r, "bad", (path, bytes) => false) { assert false } else why { assert why=="Save failed: cannot write bad" }
 	if let _ = disk.save(r, "bad", (path, bytes) => path=="bad") { assert false } else why { assert why=="Save failed: cannot write bad.ai" }
+}
+
+fn _accept(seen:[int],expected:str,i:int,bytes:str) -> bool {
+	push(seen,i)
+	return i==0&&bytes==expected
+}
+
+test "bot file numeric seats preserve binary strings and first failing player" {
+	let slots=[long(9),long(2)]
+	let bytes_:[u8]=[0,138,255,0]
+	let raw=str(bytes_)
+	let doc=codec.archive(slots,[raw,""])
+	assert doc==@"{""9"": ""008aff00"", ""2"": """"}"
+	let seen:[int]=[]
+	let accept:fn(int,str)->bool=(i,bytes)=>_accept(seen,raw,i,bytes)
+	assert codec.restore(doc,slots,accept)?==""
+	assert codec.restore(@"{""9"":""008AFF00"",""continuation.9"":""invalid"",""3"":""q""}",slots,accept)?==""
+	assert len(seen)==2&&seen[0]==0&&seen[1]==0
+	assert codec.restore(@"{""2"":""A"",""9"":""00""}",slots,accept)?=="Load failed: bot 9 state"
+	assert codec.restore(@"{""2"":""Z1""}",slots,accept)?=="Load failed: bot 2 encoding"
+	assert codec.restore("{}",slots,accept)?==""
+	if let _=codec.restore("{",slots,accept) { assert false }
+	else why { assert starts_with(why,"JSON error") }
+}
+
+test "bot file continuation is decoded only for compatible standalone controllers" {
+	let doc=data.new_object()
+	codec.put(doc,7,"raw","more")
+	let legacy=codec.read(doc,7,false)?
+	assert legacy.raw=="raw"&&legacy.extra==""
+	let full=codec.read(doc,7,true)?
+	assert full.raw=="raw"&&full.extra=="more"
+	data.put(doc,"continuation.7",data.text_of("X"))
+	if let _=codec.read(doc,7,true) { assert false }
+	else why { assert why=="Load failed: bot 7 encoding" }
+	assert codec.read(doc,7,false)?.raw=="raw"
+	assert codec.read(doc,8,true)?.raw==""
 }

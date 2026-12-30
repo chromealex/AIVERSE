@@ -3,6 +3,7 @@
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 [Replay checkpoints](../agent-handoffs/fledge-apps-replay-checks.md) share the playback cursor, first mismatch and terminal checksum log in Fledge. Check both hosts against the C++ runner including stale and duplicate ticks.
+[Bot sidecars](../agent-handoffs/fledge-apps-headless-bot-file.md) share JSON and binary seat formatting with native headless. Check older numeric slot files, optional controller continuations, diagnostics and resumed runs.
 
 [Headless without C++](../agent-handoffs/fledge-apps-headless-only.md) builds the production runner from the repository root with only C and the pinned compiler or verified kit. Exercise project selection, rejected inputs and the same match checks as the desktop build.
 

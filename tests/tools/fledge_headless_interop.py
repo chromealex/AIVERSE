@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare the native and Fledge headless runners on a real skirmish."""
 import argparse
+import json
 import re
 import subprocess
 import tempfile
@@ -11,6 +12,8 @@ def rejected_sidecars(games, root):
     (root / "broken.sav").write_bytes((root / "native.sav").read_bytes())
     for bad, message in (('{"1":"a"}', "Load failed: bot 1 encoding"),
                          ('{"1":"00"}', "Load failed: bot 1 state"),
+                         ('{"2":"a","1":"00"}', "Load failed: bot 1 state"),
+                         ('{"1":"","2":"zz"}', "Load failed: bot 2 encoding"),
                          ("{", "error: JSON error at 1:2: expected key")):
         (root / "broken.sav.ai").write_text(bad, encoding="ascii")
         for quiet in ([], ["--quiet"]):
@@ -52,6 +55,15 @@ def compare(native, fledge, project, root, numeric_mode="deterministic"):
         expected = (root / ("native" + ext)).read_bytes()
         assert expected and (root / ("fledge" + ext)).read_bytes() == expected, ext
     rejected_sidecars(games, root)
+    # Legacy numeric slots can be out of order and upper case. Unknown
+    # players never run, even when their data would fail to decode.
+    seats = json.loads((root / "native.sav.ai").read_bytes())
+    legacy = {key: value.upper() for key, value in reversed(list(seats.items()))}
+    legacy["254"] = "ignored"
+    (root / "legacy.sav").write_bytes((root / "native.sav").read_bytes())
+    (root / "legacy.sav.ai").write_text(json.dumps(legacy))
+    for program in games.values():
+        assert run(program, "--load", "legacy.sav")[-1] == reference[-1]
     # In v3 the last field is the build ID. Different compilers have distinct IDs.
     replays = [(root / (name + ".rpl")).read_bytes() for name in games]
     prefixes = []
