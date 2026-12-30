@@ -1113,3 +1113,22 @@ Select a standalone runner for external games with project_ai.fdg alone
 or together with project_native.fdg. Preserve fallback for C++ factories.
 Check each binding independently on rebuild and exercise profile decisions
 and replay through a real standalone controller.
+
+### Community host in float builds
+
+Select the Fledge community host in both desktop macOS numeric modes.
+Pass the expected mode to replay acceptance. Check explicit opt-out,
+reused build directories, recording bytes and float build isolation.
+
+### Explicit project rule bindings in AUTO
+
+Allow the existing NEMI_FLEDGE_RULES setting to select an external game
+in AUTO when every map uses the same ported rule entry points. Keep
+unknown scripts on the native path. Verify script changes at build time
+and compare replay and resume with the Lua reference.
+
+### Repeated matchmaking
+
+Reproduce the native netbot stall on a private UDP queue with two
+clients requesting two matches. Require two ordered result pairs, no
+desyncs or errors, a bounded exit and clean shutdown of the local server.

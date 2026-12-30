@@ -6,9 +6,10 @@ import sys
 from tools.fledge.build_battle import _document
 
 
-def inputs(root):
+def inputs(root, *, bound=False):
     root = root.resolve(strict=True)
-    if any((root / marker).exists() for marker in ("scripts", "content.rpak")):
+    scripts = root / "scripts"
+    if (root / "content.rpak").exists() or (not bound and scripts.exists()):
         raise ValueError("project extensions")
     native = root / "native"
     installer = native / "project_native.fdg"
@@ -29,7 +30,17 @@ def inputs(root):
             raise ValueError("unsupported AI module")
     names = {}
 
-    def read(name, *, rules=False):
+    if bound:
+        if not scripts.is_dir() or scripts.is_symlink():
+            raise ValueError("missing scripts")
+        for source in scripts.rglob("*"):
+            name = source.relative_to(root).as_posix()
+            if source.is_symlink() or not re.fullmatch(r"[\w./ -]+", name):
+                raise ValueError("unsupported script input")
+            if source.is_file() and source.suffix == ".lua":
+                names[name] = None
+
+    def read(name, *, rules=False, entry=False):
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -46,9 +57,28 @@ def inputs(root):
             raise ValueError("missing project installer")
         if "include" in doc and not rules:
             raise ValueError("only rules use composition")
-        if any(doc.get(key) for key in ("scripts", "viewScripts", "extends",
-                                       "$scriptSources", "plugins", "generate")):
+        # stage_rules reads the direct rules document. Any map-specific
+        # or included simulation scripts still need explicit staging.
+        if bound and entry:
+            entries = doc.get("scripts")
+            if not isinstance(entries, list) or not entries or any(
+                    not isinstance(n, str) or not n.startswith("scripts/") or not n.endswith(".lua") or n not in names
+                    for n in entries):
+                raise ValueError("expected local Lua entries")
+        elif doc.get("scripts"):
+            raise ValueError("unbound project scripts")
+        if any(doc.get(key) for key in ("extends", "$scriptSources", "plugins", "generate")):
             raise ValueError("requires additional project inputs")
+        if doc.get("viewScripts"):
+            views = doc["viewScripts"]
+            if not bound or not isinstance(views, list):
+                raise ValueError("untracked view scripts")
+            for view in views:
+                if not isinstance(view, str) or not re.fullmatch(r"scripts/[\w./ -]+[.](lua|fdg)", view):
+                    raise ValueError("unsupported view input")
+                if ".." in Path(view).parts or not (root / view).is_file():
+                    raise ValueError("missing view input")
+                names[view] = None
         names[name] = None
         return doc
 
@@ -61,7 +91,7 @@ def inputs(root):
     seen = set()
 
     def visit(name):
-        doc = read(name, rules=True)
+        doc = read(name, rules=True, entry=not seen)
         path = Path(name)
         if path in seen:
             raise ValueError("repeated rules fragment")
@@ -87,7 +117,7 @@ def inputs(root):
 if __name__ == "__main__":
     try:
         project = Path(sys.argv[1])
-        names = inputs(project)
+        names = inputs(project, bound="--bound" in sys.argv)
         if "--check" in sys.argv:
             for name, flag in (("project_native.fdg", "--installer"), ("project_ai.fdg", "--ai")):
                 if (project / "native" / name).is_file() != (flag in sys.argv):

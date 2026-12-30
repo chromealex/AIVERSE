@@ -106,6 +106,24 @@ def exercise(base, source):
         configure("OFF")
     manifest.write_text(original)
     configure("ON")
+    # Explicit project rules are shared by every map. Reject an unbound
+    # script, a new map entry point or a missing imported source file.
+    scripts = project / "scripts"
+    scripts.mkdir()
+    (scripts / "logic.lua").write_text("-- test")
+    rules.write_text('{"scripts":["scripts/logic.lua"]}')
+    binding = repo / "tests/fledge/rules/lab_rules.fdg"
+    configure("OFF")
+    configure("ON", f"-DNEMI_FLEDGE_RULES={binding}")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    second.write_text('{"scripts":["scripts/logic.lua"]}')
+    configure("OFF")
+    second.write_text(original)
+    rules.write_text('{"scripts":["scripts/missing.lua"]}')
+    configure("OFF")
+    scripts.rename(base / "scripts")
+    rules.write_text("{}")
+    configure("ON", "-DNEMI_FLEDGE_RULES=")
     time.sleep(2.1)
     (project / "native").mkdir()
     ai = project / "native/project_ai.fdg"

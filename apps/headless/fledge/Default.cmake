@@ -65,18 +65,25 @@ function(nemi_headless_default result)
     # A user project can supply its own Fledge installer if all its simulation
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
-       AND NEMI_FLEDGE_SOURCE AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP
+       AND NEMI_FLEDGE_SOURCE AND NOT NEMI_FLEDGE_RULES_MAP
        AND NOT NEMI_NATIVE_DIR AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
         file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
         file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts"
             "${NEMI_CONTENT_DIR}/content.rpak")
-        if(NOT extensions)
-            execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}"
+        set(binding)
+        if(NEMI_FLEDGE_RULES AND IS_ABSOLUTE "${NEMI_FLEDGE_RULES}"
+           AND EXISTS "${NEMI_FLEDGE_RULES}" AND "${NEMI_FLEDGE_RULES}" MATCHES "[.]fdg$"
+           AND NOT IS_DIRECTORY "${NEMI_FLEDGE_RULES}")
+            set(binding --bound)
+        endif()
+        if(binding OR (NOT NEMI_FLEDGE_RULES AND NOT extensions))
+            execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}
                 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RESULT_VARIABLE status
                 OUTPUT_VARIABLE inputs OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT 15 ERROR_QUIET)
             if(status STREQUAL "0" AND inputs)
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT TRUE)
+                set_property(DIRECTORY PROPERTY NEMI_HEADLESS_BOUND "${binding}")
                 list(TRANSFORM inputs PREPEND "${NEMI_CONTENT_DIR}/")
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${inputs}
                     "${PROJECT_SOURCE_DIR}/tools/fledge/headless_data.py"
