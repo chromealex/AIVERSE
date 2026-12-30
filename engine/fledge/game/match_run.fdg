@@ -153,6 +153,7 @@ struct Moment {
 	controllers: [ai_controllers.Seat?]
 	shared: bool // never reuse a buffer that another holder may still read
 	words: [long]
+	staged: [command.Command] // low-level producers awaiting the host's next drain
 	pending: {long: [command.Command]}
 	executed: int
 	sequence: {int: long}
@@ -409,7 +410,14 @@ fn inject_session(r: Run, c: command.Command) -> bool {
 
 // A registered bot needs the actual delivery tick (including transport delay).
 fn update_bot(r:Run,player:int,seed:long) {
-	if r.g.core.ai_kind==none { bot_host.computer_player_update(r.g,player,seed); return }
+	// A bot changes the AI seat before step's write barrier. In the native
+	// host thinkInMatch submits its commands before returning to the caller.
+	before_write(r)
+	if r.g.core.ai_kind==none {
+		bot_host.computer_player_update(r.g,player,seed)
+		if len(r.g.sent)>0 { _take_sent(r) }
+		return
+	}
 	let turn = ai_controllers.Turn {executed:r.executed,submit:c=>submit(r,c)}
 	bot_host.update_with(r.g,player,seed,turn)
 }
@@ -993,7 +1001,7 @@ fn add_snapshot(r: Run, keep: fn([long]), restore: fn(crossing.Row)) {
 	push(r.snapshots, SnapshotPart { keep, restore })
 }
 
-fn new_moment() -> Moment = Moment { controllers:[], shared: false, words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
+fn new_moment() -> Moment = Moment { controllers:[], shared: false, words: [], staged: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
 
 fn moment(r: Run) -> Moment {
 	let m = new_moment()
@@ -1088,6 +1096,8 @@ fn _keep_commands(r: Run, m: Moment) {
 	if r.g.core.ai_factory!=none {
 		for state in r.g.computer_player_state.data { push(m.controllers,ai_controllers.clone_seat(state.ctl)) }
 	}
+	pairs.clear(m.staged)
+	for c in r.g.sent { push(m.staged,command.clone_command(c)) }
 	_drop_pending(m.pending)
 	_copy_pending(r.pending, m.pending)
 	for p in keys(r.sequence) { m.sequence[p] = r.sequence[p] }
@@ -1132,7 +1142,7 @@ fn _put_back(r: Run, m: Moment) {
 	r.sequence = {}
 	for p in keys(m.sequence) { r.sequence[p] = m.sequence[p] }
 	r.g.events = []
-	r.g.sent = []
+	r.g.sent = map(m.staged,c=>command.clone_command(c))
 	r.behind = 0.0
 	live_command.reset(r.pieces)
 	for t in keys(r.reloaded) { _install(r, t, has(m.reloaded, t) ? m.reloaded[t] : r.reloaded[t].base) }

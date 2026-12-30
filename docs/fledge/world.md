@@ -789,3 +789,10 @@ installed skirmish and planet templates. Compare the serial reference,
 worker batches, and both snapshot modes. Resolve pending avoidance into
 Mobile plans before saving the world for rollback. See
 [full parallel tick checks](../agent-handoffs/fledge-world-parallel-full.md).
+
+### Snapshot command delivery
+
+Keep computer-player memory and orders together across immediate and
+shared snapshots. Preserve queued inputs through rollback without sending
+them twice to an attached session. See
+[snapshot orders](../agent-handoffs/fledge-world-snapshot-orders.md).
