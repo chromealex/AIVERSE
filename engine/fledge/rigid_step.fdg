@@ -91,7 +91,14 @@ fn _ways(s: scenes.Solids) -> _Ways {
 	return out
 }
 
-fn step(s: scenes.Solids) {
+// Only swept meshes can request extra substeps, hold a deferred edit or
+// produce mesh impacts. Read the component pool each tick so even a scene
+// with many recycled slots switches paths immediately after a create/destroy.
+fn _advance(s: scenes.Solids) -> _Ways? {
+	if len(s.sweeps.data)==0 {
+		worlds.world_step(s.world, scenes.seconds(s), s.steps)
+		return none
+	}
 	let ways = _ways(s)
 	for c in s.cells {
 		let r = _swept(s, c)
@@ -106,10 +113,16 @@ fn step(s: scenes.Solids) {
 		w.start = bodies.body_get_transform(s.world, id)
 	}
 	worlds.world_step_with_curve_trace(s.world, scenes.seconds(s), ways.parts, ways.places, ways.bends, len(ways.places))
+	return ways
+}
+
+fn step(s: scenes.Solids) {
+	let trace = _advance(s)
 	s.tick++
 	_tell(s)
-	_finish(s, ways)
-	sort_by(s.moved, (a, b) => a.body<b.body)
+	s.impacts = []
+	if let ways = trace { _finish(s, ways) }
+	if len(s.moved)>1 { sort_by(s.moved, (a, b) => a.body<b.body) }
 }
 
 fn _tell(s: scenes.Solids) {
@@ -344,7 +357,6 @@ fn _answer(h: _Host, what, a, b: int) -> int {
 }
 
 fn _finish(s: scenes.Solids, ways: _Ways) {
-	s.impacts = []
 	let h = _Host { s, ways, meshes: [], movers: [], still: [], firsts: [], from: [], to: [], proxy: _proxy(), talk: array(mesh_sweep.TALK, 0.0) }
 	let numbers: [f32] = []
 	let counts: [int] = []
