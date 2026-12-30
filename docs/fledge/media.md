@@ -422,6 +422,8 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/audio/speech/NeuralVoice.cpp`: `neural_voice.fdg`
 - `engine/audio/speech/Speech.h`: `speech.fdg`
 - `engine/audio/fledge/Speech.cpp`: `speech.fdg`
+- `libraries/include/nemilib/net/Admission.h`: `net_admission.fdg` wraps `net_conn.fdg` with the host verifier, authorization lifetime and admission queue.
+- `examples/native/strategy/AdmissionConsumer.cpp`: `tests/fledge/modules/net_admission_test.fdg` exercises the original acceptance exchange and revocation.
 - `engine/net/Conn.h`: `net_conn.fdg`
 - `engine/net/Loopback.cpp`: `net_conn.fdg`
 - `engine/net/NetEnd.cpp`: `net_udp.fdg`
@@ -493,3 +495,8 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - The C++ option `incrementalWorldSnapshots` (a moment holds only what has changed) is not taken over.
 - Compiler: a program with one `spawn` has all code that function values can reach checked for data races. With a whole game that took more than two
   minutes, so `match_host.fdg` starts no thread; `judge_thread.fdg` does, for programs that want it.
+
+Strategy session admission. Port the host-side connection decorators and
+bounded pending queue from nemilib/net/Admission.h using net_conn. Match
+the positive admission consumer and rejection cases from SessionProbe
+before switching the host. Player identity comes from the verifier.
