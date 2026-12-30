@@ -8,19 +8,9 @@ struct Two[T] {
 	x, y: T
 }
 
-fn _times[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x*k, y: a.y*k }
-fn _over[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x/k, y: a.y/k }
 fn _dot[T: real.Real](a, b: Two[T]) -> T = a.x*b.x+a.y*b.y
 fn _turn[T: real.Real](a, b: Two[T]) -> T = a.x*b.y-a.y*b.x
 fn _offset[T: real.Real](dir, a, b: Two[T]) -> T = dir.x*(a.y-b.y)-dir.y*(a.x-b.x)
-fn _length[T: real.Real](a: Two[T]) -> T = real.root(_dot(a, a))
-
-fn _unit[T: real.Real](a: Two[T]) -> Two[T] {
-	let l = _length(a)
-	let zero = real.whole(l, 0)
-	if zero<l { return _over(a, l) }
-	return Two { x: zero, y: zero }
-}
 
 // ---- Around each other: optimal reciprocal collision avoidance (van den Berg and others, 2011) ----
 
@@ -81,7 +71,7 @@ fn _away[T: real.Real](line:Line[T],x,y,wx,wy,r,share:T) {
 }
 
 // Goes on in `out` along line i to the best velocity that the lines before it allow; false if there is none.
-fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], farthest: bool, out: [Two[T]]) -> bool {
+fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wx, wy: T, farthest: bool, out: Two[T]) -> bool {
 	let zero = real.whole(speed, 0)
 	let l = lines[i]
 	let middle = _dot(l.point, l.along)
@@ -107,12 +97,13 @@ fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], fart
 	}
 	var t = low
 	if farthest {
-		if zero<_dot(wish, l.along) { t = high }
+		if zero<wx*l.along.x+wy*l.along.y { t = high }
 	} else {
-		t = l.along.x*(wish.x-l.point.x)+l.along.y*(wish.y-l.point.y)
+		t = l.along.x*(wx-l.point.x)+l.along.y*(wy-l.point.y)
 		if t<low { t = low } else if high<t { t = high }
 	}
-	out[0] = Two {x:l.point.x+l.along.x*t,y:l.point.y+l.along.y*t}
+	out.x = l.point.x+l.along.x*t
+	out.y = l.point.y+l.along.y*t
 	return true
 }
 
@@ -121,29 +112,41 @@ fn _flat[T: real.Real](turn: T) -> bool {
 	return !(few<turn)&&!(turn<real.minus(few))
 }
 
-// The velocity in out[0] nearest to `wish`, or the farthest in its direction, on the allowed side of the lines. The first line for which
+// The velocity in out nearest to `wish`, or the farthest in its direction, on the allowed side of the lines. The first line for which
 // there is none, or how many there are.
-fn _solve[T: real.Real](lines: [Line[T]], count_:int, speed: T, wish: Two[T], farthest: bool, out: [Two[T]]) -> int {
-	out[0] = wish
-	if farthest { out[0] = _times(wish, speed) } else if speed*speed<_dot(wish, wish) { out[0] = _times(_unit(wish), speed) }
+fn _solve[T: real.Real](lines: [Line[T]], count_:int, speed: T, wx, wy: T, farthest: bool, out: Two[T]) -> int {
 	let zero = real.whole(speed, 0)
+	if farthest {
+		out.x = wx*speed
+		out.y = wy*speed
+	} else {
+		let square = wx*wx+wy*wy
+		if speed*speed<square {
+			let length = real.root(square)
+			out.x = (zero<length ? wx/length : zero)*speed
+			out.y = (zero<length ? wy/length : zero)*speed
+		} else {
+			out.x = wx
+			out.y = wy
+		}
+	}
 	for i in 0..count_ {
-		if zero<_offset(lines[i].along, lines[i].point, out[0])&&!_on_line(lines, i, speed, wish, farthest, out) { return i }
+		if zero<_offset(lines[i].along, lines[i].point, out)&&!_on_line(lines, i, speed, wx, wy, farthest, out) { return i }
 	}
 	return count_
 }
 
 // If no velocity is allowed: that which breaks the lines from `first` on least.
 // A lane keeps the projected lines from its largest conflict. Each
-// projection writes the active prefix before _solve examines it. The
-// previous answer is a separate vector and survives an infeasible solve.
-fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]], projected:[Line[T]]) {
+// projection writes the active prefix before _solve examines it. Keep both coordinates
+// of the previous answer in case a projected solve is infeasible.
+fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: Two[T], projected:[Line[T]]) {
 	let zero = real.whole(speed,0)
 	let half = real.ratio(speed,1,2)
 	var broken = zero
 	for i in first..len(lines) {
 		let a = lines[i]
-		if !(broken<_offset(a.along, a.point, out[0])) { continue }
+		if !(broken<_offset(a.along, a.point, out)) { continue }
 		var count_ = 0
 		for j in 0..i {
 			let b = lines[j]
@@ -167,17 +170,29 @@ fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]], p
 			line.along.y = zero<size ? dy/size : zero
 			count_ += 1
 		}
-		let old = out[0]
-		if _solve(projected,count_,speed,Two {x:real.minus(a.along.y),y:a.along.x},true,out)<count_ { out[0] = old }
-		broken = _offset(a.along, a.point, out[0])
+		let old_x = out.x
+		let old_y = out.y
+		if _solve(projected,count_,speed,real.minus(a.along.y),a.along.x,true,out)<count_ {
+			out.x = old_x
+			out.y = old_y
+		}
+		broken = _offset(a.along, a.point, out)
 	}
 }
 
-// One output slot and projected-line buffer per caller.
-fn nearest_into[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]], projected:[Line[T]]) -> Two[T] {
-	let failed = _solve(lines,len(lines),speed,wish,false,out)
+// The lane owns its answer. A projected solve may overwrite it but never
+// the desired velocity, which is passed by value.
+fn nearest_slot[T: real.Real](lines:[Line[T]], speed,wx,wy:T, out:Two[T], projected:[Line[T]]) {
+	let failed = _solve(lines,len(lines),speed,wx,wy,false,out)
 	if failed<len(lines) { _least(lines,failed,speed,out,projected) }
-	return out[0]
+}
+
+// A caller may retain the previous answer or supply the wish in out[0].
+fn nearest_into[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]], projected:[Line[T]]) -> Two[T] {
+	let answer = Two {x:wish.x,y:wish.y}
+	nearest_slot(lines,speed,wish.x,wish.y,answer,projected)
+	out[0] = answer
+	return answer
 }
 
 fn nearest_velocity[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]]) -> Two[T] =

@@ -7,6 +7,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 [Streamed actor setup](../agent-handoffs/fledge-world-actor-stream-nature.md) binds collision content only after successful map and PHYSIS setup. Compare tracked storms and streamed climate through save and continuation.
 
 [Arena map environment](../agent-handoffs/fledge-world-actor-nature.md) runs the common PHYSIS map installer before sealing the actor match, with native archive and restore checks.
+[Avoidance rows](../agent-handoffs/fledge-world-avoidance-rows.md) retain active constraint slots and solve into one velocity per CPU lane. Checks cover neighbouring rows of changing length, fixed and float velocities and two-minute Skirmish against native Release.
+
 [Sparse movement](../agent-handoffs/fledge-world-movement-sparse.md) preserves native spatial hash order while refilling buckets in place and visiting sparse avoidance windows in cell order. Includes fixed and float restore tests and Release timings for Skirmish.
 
 [Mesh scratch](../agent-handoffs/fledge-world-nav-scratch.md) reuses the search frontier for room and door queries and compares routes against the native Release path owner.
