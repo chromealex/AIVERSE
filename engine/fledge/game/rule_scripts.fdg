@@ -141,7 +141,7 @@ struct Scripts {
 	// ScriptEngine::enter and pushData track work until the next flush.
 	state_dirty:bool
 	data_dirty:[pools.Entity]
-	data_seen:{u64:bool}
+	data_seen:[long] // indexed by live entity slot, generation + one or zero
 	// what is saved and goes into the checksum
 	state: tables.Table
 	data: pools.Pool[tables.Table]
@@ -157,7 +157,7 @@ struct Scripts {
 fn scripts() -> Scripts {
 	return Scripts {
 		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
-		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state_dirty:false, data_dirty:[], data_seen:{}, state: tables.table(),
+		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(),
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
 }
@@ -243,9 +243,14 @@ fn state(g: game.Game) -> tables.Table = _of(g).state
 fn data(g: game.Game, e: pools.Entity) -> tables.Table {
 	let s = _of(g)
 	if !pools.alive(g.living,e) { return tables.table() }
-	if pairs.the(g.core.script).user&&!has(s.data_seen,pools.packed(e)) {
-		s.data_seen[pools.packed(e)] = true
-		push(s.data_dirty,e)
+	if pairs.the(g.core.script).user {
+		let slot = int(e.index)
+		while len(s.data_seen)<=slot { push(s.data_seen,0) }
+		let mark = long(e.gen)+1
+		if s.data_seen[slot]!=mark {
+			s.data_seen[slot] = mark
+			push(s.data_dirty,e)
+		}
 	}
 	if let t = pools.find(s.data,e) { return t }
 	return pools.place(s.data,e,tables.table())
@@ -438,7 +443,7 @@ fn event_of(g: game.Game, ev: simulation.SimEvent) -> Event {
 // are transient, outside the serialized state and hash.
 fn _clean(s:Scripts) {
 	s.state_dirty = false
-	for e in s.data_dirty { pairs.forget(s.data_seen,pools.packed(e)) }
+	for e in s.data_dirty { s.data_seen[int(e.index)] = 0 }
 	pairs.clear(s.data_dirty)
 }
 

@@ -18,40 +18,49 @@ enum FlagKey { Off, On }
 struct DepthCheck { valid:bool }
 
 struct Table {
+	may_nest:bool
 	checked:DepthCheck?
 	by_flag: {FlagKey: Value}
 	by_number: {long: Value}
 	by_name: {str: Value}
 }
 
-fn table() -> Table = Table { checked:none, by_flag: {}, by_number: {}, by_name: {} }
+fn table() -> Table = Table { may_nest:false, checked:none, by_flag: {}, by_number: {}, by_name: {} }
 
 // `m.k` is Nothing where there is none.
 fn at(t: Table, k: str) -> Value = get(t.by_name, k, Nothing)
 fn of(t: Table, k: long) -> Value = get(t.by_number, k, Nothing)
 fn of_flag(t: Table, k: bool) -> Value = get(t.by_flag, k ? FlagKey.On : FlagKey.Off, Nothing)
-fn _changed(t:Table,v:Value) {
-	if let check = t.checked {
-		match v {
-			Group(_) => check.valid = false
-			_ => {}
-		}
-	}
+fn _nested(t:Table) {
+	t.may_nest = true
+	if let check = t.checked { check.valid = false }
 }
 fn put_flag(t: Table, k: bool, v: Value) {
-	_changed(t,v)
 	let id = k ? FlagKey.On : FlagKey.Off
-	if is_nothing(v) { pairs.forget(t.by_flag,id) } else { t.by_flag[id] = v }
+	match v {
+		Nothing => { pairs.forget(t.by_flag,id); return }
+		Group(_) => _nested(t)
+		_ => {}
+	}
+	t.by_flag[id] = v
 }
 fn holds(t: Table, k: str) -> bool = has(t.by_name, k)
 
 fn put(t: Table, k: str, v: Value) {
-	_changed(t,v)
-	if is_nothing(v) { pairs.forget(t.by_name, k) } else { t.by_name[k] = v }
+	match v {
+		Nothing => { pairs.forget(t.by_name,k); return }
+		Group(_) => _nested(t)
+		_ => {}
+	}
+	t.by_name[k] = v
 }
 fn put_at(t: Table, k: long, v: Value) {
-	_changed(t,v)
-	if is_nothing(v) { pairs.forget(t.by_number, k) } else { t.by_number[k] = v }
+	match v {
+		Nothing => { pairs.forget(t.by_number,k); return }
+		Group(_) => _nested(t)
+		_ => {}
+	}
+	t.by_number[k] = v
 }
 
 fn is_nothing(v: Value) -> bool = match v {
@@ -154,6 +163,7 @@ fn push_json(j: json_tree.Tree) -> Value! {
 // Existing handlers can retain a table or one of its children. Refresh
 // surviving groups at the same path and discard keys added after capture.
 fn restore(t,from:Table) {
+	t.may_nest = from.may_nest
 	if let check = t.checked { check.valid = false }
 	_restore_keys(t.by_flag,from.by_flag)
 	_restore_keys(t.by_number,from.by_number)
@@ -265,10 +275,12 @@ fn _bad_table(t:Table,depth:int,check:DepthCheck) -> bool {
 	if depth>32 { return true }
 	if let old = t.checked { old.valid = false }
 	t.checked = check
+	if !t.may_nest { return false }
 	return _bad_child(t.by_name,depth,check)||_bad_child(t.by_number,depth,check)||_bad_child(t.by_flag,depth,check)
 }
 
 fn omission(t:Table) -> str {
+	if !t.may_nest { return "" }
 	if let known = t.checked { if known.valid { return "" } }
 	let check = DepthCheck {valid:false}
 	if _bad_table(t,0,check) { return _write([],Group(t),0) }

@@ -911,3 +911,9 @@ See [server checks](../agent-handoffs/fledge-world-server-extension.md).
 Report the first omitted state value and each accessed entity's first
 omission on script flush, capture or save. Keep diagnostic effects out
 of hashing and access audits. See [flush checks](../agent-handoffs/fledge-world-script-flush.md).
+
+### Scalar table flush cost
+
+Skip scalar-only leaves while retaining depth tracking for later group
+insertion. Compare generation-aware dirty tracking and the native script
+diagnostics. See [leaf checks](../agent-handoffs/fledge-world-script-leaf.md).

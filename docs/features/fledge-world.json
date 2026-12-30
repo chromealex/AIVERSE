@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/script_leaf_test.fdg",
+    "docs/agent-handoffs/fledge-world-script-leaf.md",
     "tests/fledge/modules/script_flush_test.fdg",
     "docs/agent-handoffs/fledge-world-script-flush.md",
     "engine/fledge/game/server_session.fdg",
