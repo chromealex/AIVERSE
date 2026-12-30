@@ -7016,3 +7016,28 @@ Linked Studio, 9 Mac CTests in 119.74 s, MCP, layer edges, catalog, Studio typec
 127 web tests and browser benchmark passed. Warm submission median 142.6 ms.
 Next investigate material
 rebuilds and drag latency, native frame cost and platform coverage.
+
+### Live portrait material uniforms · 6d8135d9b7
+
+Fledge still computes age and weather. The existing native material
+adapter and shader compiler read live gray controls, pupil and dry
+blanching through existing rows. No layout change. See docs/vivid.md.
+The native appearance test checks MSL and GLSL stability and data changes.
+Wet pressure still uses graph constants because runoff owns XYZ.
+
+Compared c1ebe55d98 and 6d8135d9b7 on local Chrome with ANGLE Metal,
+Apple M3 Ultra, Release WebAssembly at 1160x860. With WebGL profiling,
+seven warm age edits linked 16 then 7 programs. Median input to render
+submission went from 137.9 to 81.9 ms, dry pressure from 98.8 to 61.0 ms.
+The profiled cold run varied widely (793.8 ms after), so no cold speedup
+claim. Standalone benchmark medians for age were 97.1 cold and 98.5 warm.
+The clean evidence repeat gave 97.5 ms on both visits.
+New assertions limit age to one link and pressure and light to zero on
+both visits. Four PNGs matched byte for byte. Age 90 differed in five
+pixels by one channel level. No new captures published. Cold and warm
+controls, both grips, nose miss, wet motion, freeze and dry reset passed.
+
+See docs/evidence/vivid-living-face-material.json for the clean command.
+Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and browser benchmark passed. Next review the remaining
+age-dependent skin program, native timing and held gesture behavior.

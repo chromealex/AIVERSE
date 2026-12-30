@@ -96,7 +96,7 @@
       "note": "Signed Human Creator 0.2.0 installed in isolated Mac Studio. MCP panel discovery, native Metal Iris frames, edit, apply, save, neutral reset and reapply checked. Current branch still embeds version 5.2.1.",
       "evidence": [
         "tests/vivid/portrait_studio.py",
-        "docs/evidence/vivid-living-face-edit-cost.json",
+        "docs/evidence/vivid-living-face-material.json",
         "docs/handoff/studio-html5/vivid-portrait-desktop.md"
       ]
     },
@@ -106,7 +106,7 @@
       "evidence": [
         "docs/agent-handoffs/vivid.md",
         "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
-        "docs/evidence/vivid-living-face-edit-cost.json"
+        "docs/evidence/vivid-living-face-material.json"
       ]
     },
     "persistence": {
@@ -120,17 +120,17 @@
       "status": "pass",
       "note": "Material detail binding compiled for GLSL and MSL. Verified asymmetric and resting overrides, layered graph budget, neutral bake, native Metal portrait and isolated browser pixel changes.",
       "evidence": [
-        "docs/evidence/vivid-living-face-edit-cost.json",
+        "docs/evidence/vivid-living-face-material.json",
         "tests/vivid/human_appearance.cpp",
         "docs/agent-handoffs/vivid.md"
       ]
     },
     "performance": {
       "status": "not_run",
-      "note": "Chrome on M3 Ultra, seven warm age edits. Median input to first vertex upload fell from 249.9 to 55.2 ms, submit from 338.8 to 143.1 ms. Still noticeable. Native frame costs and wider performance coverage pending.",
+      "note": "Chrome on M3 Ultra, seven warm age edits. Profiling showed 16 to 7 program links and median submission from 137.9 to 81.9 ms. Dry pressure and light reuse programs. Native frame costs and wider performance coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
-        "docs/evidence/vivid-living-face-edit-cost.json",
+        "docs/evidence/vivid-living-face-material.json",
         "docs/vivid.md"
       ]
     },
@@ -150,7 +150,7 @@
       "status": "pass",
       "note": "Standalone MCP schema, save, rejected overwrite and reopen with --no-editor. Fledge scalar tests and CPU volume recovery exercised separately.",
       "evidence": [
-        "docs/evidence/vivid-living-face-edit-cost.json",
+        "docs/evidence/vivid-living-face-material.json",
         "tests/vivid/portrait_mcp.py"
       ]
     },
@@ -169,9 +169,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Nine Mac CTests, MCP, layers, catalog, Studio typecheck and 127 web tests, linked Studio and Chrome edit benchmark on 922ca89e1f.",
+      "note": "Nine Mac CTests, MCP, layers, catalog, Studio typecheck and 127 web tests, linked Studio and Chrome edit benchmark on 6d8135d9b7.",
       "evidence": [
-        "docs/evidence/vivid-living-face-edit-cost.json"
+        "docs/evidence/vivid-living-face-material.json"
       ]
     },
     "handoff": {
@@ -214,6 +214,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-edit-cost.json"
+    "docs/evidence/vivid-living-face-material.json"
   ]
 }
