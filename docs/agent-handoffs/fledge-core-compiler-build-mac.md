@@ -35,3 +35,17 @@ when this record was made. Report the final statuses separately.
 Next isolate the three pre-existing checksum differences and check the
 remaining consumers of the native compatibility runner before retirement.
 progress.py reports 31.3% switched, 58.3% written, 264918 lines ready.
+
+## Final results and AUTO integration
+
+The repeat Mac build at the regenerated revision completed successfully
+through nemi_client (100%). All 22 fledge_headless_* cases in that build,
+markup_causes and markup_causes_metal passed, 24/24 in 701.48 s.
+
+At 4149dd9e67 the combined fixture passed fledge_community_auto.cmake and
+fledge_headless_auto.cmake after resolving the shared selection fixture at
+2c0106f421. See [independent host](fledge-apps-community-independent.md)
+and [planet selection](fledge-world-planet-headless-physics.md). CMake
+selected the normal Fledge planet installer with the optional physics
+target present. Run the paired binaries built with physics enabled next.
+These two build selections leave the old sources for other consumers.
