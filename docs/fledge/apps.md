@@ -10,6 +10,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Standalone view sources](../agent-handoffs/fledge-apps-view-closure.md) follow local view dependencies independently of compiled project installers.
 
+[Map-specific compiled rules](../agent-handoffs/fledge-apps-catalog-map-bindings.md) validate the selected simulation and its dependencies on every listed map.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |

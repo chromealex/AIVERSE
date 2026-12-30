@@ -1,5 +1,6 @@
 """AUTO must recognize copied simulations, including their imported helpers."""
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -24,6 +25,34 @@ def exercise(base, compiler, templates):
         assert (result.returncode == 0) == ok, name
         if not ok:
             assert b"Project inputs changed" in result.stderr
+
+    name = "mixed"
+    project = base / name
+    (project / "scripts").mkdir(parents=True)
+    (project / "maps").mkdir()
+    (project / "rules.json").write_text("{}")
+    maps = []
+    for template, script in (("boss_arena", "boss.lua"), ("extraction", "raid.lua")):
+        shutil.copyfile(templates / template / "scripts" / script, project / "scripts" / script)
+        path = f"maps/{template}.json"
+        maps.append({"file": path})
+        (project / path).write_text(json.dumps({"scripts": ["scripts/" + script]}))
+    (project / "game.json").write_text(json.dumps({"maps": maps}))
+    configure("ON")
+    configure("ON", "float")
+    verify(True)
+    # A cached build must still validate the second map independently.
+    raid = project / "scripts/raid.lua"
+    original = raid.read_bytes()
+    stamp = raid.stat()
+    raid.write_bytes(original + b" -- modified")
+    os.utime(raid, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify(False)
+    configure("OFF")
+    raid.write_bytes(original)
+    configure("ON")
+    (project / "maps/extraction.json").write_text('{"scripts":["scripts/raid.lua","scripts/boss.lua"]}')
+    configure("OFF")
 
     for name in ("boss_arena", "extraction", "perk_arena", "scripted"):
         project = base / ("custom " + name)

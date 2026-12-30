@@ -168,7 +168,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")
         name = entry.get("file")
-        doc = read(name, map_entry=rules_map is not None or index is not None)
+        doc = read(name, map_entry=catalog or rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
     if lab or catalog or view_only:
