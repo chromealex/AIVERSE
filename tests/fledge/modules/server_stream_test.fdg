@@ -1,0 +1,90 @@
+use fs
+use game/match_judge as judge
+use game/num
+use game/server_data as server
+use match_host as host
+use process
+
+fn _read(file:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/"+file
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+const ROOT = "examples/world/streamed"
+
+fn _job(sum:u64) -> host.Case {
+	let sums:[host.Agreed] = []
+	if !num.FLOAT {
+		// Native GameData.cpp simulation with the reader and deadline of ActorRunner.h.
+		let expected:[u64] = [5388028460447097912,11118301913665453022,12746915764554517327]
+		for i in 0..3 { push(sums,host.Agreed { tick:i+1, sum:expected[i] }) }
+	}
+	return host.Case {game:"world",map_file:"map.json",sum,seed:9,ticks:60,delay:2,end:3,commands:[],count:0,sums}
+}
+
+test "server stream waits for the real arena in slices before judging checkpoints" {
+	let project = server.load(ROOT,"map.json",_read)?
+	let c = _job(project.sum)
+	// The example's FPS entry point is not a network module. Serve identical
+	// assets through the game module supported by GameData.cpp.
+	let original = server.arbiter({"world":ROOT},_read,4).begin(c)
+	if let error = original.ready() { assert !error.good&&error.error=="unknown module actor" }
+	else { assert false }
+	original.stop()
+	let read:fn(str)->str! = name => name==ROOT+"/game.json" ? @"{""module"":""game""}" : _read(name)
+	let trial = server.arbiter({"world":ROOT},read,1000).begin(c)
+	assert trial.ready()==none
+	for i in 0..64 {
+		if let answer = trial.ready() {
+			assert answer.good&&answer.tick==3&&answer.result==0&&answer.differs==0
+			if !num.FLOAT { assert answer.sum==c.sums[2].sum }
+			trial.stop()
+			return
+		}
+	}
+	fail("streamed match never finished")
+}
+
+fn _missing(name:str) -> str! {
+	if name==ROOT+"/game.json" { return @"{""module"":""game""}" }
+	if starts_with(name,ROOT+"/chunks/") { fail("missing test chunk") }
+	return _read(name)?
+}
+
+fn _stalled() -> judge.Trial! {
+	let d = server.load(ROOT,"map.json",_missing)?
+	return judge.begin(_job(d.sum),(game,file)=>server._files(d))
+}
+
+fn _unexpected_sleep() { assert false }
+fn _delay(clock:[long]) {
+	assert clock[0]<=30000000000
+	clock[0] += 15000000001
+}
+
+test "server stream preserves a deadline across polls and releases a cancelled trial" {
+	let t = _stalled()?
+	for now in [long(0),10000000000,30000000000] {
+		assert judge._advance(t,4,()=>now,_unexpected_sleep)==none
+		assert t.deadline==30000000000&&t.next==0
+	}
+	if let timeout = judge._advance(t,4,()=>30000000001,_unexpected_sleep) {
+		assert !timeout.good&&timeout.tick==3&&starts_with(timeout.error,"world: collision loading stalled")
+	} else { assert false }
+	assert t.stream==none&&t.deadline==0
+	let cancelled = _stalled()?
+	let j = judge._judging(cancelled,4)
+	assert j.ready()==none&&cancelled.stream!=none
+	j.stop()
+	j.stop()
+	assert cancelled.stream==none&&cancelled.run==none&&cancelled.deadline==0
+}
+
+test "server stream bounds synchronous waiting for missing chunks" {
+	let t = _stalled()?
+	let clock = [long(0)]
+	if let timeout = judge._advance(t,0,()=>clock[0],()=>_delay(clock)) {
+		assert !timeout.good&&timeout.error=="world: collision loading stalled (budget, missing/corrupt asset or incompatible terrain seam)"
+	} else { assert false }
+	assert clock[0]==30000000002&&t.stream==none&&t.deadline==0
+}

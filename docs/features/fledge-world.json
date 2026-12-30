@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/server_stream_test.fdg",
+    "docs/agent-handoffs/fledge-world-server-stream.md",
     "engine/fledge/game/match_judge.fdg",
     "tests/fledge/modules/community_server_test.fdg",
     "tests/fledge/modules/match_client_test.fdg",

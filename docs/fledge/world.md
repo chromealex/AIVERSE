@@ -814,3 +814,9 @@ Use the shared project launcher for both a network peer and the arbiter
 in [server host selection](../agent-handoffs/fledge-world-server-hosts.md).
 Compare actor-only, shared actor and grid, and ordinary grid matches
 with GameData.cpp, including command playback and checkpoint checks.
+
+### Streamed collision during server replay
+
+[Judge streaming](../agent-handoffs/fledge-world-server-stream.md) retries
+a paused actor step without taking the server loop hostage. Exercise a
+real streamed map, the per-tick timeout and cancellation.
