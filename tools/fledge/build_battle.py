@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build a standalone network or headless CLI with FLEDGE and the locked engine packages."""
 import argparse
+from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
@@ -15,6 +17,26 @@ ENGINE = ROOT / "engine/fledge"
 SYSTEM = ROOT / "engine/system/fledge"
 TRANSPORT = ("net_ways", "sockets", "lines", "native", "jni", "tls_apple",
              "tls_java", "tls_openssl", "tls_schannel")
+
+
+@contextmanager
+def staging_directory(parent):
+    finished = False
+    try:
+        with tempfile.TemporaryDirectory(dir=parent, prefix=".nemi-stage-") as temp:
+            yield Path(temp)
+            finished = True
+    except OSError as error:
+        # Finder can write metadata between the last unlink and rmdir.
+        if (not finished or sys.platform != "darwin" or error.errno != errno.ENOTEMPTY
+                or error.filename != temp):
+            raise
+        folder = Path(temp)
+        metadata = folder / ".DS_Store"
+        if (folder.is_symlink() or list(folder.iterdir()) != [metadata]
+                or metadata.is_symlink() or not metadata.is_file()):
+            raise
+        print("Finder metadata remained in the staging directory", file=sys.stderr)
 
 
 def stage(source, folder):
@@ -289,8 +311,7 @@ def main():
     if version != expected:
         parser.error(f"engine/fledge/generated/VERSION requires {expected}, found {version}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
-        folder = Path(temp)
+    with staging_directory(output.parent) as folder:
         stage_sources(folder, args.rules, args.native, args.ai, registry)
         if args.rules:
             try:
@@ -307,7 +328,7 @@ def main():
                 f"const PREFIX = {json.dumps(prefix)}\n", encoding="utf-8")
         for path in (ENGINE / "fledge.toml", ENGINE / "fledge.lock"):
             shutil.copyfile(path, folder / path.name)
-        env = dict(os.environ, TMPDIR=temp)
+        env = dict(os.environ, TMPDIR=str(folder))
         home = Path(os.environ.get("FLEDGE_HOME", Path.home() / ".fledge")).resolve()
         env["FLEDGE_HOME"] = str(home)
         subprocess.run([compiler, "fetch", "--locked"], cwd=folder, env=env, check=True)
