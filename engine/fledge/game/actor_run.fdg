@@ -19,6 +19,15 @@ use match_bytes
 
 const _KEYS = 1
 
+impl system_registration.Owner for host.Host {}
+
+fn as_host(value:system_registration.Owner) -> host.Host? {
+	match value {
+		Host(h) => { return h }
+		_ => { return none }
+	}
+}
+
 fn _declare_result(a: access.Access) { access.read_world(a,["State"]) }
 
 // ActorModule.cpp declares the input columns separately from the actor tick.
@@ -76,6 +85,7 @@ fn may_wait(c: command.Command, players: int) -> bool {
 fn shared(r: run.Run, h: host.Host) {
 	regions.register(r.parts, h)
 	r.g.core.systems = system_registration.SystemRegistration {
+		binding:system_registration.bind(h),
 		characters: () => actor.grid_people(h),
 		hurt_character: (slot,amount) => actor.hurt(h,slot,amount),
 		line_clear: (from,to) => actor.line_clear(h,from,to),
@@ -101,6 +111,7 @@ fn standalone(r: run.Run, h: host.Host) -> ! {
 	}
 	let files = run.ModuleArchive { minimum: () => long(actor.least_version(h)), through: a => _through(h, a) }
 	run.register_module(r,module,files,run.module_callbacks(c=>_keys(h,c)))?
+	r.hosted=system_registration.bind(h)
 	regions.register(r.parts,h)
 	_enter(r,h)
 }

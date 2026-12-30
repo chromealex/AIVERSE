@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Simulation owners and frame timing](../agent-handoffs/fledge-sim-module-services.md) | `game/system_registration.fdg`, `game/match_run.fdg`, `game/actor_run.fdg` | Typed module and explicit service lookup, isolation of nested hosts and automatic step capture for standalone main-thread frames |
 | [Module callbacks and timing scopes](../agent-handoffs/fledge-sim-module-callbacks.md) | `game/match_run.fdg`, `game/actor_run.fdg`, `game/nature_setup.fdg` | Standalone actor commands, PHYSIS callbacks, simulation module dispatch, snapshot preparation, archived hash, frame admission and step timing for runs acquired during a frame |
 | [Community host float replay checks](../agent-handoffs/fledge-sim-community-float.md) | `tests/tools/fledge_community_host.py`, `game/community_replay.fdg` | Compare native and Fledge Gather Lab records, enforce same-build float playback and preserve deterministic exchange |
 | [Match write audit](../agent-handoffs/fledge-sim-match-audit.md) | `game/system_access.fdg`, `game/match_audit.fdg`, `game/actor_audit.fdg` | Check declared commands and systems against changes to live columns and resources in the derived and shared match scenarios |

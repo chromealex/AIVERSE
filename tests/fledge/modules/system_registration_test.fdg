@@ -28,6 +28,7 @@ fn _through(a: archive.Archive, hp: [int]) -> bool {
 }
 
 fn _host(hp: [int], orders: [long]) -> systems.SystemRegistration = systems.SystemRegistration {
+	binding:none,
 	characters: () => [systems.HostCharacter {slot:1,health:hp[0],pos:_point(5),yaw:num.zero()}],
 	hurt_character: (slot,amount)=>_hurt(hp,slot,amount),
 	line_clear: (a,b)=>a==_point(3)&&b==_point(6),

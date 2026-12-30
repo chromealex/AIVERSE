@@ -26,6 +26,7 @@ use game/execution_trace
 use game/fidelity
 use game/field_ops
 use game/game
+use game/system_registration as registration
 use game/game_core
 use game/grid_fields
 use game/lanes
@@ -108,6 +109,7 @@ struct ModuleArchive {
 // SystemRegistration<false>. The installer supplies operations bound to a
 // single module instance. Like the gate list, these stay outside snapshots.
 struct ModuleCallbacks {
+	binding:registration.Binding?
 	apply: fn(command.Command)
 	archived: (fn(digest.Hasher,long))?
 	prepare: (fn())?
@@ -117,7 +119,28 @@ struct ModuleCallbacks {
 }
 
 fn module_callbacks(apply:fn(command.Command)) -> ModuleCallbacks =
-	ModuleCallbacks {apply,archived:none,prepare:none,speed:none,damage:none,depth:none}
+	ModuleCallbacks {binding:none,apply,archived:none,prepare:none,speed:none,damage:none,depth:none}
+
+impl registration.Owner for game.Game {}
+
+fn as_game(value:registration.Owner) -> game.Game? {
+	match value {
+		Game(g) => { return g }
+		_ => { return none }
+	}
+}
+
+// A nested host never grants its service to a top-level module lookup.
+fn module_binding(r:Run) -> registration.Binding? {
+	if r.g.core.grid||r.hosted!=none { return registration.bind(r.g) }
+	if let callbacks=r.callbacks { return callbacks.binding }
+	return none
+}
+
+fn nested_binding(r:Run) -> registration.Binding? {
+	if let host=r.g.core.systems { return host.binding }
+	return r.hosted
+}
 
 fn register_module(r:Run,module:MatchModule,files:ModuleArchive?,callbacks:ModuleCallbacks) -> ! {
 	if r.ready||r.module!=none||r.module_archive!=none||r.g.core.grid||r.g.core.systems!=none { fail("simulation already has a host") }
@@ -127,6 +150,7 @@ fn register_module(r:Run,module:MatchModule,files:ModuleArchive?,callbacks:Modul
 }
 
 struct Run {
+	hosted:registration.Binding? // GameCore with a non-grid HostSystems
 	callbacks: ModuleCallbacks?
 	module: MatchModule?
 	module_archive: ModuleArchive?
@@ -199,7 +223,7 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
-	callbacks: none, module: none, module_archive: none, snapshots: [], sharing: none,
+	hosted:none, callbacks: none, module: none, module_archive: none, snapshots: [], sharing: none,
 	g: g,
 	seed: seed,
 	delay: delay,
@@ -484,9 +508,19 @@ fn with_timing_scope(scope:TimingScope,sink:StepTiming,work:fn()->!) -> ! {
 	}
 }
 
+// The standalone main thread can opt into automatic frame coverage.
+// Fledge forbids mutable globals in library builds and in parallel tasks.
+if feature("studio_timing") {
+	var _frame_scope=TimingScope {current:none}
+	fn with_frame_timing(sink:StepTiming,work:fn()->!) -> ! {
+		with_timing_scope(_frame_scope,sink,work)?
+	}
+}
+
 fn _timing(r:Run) -> StepTiming? {
 	if let t = r.timing { return t }
 	if let scope = r.scope { return scope.current }
+	if feature("studio_timing") { return _frame_scope.current }
 	return none
 }
 
