@@ -31,17 +31,35 @@ struct Session {
 	closed:bool
 }
 
-fn _configure(a:options.Args,registry:[Factory],read:fn(str)->str!,all:[Extension]) -> ! {
-	// ServerExtension.cpp uses a map. Re-registration replaces a factory
-	// and diagnostics list each available name once in lexical order.
-	let factories:{str:Factory} = {}
-	for f in registry { factories[f.name] = f }
+// ServerExtension.cpp uses a map. Registering a name twice replaces
+// the previous constructor. A disabled factory remains in diagnostics.
+struct Registry { entries:{str:fn()->Factory?} }
+
+fn register(r:Registry,name:str,create:fn()->Factory?) { r.entries[name] = create }
+fn make(r:Registry,name:str) -> Factory? {
+	if !has(r.entries,name) { return none }
+	let create = r.entries[name]
+	return create()
+}
+fn names(r:Registry) -> [str] = pairs.in_order_of_keys(r.entries)
+
+fn _add(r:Registry,f:Factory) { register(r,f.name,()=>f) }
+fn registry(items:[Factory]) -> Registry {
+	let r = Registry {entries:{}}
+	for f in items { _add(r,f) }
+	return r
+}
+
+fn _configure(a:options.Args,r:Registry,read:fn(str)->str!,all:[Extension]) -> ! {
 	for arg in a.extensions {
-		if !has(factories,arg.name) {
-			let known = len(registry)==0 ? "none" : join(pairs.in_order_of_keys(factories),", ")
+		let made = make(r,arg.name)
+		if made==none {
+			var known = ""
+			for name in names(r) { known += (known=="" ? "" : ", ")+name }
+			if known=="" { known = "none" }
 			fail($"error: no server extension '{arg.name}' in this build (have: {known})")
 		}
-		let configure = factories[arg.name].configure
+		let configure = pairs.the(made).configure
 		let prefix = "extension "+arg.name+": "
 		var config = data.parse("null")?
 		if arg.file!="" {
@@ -59,12 +77,17 @@ fn _release(all:[Extension]) {
 fn close(s:Session) {
 	if s.closed { return }
 	s.closed = true
-	_release(s.all)
+	// The native server is destroyed before the extensions that back its callbacks.
 	host.close(s.server)
+	_release(s.all)
 	s.ports.close()
 }
 
-fn open(a:options.Args,registry:[Factory],read:fn(str)->str!,build:str,now:long,
+fn open(a:options.Args,items:[Factory],read:fn(str)->str!,build:str,now:long,
+	listen:fn(host.Server,options.Args)->Listeners!,out:fn(str),status:[int]) -> Session! =
+	open_registered(a,registry(items),read,build,()=>now,listen,out,status)?
+
+fn open_registered(a:options.Args,r:Registry,read:fn(str)->str!,build:str,clock:fn()->long,
 	listen:fn(host.Server,options.Args)->Listeners!,out:fn(str),status:[int]) -> Session! {
 	status[0] = 2
 	let cfg = a.settings
@@ -74,7 +97,7 @@ fn open(a:options.Args,registry:[Factory],read:fn(str)->str!,build:str,now:long,
 	// Match the native extension owners on partial configuration and
 	// listener failure, before a Session exists to own the cleanup.
 	let all:[Extension] = []
-	if let _ = _configure(a,registry,read,all) {} else why {
+	if let _ = _configure(a,r,read,all) {} else why {
 		_release(all)
 		fail(why)
 	}
@@ -83,12 +106,12 @@ fn open(a:options.Args,registry:[Factory],read:fn(str)->str!,build:str,now:long,
 	let ports = match listen(server,a) {
 		ok(p)=>p
 		err(why)=>{
-			_release(all)
 			host.close(server)
+			_release(all)
 			fail(why)
 		}
 	}
-	let s = Session {server,ports,all,last:now,closed:false}
+	let s = Session {server,ports,all,last:0,closed:false}
 	if a.battle_port!=0 {
 		let mode = cfg.hosted_only ? ", hosted only" : ""
 		out($"battle mode: secure udp {ports.secure}, control {ports.control}, capacity {a.max_matches} matches{mode}")
@@ -102,6 +125,8 @@ fn open(a:options.Args,registry:[Factory],read:fn(str)->str!,build:str,now:long,
 	}
 	let folder = cfg.replays=="" ? "" : ", replays in "+cfg.replays
 	out($"{cfg.name}: udp {ports.udp}, websocket {ports.web}, {len(cfg.queues)} queue(s){folder}")
+	// Native lastStats is sampled after listener and extension startup.
+	s.last = clock()
 	status[0] = 0
 	return s
 }

@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/server_session.fdg",
+    "apps/server/fledge/main.fdg",
+    "docs/fledge/media.md",
+    "tests/fledge/modules/server_extension_test.fdg",
+    "docs/agent-handoffs/fledge-world-server-extension.md",
     "engine/fledge/game/tables.fdg",
     "engine/fledge/game/script_moment.fdg",
     "tests/fledge/modules/script_blob_test.fdg",

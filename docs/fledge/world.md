@@ -898,3 +898,10 @@ See [configuration checks](../agent-handoffs/fledge-world-native-config.md).
 Match Script.cpp ordering, nesting limits, boolean keys and direct key
 probes in serialized tables. Preserve nested references through snapshot
 and archive restoration. See [script data checks](../agent-handoffs/fledge-world-script-blob.md).
+
+### Dedicated server extensions
+
+Check replacement and unavailable extension factories, configuration order,
+listener startup, the statistics clock and teardown against the native
+server. Compare the arbiter and its project loader with GameData.cpp.
+See [server checks](../agent-handoffs/fledge-world-server-extension.md).

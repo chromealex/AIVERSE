@@ -445,6 +445,8 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/net/LanDiscovery.cpp`: `net_ways.fdg`
 - `engine/net/PlainHttp.h`: `net_ways.fdg`
 - `engine/net/PlainHttp.cpp`: `net_ways.fdg`
+- `engine/net/server/ServerExtension.h`: `game/server_session.fdg` and `project_server.fdg` provide project factories, configuration and extension hooks. C++ project extensions still need the native header.
+- `engine/net/server/ServerExtension.cpp`: `game/server_session.fdg` registers, replaces and looks up constructors and lists sorted names. See [server checks](../agent-handoffs/fledge-world-server-extension.md).
 - `engine/net/server/Server.h`: `match_host.fdg`
 - `engine/net/server/Server.cpp`: `match_host.fdg`
 - `engine/net/server/ServerInternal.h`: `match_house.fdg`

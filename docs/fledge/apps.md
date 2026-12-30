@@ -210,6 +210,10 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `apps/server/GameData.h`: `game/server_data.fdg`, `game/match_judge.fdg` expose match data, the project host and game arbiter. Native network tests still include this header.
+- `apps/server/GameData.cpp`: `game/server_data.fdg`, `game/match_judge.fdg`, `game/headless_project.fdg` handle composed rules, tiles, script bindings, replay and checkpoint verdicts.
+- `apps/server/main.cpp`: `apps/server/fledge/main.fdg`, `server_options.fdg`, `game/server_session.fdg` and `engine/system/fledge/match_ports.fdg` run the dedicated server on supported POSIX desktops. Other platforms and unported extensions retain the native server. See [server checks](../agent-handoffs/fledge-world-server-extension.md).
+
 - `tools/wizard/kit/scripts/wizard/meta_bonus.lua`: `game/wizard_bonus.fdg` for games built with the wizard.
 - `tools/wizard/kit/scripts/wizard/tutorial.lua`: `game/wizard_tutorial.fdg` with typed step data and command checks.
 
