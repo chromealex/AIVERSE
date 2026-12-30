@@ -204,7 +204,7 @@ fn numeric(name:str) -> bool = contains(["tonumber","type","math.abs","math.min"
 	"math.floor","math.ceil","math.sqrt","math.tointeger","math.type"],name)
 fn iterator(name:str) -> bool = name=="ipairs"||name=="pairs"||name=="sorted_pairs"
 
-fn _table_method(key:str) -> bool = contains(["count","pack","unpack","insert","remove","move","concat"],key)
+fn _table_method(key:str) -> bool = contains(["count","pack","unpack","insert","remove","move","concat","sort"],key)
 
 fn table_call(name:str) -> bool = starts_with(name,"table.")&&_table_method(name[6..])
 
@@ -230,6 +230,11 @@ fn unit_control(name:str) -> bool = contains([
 
 fn _primary(r: _Reader, depth: int) -> Node! {
 	let word = _peek(r)
+	if r.extended&&_take(r,"function") {
+		let fn_ = _function_body(r,depth,true,"",r.lines[r.at-1])?
+		fn_.op = "anonymous"
+		return fn_
+	}
 	if r.extended&&(_take(r,"not")||_take(r,"-")||_take(r,"~")) {
 		return Node {line:0,op:word=="-" ? "neg" : (word=="~" ? "invert" : "not"),text:"",args:[_expr(r,12,depth+1)?] }
 	}

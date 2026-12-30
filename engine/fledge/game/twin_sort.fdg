@@ -1,0 +1,126 @@
+// The simulation VM pins l_randomizePivot to zero. A comparator can
+// observe the callback and swap order, including ties. Keep the Lua 5.4
+// partition sequence. This serial hook has no GPU or SIMD counterpart.
+use game/twin_tick as vm
+use game/twin_base as base
+use game/twin_sequence as seq
+use game/game
+
+struct Sorter {
+	h:vm.Hook
+	g:game.Game
+	t,cmp:vm.Value
+}
+
+// Byte ordering in the C locale, including bytes after embedded NULs.
+fn less_string(a,b:str) -> bool {
+	for i in 0..min(len(a),len(b)) {
+		if a[i]!=b[i] { return a[i]<b[i] }
+	}
+	return len(a)<len(b)
+}
+
+fn _less(s:Sorter,a,b:vm.Value) -> bool! {
+	let h = s.h
+	vm._spend(h)?
+	if s.cmp.kind!=vm.NIL {
+		if h.depth>=vm.MAX_CALLS { fail("twin call depth exceeded") }
+		let line = h.line
+		let results = vm._call_value(h,s.g,s.cmp,[a,b],"sort comparator")?
+		h.line = line
+		return vm._truth(vm._at(results,0))
+	}
+	if a.kind==vm.INTEGER&&b.kind==vm.INTEGER { return a.n<b.n }
+	if a.kind==vm.STRING&&b.kind==vm.STRING { return less_string(a.text,b.text) }
+	if a.kind==vm.FIXED||b.kind==vm.FIXED { return vm._truth(vm._op("<",a,b)?) }
+	// Lua raises an unlocated VM comparison error from its C function.
+	h.line = 0
+	let left = base.kind(a)
+	let right = base.kind(b)
+	if left==right { fail("attempt to compare two "+left+" values") }
+	fail("attempt to compare "+left+" with "+right)
+}
+
+fn _read(s:Sorter,k:int) -> vm.Value! = seq._get(s.h,s.t,long(k))?
+
+// Use the original operands even if the comparison edited the table.
+fn _swap(s:Sorter,i,j:int,a,b:vm.Value) -> ! {
+	seq._set(s.h,s.t,long(i),b)?
+	seq._set(s.h,s.t,long(j),a)?
+}
+
+fn _partition(s:Sorter,lo,hi:int,pivot:vm.Value) -> int! {
+	var i = lo
+	var j = hi-1
+	while true {
+		i++
+		var a = _read(s,i)?
+		while _less(s,a,pivot)? {
+			if i==hi-1 { fail("invalid order function for sorting") }
+			i++
+			a = _read(s,i)?
+		}
+		j--
+		var b = _read(s,j)?
+		while _less(s,pivot,b)? {
+			if j<i { fail("invalid order function for sorting") }
+			j--
+			b = _read(s,j)?
+		}
+		if j<i {
+			_swap(s,hi-1,i,pivot,a)?
+			return i
+		}
+		_swap(s,i,j,a,b)?
+	}
+	return i
+}
+
+fn _sort(s:Sorter,first,last:int) -> ! {
+	var lo = first
+	var hi = last
+	while lo<hi {
+		let a = _read(s,lo)?
+		let b = _read(s,hi)?
+		if _less(s,b,a)? { _swap(s,lo,hi,a,b)? }
+		if hi-lo==1 { return }
+		let mid = lo+(hi-lo)/2
+		let m = _read(s,mid)?
+		let left = _read(s,lo)?
+		if _less(s,m,left)? { _swap(s,mid,lo,m,left)? }
+		else {
+			let right = _read(s,hi)?
+			if _less(s,right,m)? { _swap(s,mid,hi,m,right)? }
+		}
+		if hi-lo==2 { return }
+		let pivot = _read(s,mid)?
+		_swap(s,mid,hi-1,pivot,_read(s,hi-1)?)?
+		let p = _partition(s,lo,hi,pivot)?
+		// Recurse only into the smaller partition, right first on ties.
+		if p-lo<hi-p {
+			_sort(s,lo,p-1)?
+			lo = p+1
+		} else {
+			_sort(s,p+1,hi)?
+			hi = p-1
+		}
+	}
+}
+
+fn run(h:vm.Hook,g:game.Game,alias:str,args:[vm.Value]) -> [vm.Value]! {
+	let name = alias=="table.sort" ? "sort" : alias
+	let t = seq._table(name,args,0)?
+	let n = vm._length(h,t)?
+	if n<=1 { return [] }
+	if n>=2147483647 { fail(seq._bad(name,0,"array too big")) }
+	let cmp = vm._at(args,1)
+	if cmp.kind!=vm.NIL&&cmp.kind!=vm.FUNCTION { fail(seq._expected(name,args,1,"function")) }
+	// A builtin passed as its own comparator bypasses Lua closure depth.
+	if h.depth>=vm.MAX_CALLS { fail("twin call depth exceeded") }
+	h.depth++
+	var error:str? = none
+	if let _ = _sort(Sorter {h,g,t,cmp},1,int(n)) {} else why { error = why }
+	h.depth--
+	if let why = error { fail(why) }
+	return []
+}
