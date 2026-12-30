@@ -895,6 +895,10 @@ fn check_data(r: Run, target, payload: str) -> str {
 	if payload==""||len(payload)>r.owners[at].most { return "payload size" }
 	let twin = _twin_for_code(r,target)
 	if twin!=""&&data_state(r,twin)!="static" { return "the Lua twin is active: send "+twin+" static first" }
+	if starts_with(target,"lua:")&&payload!="static"&&has(r.g.core.native.code,target[4..]) {
+		let code = "code:"+target[4..]
+		if data_state(r,code)!="static" { return "a desktop code version is active: send "+code+" static first" }
+	}
 	return match _folded(r.owners[at], data_state(r, target), payload) {
 		ok(_) => ""
 		err(e) => e
@@ -983,6 +987,7 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history:
 		let overlay = _twin_for_code(r,p.target)
 		if (twin||overlay!=""||has(r.g.core.native.reload,p.target))!=early { continue }
 		if overlay!=""&&get(states,overlay,"static")!="static" { return false }
+		if twin&&starts_with(p.target,"lua:")&&str(p.data)!="static"&&get(states,"code:"+p.target[4..],"static")!="static" { return false }
 		let at = _owner(r, p.target)
 		if at<0||early&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
@@ -991,6 +996,7 @@ fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, history:
 		states[p.target] = pairs.the(next)
 		// Reverting to static changes the code, not the maps it inherits.
 		if twin&&states[p.target]!="static" { pairs.the(history)[p.target] = true }
+		if overlay!=""&&states[p.target]!="static" { pairs.the(history)[overlay] = true }
 	}
 	return true
 }

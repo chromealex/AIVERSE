@@ -3,6 +3,7 @@ use game/archive as ar
 use game/command as orders
 use game/digest
 use game/pairs
+use game/native_code
 use game/native_fields
 use game/live_edits
 use game/twin_hook
@@ -35,6 +36,7 @@ struct NativeModules {
 	legacy_ticks: {str:bool}
 	can_tick: {str:fn()->bool}
 	bindings: {str: twin_hook.Binding}
+	code: {str:native_code.Versions}
 	// Keyed by live target. The original projection survives edits and loads.
 	setup: {str: LegacySetup}
 	// Only the validated history of the save being read.
@@ -50,7 +52,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
 fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)

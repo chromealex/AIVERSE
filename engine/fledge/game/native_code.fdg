@@ -1,0 +1,135 @@
+// Native.cpp offerCode for linked Fledge callbacks. Only a trusted
+// project creates offers. An edit selects a key, never a path or code.
+// GPU-TWIN and SIMD exempt for serial module registration and adoption.
+use game/command
+use game/game
+use game/live_edits as edits
+use game/match_run as run
+use game/native as native
+use game/native_fields as wire
+use game/pairs
+use game/script_commands as cards
+use game/system_access as access
+use game_data as data
+
+struct Version {
+	id:str
+	hooks:long
+	access:access.Access?
+	tick:(fn(game.Game))?
+	command:(fn(command.Command))?
+	filter_:(fn(command.Command)->bool)?
+	scripted:(fn(cards.ScriptCommandDef,command.Command)->bool)?
+	fields:[edits.Binding]
+	config:run.Owner?
+	adopt:(fn(wire.Projection)->bool)?
+}
+struct Versions {
+	active:str
+	linked:{str:Version}
+	relink:fn(Version)
+}
+
+fn _copy(v:Version) -> Version {
+	let out = Version {id:v.id,hooks:v.hooks,access:none,tick:v.tick,command:v.command,filter_:v.filter_,scripted:v.scripted,
+		fields:[],config:none,adopt:v.adopt}
+	if let a = v.access {
+		let d = access.include(access.named(a.name),a)
+		d.stage = a.stage
+		out.access = d
+	}
+	if let o = v.config { out.config = run.Owner {target:o.target,most:o.most,save:o.save,fold:o.fold,install:o.install} }
+	for b in v.fields { push(out.fields,edits.Binding {id:b.id,field:edits.copy_field(b.field),read:b.read,write:b.write}) }
+	return out
+}
+
+fn compatible(a,b:Version) -> bool {
+	if a.id!=b.id||a.hooks!=b.hooks||len(a.fields)!=len(b.fields)||(a.tick==none)!=(b.tick==none) { return false }
+	if (a.config==none)!=(b.config==none)||(a.access==none)!=(b.access==none) { return false }
+	if let c = a.config {
+		let d = pairs.the(b.config)
+		if d.target!=c.target||d.most!=c.most { return false }
+	}
+	if let d = a.access { if !access.same_dependencies(d,pairs.the(b.access)) { return false } }
+	for i in 0..len(a.fields) {
+		let x = a.fields[i].field
+		let y = b.fields[i].field
+		if b.fields[i].id!=a.id||x.component!=y.component||x.name!=y.name||x.title!=y.title||x.kind!=y.kind { return false }
+	}
+	return true
+}
+
+fn _hex(s:str) -> bool {
+	if len(s)!=64 { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
+	return true
+}
+
+// Build the offer from a detached copy of this match's static declaration.
+// The project supplies the stable digest of its trusted linked version.
+fn offer(r:run.Run,id,hash:str,revise:fn(Version)) -> ! {
+	if !_hex(hash) { fail("code hash must be 64 lowercase hex digits") }
+	let me = r.g.core.native
+	if !native.loaded(me,id) { fail("module '"+id+"' is not loaded") }
+	if !has(me.code,id) { fail("typed ECS systems require a rebuild, legacy code swaps use NativeState") }
+	let versions = me.code[id].linked
+	if has(versions,hash) { fail("code version already offered") }
+	let original = versions["static"]
+	let next = _copy(original)
+	revise(next)
+	if !compatible(original,next) { fail("code version changes tick access, hooks, live edit fields or config reload support") }
+	versions[hash] = _copy(next)
+}
+
+fn _adopt(r:run.Run,e:native.Entry,v:Version,commit:bool) -> bool {
+	let store = r.g.core.native.legacy
+	if !has(store,e.id) { return false }
+	if let adopt = v.adopt {
+		let candidate = wire.clone(wire.Projection {fields:e.fields,arrays:store[e.id]})
+		if !adopt(candidate) { return false }
+		if commit {
+			pairs.become_map(e.fields,candidate.fields)
+			pairs.become_map(store[e.id],candidate.arrays)
+		}
+	}
+	return true
+}
+
+fn _fold(r:run.Run,e:native.Entry,versions:Versions,payload:str) -> str! {
+	let j = data.parse(payload)?
+	let code = data.member(j,"code")
+	if j.kind!=data.OBJECT||len(j.names)!=1||code.kind!=data.TEXT { fail("payload: expected a single code string") }
+	if !has(versions.linked,code.text) { fail("code version "+code.text+" is not loaded in this build") }
+	let v = versions.linked[code.text]
+	if !_adopt(r,e,v,false) { fail("the new code refuses the current state") }
+	return code.text
+}
+
+fn _install(r:run.Run,e:native.Entry,versions:Versions,key:str,live:bool) -> bool {
+	if !has(versions.linked,key) { return false }
+	let v = versions.linked[key]
+	if live&&!_adopt(r,e,v,true) { return false }
+	let fields = r.g.core.native.live_fields
+	var n = 0
+	for i in 0..len(fields) {
+		if fields[i].id!=e.id { continue }
+		fields[i] = v.fields[n]
+		n++
+	}
+	if let o = v.config {
+		for i in 0..len(r.owners) { if r.owners[i].target==o.target { r.owners[i] = o; break } }
+	}
+	versions.active = key
+	let link = versions.relink
+	link(v)
+	return true
+}
+
+fn register(r:run.Run,e:native.Entry,base:Version,relink:fn(Version)) -> ! {
+	let versions = Versions {active:"static",linked:{"static":_copy(base)},relink}
+	if !run.own(r,run.Owner {target:"code:"+e.id,most:256,save:()=>versions.active,
+		fold:(previous,next)=>_fold(r,e,versions,next),install:(next,live)=>_install(r,e,versions,next,live)}) {
+		fail("invalid code target "+e.id)
+	}
+	r.g.core.native.code[e.id] = versions
+}

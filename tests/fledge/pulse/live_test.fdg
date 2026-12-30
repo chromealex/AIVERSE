@@ -180,3 +180,54 @@ test "pulse live command deletion of counter restarts it on a scheduled pulse" {
 	assert !has(r.g.core.native.entries[0].fields,"pulse")
 	assert run.step(r)&&_count(r)==98304*pulse.FACTOR
 }
+
+// tests/livepatch/native_hot.cpp. Identifiers are the SHA-256 digests of
+// the two generated PulseModule.cpp sources, not loadable library names.
+fn _other_hash() -> str = pulse.FACTOR==1 ? "4367eb60c5080cd193b27d620685e0af66f66f453288500b2cab6d414f0e99e6" : "2e8d8334a3ea72e9bf3e20e5253b69a9c8df4f64677fafe0410c41a497ed8638"
+
+fn _swap(r:run.Run,key:str) -> run.EditResult =
+	run.apply_data(r,"code:pulse",data.bytes_of("{\"code\":\""+key+"\"}"))
+
+fn _hot(offer:bool) -> run.Run! {
+	let r = _match()?
+	if offer { pulse.offer_other(r,_other_hash())? }
+	assert run.apply_data(r,"native:pulse",data.bytes_of(@"{""period"":10,""amount"":2}"))==run.EditResult.Ok
+	return r
+}
+
+test "pulse live linked code v1 and v2 retain state across rollback replay and save" {
+	let a = _hot(true)?
+	let b = _hot(true)?
+	let missing = _hot(false)?
+	let key = _other_hash()
+	if let _ = pulse.offer_other(a,key) { assert false } else why { assert contains(why,"already offered") }
+	for r in [a,b,missing] { _steps(r,15) }
+	let two:long = 2*65536
+	let initial = 2*two*pulse.FACTOR
+	let h = run.checksum(a)
+	assert _count(a)==initial&&run.checksum(missing)==h
+	assert _swap(a,join(array(64,"a"),""))==run.EditResult.Refused&&run.checksum(a)==h
+	let m = run.share_moment(a)
+	assert _swap(a,key)==run.EditResult.Ok&&_count(a)==initial&&run.checksum(a)!=h
+	assert run.data_state(a,"code:pulse")==key
+	run.go_back(a,m)
+	assert run.data_state(a,"code:pulse")=="static"&&run.checksum(a)==h
+	assert _swap(a,key)==run.EditResult.Ok
+	for c in run.boundary_edits(a) { run.inject(b,c); run.inject(missing,c) }
+	for r in [a,b,missing] { _steps(r,10) }
+	assert _count(a)==initial+two*(3-pulse.FACTOR)
+	assert b.refusals==0&&run.checksum(a)==run.checksum(b)
+	assert missing.refusals==1&&run.checksum(missing)!=run.checksum(a)
+	let saved = run.write(a)
+	let c = _match()?
+	let before = run.checksum(c)
+	assert run.read(c,saved)!=""&&run.checksum(c)==before
+	pulse.offer_other(c,key)?
+	assert run.read(c,saved)==""&&run.checksum(c)==run.checksum(a)
+	assert run.data_state(c,"code:pulse")==key
+	assert _swap(a,"static")==run.EditResult.Ok
+	let count = _count(a)
+	_steps(a,10)
+	_steps(c,10)
+	assert _count(a)==count+two*pulse.FACTOR&&_count(c)==count+two*(3-pulse.FACTOR)
+}

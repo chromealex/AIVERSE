@@ -847,3 +847,10 @@ Bind direct and script commands to the module resource used by the
 tick. Check access declarations, refusal, cost and cooldown on the
 Accounting example and route Strategy commands through the same owner.
 See [typed commands](../agent-handoffs/fledge-world-native-commands.md).
+
+### Linked versions of legacy modules
+
+Let a trusted project offer compiled Fledge callbacks for an existing
+module. Validate declarations and state before a code edit. Restore the
+selected version from the existing log on rollback, replay and load.
+See [linked versions](../agent-handoffs/fledge-world-native-code.md).

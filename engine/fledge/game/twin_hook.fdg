@@ -6,6 +6,7 @@ use game/script_commands
 use game/game
 use game/income_twin
 use game/native
+use game/native_code
 use game/pairs
 use game/rule_scripts
 use game/match_run as sim
@@ -154,16 +155,26 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 	return false
 }
 
-// Native.cpp registers code:<id> in builds without a dynamic loader too.
-// Only the linked module is available and its default adoption is a no-op.
-fn _code(payload:str) -> str! {
-	let j = data.parse(payload)?
-	let code = data.member(j,"code")
-	if j.kind!=data.OBJECT||len(j.names)!=1||code.kind!=data.TEXT {
-		fail("payload: expected a single code string")
+// Keep the Lua overlay and its underlying linked callbacks separate.
+// A restore can install the code key before it removes the overlay.
+fn _version(r:sim.Run,b:Binding) -> native_code.Version {
+	let me = r.g.core.native
+	let v = native_code.Version {id:b.id,hooks:get(me.declared,b.id,long(0)),access:none,tick:none,
+		command:b.base_command,filter_:b.base_filter,scripted:b.base_script,adopt:none,
+		fields:filter(me.live_fields,f=>f.id==b.id),config:none}
+	if let base = b.base { v.access = base.access; v.tick = base.run }
+	for o in r.owners { if o.target=="native:"+b.id { v.config = o } }
+	return v
+}
+
+fn _link(r:sim.Run,b:Binding,v:native_code.Version) {
+	if let base = b.base {
+		b.base = sim.System {name:base.name,always:base.always,access:base.access,run:pairs.the(v.tick)}
 	}
-	if code.text!="static" { fail("code version "+code.text+" is not loaded in this build") }
-	return code.text
+	b.base_command = v.command
+	b.base_filter = v.filter_
+	b.base_script = v.scripted
+	if b.active==none { _reset(r,b) }
 }
 
 // A legacy module always uses the same moment layout, even before
@@ -172,10 +183,7 @@ fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
 	let b = _base(r,e.id,e.fields)?
 	let g = r.g
 	g.core.native.bindings[e.id] = b
-	if !sim.own(r,sim.Owner {target:"code:"+e.id,most:256,save:()=>"static",
-		fold:(previous,next)=>_code(next),install:(next,live)=>next=="static"}) {
-		fail("invalid code target "+e.id)
-	}
+	native_code.register(r,e,_version(r,b),v=>_link(r,b,v))?
 	if !sim.own(r,sim.Owner {target:"lua:"+e.id,most:262144,save:()=>b.current,
 		fold:(previous,next)=>_fold(g,b,next),install:(next,live)=>_replace(r,b,next)}) {
 		fail("invalid Lua twin target "+e.id)

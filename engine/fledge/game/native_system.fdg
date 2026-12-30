@@ -19,7 +19,7 @@ use game/system_access as access
 
 fn legacy(a:access.Access?) -> access.Access! {
 	let out = access.named("")
-	if let d = a { access.include(out,d) }
+	if let d = a { access.include(out,d); out.stage = d.stage }
 	else { access.include(out,ops.native_ops(ops.ALL)?) }
 	out.ordered = true
 	return access.write_world(out,["NativeStore"])
