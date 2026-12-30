@@ -1069,3 +1069,11 @@ Parallel acceptance. For standalone headless run the complete original
 parallel_tick workloads through match_run, including eight scenes and two
 templates. Run the native suite when the C++ runner is selected. Verify
 that the project-level test uses the full matrix in both numeric modes.
+
+Shared match coverage. Stage the complete set of 42 shared cases in a
+single test process. Register it and the six derived-state and vision cases beside
+the original C++ audit targets. Keep the two simulation checks distinct.
+
+Actor rules reference. Compare the seeded match_config test against
+readConfig from the parent of 197aaa39a2 at every input. Keep other
+platforms unchanged and pin intermediate checkpoints on verified builds.

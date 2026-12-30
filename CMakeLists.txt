@@ -3855,12 +3855,16 @@ endif()
 # test uses the complete grid, crowd, rollback and template workloads.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(NEMI_BUILD_HEADLESS AND _use_fledge_headless)
-        set(_parallel_suite "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_match_suite.py"
+        set(_match_suite "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_match_suite.py"
             --compiler "${_compiler}" --templates "${NEMI_TEMPLATES_DIR}" --work "${_work}"
-            --numeric-mode "${NEMI_NUMERIC_MODE}" parallel_tick)
-        add_custom_target(nemi_parallel_tick_test COMMAND ${_parallel_suite} VERBATIM)
-        add_test(NAME parallel_tick COMMAND ${_parallel_suite})
-        set_tests_properties(parallel_tick PROPERTIES RUN_SERIAL TRUE TIMEOUT 1200)
+            --numeric-mode "${NEMI_NUMERIC_MODE}")
+        add_custom_target(nemi_parallel_tick_test COMMAND ${_match_suite} parallel_tick VERBATIM)
+        add_test(NAME parallel_tick COMMAND ${_match_suite} parallel_tick)
+        # Native shared_match and ecs_derived also audit runtime access in C++.
+        add_test(NAME fledge_shared_match COMMAND ${_match_suite} shared_match)
+        add_test(NAME fledge_ecs_derived COMMAND ${_match_suite} ecs_derived)
+        set_tests_properties(parallel_tick fledge_shared_match fledge_ecs_derived
+            PROPERTIES RUN_SERIAL TRUE TIMEOUT 1200)
     else()
         add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
         target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
