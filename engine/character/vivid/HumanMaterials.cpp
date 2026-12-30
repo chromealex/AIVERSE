@@ -7,6 +7,7 @@
 #endif
 #if NEMI_VIVID_AGE
 #include "vivid_face.h"
+#include "FaceWeather.h"
 #endif
 #include "engine/render/Subsurface.h"
 #include <algorithm>
@@ -633,8 +634,14 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const float fu=value("makeup.faceU");
 #if NEMI_VIVID_CONTACT
                 // Reuse the character's calibrated cheek UVs for the local response.
-                const bool livePressure=portrait && !bakeSize && value("skin.wetness")<=.06f;
-                const auto pressureRow=livePressure?g.add("materialSurface"):std::string{};
+                const bool livePressure=portrait && !bakeSize;
+                render::float2 blanch{};
+                auto pressureRow=livePressure?g.add("materialSurface"):std::string{};
+                if(livePressure && value("skin.wetness")>.06f){
+                    const auto high=g.add("expression",{pressureRow},Json::string("floor(a/1024/1024)"));
+                    pressureRow=g.add("expression",{high},Json::string(
+                        "vec4(4*a.x+mod(a.z,4),4*a.y+floor(a.z/4),0,0)/63"));
+                }
                 for(bool left:{false,true}){
                     const float pressure=value(left?"portrait.pressLeft":"portrait.pressRight");
                     if(!livePressure && pressure==0)continue;
@@ -644,11 +651,14 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                                             ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
                                             value("makeup.blushV"),radius,radius);
                     if(livePressure){
-                        // Wet portraits reserve these lanes for moving bead coordinates.
-                        (left?m.fixedLight.x:m.fixedLight.y)=pale;
+                        (left?blanch.x:blanch.y)=pale;
                         color=g.add("expression",{color,area,pressureRow},Json::string(left?
                             "a*(1+b*c.x*vec4(0.02,0.14,0.12,1))":"a*(1+b*c.y*vec4(0.02,0.14,0.12,1))"));
                     }else color=mul(color,add(c(1),mul(area,g.color({.02f*pale,.14f*pale,.12f*pale}))));
+                }
+                if(livePressure){
+                    const auto row=faceContactRow({},blanch,value("skin.wetness"));
+                    m.fixedLight={row.x,row.y,row.z,m.fixedLight.w};
                 }
 #endif
                 if(value("makeup.stubble")>0) {
@@ -886,8 +896,11 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         if(portrait && !bakeSize && value("skin.wetness")>.06f) {
             // Three lanes in the shared UV frame, with a damp rim and a small
             // convex glint. Keep the underlying mapped roughness and normal.
+#if !NEMI_VIVID_CONTACT
             m.fixedLight.x=m.fixedLight.y=m.fixedLight.z=0;
-            const auto drops=g.add("skinRunoff");
+#endif
+            const auto drops=g.add("expression",{g.add("skinRunoff")},Json::string(
+                "a-floor(a/1024/1024)*1024*1024"));
             const auto dx=g.add("expression",{uv,drops},Json::string(
                 "(a.x-0.84-floor(b/1024)*0.0001)/(0.0014+0.0026*b.w)"));
             const auto dy=g.add("expression",{uv,drops},Json::string(

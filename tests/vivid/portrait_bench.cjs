@@ -122,7 +122,18 @@ async function run(browser) {
     console.log(visit, 'age n=7 median ms to upload', median(age,'buffer'),
       'to submit', median(age,'submit'), 'to next RAF', median(age,'raf'),
       'first age edit', age[0].submit.toFixed(1), 'pressure n=2 to submit', median(press,'submit'));
-    await checkRecovery(page, visit);
+    await checkRecovery(page, visit+' dry');
+    // Nine percent at 20 C leaves film above the wet threshold but below
+    // sliding onset, so a moving droplet cannot satisfy the recovery check.
+    await page.evaluate(edit, ['wet', 9]);
+    const canvas = page.locator('canvas');
+    const damp = await canvas.screenshot();
+    for (const pressure of [80, 0]) {
+      const row = await page.evaluate(edit, ['press', pressure]);
+      assert.equal(row.links, 0, 'wet pressure relinked the skin');
+      assert.equal(damp.equals(await canvas.screenshot()), pressure === 0);
+    }
+    await checkRecovery(page, visit+' damp');
   }
   assert.equal(errors.length, 0);
 }

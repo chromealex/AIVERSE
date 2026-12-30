@@ -90,27 +90,32 @@ public:
     // One instance per preview. The renderer borrows this vector until flush.
     const std::vector<render::Material>* overrideFor(const render::Model& model,
             std::span<const render::NodePose> pose,const HumanAppearance& look,const FaceFrame* expression=nullptr,
-            double seconds=0,const FaceWeather* sampled=nullptr) {
+            double seconds=0,const FaceWeather* sampled=nullptr,const render::float2* blanch=nullptr) {
         const float gap=opening(pose);
         const bool folds=expression && skin_>=0 && size_t(skin_)<model.materials.size() &&
             std::any_of(expression->values.begin(),expression->values.end(),[](float x){return x>0;});
-        bool beads=false;
+        bool surface=false;
         render::float3 coordinates{};
 #if NEMI_VIVID_AGE
         if(skin_>=0 && size_t(skin_)<model.materials.size() &&
            model.materials[skin_].shading==render::ShadingModel::Skin) {
             const float wet=model.materials[skin_].humanProfile.y;
             const float frost=sampled?sampled->frost:look.get("portrait.frost");
+            const auto row=model.materials[skin_].fixedLight;
+            const render::float3 authored{row.x,row.y,row.z};
+            coordinates=(blanch?faceContactRow(authored,*blanch,wet):authored);
             if(!sampled)advanceFaceRunoff(runoff_,wet,frost,look.get("portrait.wind"),seconds);
             if(wet>.06f) {
-                coordinates=faceBeadCoordinates(sampled?sampled->runoff:runoff_,wet,frost);
-                beads=coordinates.x>0 || coordinates.y>0 || coordinates.z>0;
+                const auto beads=faceBeadCoordinates(sampled?sampled->runoff:runoff_,wet,frost);
+                surface=beads.x>0 || beads.y>0 || beads.z>0;
+                coordinates=coordinates+beads;
             }
+            surface|=blanch!=nullptr;
         }
 #else
-        (void)seconds;(void)sampled;
+        (void)seconds;(void)sampled;(void)blanch;
 #endif
-        if(gap<0 && !folds && !beads)return nullptr;
+        if(gap<0 && !folds && !surface)return nullptr;
         if(revision_!=model.materialRevision || materials_.size()!=model.materials.size()) {
             materials_=model.materials;
             revision_=model.materialRevision;
@@ -126,7 +131,7 @@ public:
             skin.eyeOptics=model.materials[skin_].eyeOptics;
             if(folds)active=applyExpressionSkin(skin,*expression);
             skin.fixedLight=model.materials[skin_].fixedLight;
-            if(beads){
+            if(surface){
                 skin.fixedLight={coordinates.x,coordinates.y,coordinates.z,skin.fixedLight.w};
                 active=true;
             }

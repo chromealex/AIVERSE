@@ -26,6 +26,15 @@ void advanceFaceRunoff(FaceRunoff& state,float film,float frost,float crosswind,
         state.drift[i]=float(vivid_bead_drift(state.drift[i],state.progress[i],crosswind,film));
     }
 }
+render::float3 faceContactRow(render::float3 authored,render::float2 blanch,float film){
+    for(float side:{blanch.x,blanch.y})
+        if(!(side==-1 || (side>=0 && side<=1)))throw std::invalid_argument("Invalid cheek blanch");
+    if(!(film>=0 && film<=1 && std::isfinite(authored.x) && std::isfinite(authored.y) &&
+         std::isfinite(authored.z)))throw std::invalid_argument("Invalid contact surface");
+    if(film<=.06f)return {blanch.x<0?authored.x:blanch.x,blanch.y<0?authored.y:blanch.y,0};
+    auto lane=[&](int i,float base){return float(vivid_wet_contact(i,blanch.x,blanch.y,base));};
+    return {lane(0,authored.x),lane(1,authored.y),lane(2,authored.z)};
+}
 render::float3 faceBeadCoordinates(const FaceRunoff& state,float film,float frost){
     validateRunoff(state,film,frost);
     auto packed=[&](int i){return float(vivid_bead_uv(i,state.progress[i],state.drift[i],film,frost));};

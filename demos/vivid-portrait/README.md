@@ -65,3 +65,8 @@ uses local files and does not predict download time on a public host.
 The benchmark counts WebGL program links between input and submission
 on each visit. Each age edit can link at most one skin program. Dry
 cheek pressure and light edits must reuse the loaded programs.
+Repeat pressure on damp skin at 9% initial moisture and 20 °C. After
+the three-second sample the beads adhere, so they cannot account for
+frame changes during release. Pressure must reuse the wet program too.
+At maximum moisture hold either cheek while smiling and watch the
+beads continue moving as the colour returns after release.

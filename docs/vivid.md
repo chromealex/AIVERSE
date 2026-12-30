@@ -2424,7 +2424,8 @@ use the same fixed-step advanceFaceRunoff with authored humidity on the skin
 and the existing preview animation clock. Paused poses retain their state.
 The material graph reads the three packed cheek UVs through skinRunoff in
 the model fragment pass. Skin has no unlit directional light, so that row's
-XYZ carries two 10-bit coordinates per lane. Its W stays reserved for SSS.
+XYZ carries two 10-bit coordinates per lane. High bits store cheek colour
+as described below. W stays reserved for SSS.
 The draw override preserves source maps and expression gains. Baking excludes
 transient beads. Use the original appearance when starting another character.
 
@@ -2459,7 +2460,7 @@ Hair, brows and beard use materialDetail for gray thresholds, lightness
 and fraction. Eyes use materialSurface for pupil radius, the collarette
 bounds and tear film. Dry skin uses its first two components for left
 and right blanching. Above 0.06 wetness the three runoff paths use the
-same XYZ slots, so wet contact can still require a new program. The
+same XYZ slots alongside both compression values. The
 shader graph emits matching GLSL and MSL without a new buffer layout.
 Offline bakes keep constant parameters.
 
@@ -2486,5 +2487,21 @@ existing CPU and Metal steps are unchanged. Studio still uses sampled
 pressure. The HTML5 host keeps both streams on the portrait entity, uploads
 geometry when the displacement changes by over 10 micrometres or a contact
 starts or ends, and resets exactly to the authored pose after recovery.
-On dry skin the colour follows compression each tick. Wet portraits still
-reserve the pressure lanes for runoff and use static contact colour.
+Skin colour follows compression on both dry and wet portraits.
+
+### Simultaneous cheek contact and runoff
+
+ActorMouth::overrideFor accepts optional left and right blanching values.
+Use -1 for an untouched side to keep its authored pressure. The per-draw
+copy combines contact, runoff and expression without editing the model.
+Dry contact keeps floating-point precision. For wet skin, vivid_wet_contact
+stores six bits per cheek above the runoff coordinates. The upper four bits
+of each cheek occupy bits 20 through 23 in X and Y respectively. Z carries
+the lower two bits of the left cheek at 20 and the right at 22. Each value
+fits exactly in the 24 significant bits of a float. The material graph
+extracts the original UVs before testing bead visibility, including when
+ice or shedding suppresses the entire path. This uses the same buffer
+layout in Metal and WebGL. The wet colour resolution is 1/63.
+The native material test checks all 4096 pairs against paused droplets,
+a retained expression and the original graph, plus one-sided contact,
+frozen runoff and rejection of invalid input before clock advancement.

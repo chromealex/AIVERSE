@@ -365,6 +365,7 @@ void test() {
         applyHumanAppearance(m,layered);
         ActorMouth drops;
         drops.bind(m);
+        const auto authored=m.materials[0].fixedLight;
         const auto immutable=m.materials[0].shaderGraph;
         const auto* start=drops.overrideFor(m,{},layered,nullptr,0);
         expect(start && immutable->glsl.find("m_light.xyz")!=std::string::npos &&
@@ -372,9 +373,53 @@ void test() {
         const auto before=start->front().fixedLight;
         const auto* running=drops.overrideFor(m,{},layered,&brow,.5);
         expect(running && running->front().fixedLight.x!=before.x && running->front().eyeOptics.w>.8f &&
-               running->front().shaderGraph==immutable && m.materials[0].fixedLight.x==0,"beads lost expression or changed graph");
+               running->front().shaderGraph==immutable && m.materials[0].fixedLight.x==authored.x &&
+               m.materials[0].fixedLight.y==authored.y && m.materials[0].fixedLight.z==authored.z,"beads lost expression or changed graph");
         const auto pos=running->front().fixedLight.x;
         expect(drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight.x==pos,"paused runoff advanced");
+#if NEMI_VIVID_CONTACT
+        const render::float2 invalidContact{std::numeric_limits<float>::quiet_NaN(),0};
+        bool rejectedContact=false;
+        try{(void)drops.overrideFor(m,{},layered,nullptr,.25,nullptr,&invalidContact);}
+        catch(const std::invalid_argument&){rejectedContact=true;}
+        expect(rejectedContact && drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight.x==pos,
+               "bad contact advanced runoff");
+        constexpr unsigned uvMask=(1u<<20)-1;
+        auto pair=[](auto row){
+            const auto x=unsigned(row.x)>>20,y=unsigned(row.y)>>20,z=unsigned(row.z)>>20;
+            return std::pair{4*x+(z&3),4*y+(z>>2)};
+        };
+        expect(pair(authored).first>pair(authored).second && pair(authored).second>0,
+               "wet authored pressure missing");
+        auto motion=running->front().fixedLight;
+        for(unsigned x=0;x<64;++x)for(unsigned y=0;y<64;++y){
+            const render::float2 contact{x/63.f,y/63.f};
+            const auto* layer=drops.overrideFor(m,{},layered,&brow,0,nullptr,&contact);
+            const auto& skin=layer->front();
+            const auto row=skin.fixedLight;
+            expect(pair(row)==std::pair{x,y} && skin.shaderGraph==immutable && skin.eyeOptics.w>.8f,
+                   "wet pressure changed expression or lost precision");
+            expect((unsigned(row.x)&uvMask)==(unsigned(motion.x)&uvMask) &&
+                   (unsigned(row.y)&uvMask)==(unsigned(motion.y)&uvMask) &&
+                   (unsigned(row.z)&uvMask)==(unsigned(motion.z)&uvMask) && row.w==authored.w,
+                   "wet pressure changed droplet coordinates or scattering");
+        }
+        const render::float2 leftOnly{0,-1};
+        const auto restored=drops.overrideFor(m,{},layered,nullptr,0,nullptr,&leftOnly)->front().fixedLight;
+        expect(pair(restored)==std::pair{0u,pair(authored).second},"lost authored opposite cheek");
+        expect(pair(drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight)==pair(authored),
+               "pressure leaked into next draw");
+        FaceWeather frozen;
+        frozen.frost=1;
+        const auto ice=drops.overrideFor(m,{},layered,nullptr,0,&frozen,&leftOnly)->front().fixedLight;
+        expect(pair(ice)==pair(restored) && !((unsigned(ice.x)|unsigned(ice.y)|unsigned(ice.z))&uvMask),
+               "frozen contact created phantom droplets");
+        auto neutral=layered;
+        neutral.values["portrait.pressLeft"]=neutral.values["portrait.pressRight"]=0;
+        applyHumanAppearance(m,neutral);
+        expect(m.materials[0].shaderGraph->glsl==immutable->glsl &&
+               m.materials[0].shaderGraph->msl==immutable->msl,"wet pressure changed shader program");
+#endif
         layered.values["skin.wetness"]=0;
         applyHumanAppearance(m,layered);
         expect(!drops.overrideFor(m,{},layered,nullptr,.1),"dry skin retained runoff");

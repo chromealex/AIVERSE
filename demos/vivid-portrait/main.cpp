@@ -49,7 +49,7 @@ void refresh(){
     auto& settings=scene.get<Settings>(subject);
     static Settings applied;
     auto& contact=scene.get<Contact>(subject);
-    bool moved=settings.side!=applied.side;
+    bool moved=false;
     for(int i=0;i<2;++i){
         const auto& stream=contact.cheeks[i];
         moved|=bool(stream.remaining)!=contact.present[i] ||
@@ -106,9 +106,8 @@ void refresh(){
             visible->boundsMax=work->boundsMax;
             visible->markGeometryChanged();
         }
-        if(settings.side!=applied.side || settings.age!=applied.age || settings.pressure!=applied.pressure ||
+        if(settings.age!=applied.age || settings.pressure!=applied.pressure ||
            settings.wetness!=applied.wetness || settings.light!=applied.light || settings.celsius!=applied.celsius){
-            if(settings.side)look.values[settings.side>0?"portrait.pressLeft":"portrait.pressRight"]=1;
             visible->materials=original->materials;
             vivid::applyHumanAppearance(*visible,look);
             visible->markMaterialChanged();
@@ -187,27 +186,17 @@ int nemiMain(int,char**){
         draw.world=render::mat4::identity();
         auto& weather=scene.get<vivid::FaceWeather>(subject);
         vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1));
-        // Dry skin has two pressure lanes. Wet skin keeps its runoff coordinates.
-        const int skin=visible->findMaterial("Skin");
-        render::float2 originalPressure{};
-        if(skin>=0){
-            auto& m=visible->materials[skin];
-            originalPressure={m.fixedLight.x,m.fixedLight.y};
-            if(m.humanProfile.y<=.06f){
-                if(contact.cheeks[0].remaining)m.fixedLight.x=contact.cheeks[0].sample.blanch;
-                if(contact.cheeks[1].remaining)m.fixedLight.y=contact.cheeks[1].sample.blanch;
-            }
-        }
-        draw.materials=overrides.overrideFor(*visible,{},profile,&frame,0,&weather);
+        const auto& left=contact.cheeks[0];
+        const auto& right=contact.cheeks[1];
+        const render::float2 blanch{left.remaining?left.sample.blanch:-1.f,
+                                    right.remaining?right.sample.blanch:-1.f};
+        draw.materials=overrides.overrideFor(*visible,{},profile,&frame,0,&weather,
+                                              left.remaining || right.remaining?&blanch:nullptr);
         renderer.drawModel(draw);
         gfx::PassDesc pass;
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
         renderer.render(pass);
         dev.endPass();
-        if(skin>=0){
-            auto& row=visible->materials[skin].fixedLight;
-            row.x=originalPressure.x;row.y=originalPressure.y;
-        }
         if(changed || stepped)EM_ASM({window.portraitReady($0,$1,$2);},
             current.age,current.side,contact.cheeks[0].remaining || contact.cheeks[1].remaining);
     };

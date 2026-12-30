@@ -13,6 +13,9 @@ struct FaceRunoff {
 // Authored (fixed moisture) previews and sampled weather use the same clock.
 void advanceFaceRunoff(FaceRunoff&,float film,float frost,float crosswind,double seconds);
 render::float3 faceBeadCoordinates(const FaceRunoff&,float film,float frost);
+// Combine dry or wet blanching with the authored row, before adding UVs.
+// A value of -1 retains the saved pressure on that side.
+render::float3 faceContactRow(render::float3 authored,render::float2 blanch,float film);
 struct FaceWeather {
     float film=0, celsius=20;
     render::float3 wind{};

@@ -341,6 +341,28 @@ test "fixed portrait touch misses eyes, nose, mouth and background" {
 	return math.clamp(old+(push*film-old*0.55)/120.0, -1.0, 1.0)
 }
 
+// A wet surface uses the high four bits of each exact f32 integer for
+// cheek compression. X,Y carry the upper four bits of left,right. Z
+// holds the two low pairs. A negative input retains authored compression.
+@export fn vivid_wet_contact(lane: i32, left, right, base: f64) -> f64 {
+	let x = math.floor(math.clamp(left, 0.0, 1.0)*63.0+0.5)
+	let y = math.floor(math.clamp(right, 0.0, 1.0)*63.0+0.5)
+	let hi = math.floor(base/1048576.0)
+	if lane==0 { return (left<0.0 ? hi : math.floor(x/4.0))*1048576.0 }
+	if lane==1 { return (right<0.0 ? hi : math.floor(y/4.0))*1048576.0 }
+	let loX = left<0.0 ? hi-4.0*math.floor(hi/4.0) : x-4.0*math.floor(x/4.0)
+	let loY = right<0.0 ? math.floor(hi/4.0) : y-4.0*math.floor(y/4.0)
+	return (loX+4.0*loY)*1048576.0
+}
+
+test "wet contact preserves the other cheek and leaves twenty UV bits" {
+	assert vivid_wet_contact(0, 1.0, 0.0, 0.0)+1048575.0==16777215.0
+	assert vivid_wet_contact(1, 1.0, 0.0, 0.0)==0.0
+	assert vivid_wet_contact(2, 1.0, 1.0, 0.0)==15728640.0
+	assert vivid_wet_contact(2, -1.0, 0.0, 15728640.0)==3145728.0
+	assert vivid_wet_contact(2, 0.0, -1.0, 15728640.0)==12582912.0
+}
+
 // Pack UV within a small face rectangle into one exactly representable f32
 // integer per lane (two 10-bit components). Zero means no visible bead.
 @export fn vivid_bead_uv(lane: i32, progress, drift, film, frost: f64) -> f64 {
