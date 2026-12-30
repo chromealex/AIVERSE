@@ -59,14 +59,20 @@ fn standalone(r: run.Run, h: host.Host) -> ! {
 	regions.register(r.parts, h)
 	join(r, h)
 	r.module = run.MatchModule {
-		hash: s => _hash(h, s), result: () => h.state[1],
+		hash: s => _standalone_hash(h, s), result: () => h.state[1],
 		keep: words => _keep(h, words), restore: row => _restore(h, row)
 	}
 	r.module_archive = run.ModuleArchive { minimum: () => long(actor.least_version(h)), through: a => _through(h, a) }
 }
 
+// The grid already opens this section in game_core.hash_archived_state.
+fn _standalone_hash(h: host.Host, s: digest.Hasher) {
+	digest.section(s,"game.hostSystems",0,1)
+	_hash(h,s)
+}
+
 fn _hash(h: host.Host, s: digest.Hasher) {
-	let sum = fnv_sum.Sum{at: unchecked(u64(s.at))}
+	let sum = fnv_sum.Sum{at:unchecked(u64(s.at)),report:s.by_parts ? s : none}
 	actor.sum_up(h, sum)
 	s.at = unchecked(long(sum.at))
 }

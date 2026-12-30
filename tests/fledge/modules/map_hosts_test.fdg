@@ -1,3 +1,8 @@
+use game/actor
+use game/digest
+use game/fnv_sum
+use game/headless_actor as actors
+use game/headless_desync as diagnostic
 use match_bytes
 use game/headless_cli as headless
 use game/headless_project as project
@@ -80,5 +85,33 @@ test "map host game CLI records and replays maps with and without a grid" {
 		let replay = headless.run(["--replay","saved"],"p","test",read,write)
 		if replay.code!=0 { fail(replay.error+replay.out) }
 		assert contains(replay.out,"Replay OK: 20 ticks")
+	}
+}
+
+fn _host_hash(r:run.Run) -> u64! {
+	let h = digest.new_hasher()
+	h.by_parts = true
+	run.hash(r,h,true)
+	let names:[u8] = []
+	let sections = diagnostic._sections(h.said,1,names)
+	for part in sections {
+		if str(names[part.name..part.name+part.size])=="game.hostSystems" { return part.hash }
+	}
+	fail("missing game.hostSystems")
+}
+
+test "map host desync section contains the exact actor hash stream" {
+	for grid in [false,true] {
+		let f = _fixture(grid)?
+		let p = project.prepare(cli.usual("p"),key=>f[key])?
+		let map_ = data.parse(p.wish.map_)?
+		let m = grid ? actors.mixed(p.wish,map_,key=>f[key])? : actors.arena(p.wish,map_,key=>f[key])?
+		assert run.step(m.r)
+		let expected = fnv_sum.sum()
+		actor.sum_up(m.h,expected)
+		let before = _host_hash(m.r)?
+		assert before==expected.at
+		actor.hurt(m.h,1,1)
+		assert _host_hash(m.r)?!=before
 	}
 }

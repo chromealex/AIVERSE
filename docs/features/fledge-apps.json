@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-actor-desync.md",
+    "engine/fledge/game/fnv_sum.fdg",
     "docs/agent-handoffs/fledge-apps-map-hosts.md",
     "engine/fledge/game/headless_actor.fdg",
     "engine/fledge/game/headless_project.fdg",

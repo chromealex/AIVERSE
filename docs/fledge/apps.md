@@ -676,3 +676,9 @@ Follow GameCore::makeHostSystems when opening a game or voxel manifest
 and rebuilding a recording. Select spawns and colliders before registered
 voxel rules, retain the recorded delay, role and clock, and preserve
 the grid alongside actors when both kinds of content are present.
+
+### Character desync sections
+
+Preserve the C++ game.hostSystems boundary for both types of actor
+matches. Compare the section digest with the direct actor checksum
+after a tick and check that changing only actor health is visible.
