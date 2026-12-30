@@ -100,12 +100,14 @@ if __name__ == "__main__":
     parser.add_argument("--probe", type=Path)
     parser.add_argument("--native-probe", action="store_true", help="SessionProbe lacks --expect-objects")
     args = parser.parse_args()
+    traversal = dict(RULES, locomotion={"dashEnabled": True, "dashTicks": 3})
     gear = {"actor": dict(RULES["actor"], mechanics={"enabled": True})}
     objects = dict(MAP, loot=[{"pos": [8, 1, 7], "type": 1, "count": 3},
                               {"pos": [410, 1, 4], "type": 2, "count": 1}],
                    vehicles=[{"pos": [18, 1, 15]}, {"pos": [470, 1, 9]}])
     for rules, level, digest in ((RULES, MAP, 8766335436372162831),
-                                 (gear, objects, 7949285123188010324)):
+                                 (gear, objects, 7949285123188010324),
+                                 (traversal, MAP, 201170444942737140)):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for name, doc in (("rules", rules), ("map", level)):
@@ -114,8 +116,9 @@ if __name__ == "__main__":
             if args.native:
                 assert baseline(args.native.resolve(), root, digest) == result
             if args.probe:
+                expect = "objects" if level is objects else "traversal" if rules is traversal else ""
                 exchange(args.runner.resolve(), root, args.probe.resolve(),
-                         "objects" if level is objects and not args.native_probe else "")
+                         "" if args.native_probe else expect)
     # The loose file is damaged. Only the split content pack can supply
     # the collision data to the streaming authority.
     with tempfile.TemporaryDirectory() as folder:

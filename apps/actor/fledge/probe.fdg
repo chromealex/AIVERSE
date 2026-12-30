@@ -36,9 +36,10 @@ fn _remote(argv:[str]) -> ! {
 	let expect = len(argv)>3 ? argv[3] : ""
 	let objects = expect=="--expect-objects"
 	let race = expect=="--expect-race"
+	let traversal = expect=="--expect-traversal"
 	let standing = expect=="--expect-standing"
-	if len(argv)!=3+(objects||race||standing ? 1 : 0)+(revoke ? 1 : 0) {
-		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-objects|--expect-race|--expect-standing] [--expect-revoke]")
+	if len(argv)!=3+(objects||race||standing||traversal ? 1 : 0)+(revoke ? 1 : 0) {
+		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-objects|--expect-race|--expect-standing|--expect-traversal] [--expect-revoke]")
 	}
 	let project = actor_project.read_project(name=>_read(fs.join(argv[0],name)),0)?
 	let id = wire.content(data.parse(project.rules)?,data.parse(project.map_)?)
@@ -58,6 +59,7 @@ fn _remote(argv:[str]) -> ! {
 			if race&&(!view.race.enabled||view.race.racers<1||view.race.checkpoints<1) {
 				fail("missing race progress")
 			}
+			if traversal&&view.locomotion==none { fail("missing locomotion state") }
 			if standing&&view.standing==none { fail("missing last standing view") }
 			if objects {
 				if len(view.loot)!=1||view.loot[0].kind!=1||view.loot[0].count!=3||len(view.cars.owner)!=1 {
