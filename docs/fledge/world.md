@@ -633,3 +633,10 @@ Core systems and commands carry their declared component and resource dependenci
 The table also exposes the damage callback declaration. Incomplete archive rows
 are discarded and invalid weapon slots return no estimate.
 See [Core declarations and state](../agent-handoffs/fledge-world-core-access.md).
+
+### Project module lifecycle
+
+Validate the whole module list before setup, order module ticks after
+installers and retain their declared access when swapping logic. Bound
+player snapshots separately from local read-only inspection.
+See [Project module registration](../agent-handoffs/fledge-world-native-system.md).

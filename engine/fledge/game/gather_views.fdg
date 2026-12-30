@@ -3,11 +3,21 @@
 use game/community_session as session
 use game/gather_inspector as inspect
 use game/gather_presentation as public_view
+use game/match_run as run
+use game/native
 use game/pools
 use game_data as data
 
-fn view_snapshot(s:session.Session,viewer:int) -> data.Node = public_view.view_snapshot(s.lab,viewer)
+fn view_snapshot(s:session.Session,viewer:int) -> data.Node {
+	if viewer<=0||!any(run.seats(s.played.run),p=>p.slot==viewer) { return data.nothing() }
+	return native.bounded_view(public_view.view_snapshot(s.lab,viewer))
+}
 
 fn inspect_components(s:session.Session,e:pools.Entity,components,schemas:data.Node) {
-	if let l = s.gathering { inspect.append(l,s.lab,e,components,schemas) }
+	if let l = s.gathering {
+		let reported = data.new_object()
+		let declared = data.new_object()
+		inspect.append(l,s.lab,e,reported,declared)
+		native.append_components(components,schemas,reported,declared)
+	}
 }

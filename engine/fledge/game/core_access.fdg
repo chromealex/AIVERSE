@@ -3,19 +3,33 @@
 // GPU-TWIN and SIMD exempt for serial setup metadata.
 use game/system_access as access
 
-// Native.cpp nativeOpsAccess(All), including the World operations.
-// Commands can invoke every such operation through a script or a filter.
-fn _commands(a:access.Access) -> ! {
-	access.write(a,["PlayerInfo"])
-	access.read_world(a,["PlayerRoster"])
-	access.write_world(a,["GameState","SettlerRoads","LaneNetwork","DungeonRooms","ResurfaceQueue","TriggerState"])
-	access.write(a,["PlayerEconomy"])
-	access.read_world(a,["SideRoster"])
-	access.read(a,["Unit","Owner","Transform"])
-	for op in ["orders","scripts","triggers","weapons","projectiles","death"] {
-		access.include(a,declared(op)?)
+// Native.cpp nativeOpsAccess. A supplied declaration narrows the legacy
+// tick default. Even a module using no GameCore calls owns NativeStore.
+const MATCH = 1
+const ECONOMY = 2
+const UNITS = 4
+const WORLD = 8
+const ALL = 15
+
+fn native_ops(ops:int) -> access.Access! {
+	let a = access.named("")
+	if ops&MATCH!=0 {
+		access.write(a,["PlayerInfo"])
+		access.read_world(a,["PlayerRoster"])
+		access.write_world(a,["GameState","SettlerRoads","LaneNetwork","DungeonRooms","ResurfaceQueue","TriggerState"])
 	}
-	access.write_world(a,["NativeStore"])
+	if ops&ECONOMY!=0 {
+		access.write(a,["PlayerEconomy"])
+		access.read_world(a,["SideRoster"])
+	}
+	if ops&UNITS!=0 { access.read(a,["Unit","Owner","Transform"]) }
+	if ops&WORLD!=0 {
+		for op in ["orders","scripts","triggers","weapons","projectiles","death"] {
+			access.include(a,declared(op)?)
+		}
+	}
+	a.ordered = true
+	return access.write_world(a,["NativeStore"])
 }
 
 // A fresh set per caller so host additions cannot affect another match.
@@ -421,7 +435,7 @@ fn _base(a:access.Access) -> ! {
 		return
 	}
 	if name=="commands" {
-		_commands(a)?
+		access.include(a,native_ops(ALL)?)
 		access.write(a,["Owner","PlayerInfo","Transform","AbilityState","Altitude","Area","Belt","Boarded","BridgeLaid",
 			"Buffs","CampaignFight","Cargo","Combat","Construction","DirectControlPilot","FieldSelfDestruct",
 			"FieldStockpile","Footprint","Formation","Garrison","GroupTag","Hero","Inventory","ItemBag","LaneWalker",

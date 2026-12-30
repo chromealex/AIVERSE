@@ -7,8 +7,13 @@ use game/gather_module
 use game/game_core
 use game/match_run
 use game/outpost_rules
+use game/pairs
 use game/pools
 use game/native
+use game/native_system
+use game/num
+use game_rows as doc
+use rules_doc as book
 use game/process_module
 use game/resource_goal
 use game/rule_scripts
@@ -19,6 +24,21 @@ use game/twin_hook
 use game/workshop_module
 use game_data as data
 use project_native
+
+struct _Plan { id:str, config:data.Node, command:int }
+
+fn _ignore(a,b:int,k,v:str) {}
+
+fn _command(n:data.Node,prefix:str) -> int! {
+	let error = prefix+"command must be an integer in [32768, 65535]"
+	if n.kind!=data.NUMBER { fail(error) }
+	let d = doc.read(data.bytes_of(n.text))?
+	let b = book.Book {doc:d,one:num.one(),hears:false,tell:_ignore,given:len(d.rows)}
+	let at = doc.At {row:0}
+	let v = book.as_whole(b,at,0)?
+	if v<32768||v>65535||book.as_real(b,at,num.zero())?!=num.of(v) { fail(error) }
+	return int(v)
+}
 
 fn _unchanged(fields, saved: {str: long}) -> bool {
 	for k in keys(fields) { if !has(saved, k)||saved[k]!=fields[k] { return false } }
@@ -90,6 +110,7 @@ fn attach_collect(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.No
 	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
 	let ids: {str: bool} = {}
 	let commands: {int: bool} = {}
+	let plans:[_Plan] = []
 	for item in list.items {
 		let id = data.text_in(item, "id", "")
 		if item.kind!=data.OBJECT||id=="" { fail("nativeModules: expected object with id") }
@@ -101,22 +122,47 @@ fn attach_collect(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.No
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }
 		var command = 0
 		if data.has_name(item, "command") {
-			let n = data.member(item, "command")
-			let v = n.kind==data.NUMBER&&is_f64(n.text) ? f64(n.text) : 0.0
-			if v<32768.0||v>65535.0||f64(int(v))!=v { fail(prefix+"command must be an integer in [32768, 65535]") }
-			command = int(v)
+			command = _command(data.member(item,"command"),prefix)?
 			if command==61696||command==61697 { fail(prefix+"commands 61696 and 61697 (0xF100, 0xF101) are the top-down hero commands") }
 			if has(commands, command) { fail(prefix+"duplicate command") }
 			commands[command] = true
 		}
-		if project_native.handles(id) {
+		push(plans,_Plan {id,config,command})
+	}
+	// Every declaration has passed admission before the first setup.
+	// Installers may append their own ECS systems. Hold the per-module
+	// ticks until all installers have run, retaining rules order.
+	let pending:[match_run.System] = []
+	for plan in plans {
+		let id = plan.id
+		let config = plan.config
+		let command = plan.command
+		let prefix = "native module '"+id+"': "
+		let label = "native."+id
+		if any(r.systems,t=>t.name==label) { fail(prefix+"ambiguous native tick") }
+		let custom = project_native.handles(id)
+		if custom {
 			let entry = project_native.install(r,s,id,config,map_,placed,command)?
 			if entry.id!=id||entry.command!=command||entry.version<1||entry.config!=data.write(config) { fail(prefix+"inconsistent project registration") }
 			push(r.g.core.native.entries,entry)
 		} else {
 			_install(r,s,id,config,map_,command,placed,connect,found)?
+			if id==workshop_module.ID { native_system.workshop(r)? }
+			if id=="courtyard"||id=="selection_range"||wave_rules.handles(id) { native_system.card(r,id)? }
 		}
+		var scheduled = false
+		for t in r.systems {
+			if t.name!=label { continue }
+			if scheduled { fail(prefix+"ambiguous native tick") }
+			scheduled = true
+			if !custom { t.access = native_system.tick(id,resource_goal.handles(id),wave_rules.handles(id))? }
+			if get(r.g.core.native.legacy_ticks,id,false) { t.access = native_system.legacy(t.access)? }
+			if let a = t.access { a.name = t.name }
+			push(pending,t)
+		}
+		if scheduled { pairs.drop_where(r.systems,t=>t.name==label) }
 	}
+	for t in pending { push(r.systems,t) }
 	// Resolve overlays after all module setup, as in NativeModules::load.
 	for i in 0..len(list.items) {
 		let source = data.text_in(list.items[i],"modTwin","")

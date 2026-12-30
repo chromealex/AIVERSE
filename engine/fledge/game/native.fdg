@@ -1,3 +1,4 @@
+use game_data as data
 use game/archive as ar
 use game/command as orders
 use game/digest
@@ -168,4 +169,33 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 fn transfer(me: NativeModules, a: ar.Archive) -> bool {
 	if !_transfer(me, a) { a.ok = false }
 	return a.ok
+}
+
+// Native.cpp boundedNativeView. Count the root, including empty objects.
+// len(str) counts UTF-8 bytes, matching std::string::size().
+fn _bounded(v:data.Node,depth:int,left:[int]) -> bool {
+	if depth>8||left[0]==0 { return false }
+	left[0] -= 1
+	if v.kind==data.TEXT { return len(v.text)<=512 }
+	for key in v.names { if len(key)>128 { return false } }
+	for child in v.items { if !_bounded(child,depth+1,left) { return false } }
+	return true
+}
+
+fn bounded_view(v:data.Node) -> data.Node {
+	if v.kind!=data.OBJECT||!_bounded(v,0,[1024])||len(data.write(v))>16384 { return data.nothing() }
+	return v
+}
+
+// Merge each producer separately. Builtins and earlier producers win.
+fn append_components(components,schemas,reported,declared:data.Node) {
+	if components.kind!=data.OBJECT||schemas.kind!=data.OBJECT||reported.kind!=data.OBJECT { return }
+	for i in 0..len(reported.names) {
+		let id = reported.names[i]
+		let fields = reported.items[i]
+		if id==""||fields.kind!=data.OBJECT||data.has_name(components,id) { continue }
+		data.put(components,id,fields)
+		let schema = data.member(declared,id)
+		if schema.kind==data.OBJECT { data.put(schemas,id,schema) }
+	}
 }

@@ -1,0 +1,53 @@
+// NativeSystem.h and Native.cpp. Typed modules own their setup state,
+// legacy modules always write NativeStore. A setup-only installer has
+// no implicit tick. GPU-TWIN and SIMD exempt for serial setup metadata.
+use game/core_access as ops
+use game/match_run as run
+use game/system_access as access
+
+fn legacy(a:access.Access?) -> access.Access! {
+	let out = access.named("")
+	if let d = a { access.include(out,d) }
+	else { access.include(out,ops.native_ops(ops.ALL)?) }
+	out.ordered = true
+	return access.write_world(out,["NativeStore"])
+}
+
+fn command(r:run.Run,d:access.Access) -> ! {
+	if let a = r.command_access { access.include(a,d); return }
+	fail("native host has no command system")
+}
+
+// Called once per activated script command owner. The workshop installer
+// keeps its state in the registered ECS pools rather than a scalar map.
+fn workshop(r:run.Run) -> ! {
+	let a = ops.native_ops(ops.WORLD)?
+	access.read(a,["PlayerInfo","Owner","Unit","ChronosSource","ParallaxPolicy","Transform","Mobile","Buffs","LaneWalker",
+		"polaris::Magnet","resonance::Resonator","umbra::Projection","NexusDamageLink","Footprint","InventoryComponent",
+		"Inventory","ItemBag","rules_actions::InterviewSlot","society::ForensicFile","society::Person","society::DisclosureScope"])
+	access.read_world(a,["PlayerRoster","GameState","ScriptCommandsConfig"])
+	access.write(a,["ActionCursor","Unit","Mobile","Orders","Combat","Transform","ChronosClip","TimeDouble","TimeOrigin",
+		"StructureState","PalimpsestHistory","TimeClaim","FoldPair","FoldBudget","CarryableDef","CarryObjectPose",
+		"MagnetGrip","ShadowHold","ResonanceDrive","GlyphGateCursor","GlyphBook","BridgeLaid","InventoryEquipment","systems::OathState","society::Contact"])
+	access.write_world(a,["NexusDamageCursor","GameState"])
+	a.structural = true
+	command(r,a)?
+}
+
+fn card(r:run.Run,id:str) -> ! {
+	let a = ops.native_ops(ops.MATCH|ops.UNITS|ops.WORLD)?
+	command(r,access.write_world(a,["native."+id+".State"]))?
+}
+
+fn tick(id:str,configured,waves:bool) -> access.Access! {
+	let state = "native."+id+".State"
+	if id=="income" { return ops.native_ops(ops.MATCH|ops.ECONOMY)? }
+	if configured {
+		let a = access.named("")
+		access.read(a,["PlayerInfo","PlayerEconomy"])
+		access.read_world(a,["PlayerRoster","SideRoster",state])
+		return access.write_world(a,["GameState"])
+	}
+	let a = ops.native_ops(waves ? ops.MATCH : ops.MATCH|ops.UNITS|ops.WORLD)?
+	return access.write_world(a,[state])
+}
