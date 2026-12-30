@@ -12,18 +12,18 @@ use game/pairs
 use game/pools
 use game/through
 
-fn carry_inputs(g: game.Game) {
-	pairs.stop("prediction")
-	for i in 0..len(g.computer_player_state.owner) {
-		if i>=len(g.computer_player_state.owner) { break }
-		let seat = g.computer_player_state.owner[i]
-		let state = pools.look_at(g.computer_player_state, i)
-		if pools.has(g.player_info, seat) {
-			pools.place(g.computer_player_state, seat, computer_player.clone_computer_player_state(state))
+// Copy between independent worlds. In-place peer correction instead
+// keeps the current pool and drops vanished seats in match_peer._go_back.
+fn carry_inputs(source:game.Game,prediction:game.Game) {
+	let states = source.computer_player_state
+	pools.empty(prediction.computer_player_state)
+	for i in 0..len(states.owner) {
+		let seat = states.owner[i]
+		if pools.has(prediction.player_info,seat) {
+			pools.place(prediction.computer_player_state,seat,computer_player.clone_computer_player_state(pools.look_at(states,i)))
 		}
 	}
-	g.local_input_history = local_input_history.new_local_input_history()
-	pairs.the(g.local_input_history)
+	prediction.local_input_history = local_input_history.new_local_input_history()
 }
 
 fn install(g: game.Game, seat: pools.Entity, state: computer_player.ComputerPlayerState) -> computer_player.ComputerPlayerState {
@@ -77,12 +77,20 @@ fn computer_player_update(g: game.Game, player: int, seed: long) {
 }
 
 fn update_with(g:game.Game,player:int,seed:long,turn:ai_controllers.Turn?) {
+	_update(g,player,unchecked(u64(seed)),none,turn)
+}
+
+fn update(g:game.Game,me:computer_player.ComputerPlayer,turn:ai_controllers.Turn?) {
+	_update(g,me.player,me.seed,me.cfg,turn)
+}
+
+fn _update(g:game.Game,player:int,seed:u64,cfg:computer_player.AIConfig?,turn:ai_controllers.Turn?) {
 	if !game_core.has_grid(g)||game_core.rules(g).scripted_ai { return }
 	let seat = outside.simulation_player_entity(g, player)
 	if seat.index==4294967295 { return }
 	let had = pools.look(g.computer_player_state, seat)
 	if g.core.ai_kind==none&&had!=none&&g.tick<pairs.the(had).next { return }
-	let state = had!=none ? pairs.the(had) : install(g, seat, computer_player.make_computer_player_state(player, unchecked(u64(seed)), computer_player.new_ai_config()))
+	let state = had!=none ? pairs.the(had) : install(g, seat, computer_player.make_computer_player_state(player,seed,cfg??computer_player.new_ai_config()))
 	if let kind = g.core.ai_kind {
 		if state.ctl==none {
 			let create = pairs.the(g.core.ai_factory).create

@@ -210,7 +210,13 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
-- `engine/game/SoftlockMap.cpp` and `engine/game/SoftlockMap.h`: `game/headless_softlock.fdg` adapts the match to the shared map, search and report modules.
+- `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
+- `engine/game/ComputerPlayer.h`: `game/computer_player.fdg` and `game/computer_player_host.fdg` for configured descriptors, seat state and sidecars.
+- `engine/game/ComputerPlayerTerrain.cpp`: `game/computer_player_terrain.fdg` and `game/outside.fdg` use rival_ground for survey, routes and distances.
+- `engine/sim/LocalInputHistory.h`: `game/match_peer.fdg` keeps producers across corrections and `game/computer_player_host.fdg` copies seats across worlds.
+
+- `engine/game/SoftlockMap.cpp` for the native adapter.
+- `engine/game/SoftlockMap.h`: `game/headless_softlock.fdg` adapts the match to the shared map, search and report modules.
 
 - `examples/native/universal_ai_gather/native/GatherModule.cpp`: `game/gather_module.fdg`, `game/gather_lab.fdg`, `game/gather_views.fdg` for the project setup, systems and read-only views.
 
@@ -725,3 +731,5 @@ Stage the dedicated voxel server against the same network libraries as the other
 Gather Lab sessions. Keep the bare planning module available to local inspection and route public snapshots through visibility checks in the project presentation.
 
 Softlock authoring API. Restore the native map options and a query-only grid snapshot. Verify repeated checks against the same match without changing blocked cells.
+
+Bot descriptor and terrain. Preserve caller settings across independent matches, restore the multi-source range query and check registry replacement against the native controller host.

@@ -48,15 +48,19 @@ fn register_ai_controller(all:[Policy], policy:Policy) {
 fn names(all:[Policy]) -> [str] {
 	let out = ["builtin","scripted"][..]
 	for policy in all {
-		if !contains(out,policy.kind.name) { push(out,policy.kind.name) }
+		push(out,policy.kind.name)
 	}
 	return out
 }
 
+fn find(all:[Policy],name:str) -> Policy? {
+	for policy in all { if policy.kind.name==name { return policy } }
+	return none
+}
+
 fn attach(g:game.Game,all:[Policy],ai,map_:data.Node) -> ! {
 	let name = pairs.the(g.core.rules).ai_controller
-	for policy in all {
-		if policy.kind.name!=name { continue }
+	if let policy = find(all,name) {
 		let load = policy.load
 		g.core.ai_kind = clone_ai_controller_kind(policy.kind)
 		g.core.ai_factory = load(g,ai,map_)?

@@ -1039,14 +1039,24 @@ fn _rival_field(g_: map_grid.MapGrid, wide, cells: int) -> engine_rival.Field {
 	if let s = g_.surf { return engine_rival.Field { wide: wide, high: cells/wide, near: pairs.the(s.tab).nb } }
 	return engine_rival.Field { wide: wide, high: cells/wide, near: near }
 }
+fn _rival_walk(me:computer_player_terrain.AITerrain,g_:map_grid.MapGrid) -> engine_rival.Walk {
+	let none_level: [i8] = []
+	return engine_rival.Walk { field: _rival_field(g_, me.w, me.cells), pass: me.pass, levels: g_.hf||g_.surf!=none ? none_level : g_.level, flags: g_.flags }
+}
+fn computer_player_terrain_distances(me:computer_player_terrain.AITerrain,g_:map_grid.MapGrid,from:[int],limit:int) -> [int] {
+	if me.cells==0 { return [] }
+	let out = array(me.cells,0)
+	let starts = map(from,c=>computer_player_terrain.nearest_walkable(me,g_,c,8))
+	engine_rival.distances(_rival_walk(me,g_),starts,limit,out)
+	return out
+}
 fn computer_player_terrain_route(me: computer_player_terrain.AITerrain, g_: map_grid.MapGrid, from: int, to: int, climb_w: int, exposure_w: int, avoid: [u16]?, out: [int], max_visit: int) -> bool {
 	pairs.clear(out)
 	let a = computer_player_terrain.nearest_walkable(me, g_, from, 8)
 	let b = computer_player_terrain.nearest_walkable(me, g_, to, 8)
 	if a<0||b<0 { return false }
-	let none_level: [i8] = []
 	let nothing: [u16] = []
-	let walk = engine_rival.Walk { field: _rival_field(g_, me.w, me.cells), pass: me.pass, levels: g_.hf||g_.surf!=none ? none_level : g_.level, flags: g_.flags }
+	let walk = _rival_walk(me,g_)
 	for c in engine_rival.way(walk, engine_rival.Prices { height: me.elev, over: me.over, avoid: avoid??nothing, climb: climb_w, seen: exposure_w }, a, b, max_visit) { push(out, c) }
 	return len(out)>0
 }

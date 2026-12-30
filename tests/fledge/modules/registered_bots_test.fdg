@@ -158,3 +158,14 @@ test "registered bots submit once to the active delayed match and see executed h
 	run.update_bot(r,1,7)
 	assert seen[2]==1&&seen[3]==at+4&&r.pending[at+4][0].seq==2
 }
+
+test "registered bots replace in order and expose native registry names" {
+	let all:[ai.Policy] = []
+	for name in ["first","second","builtin","first"] {
+		let kind = ai.AIControllerKind {name,point_stats:len(all)==3}
+		ai.register_ai_controller(all,ai.Policy {kind,load:(g,a,m)=>_factory()})
+	}
+	assert join(ai.names(all),",")=="builtin,scripted,first,second,builtin"
+	if let found = ai.find(all,"first") { assert found.kind.point_stats } else { assert false }
+	assert ai.find(all,"absent")==none
+}
