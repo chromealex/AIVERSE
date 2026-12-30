@@ -235,6 +235,11 @@ int main(){try{
   size_t rim=0;
   for(size_t i=0;i<original.size();++i)if(original[i].pos.y==floor){
    ++rim;
+   const auto& v=m.vertices[i];
+   check(v.nrm.x==original[i].nrm.x && v.nrm.y==original[i].nrm.y && v.nrm.z==original[i].nrm.z &&
+         v.tangent.x==original[i].tangent.x && v.tangent.y==original[i].tangent.y &&
+         v.tangent.z==original[i].tangent.z && v.tangent.w==original[i].tangent.w,
+         "inactive neck brush changed the tangent frame");
    check(std::abs(m.vertices[i].pos.x-original[i].pos.x)<1e-6f,"sculpt opened neck seam");
   }
   check(rim>0,"missing test neck");

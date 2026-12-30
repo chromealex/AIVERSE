@@ -337,7 +337,9 @@ void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
  auto checked=HumanFaceShape::fromJson(recipe.toJson());
  checked.ageTargets=recipe.ageTargets;
  if(!checked.identities.empty() || !checked.ageTargets.empty())applyIdentities(model,checked);
- bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
+ bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;
+ const bool proportions=active;
+ for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
  auto value=[&](const char* key){auto i=recipe.values.find(key);return i==recipe.values.end()?0.f:i->second;};
  // Four field samples per vertex share the same controls and mesh selection.
  const bool portrait=checked.isPortraitLibrary();
@@ -351,44 +353,54 @@ void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
  const float browForward=value("browForward"), noseTip=value("noseTip"), chinWidth=value("chinWidth");
  const float lidOpening=value("lidOpening"), socketDepth=value("socketDepth"), nostrilWidth=value("nostrilWidth");
  const float upperLip=value("upperLip"), lowerLip=value("lowerLip");
- auto field=[&](float3 p){const auto q=normalized(p,s);auto r=q;const float x=q.x-.5f,y=q.y;auto bell=[](float v,float c,float w){const float t=(v-c)/w;return std::exp(-t*t);};
+ auto field=[&](float3 p,bool& touched){const auto q=normalized(p,s);auto r=q;const float x=q.x-.5f,y=q.y;auto bell=[](float v,float c,float w){const float t=(v-c)/w;return std::exp(-t*t);};
   const float front=std::clamp((q.z-.25f)*2,0.f,1.f),face=[&]{const float t=std::clamp((y-.15f)/.30f,0.f,1.f);return t*t*(3-2*t);}(); // smooth neck falloff: no kink above the collar seam
-  const float jaw=bell(y,.30f,.15f),cheek=bell(y,.55f,.13f),nose=bell(x,0,.12f)*bell(y,.53f,.15f)*front,mouth=bell(x,0,.20f)*bell(y,.37f,.07f)*front,eye=bell(std::abs(x),.19f,.10f)*bell(y,.65f,.10f)*front;
-  // Scale below the eyes. Release the chin before reaching the collar.
-  const float lower=std::clamp(y/.18f,0.f,1.f);
-  const float below=std::max(0.f,.58f-y);
-  const float blend=std::min(below/.08f,1.f);
-  r.y-=lowerFaceHeight*below*blend*blend*(3-2*blend)
-       *lower*lower*(3-2*lower)*std::clamp((q.z-.38f)/.42f,0.f,1.f);
-  // Move eyelids and eyes together in the same bind space.
-  const float orbit=orbitalScale*front*bell(std::abs(x),.18f,.155f)*bell(y,.58f,.078f);
-  r.y+=orbit*(y-.58f);
-  r.x+=orbit*.5f*x*(std::abs(x)-.18f)/.18f;
-  r.x+=face*x*(width+jawWidth*jaw+cheekWidth*cheek+noseWidth*nose+mouthWidth*mouth+earWidth*bell(std::abs(x),.44f,.10f));
-  r.y+=face*((y-.5f)*height-chinLength*bell(y,.23f,.09f)+noseLength*nose+mouthHeight*mouth+eyeHeight*eye+browHeight*bell(y,.74f,.07f)*front);
-  r.x+=face*(x<0?-1.f:1.f)*eyeSpacing*eye;
-  r.z+=face*(chinForward*bell(y,.23f,.10f)*front+cheekForward*cheek*front+noseForward*nose+lipVolume*mouth+forehead*bell(y,.85f,.13f)*front);
-  // Smooth, paired edits in the same normalized bind frame as the brush.
-  const float bridge=bell(x,0,.075f)*bell(y,.62f,.085f);
-  const float tip=bell(x,0,.085f)*bell(y,.49f,.065f);
-  const float ridge=bell(std::abs(x),.18f,.145f)*bell(y,.735f,.065f);
-  r.z+=front*face*(noseBridge*bridge+browForward*ridge);
-  r.y+=front*face*noseTip*tip;
-  r.x+=front*face*x*chinWidth*bell(x,0,.21f)*bell(y,.25f,.085f);
-  const float lidY=y-.65f;
-  r.y+=front*face*lidOpening*eye*std::tanh(lidY/.035f);
-  r.z-=face*socketDepth*eye;
-  r.x+=front*face*x*nostrilWidth*bell(y,.47f,.045f)*bell(std::abs(x),.085f,.045f);
-  r.y+=mouth*(upperLip*bell(y,.39f,.022f)-lowerLip*bell(y,.34f,.023f));
+  // Measured age morphs are already applied. A brush alone needs no
+  // analytic proportion controls, even on a dense imported groom.
+  if(proportions){
+   const float jaw=bell(y,.30f,.15f),cheek=bell(y,.55f,.13f),nose=bell(x,0,.12f)*bell(y,.53f,.15f)*front,mouth=bell(x,0,.20f)*bell(y,.37f,.07f)*front,eye=bell(std::abs(x),.19f,.10f)*bell(y,.65f,.10f)*front;
+   // Scale below the eyes. Release the chin before reaching the collar.
+   const float lower=std::clamp(y/.18f,0.f,1.f);
+   const float below=std::max(0.f,.58f-y);
+   const float blend=std::min(below/.08f,1.f);
+   r.y-=lowerFaceHeight*below*blend*blend*(3-2*blend)
+        *lower*lower*(3-2*lower)*std::clamp((q.z-.38f)/.42f,0.f,1.f);
+   // Move eyelids and eyes together in the same bind space.
+   const float orbit=orbitalScale*front*bell(std::abs(x),.18f,.155f)*bell(y,.58f,.078f);
+   r.y+=orbit*(y-.58f);
+   r.x+=orbit*.5f*x*(std::abs(x)-.18f)/.18f;
+   r.x+=face*x*(width+jawWidth*jaw+cheekWidth*cheek+noseWidth*nose+mouthWidth*mouth+earWidth*bell(std::abs(x),.44f,.10f));
+   r.y+=face*((y-.5f)*height-chinLength*bell(y,.23f,.09f)+noseLength*nose+mouthHeight*mouth+eyeHeight*eye+browHeight*bell(y,.74f,.07f)*front);
+   r.x+=face*(x<0?-1.f:1.f)*eyeSpacing*eye;
+   r.z+=face*(chinForward*bell(y,.23f,.10f)*front+cheekForward*cheek*front+noseForward*nose+lipVolume*mouth+forehead*bell(y,.85f,.13f)*front);
+   // Smooth, paired edits in the same normalized bind frame as the brush.
+   const float bridge=bell(x,0,.075f)*bell(y,.62f,.085f);
+   const float tip=bell(x,0,.085f)*bell(y,.49f,.065f);
+   const float ridge=bell(std::abs(x),.18f,.145f)*bell(y,.735f,.065f);
+   r.z+=front*face*(noseBridge*bridge+browForward*ridge);
+   r.y+=front*face*noseTip*tip;
+   r.x+=front*face*x*chinWidth*bell(x,0,.21f)*bell(y,.25f,.085f);
+   const float lidY=y-.65f;
+   r.y+=front*face*lidOpening*eye*std::tanh(lidY/.035f);
+   r.z-=face*socketDepth*eye;
+   r.x+=front*face*x*nostrilWidth*bell(y,.47f,.045f)*bell(std::abs(x),.085f,.045f);
+   r.y+=mouth*(upperLip*bell(y,.39f,.022f)-lowerLip*bell(y,.34f,.023f));
+  }
   float3 displacement{};float weight=0;for(const auto& l:recipe.landmarks){const float d=length(q-l.from)/l.radius;if(d<1){const float w=(1-d)*(1-d)*(1+2*d)*l.weight;displacement+=(l.to-l.from)*w;weight+=w;}}
   // Keep the shared neck boundary fixed even for a large sculpt brush.
   const float brushFalloff=portrait?face:1.f;
-  r+=displacement*(brushFalloff/std::max(1.f,weight));return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
+  const auto offset=displacement*(brushFalloff/std::max(1.f,weight));
+  touched|=offset.x!=0 || offset.y!=0 || offset.z!=0;
+  r+=offset;return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
  };
  // surface emits each vertex once, even across primitives and LODs.
  std::vector<mat4> transforms(model.vertices.size());std::vector<bool> changed(model.vertices.size());
- for(const auto& point:s.points){auto& out=model.vertices[point.vertex];const auto v=out;const auto p=point.bind.transformPoint(v.pos),q=field(p);const float epsilon=extent.y*.0001f;mat4 local;
-  for(int c=0;c<3;++c){const auto axis=point.bind.transformDir({c==0?1.f:0,c==1?1.f:0,c==2?1.f:0});const auto delta=(field(p+axis*epsilon)-q)*(1/epsilon);local.at(0,c)=delta.x;local.at(1,c)=delta.y;local.at(2,c)=delta.z;}
+ for(const auto& point:s.points){auto& out=model.vertices[point.vertex];const auto v=out;bool touched=proportions;
+  const auto p=point.bind.transformPoint(v.pos),q=field(p,touched);const float epsilon=extent.y*.0001f;mat4 local;
+  for(int c=0;c<3;++c){const auto axis=point.bind.transformDir({c==0?1.f:0,c==1?1.f:0,c==2?1.f:0});const auto delta=(field(p+axis*epsilon,touched)-q)*(1/epsilon);local.at(0,c)=delta.x;local.at(1,c)=delta.y;local.at(2,c)=delta.z;}
+  // Check all four taps first. A brush just outside the vertex can
+  // still change its derivative, hence its normal and morph frame.
+  if(!touched)continue;
   const auto inv=point.bind.inverse();auto jacobian=inv*local;out.pos=inv.transformPoint(q);out.nrm=normalize(jacobian.normalMatrix().transformDir(v.nrm));const auto tangent=normalize(jacobian.transformDir({v.tangent.x,v.tangent.y,v.tangent.z}));out.tangent={tangent.x,tangent.y,tangent.z,v.tangent.w};transforms[point.vertex]=jacobian;changed[point.vertex]=true;
  }
  for(auto& mesh:model.meshes)for(auto& p:mesh.primitives)if(p.morphAliasMesh<0)for(int target=0;target<p.morphTargets;++target)for(uint32_t i=0;i<p.vertexCount;++i)if(changed.at(p.firstVertex+i)){const size_t offset=(size_t(target)*p.vertexCount+i)*6;require(offset+6<=p.morphDeltas.size(),"Facial CPU morph deltas missing");auto& d=p.morphDeltas;const auto& t=transforms[p.firstVertex+i];const auto a=t.transformDir({d[offset],d[offset+1],d[offset+2]}),b=t.normalMatrix().transformDir({d[offset+3],d[offset+4],d[offset+5]});d[offset]=a.x;d[offset+1]=a.y;d[offset+2]=a.z;d[offset+3]=b.x;d[offset+4]=b.y;d[offset+5]=b.z;}

@@ -65,3 +65,9 @@ Compare the same imported geometry with and without canvas MSAA on the
 direct Renderer3D path. Preserve the single-sample default for PRISMA
 and Iris. Verify coverage and contact recovery after rebuilding Chrome
 assets. The web platform owns context attributes.
+
+### Localized deformation cost
+Use the existing HumanFaceShape field and all four finite difference
+samples. Skip inactive proportions and leave untouched vertices, tangent
+frames and morph deltas intact. Check neck continuity and Chrome drag
+recovery against the same dense measured portrait.
