@@ -76,6 +76,7 @@ fn hooks() -> Hooks = Hooks {
 	sampled:_nothing, knowledge:_nothing, prepare:_nothing, choose:i=>0, accepted:_no_receipt
 }
 struct Lab {
+	placed: [pools.Entity] // immutable map order for the public view
 	m: run.Run
 	planner: mind.Planner
 	base: pools.Entity
@@ -638,7 +639,7 @@ fn install(m: run.Run, placed: [pools.Entity], config: data.Node, connect: fn(La
 	let resource = rules.find_resource(core.rules(g),"ore")
 	if !_base(g,base,resource) { fail("gatherLab.base: expected own stock resource dropoff") }
 	let l = Lab {
-		m,planner,base,resource,agents:[],slots:[],progress:world.member(g.world),
+		m,placed,planner,base,resource,agents:[],slots:[],progress:world.member(g.world),
 		community,access:slots.fresh(g),cursor:_cursor()
 	}
 	_bindings(l,placed,s,root)?

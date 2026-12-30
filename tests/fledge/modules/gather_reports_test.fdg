@@ -29,7 +29,7 @@ fn _setup() -> reports.Runtime! {
 	let l = gather.Lab {
 		m,planner:mind.new_planner(t),base,resource:1,agents,slots:[],progress:world.member(g.world),
 		community:gather.Config { enabled:true,deliveries:1,delegation_ticks:0,llm_reply_ticks:0,llm_strategy_ticks:0 },
-		access:slots.fresh(g),cursor:none
+		access:slots.fresh(g),cursor:none,placed:[]
 	}
 	let s = social.install(g.world,m.parts,map(actors,a=>pools.in_world(a)),2)?
 	let r = reports.install(l,s,a=>any(actors,b=>a==b))?

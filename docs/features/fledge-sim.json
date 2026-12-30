@@ -3,6 +3,11 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_presentation.fdg",
+    "engine/fledge/game/gather_module.fdg",
+    "tests/fledge/modules/gather_presentation_test.fdg",
+    "tests/fledge/modules/gather_reports_test.fdg",
+    "docs/agent-handoffs/fledge-sim-gather-presentation.md",
     "engine/fledge/game/voxel_match.fdg",
     "engine/fledge/game/voxel_world.fdg",
     "engine/fledge/game/voxel_stream.fdg",

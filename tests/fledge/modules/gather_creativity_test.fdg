@@ -34,7 +34,7 @@ fn _fixture() -> creative.Creativity! {
 	assert mind.install(planner,[plan],65536,1)
 	let l = gather.Lab { m,planner,base,resource:0,agents:[gather.Agent { actor:who,definition:4 }],
 		slots:[gather.Slot { object:first,key:1 },gather.Slot { object:second,key:2 }],
-		progress:world.member(g.world),access:slots.fresh(g),cursor:none,
+		progress:world.member(g.world),access:slots.fresh(g),cursor:none,placed:[],
 		community:gather.Config { enabled:true,deliveries:12,delegation_ticks:200,llm_reply_ticks:0,llm_strategy_ticks:0 } }
 	let p = gather.initial()
 	p.candidate_tick = g.tick
