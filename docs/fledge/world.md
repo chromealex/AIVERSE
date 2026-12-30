@@ -580,3 +580,10 @@ can select an AI file with `tools/fledge/build_battle.py --app headless
 Read recorded openings and bot triggers with the shared AI configuration
 reader. Preserve map order for simultaneous actions, timer names and
 group switches. See [the script data checks](../agent-handoffs/fledge-world-bw-ai-scripts.md).
+
+### Bunker Wars bot skills
+
+Select casters from the current ability level and its payloads. Apply
+project overrides and profile slot delays before asking the existing
+Bunker Wars algorithms for targets. See the
+[skill host checks](../agent-handoffs/fledge-world-bw-ai-skills.md).
