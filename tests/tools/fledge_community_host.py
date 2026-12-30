@@ -79,6 +79,21 @@ def check(games, root):
                 assert run(game, "--replay", bad.name, expected=1, error="Replay mismatch at 20") == []
                 assert not spool.exists()
 
+    # The first opportunity occurs at tick 162. Stop while the job is
+    # pending, then let its two-tick lease expire without a provider.
+    for ticks in (162, 180):
+        for name, game in games.items():
+            path = f"{name}-pending-{ticks}.rpl"
+            assert run(game, *live, "jobs", path, str(ticks)) == [
+                'Spool ready: "jobs"',
+                "LLM request queued at tick 162",
+                "Recorded 0 commands, submitted 0; replay: " + path,
+            ]
+            assert not spool.exists()
+            for other in games.values():
+                assert run(other, "--replay", path) == [f"Replay OK: {ticks} ticks"]
+                assert not spool.exists()
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
