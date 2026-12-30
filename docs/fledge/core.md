@@ -4,6 +4,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Open pack reader](../agent-handoffs/fledge-core-pack-reader.md) | `engine/fledge/pack_reader.fdg`, `game/actor_content.fdg` | Open validated directories, read and verify entries, attach chunks and resolve ordered mounts for open content |
 | [Open pack publication](../agent-handoffs/fledge-core-pack-publication.md) | `engine/fledge/pack_writer.fdg` | Publish an ordinary pack or a base and chunks with per-file replacement |
 | [Open pack writer](../agent-handoffs/fledge-core-pack-writer.md) | `engine/fledge/pack_writer.fdg` | Collect inputs and build ordinary or split packs. Compare bytes, budgets and compression across worker counts |
 | [Native writer compression](../agent-handoffs/fledge-core-pack-compression.md) | `engine/fledge/pack_compression.fdg` | Compute checksums, level rules and independent compression jobs for PackWriter |

@@ -3,6 +3,11 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-pack-reader.md",
+    "engine/fledge/pack_reader.fdg",
+    "engine/fledge/game/actor_content.fdg",
+    "tests/fledge/modules/pack_reader_test.fdg",
+    "tests/fledge/compare/old_sums/pack_reader.cpp",
     "docs/agent-handoffs/fledge-core-pack-publication.md",
     "docs/agent-handoffs/fledge-core-pack-writer.md",
     "docs/agent-handoffs/fledge-core-pack-compression.md",
