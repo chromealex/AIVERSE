@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_extra_pack.py",
+    "docs/agent-handoffs/fledge-apps-headless-extra-pack.md",
     "docs/agent-handoffs/fledge-apps-generated-auto.md",
     "docs/agent-handoffs/fledge-apps-headless-distribution.md",
     "engine/game/fledge/MatchSession.cpp",

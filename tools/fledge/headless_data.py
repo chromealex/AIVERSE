@@ -146,13 +146,15 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     maps = manifest.get("maps")
     if manifest.get("module", "game") not in ("game", "voxel", "actor") or not isinstance(maps, list) or not maps:
         raise ValueError("unsupported manifest")
-    # Only the actor world has a standalone pack reader. This is format
-    # selection. The runtime verifies the directory and every payload.
+    # ActorRunner installs a content reader. Plain game and voxel instead
+    # read loose JSON even when a client ships an additional public pack.
+    # Retain every loose-file check below, including all declared maps.
     pack = root / "content.rpak"
     if pack.is_symlink():
         raise ValueError("linked pack")
     if pack.exists():
-        if manifest.get("module") != "actor" or not pack.is_file():
+        actor = manifest.get("module") == "actor"
+        if not pack.is_file() or (not actor and (bound or view_only or native.exists())):
             raise ValueError("unsupported content pack")
         with pack.open("rb") as stream:
             header = stream.read(64)
@@ -161,7 +163,18 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         magic, version, flags = struct.unpack_from("<4sII", header)
         # Pack.h versions 1 and 2, plain or Zstd directory only.
         if magic != b"RPAK" or version not in (1, 2) or flags not in (0, 1):
-            raise ValueError("unsupported actor pack")
+            raise ValueError("unsupported content pack")
+        if not actor:
+            # There is no runtime pack reader on this path. Check the
+            # Pack.h table bounds without loading any entries or chunks.
+            count, offset, stored, raw = struct.unpack_from("<IQQQ", header, 12)
+            chunks = struct.unpack_from("<Q", header, 56)[0] if version == 2 else 0
+            if (offset < 64 or offset + stored > pack.stat().st_size
+                    or not count * 40 <= raw < 0x7fffffff
+                    or (chunks and chunks + 4 > raw)
+                    or (flags == 0 and stored != raw)
+                    or (flags == 1 and (not stored or raw // 131072 > stored // 3))):
+                raise ValueError("invalid auxiliary pack directory")
         names[pack.name] = None
     first = manifest.get("rules", "rules.json")
     if not isinstance(first, str) or not first:

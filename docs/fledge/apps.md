@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Optional public packs](../agent-handoffs/fledge-apps-headless-extra-pack.md) keep grid and voxel simulation inputs on disk. Check AUTO and native parity when an extra pack contains conflicting JSON.
+
 [Offline headless distribution](../agent-handoffs/fledge-apps-headless-distribution.md) selects the generic source kit pinned in a trusted source tree. Check cache changes, explicit overrides and input drift before compiling with just the C toolchain.
 
 [Generated game maps](../agent-handoffs/fledge-apps-generated-auto.md) selects standalone for local procedural maps and tracks generation templates through configure and build.
