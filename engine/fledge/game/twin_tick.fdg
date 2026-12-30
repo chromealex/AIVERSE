@@ -20,6 +20,7 @@ use game/twin_ieee as ieee
 use game/twin_syntax as syntax
 use game/twin_profile as profile
 use game/twin_base as base
+use game/twin_pairs
 
 const NIL = 0
 const INTEGER = 1
@@ -31,6 +32,7 @@ const FUNCTION = 6
 const STATE = 7
 const COMMAND = 8
 const RECORD = 9
+const USERDATA = 10
 const MAX_CALLS = 24
 const TWIN_MEMORY = 64*1024*1024
 
@@ -42,7 +44,7 @@ struct Initializers { hook:Hook, shadowed:{str:bool} }
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
 struct Row { items:[long], shared:bool, named:int }
-struct Record { fields:{str:Value}, sequence:{long:Value}, border:int }
+struct Record { fields:{str:Value}, sequence:{long:Value}, flags:{int:Value}?, border:int }
 struct Value { kind:int, n:long, text:str, items:Row? }
 struct Local { name:str, value:Value }
 // Function values carry an index into this invocation's table. Captured
@@ -145,8 +147,16 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		while len(names)>mark { pop(names) }
 		return
 	}
-	if node.op=="each"||node.op=="range" {
-		let each = node.op=="each"
+	if node.op=="iterator"&&_resolve(names,node.text)!="" { fail("shadowed iterator "+node.text) }
+	if node.op=="var"&&node.text=="table.count"&&_resolve(names,"table")!="" {
+		// An ordinary local named table still owns its count field.
+		node.op = "index"
+		node.text = ""
+		node.args = [syntax.Node {line:node.line,op:"var",text:"table",args:[]},
+			syntax.Node {line:node.line,op:"string",text:"count",args:[]}]
+	}
+	if node.op=="each"||node.op=="ordered"||node.op=="range" {
+		let each = node.op!="range"
 		let count = each ? 1 : 3
 		for i in 0..count { _check(node.args[i],names,depth+1)? }
 		push(names,node.text)
@@ -458,6 +468,7 @@ fn _display(v:Value,concat:bool) -> str {
 	if v.kind==BOOLEAN { return concat ? "boolean" : (v.n==0 ? "false" : "true") }
 	if v.kind==NIL { return "nil" }
 	if v.kind==FUNCTION { return "function" }
+	if v.kind==USERDATA { return "userdata" }
 	return "table"
 }
 
@@ -535,6 +546,9 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+	if op=="apply"&&name=="table.count"&&!has(scope.shadowed,"table")&&!has(scope.hook.constants,"table") {
+		return twin_pairs.count(scope.hook,_initial_values(node.args,1,scope,true)?)?
+	}
 	if op=="apply"&&(name=="tostring"||syntax.numeric(name))&&!has(scope.shadowed,name)&&!has(scope.hook.constants,name) {
 		if name!="tostring" { return base.scalar(name,_initial_values(node.args,1,scope,true)?)? }
 		let args = _initial_values(node.args,1,scope,false)?
@@ -777,6 +791,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	let arguments = _values(h,g,node.args,1)?
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
 	if callee.n== -5 {
+		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
 		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
 		if callee.text=="setmetatable"||callee.text=="getmetatable" {
 			return [base.metatable(h,callee.text,arguments)?]
@@ -829,7 +844,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 // inside the invocation, so aliases share edits but the ECS never sees them.
 fn _record(h:Hook,fields:{str:Value}) -> Value {
 	let n = len(h.records)
-	push(h.records,Record {fields,sequence:{},border:0})
+	push(h.records,Record {fields,sequence:{},flags:none,border:0})
 	return Value {kind:RECORD,n,text:"",items:none}
 }
 
@@ -855,6 +870,20 @@ fn _length(h:Hook,table:Value) -> long! {
 }
 
 fn _index(h:Hook,table,key:Value) -> Value! {
+	if table.kind==STATE {
+		if key.text=="id" { return _text(h.module_id) }
+		if key.text=="a"||key.text=="v" { return Value {kind:USERDATA,n:0,text:key.text,items:none} }
+		return _nil()
+	}
+	if table.kind==USERDATA {
+		let name = _key(key,"s."+table.text)?
+		if table.text=="v" { return has(h.fields,name) ? _number(h.fields[name]) : _nil() }
+		return has(h.arrays,name) ? _list(h.arrays[name],h.budget,true) : _nil()
+	}
+	if key.kind==BOOLEAN&&table.kind==RECORD {
+		if let flags = h.records[int(table.n)].flags { return get(flags,int(key.n),_nil()) }
+		return _nil()
+	}
 	if key.kind==STRING { return get(_fields(h,table)?,key.text,_nil()) }
 	if table.kind==RECORD {
 		let seq = h.records[int(table.n)].sequence
@@ -867,6 +896,25 @@ fn _index(h:Hook,table,key:Value) -> Value! {
 }
 
 fn _put(h:Hook,table,key,value:Value) -> ! {
+	if table.kind==USERDATA {
+		_store(h,syntax.Node {line:0,op:table.text=="a" ? "store" : "set",text:"",args:[]},key,value)?
+		return
+	}
+	if key.kind==BOOLEAN {
+		if let list = table.items { _expand(h,table,list)? }
+		if table.kind!=RECORD { fail("expected table") }
+		let row = h.records[int(table.n)]
+		let index = int(key.n)
+		if let flags = row.flags {
+			if value.kind!=NIL { flags[index] = value }
+			else if has(flags,index) { remove(flags,index) }
+		} else if value.kind!=NIL {
+			let flags:{int:Value} = {}
+			flags[index] = value
+			row.flags = flags
+		}
+		return
+	}
 	if table.kind!=RECORD {
 		let row = _row(table)?
 		if key.kind==INTEGER {
@@ -966,10 +1014,12 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if owner.kind==RECORD||owner.kind==LIST {
 			if name=="command" { return _member(h,g,operation,owner)? }
 			if operation.op=="module" { return get(_fields(h,owner)?,"id",_nil()) }
+			if operation.op=="userdata" { return get(_fields(h,owner)?,operation.text,_nil()) }
 		}
 		if owner.kind!=(name=="state" ? STATE : COMMAND) { fail("expected hook "+name+" table") }
 		return _expr(h,g,operation)?
 	}
+	if op=="userdata" { return Value {kind:USERDATA,n:0,text:name,items:none} }
 	if op=="module" { return _text(h.module_id) }
 	if op=="bool" { return _bool(name=="true") }
 	if op=="cmd"||op=="cmd_size"||op=="cmd_item" {
@@ -1278,6 +1328,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			if _conditional(h,g,node)? { return Flow.Returned }
 		} else if node.op=="range" {
 			if _range(h,g,node)? { return Flow.Returned }
+		} else if node.op=="ordered" {
+			if twin_pairs.ordered(h,g,node)? { return Flow.Returned }
 		} else if node.op=="for"||node.op=="each" {
 			if _each(h,g,node)? { return Flow.Returned }
 		} else if node.op=="function"||node.op=="lambda" {

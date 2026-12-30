@@ -1,0 +1,64 @@
+// Script.cpp sortedPairs, sortedPairsIter and tableCount. Serial hook
+// dispatch is outside GPU twins and SIMD. Tables stay in the hook arena.
+use game/twin_tick as vm
+use game/twin_base as base
+use game/twin_syntax as syntax
+use game/game
+use game/pairs
+
+fn count(h:vm.Hook,args:[vm.Value]) -> vm.Value! {
+	let table = vm._at(args,0)
+	if table.kind==vm.STATE { return vm._number(3) }
+	if table.kind==vm.RECORD {
+		let row = h.records[int(table.n)]
+		var n = len(row.fields)+len(row.sequence)
+		if let flags = row.flags { n+=len(flags) }
+		return vm._number(n)
+	}
+	if let row = table.items {
+		return vm._number(len(row.items)+(row.named<0 ? 0 : len(h.records[row.named].fields)))
+	}
+	let why = len(args)==0 ? "no value" : base.kind(table)
+	fail("bad argument #1 to 'count' (table expected, got "+why+")")
+}
+
+// Take raw keys once. A dense row can turn sparse during the first
+// iteration, so never retain a reference to its backing storage.
+fn _keys(h:vm.Hook,table:vm.Value) -> [vm.Value]! {
+	if table.kind==vm.STATE { return [vm._text("a"),vm._text("id"),vm._text("v")] }
+	if table.kind!=vm.LIST&&table.kind!=vm.RECORD {
+		fail("pairs: table expected, got "+base.kind(table))
+	}
+	let out:[vm.Value] = []
+	vm._slots(h,int(count(h,[table])?.n))?
+	if table.kind==vm.RECORD {
+		let row = h.records[int(table.n)]
+		if let flags = row.flags {
+			for i in 0..2 { if has(flags,i) { push(out,vm._bool(i!=0)) } }
+		}
+		for k in pairs.in_order_of_keys(row.sequence) { push(out,vm._number(k)) }
+	} else if let list = table.items {
+		for i in 0..len(list.items) { push(out,vm._number(long(i)+1)) }
+	}
+	for name in pairs.in_order_of_keys(vm._fields(h,table)?) { push(out,vm._text(name)) }
+	return out
+}
+
+fn ordered(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let args = vm._values(h,g,node.args[0].args,0)?
+	let source = vm._at(args,0)
+	let name = node.args[1].text
+	let mark = len(h.locals)
+	for key in _keys(h,source)? {
+		vm._spend(h)?
+		// NativeLua reads t[k] even when the caller ignores the value.
+		let owner = len(h.meta)>0 ? (base.access(h,source,key,false)?) : source
+		let value = vm._index(h,owner,key)?
+		push(h.locals,vm.Local {name:node.text,value:key})
+		if name!="" { push(h.locals,vm.Local {name,value}) }
+		let flow = vm._block(h,g,node.args[2])?
+		while len(h.locals)>mark { pop(h.locals) }
+		if flow!=vm.Flow.Next { return flow==vm.Flow.Returned }
+	}
+	return false
+}

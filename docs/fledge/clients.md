@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[NativeLua ordered iteration](../agent-handoffs/fledge-clients-twin-pairs.md) snapshots sorted keys, looks up values during iteration, and counts raw table entries in imported simulation hooks.
+
 [Wizard tutorial](../agent-handoffs/fledge-clients-wizard-tutorial.md) uses the match script state for the panel, command gate, event counters and automatic play.
 
 [Shared match registration](../agent-handoffs/fledge-clients-shared-registration.md) routes character queries, commands and host persistence through callbacks bound to each match. The grid keeps its existing external host path.

@@ -6,7 +6,7 @@ use game/num
 fn kind(v:vm.Value) -> str {
 	if v.kind==vm.NIL { return "nil" }
 	if v.kind==vm.INTEGER { return "number" }
-	if v.kind==vm.FIXED { return "userdata" }
+	if v.kind==vm.FIXED||v.kind==vm.USERDATA { return "userdata" }
 	if v.kind==vm.STRING { return "string" }
 	if v.kind==vm.BOOLEAN { return "boolean" }
 	if v.kind==vm.FUNCTION { return "function" }
