@@ -6774,3 +6774,22 @@ Implementation 0e7146282e62e99f87af6b95e0abe9b610a4e7e7 and a378bdce50080b966f7b
 
 907e98d0ad7ef546898576e25fb35efb0d94a7f0 adds the first [Humanoit roadmap stage](vivid-humanoit.md).
 Two macOS Debug CTests passed. Next verify the standalone MCP round trip and Studio plugin visually.
+
+## 6.0.0 living face, branch feature/vivid60-nobody
+
+Age fce18a7e7a, handoff caee6f38ea. The follow-up Debug run passed vivid_human_appearance,
+vivid_face_shape and studio_facial_gpu (14.59 s total). The Studio test submitted a Metal frame,
+without checking perceived age. See docs/agent-handoffs/vivid-living-face.md.
+
+Contact d2ed9846fa. FaceContact.cpp bridges FaceFrame and cloth::simulateVolume, Fledge maps the
+material and probe, HumanFaceShape and HumanMaterials build the authoring preview. Manifest
+docs/features/vivid-living-face.json lists source paths. Mac Debug with NEMI_ENABLE_CLOTH=ON
+passed vivid_human_appearance and vivid_face_shape (5.67 s). Fledge 4/4. Layer audit OK.
+Independent arm64 check, 24 ticks at full pressure then 120 released, reached -4.97 mm and
+recovered to zero. Metal vs CPU on 48 ticks, first 16 at .75, maximum position error 7.0e-9 m
+and blanch error 2.39e-7. Standalone harness first lacked the platform content reader, then
+ran embedded Metal source without a package cache. The integrated Studio contact test is pending.
+Temporary arm64 O3 harness, 100 previews of 12 ticks, mean 0.799 ms each. This allocates and
+replays the batch for each call. Do not treat it as a crowd benchmark.
+No drag, full facial muscle field, GPU visual acceptance, HTML5 or merged quick yet.
+Next connect exposure samples and check the Studio test with cloth enabled.
