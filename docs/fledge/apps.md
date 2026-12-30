@@ -1106,3 +1106,10 @@ include other local JSON objects. Track transitive inputs in CMake and
 recheck the entire graph at build time. Keep unknown extensions, cycles,
 out-of-tree links and missing fragments outside AUTO. Compare a composed
 game against the native reader, including saves and replay.
+
+### Project-local Fledge AI
+
+Select a standalone runner for external games with project_ai.fdg alone
+or together with project_native.fdg. Preserve fallback for C++ factories.
+Check each binding independently on rebuild and exercise profile decisions
+and replay through a real standalone controller.

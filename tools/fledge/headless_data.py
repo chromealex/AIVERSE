@@ -12,10 +12,21 @@ def inputs(root):
         raise ValueError("project extensions")
     native = root / "native"
     installer = native / "project_native.fdg"
-    if native.is_symlink() or (native.exists() and (
-            not native.is_dir() or installer.is_symlink() or not installer.is_file()
-            or list(native.iterdir()) != [installer])):
-        raise ValueError("unsupported native inputs")
+    ai = native / "project_ai.fdg"
+    if native.is_symlink():
+        raise ValueError("linked native directory")
+    if native.exists():
+        entries = list(native.iterdir())
+        if not entries or any(path not in (installer, ai) or path.is_symlink() or not path.is_file()
+                              for path in entries):
+            raise ValueError("unsupported native inputs")
+    if ai.is_file():
+        # stage_ai_modules copies the project's sibling decision modules.
+        decisions = root / "fledge"
+        if decisions.is_symlink() or any(
+                path.is_symlink() or not path.is_file() or not re.fullmatch(r"[a-zA-Z0-9_]+[.]fdg", path.name)
+                for path in decisions.glob("*.fdg")):
+            raise ValueError("unsupported AI module")
     names = {}
 
     def read(name, *, rules=False):
@@ -77,8 +88,10 @@ if __name__ == "__main__":
     try:
         project = Path(sys.argv[1])
         names = inputs(project)
-        if "--check" in sys.argv and (project / "native").exists() != ("--installer" in sys.argv):
-            raise ValueError("project binding changed")
+        if "--check" in sys.argv:
+            for name, flag in (("project_native.fdg", "--installer"), ("project_ai.fdg", "--ai")):
+                if (project / "native" / name).is_file() != (flag in sys.argv):
+                    raise ValueError("project binding changed")
         if "--check" not in sys.argv:
             print(";".join(names))
     except (OSError, ValueError, RecursionError, RuntimeError):

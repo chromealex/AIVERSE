@@ -14,6 +14,7 @@
     "docs/agent-handoffs/fledge-apps-data-projects.md",
     "tools/fledge/headless_data.py",
     "docs/agent-handoffs/fledge-apps-composed-auto.md",
+    "docs/agent-handoffs/fledge-apps-ai-auto.md",
     "tests/tools/fledge_headless_data.py",
     "docs/agent-handoffs/fledge-apps-demo-factories.md",
     "tests/tools/fledge_headless_demos.py",

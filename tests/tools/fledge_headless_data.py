@@ -108,10 +108,20 @@ def exercise(base, source):
     configure("ON")
     time.sleep(2.1)
     (project / "native").mkdir()
+    ai = project / "native/project_ai.fdg"
+    ai.write_bytes((repo / "engine/fledge/project_ai.fdg").read_bytes())
+    configure("ON")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    if not subprocess.run([*check, "--installer"], cwd=repo, capture_output=True).returncode:
+        raise AssertionError("AI was mistaken for a native installer")
     installer = project / "native/project_native.fdg"
     pulse = Path(__file__).resolve().parents[1] / "fledge/pulse"
     installer.write_bytes((pulse / "native/project_native.fdg").read_bytes())
     rules.write_bytes((pulse / "rules.json").read_bytes())
+    if not subprocess.run([*check, "--ai"], cwd=repo, capture_output=True).returncode:
+        raise AssertionError("AI-only build accepted a new installer")
+    if not subprocess.run([*check, "--installer"], cwd=repo, capture_output=True).returncode:
+        raise AssertionError("installer-only build accepted an additional AI")
     # Even when CMake misses the directory change, an old unbound build
     # must refuse the new project.
     stale = subprocess.run([sys.executable, "-B", "-m", "tools.fledge.headless_data", project, "--check"],
@@ -122,6 +132,9 @@ def exercise(base, source):
     configure("ON", "-DNEMI_NUMERIC_MODE=float")
     configure("OFF", "-DNEMI_NATIVE_HOT_RELOAD=ON")
     configure("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
+    ai.rename(base / "ai.fdg")
+    configure("ON")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
     time.sleep(2.1)
     (project / "native/CMakeLists.txt").write_text("# custom factory\n")
     verify("OFF", "--build", build, "--target", "selection_check")

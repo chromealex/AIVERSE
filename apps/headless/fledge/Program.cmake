@@ -40,8 +40,11 @@ if(_data_only)
     # A same-timestamp edit can escape CMake's reconfigure check on
     # coarse filesystems. Do not silently build with the wrong runner.
     set(_installer_arg)
-    if(_project_fledge)
-        set(_installer_arg --installer)
+    if("${_native_dir}/project_native.fdg" IN_LIST _project_fledge)
+        list(APPEND _installer_arg --installer)
+    endif()
+    if("${_native_dir}/project_ai.fdg" IN_LIST _project_fledge)
+        list(APPEND _installer_arg --ai)
     endif()
     add_custom_target(nemi_headless_data_check
         COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" --check ${_installer_arg}
