@@ -64,7 +64,7 @@ test "twin syntax rejects non tick code invalid names and unsupported constructs
 	}
 	for body in ["return 1","return s.v.a=1","s.v.a=1.5","s.v.a=1e2","s.v.a=0x9","s.v.a=9223372036854775808",
 		"s.v.pulse=","s.v.a=-1","s.v.a=2/3","s.v.a=2^3","s.v.a=1..2","s.v.a=1oops()",
-		"s.v[k]=3","s.v['']=1","s.a.x=4","s.v.end=0","s=4","s.v.x=game.players()","s.v.a=twin.type_name(1)",
+		"s.v[k]=3","s.v['']=1","s.b.x=4","s.v.end=0","s=4","s.v.x=game.players()","s.v.a=twin.type_name(1)",
 		"counter=1","local s=1","local _ENV=1","local game=1","local if=1","local x,y=1,2",
 		"for _,s in ipairs(game.players()) do end","for _,p in pairs(game.players()) do end","while 1 do end",
 		"if 1 then","if 1 then elseif 2 then end","error('x\\n')","error('x)","error()","game.give(1,2)",
@@ -80,4 +80,44 @@ test "twin syntax rejects oversized input tokens keys deep blocks and flat chain
 	_reject("function tick(s) "+join(array(50,"if 1 then "),"")+join(array(51,"end "),""))
 	_reject("function tick(s) s.v.x="+join(array(50,"("),"")+"1"+join(array(50,")"),"")+" end")
 	_reject("function tick(s) s.v.x="+join(array(50,"1"),"+")+" end")
+}
+
+test "twin syntax reads arrays by static key and preserves index expressions" {
+	let root = syntax.parse("function tick(s) local a=s.a.log local b=s.a['old.log'] s.v.n=#s.a.log+1 s.v.last=s.a['old.log'][#s.a['old.log']-1] end")?
+	let a = root.args[0].args[0]
+	let b = root.args[1].args[0]
+	assert a.op=="array"&&a.text=="log"&&len(a.args)==0
+	assert b.op=="array"&&b.text=="old.log"
+	let length = root.args[2].args[0]
+	assert length.op=="+"&&length.args[0].op=="size"&&length.args[0].text=="log"
+	let item = root.args[3].args[0]
+	assert item.op=="item"&&item.text=="old.log"&&len(item.args)==1
+	assert item.args[0].op=="-"&&item.args[0].args[0].op=="size"&&item.args[0].args[0].text=="old.log"
+	assert item.args[0].args[1].text=="1"
+}
+
+test "twin syntax distinguishes empty arrays nil and whole array replacement" {
+	let root = syntax.parse("function tick(s) s.a.log={} s.a[\"new.log\"]={s.a.log[1],s.v.x+2,game.tick(),} s.a.log=nil s.v.x=nil s.a.x=s.a.y s.a.bad=4 end")?
+	let empty = root.args[0]
+	assert empty.op=="store"&&empty.text=="log"&&empty.args[0].op=="list"&&len(empty.args[0].args)==0
+	let replacement = root.args[1]
+	assert replacement.op=="store"&&replacement.text=="new.log"&&len(replacement.args)==1
+	let items = replacement.args[0].args
+	assert len(items)==3&&items[0].op=="item"&&items[0].args[0].text=="1"&&items[1].op=="+"&&items[2].text=="game.tick"
+	assert root.args[2].op=="store"&&root.args[2].args[0].op=="nil"
+	assert root.args[3].op=="set"&&root.args[3].args[0].op=="nil"
+	assert root.args[4].args[0].op=="array"&&root.args[4].args[0].text=="y"
+	// NativeLua.cpp checks the value type at execution, after parsing.
+	assert root.args[5].op=="store"&&root.args[5].args[0].op=="int"
+}
+
+test "twin syntax limits array keys nesting and unsupported mutations" {
+	for body in ["s.a.x[1]=2","s.a[k]={}","s.a['']={}","s.a.nil={}","s.a.x={,}","s.a.x={1,,2}",
+		"s.a.x={a=1}","s.a.x={[1]=2}","s.a.x={1,2","local n=#s.v.x","local n=#s.a.x[1]",
+		"local n=s.a.x[]","local n=s.a.x[1","local n=s.a.x[1][2]","local n=s.v.a[1]","local nil=1"] {
+		_reject("function tick(s) "+body+" end")
+	}
+	_reject("function tick(s) s.a['"+join(array(129,"k"),"")+"']={} end")
+	_reject("function tick(s) s.a.x="+join(array(50,"{"),"")+"1"+join(array(50,"}"),"")+" end")
+	_reject("function tick(s) s.v.x="+join(array(50,"s.a.x["),"")+"1"+join(array(50,"]"),"")+" end")
 }

@@ -941,3 +941,9 @@ Parse the bounded Lua subset used by the income and pulse examples into
 Fledge nodes. Validate the complete source before play. Check all three
 tracked twin files, malformed syntax, unsupported operations and depth
 limits in [the syntax handoff](../agent-handoffs/fledge-clients-twin-syntax.md).
+
+### Parse native twin arrays
+
+Represent `s.a` reads, indexed expressions, length, list literals and
+whole-array assignments in the tick tree. Keep key limits and reject
+unsupported writes as covered by [the array syntax checks](../agent-handoffs/fledge-clients-twin-arrays.md).
