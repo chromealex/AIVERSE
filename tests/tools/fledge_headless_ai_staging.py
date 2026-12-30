@@ -54,6 +54,18 @@ class PolicyStaging(unittest.TestCase):
         for k, original in defaults.items():
             self.assertEqual((builder.ENGINE / f"project_{k}.fdg").read_bytes(), original)
 
+    def test_shared_decisions(self):
+        project = ROOT / "games/bunker-wars"
+        ai = project / "native/project_ai.fdg"
+        engine_real = self.root / "real.fdg"
+        engine_real.write_bytes(b"engine")
+        builder.stage_ai_modules(self.root, ai)
+        for name in ("battle", "ranks", "script", "ashley", "bishop", "skills"):
+            source = project / f"fledge/{name}.fdg"
+            self.assertEqual((self.root / source.name).read_bytes(), source.read_bytes())
+        self.assertEqual(engine_real.read_bytes(), b"engine")
+        self.assertFalse((self.root / "nemi_bunker_wars_fdg.fdg").exists())
+
     def test_invalid_module_or_target(self):
         directory = self.root / "directory.fdg"
         directory.mkdir()

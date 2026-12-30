@@ -693,3 +693,5 @@ factory is fixed at match setup and stays outside the saved world.
 BW controller data. Port the shared scalar and enum readers, then merge map and rules profiles before installing the policy. Keep validation outside the tick.
 
 BW configuration. Resolve ordered profiles and map slots, explicit roles and objective tags, then bind script rows and player skills. Check native acceptance and rejection fixtures.
+
+Stage existing project decision modules for the BW controller and its tests, keeping engine numeric definitions and generic builds independent.

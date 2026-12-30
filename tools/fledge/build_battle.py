@@ -28,6 +28,23 @@ def stage(source, folder):
             shutil.copyfile(source, folder / source.name)
 
 
+def stage_ai_modules(folder, ai):
+    # A project may share its Fledge decisions with its native bridge.
+    # Keep the engine numeric module and omit generated C bridge entry points.
+    source_dir = ai.resolve().parent.parent / "fledge"
+    if ai.parent.name != "native" or not source_dir.is_dir():
+        return
+    for source in sorted(source_dir.glob("*.fdg")):
+        if source.name == "real.fdg" or source.name.endswith("_fdg.fdg"):
+            continue
+        target = folder / source.name
+        if target.exists():
+            if target.samefile(source):
+                continue
+            raise ValueError(f"AI module conflicts with engine module: {source.name}")
+        stage(source, folder)
+
+
 def stage_sources(folder, rules=None, native=None, ai=None):
     overrides = {"project_native.fdg": native, "project_ai.fdg": ai}
     for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
@@ -37,6 +54,8 @@ def stage_sources(folder, rules=None, native=None, ai=None):
             shutil.copyfile(replacement, folder / source.name)
         else:
             stage(source, folder)
+    if ai:
+        stage_ai_modules(folder, ai)
 
 
 def _document(path):

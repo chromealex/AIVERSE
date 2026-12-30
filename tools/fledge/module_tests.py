@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from progress import READY
+from build_battle import stage_ai_modules
 
 ROOT = Path(__file__).resolve().parents[2]
 IN_PLACE = {"build_queue": ROOT / "engine/gfx/gl/fledge/opengl/build_queue.fdg"}
@@ -85,6 +86,8 @@ def main():
             for path in [*(ROOT / "engine/system/fledge").glob("*.fdg"), *(ROOT / "engine/system/fledge").glob("*.c"), *system.glob("*.*"), ROOT / "tests/data/audio/tone.ogg"]:
                 shutil.copy(path, folder)
         shutil.copytree(ROOT / "engine/fledge/game", Path(folder) / "game")
+        if any(name.startswith("bw_ai_") for name in names):
+            stage_ai_modules(Path(folder), ROOT / "games/bunker-wars/native/project_ai.fdg")
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
         for name in names:
             failed |= not test(compiler, folder, IN_PLACE.get(name, f"{name}_test.fdg"))

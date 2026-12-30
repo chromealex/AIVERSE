@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_ai_staging.py",
+    "docs/agent-handoffs/fledge-apps-bw-imports.md",
     "engine/fledge/game/bw_ai_config.fdg",
     "tests/fledge/modules/bw_ai_config_test.fdg",
     "docs/agent-handoffs/fledge-apps-bw-config.md",
