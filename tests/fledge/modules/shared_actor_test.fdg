@@ -1,0 +1,122 @@
+// Grid and actor commands share a numeric type. A match must dispatch both.
+use game/actor
+use game/actor_host
+use game/actor_run
+use game/command
+use game/components
+use game/match_run as run
+use game/match_setup as setup
+use game/match_start
+use game/num
+use game/pools
+use game/shared_match
+use game/vec
+use match_bytes
+
+const RULES = @"{""actor"":{""tickRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch"",""roundTicks"":7200},
+""types"":{""character"":{""health"":{""max"":100}},""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+""victory"":{""mode"":""survive"",""seconds"":600},""resources"":{""gold"":{""kind"":""stock"",""start"":7}},""nativeModules"":[{""id"":""income""}]}"
+const MAP = @"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],
+""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[13,13]}],
+""spawns"":[[8,0.01,6],[8,0.01,10]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[16,0,16]}]}"
+
+struct Mixed { m:setup.Played, h:actor_host.Host }
+
+fn _install(hosts:[actor_host.Host],s:match_start.Start,r:run.Run) -> ! {
+	let h = actor.begin(r.g,RULES,MAP,map(run.seats(r),p=>p.team),r.g.shared_match)?
+	actor_run.shared(r,h)
+	push(hosts,h)
+}
+
+fn _open() -> Mixed! {
+	let hosts:[actor_host.Host] = []
+	let host = setup.Host {characters:true,begin:(s,r)=>_install(hosts,s,r)}
+	let m = setup.begin(setup.Wish {rules:RULES,map_:MAP,seed:7,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline})?
+	return Mixed {m,h:hosts[0]}
+}
+
+fn _drive(m:Mixed) {
+	let r = m.m.run
+	let c = command.new_command()
+	c.player = 1
+	c.seq = r.g.tick+1
+	c.tick = r.g.tick
+	c.type_ = 1
+	c.args_ = [1000,0,0,0,0,r.g.tick,0,0]
+	run.inject(r,c)
+	assert run.step(r)
+}
+
+test "shared actor and grid dispatch both shapes of command one" {
+	let x = _open()?
+	let r = x.m.run
+	let g = r.g
+	assert r.module==none&&g.core.grid&&g.core.systems!=none
+	assert len(g.core.native.entries)==1
+	let order = filter(map(r.systems,s=>s.name),n=>contains(["shared.bodies","actor","shared.characters","orders","shared.damage","death","outcome"],n))
+	assert join(order,",")=="shared.bodies,actor,shared.characters,orders,shared.damage,death,outcome"
+	let unit = x.m.placed[0]
+	let start = pools.get(g.transform,unit).pos.x
+	let body = actor.grid_people(x.h)[0].pos
+	let c = command.new_command()
+	c.type_ = components.CMD_MOVE
+	c.player = 1
+	c.seq = 100000
+	c.units = [unit]
+	c.point = vec.V3{x:num.of(6),y:num.zero(),z:num.of(2)}
+	run.inject(r,c)
+	for _ in 0..6 { _drive(x) }
+	assert pools.get(g.transform,unit).pos.x>start
+	assert actor.grid_people(x.h)[0].pos!=body
+	let e = shared_match.character_units(g,2)[0]
+	let at = pools.row(g.unit,e)
+	g.unit.data[at].hp = num.of(70)
+	_drive(x)
+	assert actor.grid_people(x.h)[0].health==70
+}
+
+test "shared actor rollback and disk continuation keep both worlds" {
+	let x = _open()?
+	let r = x.m.run
+	_drive(x)
+	let snap = run.share_moment(r)
+	let original = run.checksum(r)
+	let bytes = run.write(r)
+	assert len(bytes)>0
+	let y = _open()?
+	let why = run.read(y.m.run,bytes)
+	if why!="" { fail(why) }
+	assert run.checksum(y.m.run)==original&&match_bytes.same(run.write(y.m.run),bytes)
+	for _ in 0..3 {
+		_drive(x)
+		_drive(y)
+		assert run.checksum(r)==run.checksum(y.m.run)
+	}
+	let end = run.checksum(r)
+	assert run.read(y.m.run,bytes[0..len(bytes)-40])!=""
+	assert run.checksum(y.m.run)==end
+	let replay = _open()?
+	for c in r.executed { run.inject(replay.m.run,command.clone_command(c)) }
+	for _ in 0..4 { assert run.step(replay.m.run) }
+	assert run.checksum(replay.m.run)==end
+	run.go_back(r,snap)
+	assert run.checksum(r)==original
+	for _ in 0..3 { _drive(x) }
+	assert run.checksum(r)==end
+}
+
+test "shared actor checksum covers each side before synchronization" {
+	let x = _open()?
+	let r = x.m.run
+	let initial = run.checksum(r)
+	let before = run.moment(r)
+	actor.hurt(x.h,1,1)
+	assert run.checksum(r)!=initial
+	run.go_back(r,before)
+	assert run.checksum(r)==initial
+	let i = pools.row(r.g.unit,x.m.placed[0])
+	r.g.unit.data[i].hp -= num.one()
+	assert run.checksum(r)!=initial
+	run.go_back(r,before)
+	assert run.checksum(r)==initial
+}

@@ -656,3 +656,10 @@ return to static, rollback, replay and restoration into a fresh match.
 Match NativeLua type lookups and Lua integer conditions in the multi-hook
 importer. Check missing indices, operand selection and skipped expressions
 with the real income owner. Keep the single-tick parser contract unchanged.
+
+### Shared character and grid matches
+
+Route actor inputs and grid orders in the same Run. Compare the system
+order, health synchronization, save and continuation with
+tests/shared_match_test.cpp. Preserve both the grid and actor results
+and include native modules after character setup.

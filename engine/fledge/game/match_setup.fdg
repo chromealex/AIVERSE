@@ -297,7 +297,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node,
 	_ways(g, w.ways)
 	_kept(run, s)
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
-	if w.host==none {
+	if w.host==none||pairs.the(w.host).characters {
 		let built_in = run.parts.all[..]
 		attach(run, own, rules_, whole, placed)?
 		if len(run.parts.all)>len(built_in) { match_run.keep_project_parts(run, built_in) }
