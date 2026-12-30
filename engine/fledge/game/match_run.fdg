@@ -3,6 +3,7 @@
 use ecs
 use ecs_world
 use game/archive
+use game/avoidance
 use game/ai_controllers
 use game/computer_player_host as bot_host
 use match_bytes
@@ -1060,6 +1061,9 @@ fn _restore_legacy(row: crossing.Row, fields: {str:long}, arrays: {str:[long]}) 
 }
 
 fn _keep_world(r: Run, words: [long]) {
+	// GameCore::prepareSnapshot records the pending ORCA velocities in
+	// Mobile.plan. The transient job cannot follow a restored world.
+	avoidance.collect_avoidance(r.g)
 	crossing.save(r.g, words, [])
 	script_moment.keep(r.g,words)
 	for e in r.g.core.native.entries {

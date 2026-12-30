@@ -781,3 +781,11 @@ Compare mixed orders and repeated eager and copy-on-write rollback with
 workers enabled, disabled and switched during a match. Verify path batches
 against individual grid queries and retain each lane's actual search
 scratch for inspection. See [parallel tick](../agent-handoffs/fledge-world-parallel-tick.md).
+
+### Parallel gameplay tick at original scale
+
+Exercise the native grid sizes, all mixed-order scene profiles, and
+installed skirmish and planet templates. Compare the serial reference,
+worker batches, and both snapshot modes. Resolve pending avoidance into
+Mobile plans before saving the world for rollback. See
+[full parallel tick checks](../agent-handoffs/fledge-world-parallel-full.md).

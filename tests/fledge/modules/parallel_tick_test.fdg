@@ -3,6 +3,7 @@ use fs
 use game/chance
 use game/command
 use game/components as unit
+use game/digest
 use game/game_core as core
 use game/game_data as rules
 use game/headless_project as projects
@@ -165,13 +166,19 @@ fn _tick(r:sim.Run,s:Scene)->long {
 	return sim.checksum(r)
 }
 
-fn _scene(s:Scene)->! {
+fn _scene(s:Scene,native:str)->! {
 	let serial = _start(s)?
 	sim.set_path_workers(serial,0)
 	let want:[long] = []
 	for i in 0..s.ticks { push(want,_tick(serial,s)) }
 	assert serial.g.core.path_batch.solved==0
-	if !num.FLOAT&&s.size==32 {
+	// FNV over each tick's u64 checksum in order, measured in the C++ test.
+	if !num.FLOAT&&native!="" {
+		let h = digest.new_hasher()
+		for value in want { digest.wide(h,value) }
+		assert relaunch.hex16(h.at)==native
+	}
+	if !num.FLOAT&&s.size==32&&s.movement=="{}" {
 		// Native start, orders and step, with only Scene dimensions reduced.
 		let expected = split("51289895dabf976b 1721084bb538fbb9 f96ac0d6cbd14108 f23ab2bd17869296 2c28d6f130d0a90b 66d53119ce4cc891 98c52ed68d55f3a1 d992b45cc2017a81 0d4ac03680e88884 15bba483c95a58b1 e24d1b2a175fc93a d18fcd9d645f098b 1eacadc045061957 e8d361a08001193e"," ")
 		for i in 0..s.ticks { assert relaunch.hex16(want[i])==expected[i] }
@@ -187,40 +194,48 @@ fn _scene(s:Scene)->! {
 		sim.set_path_workers(r,3)
 		let half = s.ticks/2
 		for i in 0..half { assert _tick(r,s)==want[i] }
+		let pending = r.g.core.avoidance_job!=none
+		if s.movement==@"{""avoidanceTiming"":""pipelined""}" { assert pending }
 		let snap = cow ? sim.share_moment(r) : sim.moment(r)
 		for round in 0..2 {
 			for i in half..s.ticks {
 				sim.set_path_workers(r,round==1&&i%3==0 ? 0 : 3)
-				assert _tick(r,s)==want[i]
+				let actual = _tick(r,s)
+				if actual!=want[i] { fail($"restore {s.movement} {s.extra} cow={cow} round={round} tick={i+1} {relaunch.hex16(actual)} vs {relaunch.hex16(want[i])}") }
 			}
 			sim.go_back(r,snap)
 			assert r.g.tick==half&&sim.checksum(r)==want[half-1]
+			if pending { assert any(r.g.mobile.data,m=>m.plan_tick==half) }
 		}
 	}
 }
 
 test "parallel tick mixed orders survive worker changes and both snapshot modes" {
 	if !_full() {
-		_scene(Scene {size:32,units:24,ticks:14,together:8,movement:"{}",extra:""})?
+		for movement in ["{}",@"{""avoidanceTiming"":""pipelined""}"] {
+			_scene(Scene {size:32,units:24,ticks:14,together:8,movement,extra:""},"")?
+		}
 		return
 	}
 	let s = Scene {size:72,units:320,ticks:160,together:500,movement:"{}",extra:""}
-	_scene(s)?
+	_scene(s,"b8117c219b536d48")?
 	s.extra = @",""heights"":{""blockVision"":true},""fogOfWar"":{""lineOfSight"":true}"
-	_scene(s)?
+	_scene(s,"b8117c219b536d48")?
 	s.extra = @",""targeting"":{""overkill"":true}"
-	_scene(s)?
+	_scene(s,"77c86b3f92933ab4")?
 	s.extra = ""
 	s.movement = @"{""blockedGoals"":""nearest""}"
-	_scene(s)?
+	_scene(s,"c291e64afcaa941f")?
 	s.movement = @"{""avoidanceTiming"":""pipelined""}"
-	_scene(s)?
+	// A temporary C++ match session loses its pending job at settle().
+	// Require actual next-tick plans and agreement with uninterrupted play.
+	_scene(s,"")?
 	s.together = 0
 	s.movement = @"{""pathfinding"":""navmesh""}"
-	_scene(s)?
+	_scene(s,"8bb6ca01e0748445")?
 	s.movement = @"{""pathRequests"":""async"",""pathBudget"":24}"
-	_scene(s)?
-	_scene(Scene {size:270,units:200,ticks:80,together:100,movement:"{}",extra:""})?
+	_scene(s,"7615e4c78088e994")?
+	_scene(Scene {size:270,units:200,ticks:80,together:100,movement:"{}",extra:""},"f4693df1e78e7005")?
 	_templates()?
 }
 
