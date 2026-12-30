@@ -1,12 +1,45 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include <nemilib/modeling/Modeling.h>
 #include <iostream>
+#include "engine/character/vivid/HumanPortraitGaze.h"
 #if NEMI_VIVID_CONTACT
 #include "engine/character/vivid/FaceContact.h"
 #endif
 using namespace nemi;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){try{
+ for(bool paired:{false,true}){
+  render::Model eyes;
+  eyes.meshes.emplace_back().name="VividHead";
+  auto& parts=eyes.meshes[0].primitives;
+  for(int side=0;side<2;++side){
+   const float x=side?-.03f:.03f;
+   if(!paired||!side){
+    auto& p=parts.emplace_back();
+    p.firstVertex=eyes.vertices.size();
+    p.material=int(eyes.materials.size());
+    eyes.materials.emplace_back().name=paired?"Eyes":side?"RightEye":"LeftEye";
+    p.vertexCount=paired?6:3;
+   }
+   for(float d:{-.012f,.012f,0.f}){
+    auto& v=eyes.vertices.emplace_back();
+    v.pos={x+d,0,d==0?.013f:0.f};
+    v.nrm={0,0,1};
+   }
+  }
+  eyes.vertices.emplace_back().pos={.03f,0,.014f};
+  check(!vivid::aimHumanPortraitEyes(eyes,{0,0,-1}),"target behind head");
+  check(vivid::aimHumanPortraitEyes(eyes,{0,0,1}),"missing eye pair");
+  for(int side=0;side<2;++side){
+   auto& v=eyes.vertices[2+3*side];
+   float sign=side?-1.f:1.f;
+   auto r=v.pos-render::float3{sign*.03f,0,0};
+   check(std::abs(length(r)-.013f)<1e-6f && length(r-v.nrm*.013f)<1e-6f,"eye orbit");
+   check((paired?v.nrm.x*sign<0:v.nrm.x*sign>0),"convergence and optical offset");
+   check(std::abs(v.tangent.x*v.nrm.x+v.tangent.z*v.nrm.z)<1e-6f,"eye tangent");
+  }
+  check(eyes.vertices.back().pos.z==.014f,"moved lid");
+ }
 #if NEMI_VIVID_CONTACT
  {
   std::array<float,144> pressure{};

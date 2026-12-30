@@ -1,15 +1,22 @@
 # VIVID portrait · Iris and Nobody
 
 One portrait entity using Renderer3D and the VIVID asset library. InputFlow routes
-six normalized controls to individual settings. The original bind model remains
+seven normalized controls to individual settings. The original bind model remains
 unchanged while the renderer receives a private copy. The demo shows static edits
 of age, left cheek pressure, initial moisture, pupil illumination and air temperature.
 Each edit samples three seconds at 120 Hz, starting from the specified moisture
 and 50% humidity. Set high moisture and move air temperature to −20 °C to see
-frost on skin and strands. The last control isolates the material response to
+frost on skin and strands. The expression control isolates the material response to
 rest, smile, anger and surprise. It changes the per-draw detail uniform while
 holding head geometry fixed. Studio applies these same signals together with
 the configured actor morph targets. Compare against dry skin at the same temperature.
+
+The gaze control offsets both eyes horizontally by up to 12° from the
+camera target. At zero each eye aims from its own shaped socket. The
+Nobody profile adds its optical axis offsets. The catalog pair keeps
+its own geometry. The edit rotates the eye surfaces, normals and
+tangents together. Lids stay still. This is a static portrait pose,
+with no automatic blinking or cursor tracking.
 
 Use Fledge with wasm32-emscripten library output, Emscripten 6.0.13 and the
 [CC0 vivid-heads 1.0.0 pack](https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads).
@@ -32,7 +39,7 @@ The same Renderer3D host then preloads that model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.
 Reconfigure when changing assets. This preview uses simplified strand
 geometry and baked spectral colour maps. It has no free strand simulation,
-independent gaze or original WebGPU lighting. The measured camera uses a
+automatic saccades or original WebGPU lighting. The measured camera uses a
 1.5 m orbit, 385 mm field height, 16° yaw and 3° pitch. The direct key,
 fill and rim approximate the three studio boxes. The two cheek regions
 correspond to the projected skin patches at this fixed camera.

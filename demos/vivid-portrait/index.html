@@ -41,6 +41,7 @@ a{color:inherit}
 <label for="light">Свет для зрачка <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0">
 <label for="temp">Температура воздуха <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20">
 <label for="expression">Складки от мимики <output>Покой</output></label><input id="expression" type="range" min="0" max="3" value="0" step="1">
+<label for="gaze">Взгляд от камеры <output>0°</output></label><input id="gaze" type="range" min="-12" max="12" value="0">
 <button type="button">Сбросить</button></fieldset>
 </article>
 <footer><span id="state" role="status">Запуск Renderer3D</span><a href="@portrait_url@">@portrait_credit@</a></footer>
@@ -54,8 +55,8 @@ for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
 },true);
 function change(el,i){
  const lo=Number(el.min),hi=Number(el.max||100);
- values[i].value=i===5?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(i===1||i===2?'%':i===4?' °C':'');
- Module._portraitInput(i,(Number(el.value)-lo)/(hi-lo));
+ values[i].value=i===5?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(i===1||i===2?'%':i===4?' °C':i===6?'°':'');
+ Module._portraitInput(i===6?11:i,(Number(el.value)-lo)/(hi-lo));
 }
 controls.forEach((el,i)=>el.oninput=()=>change(el,i));
 panel.querySelector('button').onclick=()=>controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});

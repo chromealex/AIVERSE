@@ -87,3 +87,9 @@ and HTML5 in matching poses and light.
 Export a neighbouring appearance.json for Studio and exercise the
 signed panel on both the procedural catalog and measured anchor head.
 Test the measured material roles through edit, save and reload.
+
+### Binocular portrait gaze
+
+Check camera fixation from the age-adjusted sockets on the measured
+head and the shared Eyes mesh. Keep the lid rims and the rest of the
+face still. Exercise a voluntary glance and exact reset through InputFlow.

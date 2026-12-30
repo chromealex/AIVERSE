@@ -13,6 +13,7 @@
     "engine/character/vivid/CMakeLists.txt",
     "engine/character/vivid/HumanFaceShape.cpp",
     "engine/character/vivid/HumanFaceShape.h",
+    "engine/character/vivid/HumanPortraitGaze.h",
     "engine/character/vivid/HumanMaterials.cpp",
     "engine/character/vivid/HumanAppearanceBake.h",
     "engine/character/vivid/HumanWardrobe.cpp",
@@ -80,6 +81,7 @@
       "note": "Age, volume samples, cross-frame cheek playback and exposure on Mac. CPU and Metal compared to continuous reference.",
       "evidence": [
         "engine/character/vivid/HumanFaceShape.h",
+        "engine/character/vivid/HumanPortraitGaze.h",
         "engine/character/vivid/FaceContact.h",
         "engine/character/vivid/FaceWeather.h"
       ]

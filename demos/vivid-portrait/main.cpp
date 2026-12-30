@@ -2,6 +2,7 @@
 // controls. Renderer3D owns the canvas, meshes, camera and material graphs.
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/core/ECS.h"
+#include "engine/character/vivid/HumanPortraitGaze.h"
 #include "engine/character/vivid/FaceWeather.h"
 #include "engine/character/vivid/FaceContact.h"
 #include "engine/character/vivid/ActorMouth.h"
@@ -26,9 +27,10 @@ constexpr bool studioPortrait=false;
 #endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
-                                "StartX","StartY","PointerX","PointerY","Hold"};
+                                "StartX","StartY","PointerX","PointerY","Hold","Gaze"};
 constexpr const char* expressions[]={"idle","smile","anger","surprise"};
 struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
+    float gaze=0;
     int side=0;
     vivid::CheekTouch grip{};
 };
@@ -52,7 +54,7 @@ bool readFile(const std::string& path,std::string& bytes){
     file.seekg(0);
     return bool(file.read(bytes.data(),bytes.size()));
 }
-void refresh(){
+void refresh(render::float3 viewer){
     auto& settings=scene.get<Settings>(subject);
     static Settings applied;
     auto& contact=scene.get<Contact>(subject);
@@ -62,7 +64,7 @@ void refresh(){
         moved|=bool(stream.remaining)!=contact.present[i] ||
                length(stream.sample.offset-contact.uploaded[i])>.00001f;
     }
-    if(visible && !moved && settings.age==applied.age && settings.pressure==applied.pressure &&
+    if(visible && !moved && settings.gaze==applied.gaze && settings.age==applied.age && settings.pressure==applied.pressure &&
        settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
         dirty=false;
         return;
@@ -91,13 +93,14 @@ void refresh(){
         selection.meshes={"VividHead"};
         vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
 #endif
+        if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing portrait sockets");
         vivid::applyHumanAppearance(*visible,look);
         overrides.bind(*visible);
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
             throw std::runtime_error("Dedicated portrait upload failed");
     }else{
         // Use the Studio preview contract. Keep the texture and index handles.
-        if(moved || settings.age!=applied.age || settings.pressure!=applied.pressure){
+        if(moved || settings.gaze!=applied.gaze || settings.age!=applied.age || settings.pressure!=applied.pressure){
             auto work=std::make_unique<render::Model>(*original);
             vivid::HumanFaceShape selection;
             selection.meshes={"VividHead"};
@@ -111,6 +114,7 @@ void refresh(){
                 contact.uploaded[i]=stream.sample.offset;
             }
             vivid::applyHumanFaceShape(*work,shape);
+            if(!vivid::aimHumanPortraitEyes(*work,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
             if(!device->waitForResourceIdle())device->waitIdle();
             device->updateBuffer(visible->vb,work->vertices.data(),
                                  work->vertices.size()*sizeof(render::ModelVertex));
@@ -158,6 +162,7 @@ int nemiMain(int,char**){
             throw std::runtime_error("InputFlow setup failed");
         portraitInput(0,26.f/82.f);
         portraitInput(3,.5f);
+        portraitInput(11,.5f);
         portraitInput(4,40.f/60.f);
         std::string data;
         if(!readFile("look.json",data))throw std::runtime_error("Missing portrait look");
@@ -192,7 +197,7 @@ int nemiMain(int,char**){
         if(changed){
             inputs.update(float(dt));
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
-            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5)))};
+            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12};
             auto& current=scene.get<Settings>(subject);
             if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait);
         }
@@ -205,7 +210,6 @@ int nemiMain(int,char**){
             if(current.side==(i==0?1:-1))touch=current.grip;
             stepped|=vivid::advanceCheek(contact.cheeks[i],touch,frame,i==0,dt);
         }
-        if(changed || stepped)refresh();
         render::Camera camera;
         camera.zNear=.01f;
 #ifdef NEMI_PORTRAIT_MEASURED
@@ -220,6 +224,7 @@ int nemiMain(int,char**){
         camera.target={0,-.015f,0};camera.distance=.42f;
         camera.pitch=0;camera.yaw=0;
 #endif
+        if(changed || stepped)refresh(camera.eye());
         renderer.beginScene(camera,platform::framebufferWidth(),platform::framebufferHeight());
 #ifdef NEMI_PORTRAIT_MEASURED
         renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.65f);
