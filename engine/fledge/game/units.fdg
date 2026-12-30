@@ -42,7 +42,14 @@ use game/surface
 use game/traffic
 use game/vec
 
-fn dir322() -> [[int]] = [[65536, 0], [64277, 12785], [60547, 25080], [54491, 36410], [46341, 46341], [36410, 54491], [25080, 60547], [12785, 64277], [0, 65536], [-12785, 64277], [-25080, 60547], [-36410, 54491], [-46341, 46341], [-54491, 36410], [-60547, 25080], [-64277, 12785], [-65536, 0], [-64277, -12785], [-60547, -25080], [-54491, -36410], [-46341, -46341], [-36410, -54491], [-25080, -60547], [-12785, -64277], [0, -65536], [12785, -64277], [25080, -60547], [36410, -54491], [46341, -46341], [54491, -36410], [60547, -25080], [64277, -12785]]
+// Units.cpp kDir32. Cosine is the same Q16 table a quarter turn ahead,
+// including float matches. No transient nested arrays per candidate.
+let _DIR_Z: [int] = [
+	0, 12785, 25080, 36410, 46341, 54491, 60547, 64277,
+	65536, 64277, 60547, 54491, 46341, 36410, 25080, 12785,
+	0, -12785, -25080, -36410, -46341, -54491, -60547, -64277,
+	-65536, -64277, -60547, -54491, -46341, -36410, -25080, -12785
+]
 
 struct Wait {
 	seq: long
@@ -59,7 +66,7 @@ struct Collect {
 }
 
 fn dir32(k: int) -> vec.V3 {
-	return vec.V3 { x: num.from_steps(dir322()[k&31][0]), y: num.zero(), z: num.from_steps(dir322()[k&31][1]) }
+	return vec.V3 { x: num.from_steps(_DIR_Z[((k&31)+8)&31]), y: num.zero(), z: num.from_steps(_DIR_Z[k&31]) }
 }
 
 // Orders that only steer their own unit: nothing in runOrder's branches for them writes the grid, reads the path of
@@ -637,12 +644,14 @@ fn _chase(g: game.Game, t: game_data.UnitType, e: pools.Entity, m: components.Mo
 	}
 	let tp = g.transform.data[pools.row(g.transform, target_)].pos
 	// melee: head for a free slot around the target, walking around allies already fighting
-	let slot: [vec.V3] = [vec.new_v3()]
-	if range_<num.of(2)&&(t.layer&game_data.LAYER_GROUND)!=0&&(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_].layer&game_data.LAYER_AIR)==0&&attack_slot(g, e, target_, range_, slot) {
-		if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, slot[0])>helpers.half()||(g.tick+e.index)%20==0 {
-			move_to_via(g, e, slot[0], num.ratio(1, 5), true)
+	if range_<num.of(2)&&(t.layer&game_data.LAYER_GROUND)!=0&&(tt.layer&game_data.LAYER_AIR)==0 {
+		let slot: [vec.V3] = [vec.new_v3()]
+		if attack_slot(g, e, target_, range_, slot) {
+			if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, slot[0])>helpers.half()||(g.tick+e.index)%20==0 {
+				move_to_via(g, e, slot[0], num.ratio(1, 5), true)
+			}
+			return true
 		}
-		return true
 	}
 	if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, tp)>num.one()||(g.tick+e.index)%20==0 {
 		move_to(g, e, tp, range_)
@@ -655,6 +664,10 @@ fn _spread(g: game.Game, spread_k: num.Num, movers: int) -> num.Num {
 }
 
 fn run_order(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	// Gather reads its own cargo, type and mobile rows. Skip the unrelated combat lookup.
+	if o.type_==components.OrderType.Gather {
+		return run_gather(g, e, o)
+	}
 	let u = pools.row(g.unit, e)
 	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
 	let m = pools.find(g.mobile, e)
@@ -745,8 +758,6 @@ fn run_order(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 			o.state = 0
 		}
 		return false
-	} else if o.type_==components.OrderType.Gather {
-		return run_gather(g, e, o)
 	} else if o.type_==components.OrderType.Board {
 		return mech.run_board(g, e, o)
 	} else if o.type_==components.OrderType.Unload {
@@ -1626,7 +1637,7 @@ fn sys_orders(g: game.Game) {
 		let e = g.combat.owner[i]
 		let c = pools.at(g.combat, i)
 		if c.slot>=0&&pools.alive(g.living, c.slot_target)&&g.tick<c.slot_tick+20 {
-			push(game_core.core_scratch(g).slot_claims, game_core.SlotClaim { target_: pools.packed(c.slot_target), slot: c.slot, claimer: pools.packed(e) })
+			push(scratch.slot_claims, game_core.SlotClaim { target_: pools.packed(c.slot_target), slot: c.slot, claimer: pools.packed(e) })
 		}
 	}
 	let batch = g.core.path_batch
@@ -1656,11 +1667,17 @@ fn sys_orders(g: game.Game) {
 			continue
 		}
 		let first = q0[0]
-		let move_order = first.type_==components.OrderType.Move
-		// A started Move only tests Mobile.moving. No order writes or
-		// flush barrier while it continues (Move is paths_may_wait).
-		if move_order&&first.state!=0 {
-			if let m = pools.find(g.mobile,e) { if m.moving { continue } }
+		// These branches in run_order do nothing while travelling without
+		// a live chase target. All three are eligible for deferred paths.
+		let travelling = first.type_==components.OrderType.AttackMove||first.type_==components.OrderType.Patrol
+		if first.state!=0&&(first.type_==components.OrderType.Move||travelling) {
+			if let m = pools.find(g.mobile, e) {
+				if m.moving {
+					if !travelling { continue }
+					let c = pools.find(g.combat, e)
+					if c==none||!pools.alive(g.living, pairs.the(c).target_) { continue }
+				}
+			}
 		}
 		let o = components.clone_order(first)
 		batch.collecting = parallel_paths&&paths_may_wait(o.type_)
@@ -1681,8 +1698,9 @@ fn sys_orders(g: game.Game) {
 				stop_moving(g, e)
 			}
 		} else {
-			// The move handler only reads fields and updates this private copy.
-			q[0] = move_order ? o : components.clone_order(o)
+			// Steering, gathering and returning never publish their private
+			// order to another queue. Use the original kind before transitions.
+			q[0] = paths_may_wait(first.type_)||first.type_==components.OrderType.Gather||first.type_==components.OrderType.Return ? o : components.clone_order(o)
 		}
 	}
 	flush_paths(g)
