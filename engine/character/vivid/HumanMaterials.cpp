@@ -788,7 +788,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             alpha=g.scalarOp("clamp",mul(alpha,c(look.get(role+".coverage"))));
             if(!bakeSize){m.shading=render::ShadingModel::Hair;m.humanProfile={.08f,.65f};}
         } else if(role=="hair" && library && look.materials.contains("VIVID_AGE_Skin") &&
-                  (name=="Chestnut" || name=="Ash")) {
+                  (name=="Chestnut" || name=="Ash" ||
+                   name=="VIVID_AGE_Chestnut" || name=="VIVID_AGE_Ash")) {
             // Measured ribbons already encode age-dependent grey coverage
             // in geometry. U is distance along the fibre, V its stable seed.
             // Retain the source pigment instead of using a card texture as
@@ -796,7 +797,23 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             const auto root=g.scalarOp("red",uv),seed=g.scalarOp("green",uv);
             const auto darken=sub(c(1),mul(sub(c(1),root),c(value("hair.rootDarkening"))));
             const auto variation=add(c(1),mul(sub(seed,c(.5f)),c(value("hair.variation"))));
-            color=mul(mul(input,rgb("hair.dyeR","hair.dyeG","hair.dyeB")),mul(darken,variation));
+            auto pigment=input;
+            if(name=="VIVID_AGE_Chestnut" || name=="VIVID_AGE_Ash") {
+                // COLOR_0 holds four optical transmission samples, including
+                // the alpha lane. These opaque ribbons need no alpha mask.
+                m.vertexColors=false;
+                alpha=c(1);
+#if NEMI_VIVID_AGE
+                if(!bakeSize) {
+                    const auto w=[&](int anchor){return float(vivid_age_weight(anchor,age));};
+                    m.eyeOptics={w(8),w(24),w(58),w(90)};
+                    const auto light=g.add("expression",{g.add("vertexColor"),g.add("materialDetail")},
+                                           Json::string("dot(a,b)"));
+                    pigment=mix(g.color({.024f,.013f,.009f}),g.color({.36f,.325f,.29f}),light);
+                }
+#endif
+            }
+            color=mul(mul(pigment,rgb("hair.dyeR","hair.dyeG","hair.dyeB")),mul(darken,variation));
             rough=value("hair.roughness");
             m.shading=render::ShadingModel::Hair;
             m.humanProfile={value("hair.shine"),value("hair.shineWidth")};

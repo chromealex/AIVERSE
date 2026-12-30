@@ -444,6 +444,44 @@ async function groomForExport() {
   const { bir, vek, nok, kat, cik, top } = await upstream('goz/olcu.ts');
   const head = kafaKur(), roots = kilKur(head,ADAM);
   roots.genc ??= gencTeller(head,ADAM,roots);
+  if(process.argv.includes('--groom-inputs')) {
+    const {ardina,YAS_WGSL,yasAgirlik}=await upstream('kil/yas.ts');
+    const all=ardina(roots,roots.genc);
+    const n58=roots.kok.sayi, n=all.sayi, gs=gencSac(roots.genc);
+    assert(KELIME===12 && n===n58+roots.genc.kok.sayi);
+    mkdirSync(output);
+    const save=(file,data)=>writeFileSync(join(output,file),data);
+    save('age.wgsl',YAS_WGSL);
+    save('roots.bin',all.tel.subarray(0,n*KELIME));
+    save('triangles.bin',Uint32Array.from(head.ucgen));
+    save('positions.bin',Float32Array.from(head.konum));
+    for(const age of [8,24,90]) {
+      const row=new Float32Array([...yasAgirlik(age),age,0,0,0]);
+      new Uint32Array(row.buffer).set([n58,n,gs],5);
+      save(age+'.uniform',row);
+    }
+    console.log('Age compute inputs',n58,n,gs);
+    return null;
+  }
+  const flow=new Map();
+  if(ageGroom) {
+    // Match the exact input ordering before addressing GPU rows by root ID.
+    // 58 uses the original table directly, as in kil.ts.
+    const {ardina}=await upstream('kil/yas.ts');
+    const all=ardina(roots,roots.genc);
+    const bytes=all.sayi*KELIME*4;
+    assert(readFileSync(join(ageGroom,'roots.bin')).equals(
+      Buffer.from(all.tel.buffer,all.tel.byteOffset,bytes)),'Groom source mismatch');
+    for(const age of [8,24,90]) {
+      const row=readFileSync(join(ageGroom,age+'.bin'));
+      assert.equal(row.length,bytes);
+      const words=new Uint32Array(row.buffer,row.byteOffset,row.length/4);
+      for(let j=0;j<words.length;j+=KELIME)
+        assert(words[j]===all.tel[j] && words[j+1]===all.tel[j+1],'Mismatched follicle');
+      flow.set(age,{half:new Float16Array(row.buffer,row.byteOffset,row.length/2),
+        signed:new Int16Array(row.buffer,row.byteOffset,row.length/2)});
+    }
+  }
   const mask = yasMaske(roots,head);
   const shadow = deriHaritasi(head,roots,'hep',512);
   const groups = [
@@ -459,13 +497,14 @@ async function groomForExport() {
   // the mesh. The 128px age mask deliberately softens this transition.
   // Accumulate projected area in the 400mm atlas, smoothing over 1.6mm.
   const fringe=new Float32Array(512*512);
-  function castRoot(u,v,area) {
+  const childFringe=ageGroom ? new Float32Array(512*512) : null;
+  function castRoot(u,v,area,target=fringe) {
     const x=512*u-0.5,y=512*v-0.5;
     const gain=area/(8*Math.PI*(400/512)**2);
     for(let j=Math.max(0,Math.ceil(y-5));j<=Math.min(511,y+5);j++) {
       const row=gain*Math.exp(-((y-j)**2)/8);
       for(let k=Math.max(0,Math.ceil(x-5));k<=Math.min(511,x+5);k++)
-        fringe[512*j+k]+=row*Math.exp(-((x-k)**2)/8);
+        target[512*j+k]+=row*Math.exp(-((x-k)**2)/8);
     }
   }
   function collect({tel},count,extra) {
@@ -480,14 +519,32 @@ async function groomForExport() {
       const cluster=tel[o+11];
       const stubble=extra && beard && (cluster===2 || cluster===3);
       const elder=extra && !young && cluster===4 && (hair || beard || brow);
-      if (extra && !young && !stubble && !elder) continue;
+      const measured=ageGroom && (hair || brow);
+      if (extra && !young && !stubble && !elder && !measured) continue;
+      const slot=f+(extra ? 2*KELIME*roots.kok.sayi : 0);
+      // The auxiliary brow table contains dormant records at 58. Keep
+      // the union of active roots so the topology stays fixed while aging.
+      const active=measured && [8,24,90].find(age=>{
+        const h=flow.get(age).half;
+        return h[slot+8]>0 && h[slot+9]>0;
+      });
+      const adult=!extra && half[f+8]>0 && half[f+9]>0;
+      if(measured && !adult && !active)continue;
       const tri=3*tel[o], a=indices[tri], b=indices[tri+1], c=indices[tri+2];
       const u=(tel[o+1]&65535)/65535, v=(tel[o+1]>>>16)/65535;
       const mixAttr = (array,k) => sample(array[3*a+k],array[3*b+k],array[3*c+k],u,v);
       const y=mixAttr(head.konum,1), z=mixAttr(head.konum,2);
-      if (young) {
+      if (ageGroom ? hair : young) {
         const coord=k=>sample(uv[2*a+k],uv[2*b+k],uv[2*c+k],u,v);
-        castRoot(coord(0),coord(1),half[f+8]*2*half[f+9]*0.001);
+        if(ageGroom) {
+          // The auxiliary table includes unrelated ages. Its union casts
+          // a detached stripe below the actual juvenile hairline.
+          for(const age of [8,24]) {
+            const h=flow.get(age).half;
+            const area=h[slot+8]*2*h[slot+9]*.001;
+            if(area>0)castRoot(coord(0),coord(1),area,age===8 ? childFringe : fringe);
+          }
+        } else castRoot(coord(0),coord(1),half[f+8]*2*half[f+9]*0.001);
       }
       // Retain more of the visible hairline than the back of the head.
       // Select by the packed seed, independent of the source sort order.
@@ -500,7 +557,7 @@ async function groomForExport() {
       // coverage as roots are decimated for the preview.
       const radius=half[f+9]*1e-6*(elder ? 2.1 : hair ? Math.min(stride,8) : beard ? 1 : lash ? 3.2 : 2.4);
       const length=half[f+8]*0.001;
-      if (!(length>0 && radius>0)) continue;
+      if (!measured && !(length>0 && radius>0)) continue;
       // Submillimetre stubble needs only one segment at portrait scale.
       const steps=lash ? 8 : brow ? (elder ? 6 : 4) : elder ? 5 : beard ? (length<0.0018 ? 1 : 2) : 3;
       const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
@@ -509,7 +566,12 @@ async function groomForExport() {
         const point = id => [p[3*id],p[3*id+1],p[3*id+2]];
         const origin=[0,1,2].map(k=>mixAttr(p,k));
         const normal=bir([0,1,2].map(k=>mixAttr(n,k)));
-        const tangent=top(kat(cik(point(b),point(a)),signed[f+4]),kat(cik(point(c),point(a)),signed[f+5]));
+        let row=measured && flow.get(age);
+        const live=measured && (row ? row.half[slot+8]>0 && row.half[slot+9]>0 : adult);
+        if(measured && !live)row=adult ? null : flow.get(active);
+        const h=row ? row.half : half, xy=row ? row.signed : signed, at=row ? slot : f;
+        const ab=cik(point(b),point(a)),ac=cik(point(c),point(a));
+        const tangent=top(kat(ab,xy[at+4]),kat(ac,xy[at+5]));
         const axis=bir(cik(tangent,kat(normal,nok(tangent,normal))));
         const side=vek(normal,axis);
         // Finer coverage for the young hairline and the sparse elder crown.
@@ -518,12 +580,19 @@ async function groomForExport() {
           ({8:0,24:0,58:1,90:0.24})[age] : lash ? 1 : brow ?
           ({8:0.55,24:1,58:1,90:0.58})[age] :
           age===90 ? falloff*(grey ? 1 : 0.25) : (grey && age<=24 ? 0.15 : 1);
-        const size=Math.max(0.001,visibility);
-        const span=length*size;
+        const size=measured ? (live ? 1 : .001) : Math.max(0.001,visibility);
+        const span=(measured ? h[at+8]*.001 : length)*size;
+        // Decimation affects width only, never the source centreline.
+        const coverage=hair ? (elder ? 1.65 : Math.min(stride,age===90 ? 3.2 : 8)) :
+          elder ? 1.65 : age===58 ? 2.4 : 1.35;
+        const ribbon=measured ? h[at+9]*1e-6*coverage : radius;
         // kil.wgsl integrates a constant curvature vector in the plane
         // through the initial tangent and the direction of bending.
-        const tilt=half[f+6], bend=half[f+10], twist=half[f+11];
-        const start=top(origin,kat(normal,half[f+7]*.001));
+        const area=measured ? Math.sqrt(Math.hypot(...vek(ab,ac)))*1000 : 0;
+        const strain=measured && h[at+18]>0 ? Math.max(-.3,Math.min(.5,1-area/h[at+18])) : 0;
+        const tilt=h[at+6]+.436*strain, bend=h[at+10], twist=h[at+11];
+        assert([span,ribbon,tilt,bend,twist,h[at+7]].every(Number.isFinite));
+        const start=top(origin,kat(normal,h[at+7]*.001));
         const first=top(kat(axis,Math.cos(tilt)),kat(normal,Math.sin(tilt)));
         const up=top(kat(axis,-Math.sin(tilt)),kat(normal,Math.cos(tilt)));
         const reverse=brow && bend>0;
@@ -553,7 +622,7 @@ async function groomForExport() {
               arc(start,first,curve,rate,t*span));
           }
           // kil.wgsl yaricapi keeps scalp fibres cylindrical.
-          const width=radius*size*(hair ? 1 : 1-(beard ? 0.72 : 0.78)*t*t);
+          const width=ribbon*size*(hair ? 1 : 1-(beard ? 0.72 : 0.78)*t*t);
           const across=bir(vek(dir,Math.abs(dir[2])<0.98 ? [0,0,1] : normal));
           // Approximate a rounded strand with two edge normals.
           const facing=bir(vek(across,dir));
@@ -571,7 +640,20 @@ async function groomForExport() {
           }
         }
       }
-      groups[lash ? 2 : grey ? 1 : 0].strands.push({steps,trace});
+      // Each lane stores the resting optical transmission at one age.
+      // Keep beard pigment constant until beard rows use the same pass.
+      const transmission=ageGroom && !lash ? [8,24,58,90].map(age=>{
+        if(!measured)return grey ? .72 : .024;
+        const row=flow.get(age), at=row ? slot : f;
+        const h=row ? row.half : half;
+        if(!row && !adult || !(h[at+8]>0 && h[at+9]>0))return 0;
+        // Green-band extinction from kil.wgsl sigma. Approximate the
+        // combined optical path in the portable single-lobe pigment.
+        const mel=h[at+12],red=h[at+13];
+        const density=.697*mel+Math.max(.4*red,-1.04*red);
+        return Math.exp(-3.6*Math.max(0,density));
+      }) : null;
+      groups[lash ? 2 : grey ? 1 : 0].strands.push({steps,trace,transmission});
     }
   }
   collect(roots,roots.kok.sayi,false);
@@ -580,15 +662,18 @@ async function groomForExport() {
     const points=[], normals=[], triangles=[];
     const lit=strandLight && age===58 && group.name!=='Lashes';
     const tangents=lit ? [] : null, coords=lit ? [] : null;
-    for (const {steps,trace} of group.strands) {
+    const pigment=lit && ageGroom ? [] : null;
+    for (const {steps,trace,transmission} of group.strands) {
       const first=points.length/3;
       trace(age,points,normals,pose,tangents,coords);
+      if(pigment)for(let k=0;k<2*(steps+1);k++)pigment.push(...transmission);
       if (age===58) for (let j=0;j<steps;j++) {
         const v=first+2*j;
         triangles.push(v,v+1,v+2,v+1,v+3,v+2);
       }
     }
     return {points:Float32Array.from(points),normals:Float32Array.from(normals),
+      ...(pigment && {pigment:Float32Array.from(pigment)}),
       ...(lit && {tangents:Float32Array.from(tangents),coords:Float32Array.from(coords)}),
       indices:Uint32Array.from(triangles)};
   }
@@ -598,8 +683,9 @@ async function groomForExport() {
       const j=4*((y>>2)*128+(x>>2)), second=j+4*128*128;
       const coverage=mask[child ? second+3 : j+3]/255;
       const q=4*((y>>1)*256+(x>>1));
-      const density=young ? Math.max(1.65*coverage,Math.min(2,fringe[y*512+x]))*young :
-        shadow.tau[q]/255*tau;
+      const optical=ageGroom ? Math.min(1.8,(age===8 ? childFringe : fringe)[y*512+x]) :
+        Math.max(1.65*coverage,Math.min(2,fringe[y*512+x]));
+      const density=young ? optical*young : shadow.tau[q]/255*tau;
       const transmission=young ? 0.02 : grey+(1-grey)*shadow.tau[q+1]/255;
       const hair=Math.exp(-1.83*density);
       const dark=1-shadow.kok[4*(y*512+x)+k]/255;
@@ -742,8 +828,16 @@ const strandLight=process.argv.includes('--strand-light');
 assert(!strandLight || (process.argv.includes('--groom') && process.argv.includes('--skin')),
   '--strand-light requires --skin and --groom');
 const includeGroom = process.argv.includes('--groom');
+const flowIndex=process.argv.indexOf('--age-groom');
+const ageGroom=flowIndex<0 ? null : process.argv[flowIndex+1];
+assert(flowIndex<0 || (strandLight && includeGroom && ageGroom && !ageGroom.startsWith('--')),
+  '--age-groom needs --strand-light and the computed table directory');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const groom = includeGroom ? await groomForExport() : null;
+if(process.argv.includes('--groom-inputs')) {
+  assert(includeGroom,'--groom-inputs requires --groom');
+  process.exit(0);
+}
 let maps;
 assert(!process.argv.includes('--pores') || process.argv.includes('--skin'),'--pores requires --skin');
 const skin = process.argv.includes('--skin') ? await skinForExport() : null;
@@ -898,12 +992,14 @@ for (const age of [8, 24, 90, 58]) {
     if (groom) for (const group of groom.groups) {
       if (!group.strands.length) continue;
       const material = gltf.materials.length;
-      gltf.materials.push({name:group.name, doubleSided:true, pbrMetallicRoughness:{
+      const name=ageGroom && group.name!=='Lashes' ? 'VIVID_AGE_'+group.name : group.name;
+      gltf.materials.push({name, doubleSided:true, pbrMetallicRoughness:{
         baseColorFactor:[...group.colour,1], metallicFactor:0, roughnessFactor:0.68
       }});
       const rest=groom.geometry(group,58);
       mesh.primitives.push({
         attributes:{POSITION:append(rest.points,'VEC3',true),NORMAL:append(rest.normals,'VEC3'),
+          ...(rest.pigment && {COLOR_0:append(rest.pigment,'VEC4')}),
           ...(rest.tangents && {TANGENT:append(rest.tangents,'VEC4'),TEXCOORD_0:append(rest.coords,'VEC2')})},
         indices:append(rest.indices,'SCALAR'),material,
         targets:[8,24,90].map(years => {
@@ -947,7 +1043,8 @@ for (const age of [8, 24, 90, 58]) {
       const look = JSON.stringify({
         version: 1, materials: {
           ...(skin && {VIVID_AGE_Skin: 'skin'}),
-          ...(strandLight && {Chestnut:'hair',Ash:'hair'}),
+          ...(strandLight && (ageGroom ? {VIVID_AGE_Chestnut:'hair',VIVID_AGE_Ash:'hair'} :
+            {Chestnut:'hair',Ash:'hair'})),
           ...(skin && eyes.length && {LeftEye: 'eyes', RightEye: 'eyes'})
         },
         values: {

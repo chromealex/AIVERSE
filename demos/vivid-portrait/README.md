@@ -59,8 +59,10 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 ## Measured portrait
 
 With `--strand-light`, rotate the key to inspect the reflection along
-scalp and beard fibres. The age changes keep the lighter Ash group
-separate. The Renderer3D host preloads the Nobody model, its 34-year preset
+scalp and beard fibres. For the measured hair preview use the optional
+`--age-groom` conversion in the linked guide and configure the build
+with its live directory. The source compute pass runs offline. VIVID
+interpolates strand shape and optical transmission with portrait age. The Renderer3D host preloads the Nobody model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.
 Reconfigure when changing assets. This preview uses simplified strand
 geometry and baked spectral colour maps. It has no free strand simulation

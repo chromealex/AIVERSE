@@ -1558,6 +1558,38 @@ base=build/nb-portrait/live
   --asset "$base/asset.json" --appearance "$base/24.json"
 ```
 
+For measured hair flow, run the following additional conversion from
+the same pinned source checkout. It requires a local Playwright Node
+module, Chrome and WebGPU at export time only. The browser receives
+the compute shader, triangles and packed strand tables through an
+intercepted local route. Use a fresh directory for each conversion.
+
+```sh
+node --no-opt --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-flow*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-flow --groom --groom-inputs
+node tools/vivid-creator/age-groom.cjs build/nb-flow
+node --no-opt --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-read="$PWD/build/nb-flow" \
+  --allow-fs-write="$PWD/build/nb-aged*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-aged --eyes --skin \
+  --groom --shirt --relief --blink --complexion --strand-light --pores --age-groom build/nb-flow
+node tests/vivid/nobody_age_groom.mjs build/nb-portrait build/nb-aged build/nb-flow
+```
+
+The optional conversion evaluates Nobody's `yasUygula` at 8, 24 and 90.
+Age 58 uses the original tables. The union of sampled scalp and brow
+roots shares indices across ages. Each root follows the morphed face.
+The VIVID_AGE_Chestnut and VIVID_AGE_Ash ribbons use all four COLOR_0
+channels for optical transmission in chronological order. Live VIVID
+selects them with the same weights as the geometry. A generic glTF
+viewer cannot interpret these material attributes. This conversion
+retains the lower strand budget and uses a green-band approximation
+to source pigment. Beard coverage and lash closure use the previous
+portable paths. Keep the upstream license with generated assets.
+
 The optional `--blink` exports four sparse, relative eyelid targets
 for the live head. The source solver supplies closed positions and
 0.7 mm globe retraction. Lashes follow their roots on the closed surface.
