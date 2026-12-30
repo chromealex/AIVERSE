@@ -1144,6 +1144,13 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Validate imported hook globals in native order
+
+Evaluate the complete declaration list before checking retired hooks,
+non-function globals and filter declarations. Keep compiled callbacks
+when the chunk defines no hooks. Compare the [admission results](../agent-handoffs/fledge-clients-twin-admission.md)
+with NativeLua and preserve the live edit checks.
+
 ### Import simulation sandbox conversions and math
 
 Compare Script.cpp sbToNumber, openSimMath, sbPrint and the simulation

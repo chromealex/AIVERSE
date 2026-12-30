@@ -171,36 +171,64 @@ fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 }
 
 fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
+	let names = keys(bodies)
+	if len(names)>0 {
+		let body = bodies[names[0]]
+		if len(body.args)>0&&body.args[0].op=="file" {
+			return _prepare(bodies,fields,body.args[0].args,"")?
+		}
+	}
+	return _prepare(bodies,fields,[],"")?
+}
+
+fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:"",stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command" { push(names,"id") }
-		let body = bodies[name]
-		_check(body,names,0)?
-		if len(body.args)>0&&body.args[0].op=="file" {
-			let declarations = body.args[0].args
-			let scope = Initializers {hook,shadowed:{}}
-			for i in 0..len(declarations) {
-				let f = declarations[i]
-				if !_constant(f) {
-					scope.shadowed[f.text] = true
-					continue
-				}
-				if has(constants,f.text) { continue }
-				// Lua evaluates even discarded expressions in the old scope.
-				let init = f.args[0]
-				let values = _initial_values(init.args,0,scope,false)?
-				// Inline point/grid arguments are temporary. No table is captured.
-				hook.records = []
-				for j in 0..int(init.text) {
-					constants[declarations[i+j].text] = _at(values,j)
-				}
+		_check(bodies[name],names,0)?
+	}
+	if len(bodies)==0&&len(declarations)>0 {
+		_check(syntax.Node {line:0,op:"file",text:"0",args:declarations},[],0)?
+	}
+	let scope = Initializers {hook,shadowed:{}}
+	for i in 0..len(declarations) {
+		let f = declarations[i]
+		if !_constant(f) {
+			scope.shadowed[f.text] = true
+			continue
+		}
+		if has(constants,f.text) { continue }
+		// Lua evaluates even discarded expressions in the old scope.
+		let init = f.args[0]
+		let values = match _initial_values(init.args,0,scope,false) {
+			ok(v) => v
+			err(why) => {
+				if id!=""&&hook.line>0 { fail("top level: "+_source(hook)+":"+str(hook.line)+": "+why) }
+				fail(why)
 			}
+		}
+		hook.records = []
+		for j in 0..int(init.text) {
+			constants[declarations[i+j].text] = _at(values,j)
 		}
 	}
 	hook.available = strings.left
+	return hook
+}
+
+// NativeLua performs the retired and current hook checks after running
+// the top level, using kRetiredFns and kFns order rather than source order.
+fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
+	let file = syntax.chunk(source)?
+	let hook = _prepare(file.bodies,fields,file.declarations,id)?
+	let retired = syntax.retired(file.declarations)
+	if retired!="" { fail(retired) }
+	for name in ["tick","command","script_command","filter_command"] {
+		if has(hook.constants,name)&&hook.constants[name].kind!=NIL { fail(name+": must be a function") }
+	}
 	return hook
 }
 
@@ -441,6 +469,14 @@ fn _initial_ieee(n:syntax.Node,scope:Initializers) -> [Value]! {
 // NativeLua hides the world during chunk loading. Evaluate only pure
 // scalar expressions in declaration order, without binding a Game or invoking a hook.
 fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
+	let previous = scope.hook.line
+	if node.line>0 { scope.hook.line = node.line }
+	let v = _initial_scalar(node,scope)?
+	scope.hook.line = previous
+	return v
+}
+
+fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	let op = node.op
 	let name = node.text
 	if op=="int" { return _number(long(name)) }
@@ -448,6 +484,9 @@ fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 	if op=="nil" { return _nil() }
 	if op=="string" { return _text(name) }
 	if op=="single" { return _initializer(node.args[0],scope)? }
+	if (op=="call"||op=="query")&&starts_with(name,"game.") {
+		fail("attempt to index a nil value (global 'game')")
+	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
 	if op=="apply"&&(name=="tostring"||syntax.numeric(name))&&!has(scope.shadowed,name)&&!has(scope.hook.constants,name) {

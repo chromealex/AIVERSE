@@ -12,7 +12,6 @@ use game/native_fields as wire
 use game/pairs
 use game/rule_scripts
 use game/match_run as sim
-use game/twin_syntax as syntax
 use game/twin_tick as tick
 use game/twin_profile as profile
 
@@ -78,16 +77,18 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	if has(b.cache,source) { return b.cache[source] }
 	let built_in = b.id=="income"&&income_twin.matches(source)
-	var bodies:{str:syntax.Node} = {}
+	let prefix = "lua:"+b.id+": "
 	if !built_in {
 		let error = lua_tokens.float_error(b.id+".twin.lua",source)
-		if error!="" { fail("lua:"+b.id+": "+error) }
-		bodies = syntax.hooks(source)?
+		if error!="" { fail(prefix+error) }
 	}
-	let h = tick.prepare_all(bodies,b.fields)?
+	let h = match (built_in ? tick.prepare_all({},b.fields) : tick.prepare_module(source,b.id,b.fields)) {
+		ok(value) => value
+		err(why) => fail(prefix+why)
+	}
 	if built_in { h.compiled = income_twin.tick }
 	if has(h.bodies,"filter_command")&&(get(g.core.native.declared,b.id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
-		fail("filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it")
+		fail(prefix+"filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it")
 	}
 	if has(h.bodies,"script_command")&&rule_scripts.of(g)==none { fail("missing script host") }
 	if tick.has_tick(h)&&b.base==none { fail("no replaceable native tick") }

@@ -637,8 +637,8 @@ fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","f
 fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
 	let start = len(declarations)
 	while true {
-		let name = _local(r)?
-		if _hook_name(name) { fail("twin: reserved hook name "+name) }
+		let name = !local&&_hook_name(_peek(r)) ? (_name(r)?) : (_local(r)?)
+		if local&&_hook_name(name) { fail("twin: reserved hook name "+name) }
 		if has(names,name) { fail("twin: duplicate declaration "+name) }
 		if local { _attribute(r)? }
 		names[name] = false
@@ -656,9 +656,22 @@ fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
 	push(declarations[start].args,Node {line:0,op:"initializers",text:str(len(declarations)-start),args:values})
 }
 
+// An accepted Lua chunk can have no hooks. Keep the declarations
+// independently so the importer still checks every initializer.
+struct Chunk { bodies:{str:Node}, declarations:[Node] }
+
+fn retired(declarations:[Node]) -> str {
+	for name in ["unit_speed","allow_send","damage","unit_died","assault","allow_defeat","garrison_growth","upgrade_order"] {
+		if any(declarations,d=>d.op=="global"&&d.text==name) {
+			return name+": this hook is gone since 5.0: "+_retired(name)
+		}
+	}
+	return ""
+}
+
 // Global functions are resolved after loading the chunk. A file-local
 // helper is visible only to itself and declarations that follow it.
-fn hooks(source: str) -> {str:Node}! {
+fn chunk(source:str) -> Chunk! {
 	let lines:[int] = []
 	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
@@ -677,7 +690,6 @@ fn hooks(source: str) -> {str:Node}! {
 		let line = r.lines[r.at-1]
 		let name = _peek(r)
 		if !_hook_name(name) {
-			if !local&&_retired(name)!="" { fail("twin: "+name+": this hook is gone since 5.0: "+_retired(name)) }
 			if has(names,name) { fail("twin: duplicate helper "+name) }
 			r.helper = true
 			let fn_ = _function(r,1)?
@@ -715,7 +727,7 @@ fn hooks(source: str) -> {str:Node}! {
 		out[name].line = line
 		r.variadic = false
 	}
-	if len(out)==0 { fail("twin: expected a hook") }
+	for name in keys(out) { if has(names,name) { fail("twin: duplicate hook "+name) } }
 	if len(declarations)>0 {
 		for f in declarations { _frozen(f,names)? }
 		for name in keys(out) {
@@ -726,7 +738,20 @@ fn hooks(source: str) -> {str:Node}! {
 			out[name] = Node {line:out[name].line,op:"block",text:"",args}
 		}
 	}
-	return out
+	return Chunk {bodies:out,declarations}
+}
+
+// Direct statement tests and kernel imports still require an executable
+// hook. A module replacing legacy callbacks uses chunk instead.
+fn hooks(source:str) -> {str:Node}! {
+	let file = chunk(source)?
+	let problem = retired(file.declarations)
+	if problem!="" { fail("twin: "+problem) }
+	if len(file.bodies)==0 { fail("twin: expected a hook") }
+	for d in file.declarations {
+		if _hook_name(d.text) { fail("twin: reserved hook name "+d.text) }
+	}
+	return file.bodies
 }
 
 fn ieee(name:str) -> bool {

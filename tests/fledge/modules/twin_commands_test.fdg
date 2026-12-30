@@ -64,7 +64,7 @@ test "command twin validates the full module before installing command filters" 
 	me.legacy_ticks["permit"] = true
 	push(me.entries,native.Entry {id:"permit",fields,version:1,command:35001,config:"{}",valid:(a,b)=>true})
 	let source = "function command(s,c) s.v.sent=c.seq end function filter_command(s,c) s.v.player=c.player return c.player ~= 2 end"
-	if let _ = twin_hook.install(m.run,"permit",source,fields) { assert false } else why { assert starts_with(why,"filter_command:") }
+	if let _ = twin_hook.install(m.run,"permit",source,fields) { assert false } else why { assert starts_with(why,"lua:permit: filter_command:") }
 	assert !has(me.commands,"permit")&&!has(me.legacy,"permit")
 	me.hooks = native.NATIVE_HOOK_COMMAND
 	me.declared["permit"] = native.NATIVE_HOOK_COMMAND
