@@ -1,6 +1,6 @@
 # Joining an authority match as a commander
 
-Implementation `4bef40afae`, reviewed against `71f550ddb2`. Last reading before integration was 31.3% switched and 57.8% written.
+Implementation `4bef40afae`, reviewed against `71f550ddb2`. Last reading before integration was 31.3% switched and 58.0% written.
 
 ## Scope
 

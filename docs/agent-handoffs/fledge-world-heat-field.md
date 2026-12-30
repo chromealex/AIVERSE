@@ -1,6 +1,6 @@
 # Single heat fields in standalone matches
 
-Implementation 230d743235. The last project reading before this change was 31.3% switched and 57.8% written.
+Implementation 230d743235. The last project reading before this change was 31.3% switched and 58.0% written.
 
 ## Scope and comparison
 
