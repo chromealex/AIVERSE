@@ -1,0 +1,79 @@
+// BwAIWorld.cpp command operations. Keep the point snapshot current for the
+// remaining decisions of this same update, even before the orders execute.
+use battle
+use game/bw_ai_state as bw
+use game/command
+use game/components
+use game/num
+use game/pools
+use game/vec
+
+struct Host {
+	state:bw.State
+	b:battle.Battle[num.Num]
+	points:[pools.Entity]
+	submit:fn(command.Command)->long
+	blocked:fn()->bool
+	prepare:fn(int,int)
+	cost:fn(int)->int
+	usable:fn(int)->bool
+}
+
+fn submit(h:Host,c:command.Command) -> long {
+	c.player = h.state.player
+	return h.submit(c)
+}
+
+fn _reserve(h:Host,i,units:int,c:command.Command,upgrade_:bool) {
+	let e = h.points[i]
+	c.units = [e]
+	let at = submit(h,c)
+	push(h.state.pending,bw.Pending {e,units,until:at,upgrade:upgrade_})
+	h.b.spots[i].units = max(0,h.b.spots[i].units-units)
+}
+
+fn _send(h:Host,from,to,n:int) {
+	let c = command.new_command()
+	c.type_ = components.CMD_SEND
+	c.target_ = h.points[to]
+	c.param = -long(n)
+	_reserve(h,from,n,c,false)
+}
+
+fn _pair(h:Host,from,to:int) -> bool = from!=to&&from>=0&&to>=0&&from<len(h.points)&&to<len(h.points)
+
+fn send_units(h:Host,from,to,units:int) {
+	if units<=0||!_pair(h,from,to)||h.blocked() { return }
+	h.prepare(from,to)
+	_send(h,from,to,units)
+}
+
+// Scripted percentages bypass the blizzard and pre-send skills.
+fn send_percent(h:Host,from,to:int,percent:num.Num) {
+	if !_pair(h,from,to) { return }
+	let available = h.b.spots[from].units
+	var n = int(num.floored(num.of(available)*percent))
+	if n==0&&available>0 { n = 1 }
+	if n>0 { _send(h,from,to,n) }
+}
+
+fn upgrade(h:Host,i,kind:int) {
+	if i<0||kind<0||i>=len(h.points) { return }
+	let c = command.new_command()
+	c.type_ = components.CMD_UPGRADE
+	c.param = long(kind)
+	let cost = h.cost(kind)
+	_reserve(h,i,cost,c,true)
+	h.b.plans[i].upgrading = 1
+}
+
+fn cast(h:Host,ability:int,point:vec.V3,target:pools.Entity) -> bool {
+	if !h.usable(ability) { return false }
+	let c = command.new_command()
+	c.type_ = components.CMD_PLAYER_ABILITY
+	c.param = long(ability)
+	c.point = point
+	c.target_ = target
+	submit(h,c)
+	return true
+}

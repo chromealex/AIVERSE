@@ -695,3 +695,5 @@ BW controller data. Port the shared scalar and enum readers, then merge map and 
 BW configuration. Resolve ordered profiles and map slots, explicit roles and objective tags, then bind script rows and player skills. Check native acceptance and rejection fixtures.
 
 Stage existing project decision modules for the BW controller and its tests, keeping engine numeric definitions and generic builds independent.
+
+BW commands. Preserve pending reservations, casts and weather restrictions when sending orders to the shared simulation.
