@@ -1,0 +1,121 @@
+// ScriptIeee literal vectors in tests/tests_world.cpp.
+use game/script_ieee_grid as grid
+use game/tables as t
+use script_ieee as fp
+
+fn _center(x,y:long) -> t.Table! {
+	let point = t.table()
+	t.set_whole(point,"x",fp.div32(fp.from_int32(2*x+1),0x40000000)?)
+	t.set_whole(point,"y",fp.div32(fp.from_int32(2*y+1),0x40000000)?)
+	return point
+}
+
+test "rule ieee grid covers the seven native paths and the two corner neighbors" {
+	let walk = t.table()
+	let own = t.table()
+	let fire = t.table()
+	let one = t.Whole(1)
+	let two = t.Whole(2)
+	for c in 0..12 {
+		t.put_at(walk,c,t.Flag(c!=6))
+		t.put_at(own,c,c==5 ? two : one)
+	}
+	let origin = _center(0,0)?
+	let middle = _center(0,1)?
+	let enemy = _center(1,1)?
+	let end = _center(0,2)?
+	assert grid.segment(walk,none,own,4,3,one,t.Nothing,origin,_center(3,0)?)?
+	assert !grid.segment(walk,none,own,4,3,one,t.Nothing,middle,_center(3,1)?)?
+	assert grid.segment(walk,none,own,4,3,one,two,middle,enemy)?
+	assert !grid.segment(walk,none,own,4,3,one,two,enemy,_center(3,1)?)?
+	t.put_at(fire,4,t.Whole(0x3f800000))
+	assert !grid.segment(walk,fire,own,4,3,one,t.Nothing,origin,end)?
+	assert grid.segment(walk,t.table(),own,4,3,one,t.Nothing,origin,end)?
+	assert !grid.segment(walk,none,own,4,3,one,t.Nothing,origin,_center(2,2)?)?
+	for cell in [1,4] {
+		t.put_at(walk,cell,t.Flag(false))
+		assert !grid.segment(walk,none,own,4,3,one,two,origin,enemy)?
+		t.put_at(walk,cell,t.Flag(true))
+	}
+	assert grid.segment(walk,none,own,4,3,one,two,origin,enemy)?
+	assert !grid.segment(walk,none,own,4,3,one,two,_center(-1,0)?,origin)?
+}
+
+test "rule ieee grid enforces Lua flag truth and raw scalar owner equality" {
+	let walk = t.table()
+	let own = t.table()
+	let fire = t.table()
+	let p = _center(0,0)?
+	let one = t.Whole(1)
+	t.put_at(walk,0,one)
+	assert !grid.segment(walk,none,own,1,1,t.Nothing,t.Nothing,p,p)?
+	t.put_at(walk,0,t.Flag(true))
+	assert !grid.segment(walk,none,own,1,1,one,t.Nothing,p,p)?
+	assert grid.segment(walk,none,own,1,1,t.Nothing,t.Nothing,p,p)?
+	t.put_at(own,0,t.Text("1"))
+	assert !grid.segment(walk,none,own,1,1,one,t.Nothing,p,p)?
+	assert grid.segment(walk,none,own,1,1,one,t.Text("1"),p,p)?
+	t.put_at(own,0,t.Flag(false))
+	t.put_at(fire,0,t.Flag(false))
+	assert grid.segment(walk,fire,own,1,1,one,t.Flag(false),p,p)?
+	t.put_at(fire,0,t.Whole(0))
+	assert !grid.segment(walk,fire,own,1,1,one,t.Flag(false),p,p)?
+}
+
+test "rule ieee rejects malformed binary32 fields and arguments before nonfinite checks" {
+	let p = _center(0,0)?
+	t.set_text(p,"y","0")
+	if let _ = grid.point(p) { assert false }
+	else why { assert why=="f32: field y is not a binary32 bit pattern (integer 0..0xffffffff)" }
+	if let _ = fp.add32(0,4294967296) { assert false }
+	else why { assert why=="f32: argument 2 is not a binary32 bit pattern (integer 0..0xffffffff)" }
+	if let _ = fp.finite_dot2(0x7f800000,0,0,-1) { assert false }
+	else why { assert why=="f32: argument 4 is not a binary32 bit pattern (integer 0..0xffffffff)" }
+	if let _ = fp.finite_dot2(1,1,0x7fc00000,1) { assert false }
+	else why { assert why=="nonfinite dot operand" }
+}
+
+test "rule ieee dot rounding signs and nonfinite literals" {
+	let one:long = 0x3f800000
+	assert fp.dot2(0x3f800001,one,0x33800000,one)?==0x3f800002
+	assert fp.dot2(one,one,0xbf800000,one)?==0
+	assert fp.dot2(0x80000000,one,0x80000000,one)?==0x80000000
+	assert fp.dot2(0x7f7fffff,0x40000000,0,0)?==0x7f800000
+	assert fp.dot2(0x7f800000,one,0xff800000,one)?==0x7fc00000
+	assert fp.finite_dot2(0x40400000,0x40800000,0x40a00000,0x40c00000)?==0x42280000
+	assert fp.floor_int(0x4effffff)?==2147483520
+	assert fp.lt32(0xbf800000,one)?&&!fp.lt32(0x7fc00000,one)?
+	assert fp.lt64(-0x4010000000000000,0x3ff0000000000000)
+	assert fp.eq64(-9223372036854775807-1,0)
+	let pair = fp.sincos(0x42c80000)?
+	assert pair.x==0xbf01a12e&&pair.y==0x3f5cc0ee
+	let tiny = fp.sincos(0x80000001)?
+	assert tiny.x==0x80000001&&tiny.y==one
+}
+
+test "rule ieee rounds signed large integers directly to binary32" {
+	// 2^62 + half an ulp, then one integer above. Conversion through
+	// binary64 would round both to the midpoint and lose that distinction.
+	assert fp.from_int32(4611686293305294848)==0x5e800000
+	assert fp.from_int32(4611686293305294849)==0x5e800001
+	assert fp.from_int32(-4611686293305294849)==0xde800001
+}
+
+fn _tick(state:t.Table) -> ! {
+	let product = fp.mul32(t.whole(state,"x"),0x3f8ccccd)?
+	t.set_whole(state,"x",fp.add32(product,0x3dcccccd)?)
+}
+
+test "rule ieee three plus five script ticks restore the same bits" {
+	fp.require_environment()?
+	let state = t.table()
+	t.set_whole(state,"x",0x3f800000)
+	for i in 0..3 { _tick(state)? }
+	assert t.whole(state,"x")==0x3fd4bc6c
+	let snapshot = str(t.bytes(t.Group(state)))
+	for i in 0..5 { _tick(state)? }
+	let restored = t.table_of(snapshot)
+	for i in 0..5 { _tick(restored)? }
+	assert t.whole(state,"x")==0x4052611f
+	assert str(t.bytes(t.Group(state)))==str(t.bytes(t.Group(restored)))
+}

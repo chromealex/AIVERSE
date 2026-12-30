@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/script_ieee.fdg",
+    "engine/fledge/game/script_ieee_grid.fdg",
+    "tests/fledge/modules/script_ieee_grid_test.fdg",
+    "docs/agent-handoffs/fledge-sim-script-ieee-grid.md",
     "engine/fledge/game/native_hot.fdg",
     "tests/fledge/modules/native_hot_test.fdg",
     "docs/agent-handoffs/fledge-sim-native-hot-stage.md",
