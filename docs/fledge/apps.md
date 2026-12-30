@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Explicit native directory for Fledge projects](../agent-handoffs/fledge-apps-headless-explicit-native.md) accepts exactly the checked project native directory under AUTO. Keep C++ factories, unverified paths and incomplete projects on the existing native or refusal path.
+
 [Community host with native headless](../agent-handoffs/fledge-apps-community-independent.md) selects the standalone Gather host on supported macOS AUTO builds when only the project needs native headless. Keep protected projects, explicit opt-outs and unchecked compilers on the native path.
 
 [Editor checksum dependencies](../agent-handoffs/fledge-apps-editor-digest.md) keep actor and map tests on the shared match hasher.

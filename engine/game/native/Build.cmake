@@ -117,6 +117,7 @@ target_compile_features(nemi_native_registry PUBLIC cxx_std_20)
 target_link_libraries(nemi_native_modules INTERFACE nemi_native_registry)
 target_link_libraries(nemi_game PUBLIC nemi_native_registry)
 set(NEMI_NATIVE_DIR "" CACHE PATH "Native module source directory; empty uses <content>/native")
+set(_nemi_pending_native_dir "")
 set(_native_dir "${NEMI_NATIVE_DIR}")
 if(NOT _native_dir)
     set(_native_dir "${NEMI_CONTENT_DIR}/native")
@@ -125,7 +126,14 @@ if(NOT _native_dir)
         set(_native_dir "${CMAKE_CURRENT_SOURCE_DIR}/native")
     endif()
 elseif(NOT EXISTS "${_native_dir}/CMakeLists.txt")
-    message(FATAL_ERROR "NEMI_NATIVE_DIR has no CMakeLists.txt: ${_native_dir}")
+    # Only an exact project binding can wait for headless AUTO to validate
+    # every native input and map. Other explicit directories still fail here.
+    if(NEMI_BUILD_HEADLESS AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND (EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg"))
+        set(_nemi_pending_native_dir "${_native_dir}")
+    else()
+        message(FATAL_ERROR "NEMI_NATIVE_DIR has no CMakeLists.txt: ${_native_dir}")
+    endif()
 endif()
 # The project's native/CMakeLists.txt is loaded by nemi_native_configure(), which the engine's top-level
 # CMakeLists calls at its end: every engine target (nemi_net, nemi_grpc, nemi_plugins, the meta client,
@@ -136,6 +144,14 @@ if(EXISTS "${_native_dir}/CMakeLists.txt")
 endif()
 get_property(_decls GLOBAL PROPERTY NEMI_NATIVE_DECLS)
 get_property(_defs GLOBAL PROPERTY NEMI_NATIVE_DEFS)
+if(_nemi_pending_native_dir)
+    get_property(_verified_project DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
+    if(_defs OR NOT _native_dir STREQUAL _nemi_pending_native_dir OR EXISTS "${_native_dir}/CMakeLists.txt")
+        message(FATAL_ERROR "The Fledge-only native directory conflicts with C++ modules or changed during configuration")
+    elseif(NOT _verified_project OR NOT TARGET nemi_headless_data_check)
+        message(FATAL_ERROR "NEMI_NATIVE_DIR has no CMakeLists.txt: ${_nemi_pending_native_dir}. A Fledge-only directory requires verified headless AUTO.")
+    endif()
+endif()
 # The gameplay implementation owns the registrar regardless of project modules.
 target_sources(nemi_game PRIVATE "${NEMI_NATIVE_ENGINE_ROOT}/engine/game/Native.cpp")
 # An empty project needs no translation unit or static initializer. In particular,
