@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Lua Lab bench](../agent-handoffs/fledge-sim-lab-bench.md) | `game/lab_bench.fdg` | Start and tick handlers for all eight modes in `lua_lab/bench/scripts/bench.lua` |
 | [Mobile battle test suite](../agent-handoffs/fledge-sim-battle-suite.md) | `tests/tools/fledge_battle_suite.py` | All 21 native battle scenarios, from ticket handling to frozen results |
 | [Shared host access](../agent-handoffs/fledge-sim-registration-access.md) | `game/system_registration.fdg`, `game/actor_run.fdg`, `game/match_setup.fdg` | Command ownership admission, character declarations and result dependencies |
 | [Completed step timing](../agent-handoffs/fledge-sim-step-timing.md) | `game/match_run.fdg` | Nested caller scopes for elapsed milliseconds, independent of bounded profiling |

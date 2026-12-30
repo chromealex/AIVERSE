@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/lab_bench.fdg",
+    "tests/fledge/modules/lab_bench_test.fdg",
+    "docs/agent-handoffs/fledge-sim-lab-bench.md",
     "tests/fledge/system/ways_test.fdg",
     "tests/fledge/system/match_host_test.fdg",
     "tests/fledge/modules/battle_outcome_test.fdg",
