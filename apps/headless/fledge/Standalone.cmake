@@ -1,4 +1,6 @@
-include_guard(DIRECTORY)
+# The independent Gather host can initialize this in function scope.
+# Later directory-level consumers still need their own project settings.
+include_guard()
 # Build the same target for existing CTest, importers and packaging. The emitted
 # translation unit includes the Fledge runtime but not its native image codecs.
 if(CMAKE_CROSSCOMPILING OR MSVC)
