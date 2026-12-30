@@ -2,9 +2,23 @@
 // for ordered host callbacks and detached metadata.
 use game/native
 use game/simulation
+use game/vec
 use game/pools
 use game_data as data
 use ecs_world as world
+
+// NativeModule::Body is transient scene data. Its rotations and scale
+// stay in floating point in both simulation formats.
+struct Body {
+	type_:u16
+	pos,facing:vec.V3
+	moving,posed,has_y:bool
+	rot_x,rot_z:f32
+	scale:[f32]
+}
+
+fn body() -> Body = Body {type_:0,pos:vec.new_v3(),facing:vec.new_v3(),moving:false,posed:false,
+	has_y:false,rot_x:0.0,rot_z:0.0,scale:[1.0,1.0,1.0]}
 
 // Producers close over the actual match. The viewer argument is only
 // meaningful for typed producers. The legacy callback receives no seat.

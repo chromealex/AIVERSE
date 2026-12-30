@@ -473,6 +473,7 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/Career.h`: `game/career.fdg`
 - `engine/game/Routes.h`: `game/routes.fdg`
 - `engine/game/NativeRegistry.cpp`: `game/native_registry.fdg`, `game/project_modules.fdg`
+- `engine/game/NativeSystem.h`: `game/native_system.fdg`, `game/native_registry.fdg`, `game/native_views.fdg`, `game/native.fdg`, `game/project_modules.fdg`, `game/match_audit.fdg`. [Binding checks](../agent-handoffs/fledge-world-native-ledger.md). C++ factories and scene producers still use the header.
 - `engine/game/HostSystems.h`: `game/headless_hosts.fdg`
 - `engine/game/HostSystems.cpp`: `game/headless_hosts.fdg`, `game/headless_project.fdg`, `game/headless_actor.fdg`
 - `engine/game/MatchChat.h`: `game/match_chat.fdg`, `game/command.fdg`
@@ -865,3 +866,14 @@ Apply deferred world changes between module installers. See
 The same stage opens typed project libraries for compiled rule scripts.
 Preserve the order and visibility checks of openNativeLua before the
 first script registers its callbacks.
+
+### Mixed native resources
+
+Check the native_system.cpp Ledger matrix with command cooldowns,
+typed and legacy modules, scripted state, zones and both snapshot modes.
+Observe each resource under its declared access key. See
+[the Ledger matrix](../agent-handoffs/fledge-world-native-ledger.md).
+
+The installer check covers its viewer bodies, bounded snapshots, live
+entity inspection, script command access and typed library initialization
+from a registered factory.

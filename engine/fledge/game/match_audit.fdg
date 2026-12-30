@@ -5,7 +5,7 @@ use game/match_run as run
 use game/pools
 use game/script_moment
 use game/native
-use game/digest
+use game/pairs
 use game/system_access as access
 
 // sides.fdg stores neutral and player values together. The native audit
@@ -219,8 +219,22 @@ fn watch(r:run.Run) -> access.Audit {
 	access.observe(a,"VisionScratch",true,o=>io.give_maybe_game_core_vision_scratch(o,g.vision_scratch))
 	access.observe(a,"WavePacingState",true,o=>io.give_maybe_encounter_pacing_wave_pacing_state(o,g.wave_pacing_state))
 	access.observe(a,"ScriptStore",true,o=>script_moment.keep(g,o))
-	access.observe(a,"NativeStore",true,o=>native.hash_state(g.core.native,digest.Hasher {at:0,by_parts:true,said:o}))
+	let modules = g.core.native
+	for key in pairs.in_order_of_keys(modules.resources) {
+		access.observe(a,key,true,modules.resources[key])
+	}
+	for entry in modules.entries { _module(a,modules,entry) }
 	return a
+}
+
+// A typed resource is not a NativeStore write. Its diagnostic name must
+// match tickAccess even if its archive is projected into the v1 maps.
+fn _module(a:access.Audit,n:native.NativeModules,e:native.Entry) {
+	if has(n.legacy,e.id) {
+		access.observe(a,"NativeStore",true,o=>run._keep_legacy(o,e.fields,n.legacy[e.id]))
+	} else if !has(n.encoded,e.id)&&!has(n.persistent,e.id)&&len(e.fields)>0 {
+		access.observe(a,"native."+e.id+".State",true,o=>run._keep_legacy(o,e.fields,{}))
+	}
 }
 
 fn check(r:run.Run) {

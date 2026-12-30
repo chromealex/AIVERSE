@@ -3,6 +3,7 @@ use game/archive as ar
 use game/command
 use game/game
 use game/match_run as run
+use game/match_audit
 use game/match_setup as setup
 use game/native
 use game/native_fields as wire
@@ -61,7 +62,9 @@ fn _decode(x:wire.Projection,h:History) -> bool {
 }
 fn _history(x:reg.Context) -> native.Entry! {
 	let h = system.encoded(x.r,x.id,"History",History {samples:[],limit:10},_copy,_encode,_decode,none)?
-	system.step(h,access.named(""),(g,v)=>push(v.samples,g.tick))
+	let declaration = access.named("")
+	declaration.stage = "History update"
+	system.step(h,declaration,(g,v)=>push(v.samples,g.tick))
 	return _entry(x)
 }
 
@@ -160,4 +163,18 @@ test "native registry persistent state follows the current owner after rollback 
 	let bad = run.write(r)
 	assert len(bad)>0&&run.read(r,bytes)==""
 	assert contains(run.read(r,bad),"negative tick count")&&str(run.write(r))==str(bytes)
+}
+
+test "native registry encoded tick retains its stage and must declare its own resource" {
+	let r = _begin([_factory("counter",_history)],@"[{""id"":""counter""}]")?
+	let audit = match_audit.watch(r)
+	assert run.step(r)&&len(audit.findings)==0
+	for t in r.systems {
+		if t.name!="native.counter" { continue }
+		assert pairs.the(t.access).stage=="History update"
+		t.access = access.write_world(access.named(t.name),["NativeStore"])
+	}
+	assert run.step(r)&&len(audit.findings)==1
+	let bad = audit.findings[0]
+	assert bad.system=="native.counter"&&bad.what=="History"&&bad.of_world
 }

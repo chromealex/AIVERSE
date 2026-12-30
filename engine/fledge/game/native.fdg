@@ -4,6 +4,7 @@ use game/command as orders
 use game/digest
 use game/pairs
 use game/native_code
+use game/native_views
 use game/native_fields
 use game/live_edits
 use game/twin_hook
@@ -25,10 +26,13 @@ struct Entry {
 struct LegacySetup { fields: {str: long}, modded: bool }
 
 struct NativeModules {
+	scene:native_views.Scene[native_views.Body]
+	views:native_views.Views
 	live_fields:[live_edits.Binding]
 	// create() serializes only in persistent ECS. encoded() projects its
 	// own typed owner for v1 wire compatibility.
-	resources:{str:bool}
+	// Diagnostic samplers keyed by the declared resource name.
+	resources:{str:fn([long])}
 	persistent:{str:bool}
 	encoded:{str:native_fields.Codec}
 	// Imported modules keep open scalar and array maps, unlike typed systems.
@@ -54,7 +58,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { scene:native_views.scene[native_views.Body](),views:native_views.views(),live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
 fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)

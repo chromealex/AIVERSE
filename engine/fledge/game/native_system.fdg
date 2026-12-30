@@ -10,6 +10,10 @@ use game/crossing
 use game/digest
 use game/game
 use game/native
+use game/native_views as views
+use game/native_registry as reg
+use game/pools
+use game_data as data
 use game/native_fields as wire
 use game/pairs
 use game/persistent_ecs as saved
@@ -28,6 +32,40 @@ fn legacy(a:access.Access?) -> access.Access! {
 fn command(r:run.Run,d:access.Access) -> ! {
 	if let a = r.command_access { access.include(a,d); return }
 	fail("native host has no command system")
+}
+
+// NativeSystem::installer owns no state or implicit tick. The callbacks
+// close over the installed ECS owners and are local to this one match.
+struct Installer {
+	setup:fn()->!
+	access:access.Access?
+	scripted:(fn(cards.ScriptCommandDef,orders.Command)->bool)?
+	viewer:(fn(int,[views.Body]))?
+	snapshot:(fn(int)->data.Node)?
+	inspect:(fn(pools.Entity,data.Node,data.Node))?
+}
+
+fn installer(x:reg.Context,version:long,logic:Installer) -> native.Entry! {
+	let id = x.id
+	let n = x.r.g.core.native
+	if x.r.ready||native.loaded(n,id) { fail("native module already registered") }
+	if logic.scripted!=none {
+		if x.r.command_access==none { fail("native host has no command system") }
+		if logic.access==none { fail("declare command access") }
+	}
+	let setup = logic.setup
+	setup()?
+	if let call = logic.scripted {
+		command(x.r,pairs.the(logic.access))?
+		x.s.native_orders[id] = (def,c)=>call(cards.detached(def),c)
+	}
+	if let show = logic.viewer {
+		n.scene.viewers[id] = show
+		n.declared[id] = get(n.declared,id,long(0))|native.HOOK_SCENE
+	}
+	if let read = logic.snapshot { n.views.snapshots[id] = read }
+	if let inspect = logic.inspect { n.views.inspectors[id] = inspect }
+	return native.Entry {id,version,command:x.command,config:data.write(x.config),fields:{},valid:(a,b)=>len(b)==0}
 }
 
 // Called once per activated script command owner. The workshop installer
@@ -74,7 +112,6 @@ fn _claim[T](r:run.Run,id,key:str,initial:T) -> Slot[T]! {
 	if r.ready||id==""||key==""||has(me.resources,key)||has(me.persistent,id)||has(me.encoded,id) {
 		fail("native system already owns this resource type")
 	}
-	me.resources[key] = true
 	return Slot {r,id,key,value:initial}
 }
 
@@ -91,6 +128,15 @@ fn _validate[T](slot:Slot[T],check:fn(T)->str) -> str {
 	return "missing native system state"
 }
 
+// Audit the same field stream used by the resource owner. These samples
+// are requested only when the optional access audit is running.
+fn _persistent_sample[T](slot:Slot[T],io:fn(ar.Archive,T)->T,words:[long]) {
+	let a = ar.writer()
+	saved._write_one(a,slot.value,io)
+	if !a.ok { pairs.stop("invalid native resource sample") }
+	crossing.give_list_u8(words,a.data)
+}
+
 fn create[T](r:run.Run,id,key,schema:str,version:long,initial:T,fresh:fn()->T,
 		io:fn(ar.Archive,T)->T,check:fn(T)->str) -> Slot[T]! {
 	let me = r.g.core.native
@@ -100,6 +146,7 @@ fn create[T](r:run.Run,id,key,schema:str,version:long,initial:T,fresh:fn()->T,
 	let slot = _claim(r,id,key,initial)?
 	saved.resource(r.parts,schema,version,()=>slot.value,x=>_assign(slot,x),fresh,io)
 	saved.validator(r.parts,schema,()=>_validate(slot,check))
+	me.resources[key] = words=>_persistent_sample(slot,io,words)
 	me.persistent[id] = true
 	return slot
 }
@@ -108,6 +155,7 @@ fn step[T](slot:Slot[T],a:access.Access,tick_:fn(game.Game,T)) {
 	let label = "native."+slot.id
 	let declared = access.named(label)
 	access.include(declared,a)
+	declared.stage = a.stage
 	access.write_world(declared,[slot.key])
 	push(slot.r.systems,run.System {name:label,always:false,access:declared,run:g=>tick_(g,current(slot))})
 }
@@ -167,6 +215,7 @@ fn encoded[T](r:run.Run,id,key:str,initial:T,clone:fn(T)->T,encode:fn(T)->wire.P
 		project:()=>encode(current(slot)),stage:v=>_stage(slot,v,clone,encode,decode),hash_encoded:none
 	}
 	if let custom = hash_encoded { codec.hash_encoded = h=>custom(current(slot),h) }
+	me.resources[key] = words=>_keep(codec,words)
 	me.encoded[id] = codec
 	run.add_snapshot(r,words=>_keep(codec,words),row=>_restore(codec,row))
 	return slot
