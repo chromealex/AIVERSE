@@ -133,6 +133,11 @@ test "actor commander joins a running arena, replays combat and resyncs once" {
 		_turn(t,0)
 	}
 	assert c.ready&&c.header.slot==2&&c.header.rate==20&&c.header.seed==7
+	let local = _game(_rules(true)?,c.header.seed,run.Role.Offline)?.r
+	// The same host cannot own local physics and then join a peer session.
+	local.single_authority_physics = true
+	if let _ = cmd.attach(c,local) { assert false } else why { assert why=="commander cannot attach" }
+	assert c.view==none&&!local.session&&local.role==run.Role.Offline
 	let view = _game(_rules(true)?,c.header.seed,run.Role.Offline)?.r
 	cmd.attach(c,view)?
 	for _ in 0..30 { _turn(t,500) }

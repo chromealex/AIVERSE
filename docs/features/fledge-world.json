@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/actor_commander_test.fdg",
+    "tests/fledge/modules/matter_setup_test.fdg",
+    "engine/fledge/game/actor_commander.fdg",
+    "engine/fledge/game/saved_parts.fdg",
+    "tests/fledge/modules/deformation_authority_test.fdg",
+    "docs/agent-handoffs/fledge-world-deformation-authority.md",
     "engine/fledge/nature_rigid.fdg",
     "tests/fledge/modules/nature_rigid_test.fdg",
     "docs/agent-handoffs/fledge-world-nature-rigid.md",

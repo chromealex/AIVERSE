@@ -1,6 +1,7 @@
 use game/game_core as core
 use game/map_grid as grid
 use game/match_run as run
+use game/num
 use game/match_setup as setup
 use game/pairs
 use game/persistent_ecs as kept
@@ -75,4 +76,29 @@ test "Matter setup ground loads override defaults and report the first unknown t
 	systems[0].run(m.g)
 	let w = pairs.the(m.g.soft_ground).walkers
 	assert len(w.data)==2&&all(w.data,x=>x.load.kind==ground.TRACKS&&x.load.mass==23000.0)
+}
+
+// Native --project with two live teams. The original fixture runs only
+// selected systems manually and ends on the first competitive tick.
+test "Matter setup native headless worker checksums and bytes" {
+	let w = setup._matter_fixture()
+	w.rules = replace(w.rules, @"""rock"":{""hp"":50,""speed"":0}", @"""rock"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}}")
+	let before = split(w.map_, @"""entities"":")[0]
+	let after = split(w.map_, @"""heat"":")[1]
+	w.map_ = before+@"""entities"":[{""type"":""walker"",""owner"":1,""pos"":[7,3]},
+		{""type"":""rock"",""owner"":1,""pos"":[5,13]},{""type"":""rock"",""owner"":2,""pos"":[1,8]}],""heat"":"+after
+	let mid = num.FLOAT ? u64(0x9fbd2e188b988018) : u64(0x5e6a839aa55f65dc)
+	let end = num.FLOAT ? u64(0x14f7f60a0242c48b) : u64(0x7677e48d6b982ec4)
+	var first = ""
+	for workers in [0,1,4] {
+		let r = setup.begin(w)?.run
+		run.set_path_workers(r,workers)
+		for _ in 0..20 { assert run.step(r) }
+		assert unchecked(u64(run.checksum(r)))==mid
+		let bytes = str(run.write(r))
+		if workers==0 { first = bytes }
+		assert bytes==first
+		for _ in 0..20 { assert run.step(r) }
+		assert unchecked(u64(run.checksum(r)))==end
+	}
 }

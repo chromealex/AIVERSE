@@ -72,7 +72,7 @@ fn _nothing(before: bool) {}
 
 fn why_not(r: match_run.Run) -> str {
 	if !lockstep_mode.SUPPORTED { return lockstep_mode.refusal(lockstep_mode.SUPPORTED) }
-	return r.role!=match_run.Role.LockstepPeer||r.session ? "incompatible rollback simulation" : ""
+	return r.role!=match_run.Role.LockstepPeer||r.session||r.single_authority_physics ? "incompatible rollback simulation" : ""
 }
 
 fn join(r: match_run.Run, setup: Setup, slots: [int], wire: Wire) -> Peer! {

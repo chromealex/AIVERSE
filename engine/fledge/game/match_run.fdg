@@ -169,6 +169,7 @@ struct Run {
 	delay: long // steps between a command and its step
 	record: bool // keep the commands that were done
 	role: Role
+	single_authority_physics: bool // Explicit host capability. Never read from map data.
 	session: bool // commands go to a host
 	sink: fn(command.Command) -> long
 	session_edits: bool // the session agreed on edits
@@ -237,7 +238,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	delay: delay,
 	record: record,
 	role: role,
-	session: false,
+	single_authority_physics: false, session: false,
 	sink: c => 0,
 	session_edits: false,
 	edits_held: false,
@@ -268,6 +269,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 }
 
 fn has_authority(r: Run) -> bool = owns_world(r.role)&&!r.session
+fn can_use_single_authority_physics(r: Run) -> bool = r.single_authority_physics&&has_authority(r)
 
 // Sides.
 

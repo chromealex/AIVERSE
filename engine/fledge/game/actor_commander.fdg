@@ -246,7 +246,7 @@ fn _order(c:Commander,r:run.Run,cmd:command.Command) -> long {
 }
 
 fn attach(c:Commander,r:run.Run) -> ! {
-	if !c.ready||c.view!=none||r.session { fail("commander cannot attach") }
+	if !c.ready||c.view!=none||r.session||r.single_authority_physics { fail("commander cannot attach") }
 	let why = _load(c,r)
 	if why!="" { fail(why) }
 	c.view = r
