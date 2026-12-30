@@ -355,6 +355,13 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 `engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
 reads or writes a save in Fledge takes this module instead of a reader of their own.
 
+- `examples/native/universal_ai_gather/native/GatherModule.h`: `game/gather_module.fdg`, `game/gather_slots.fdg`
+- `examples/native/universal_ai_gather/native/Community.h`: `game/gather_community.fdg`, `game/gather_culture.fdg`, `game/gather_society.fdg`, `game/gather_offices.fdg`, `game/gather_lab.fdg`
+- `examples/native/universal_ai_gather/native/CommunityCreativity.h`: `game/gather_creativity.fdg`, `game/gather_module.fdg`
+- `examples/native/universal_ai_gather/native/CommunityEvolution.h`: `game/gather_evolution.fdg`
+- `examples/native/universal_ai_gather/native/CommunityLlmStrategy.h`: `game/gather_llm_strategy.fdg`
+- `examples/native/universal_ai_gather/native/CommunityReports.h`: `game/gather_reports.fdg`
+- `examples/native/universal_ai_gather/native/CommunityStory.h`: `game/gather_story.fdg`, `game/gather_journal.fdg`
 - `engine/game/Script.h`: `game/rule_scripts.fdg`
 - `engine/game/ScriptEngine.cpp`: `game/rule_scripts.fdg`
 - `engine/game/ScriptInternal.h`: `game/rule_scripts.fdg`
@@ -593,3 +600,10 @@ Bunker Wars algorithms for targets. See the
 Measure human commands in 15-second windows, reserve delayed group
 attacks, and evaluate surrender through the shared bot command host.
 See [AI6 timing checks](../agent-handoffs/fledge-world-bw-ai-worker.md).
+
+### Gather Lab in standalone matches
+
+The project registry installs the same before-plan stage with or without a community.
+The headless test restores active leases, compares continued matches and checks which
+computer seat can keep an order after a transfer.
+See [Gather Lab headless coverage](../agent-handoffs/fledge-world-gather-headless.md).

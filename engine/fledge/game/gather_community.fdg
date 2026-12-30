@@ -42,7 +42,7 @@ fn may(c: Community, a: pools.Entity) -> bool = depot(c.l)&&offices.has(c.d,pool
 
 fn install(l: gather.Lab) -> Community! {
 	let t = l.planner.turns
-	if t.own[2+turns.ORGANIZATION]<offices.CREDITS { fail("gatherLab.community: Organization cap insufficient") }
+	if t.own[2+turns.ORGANIZATION]<offices.CREDITS { fail("gatherLab.community: Organization cap >= 256 required") }
 	let w = l.m.g.world
 	let parts = l.m.parts
 	let actors = map(l.agents,a=>a.actor)

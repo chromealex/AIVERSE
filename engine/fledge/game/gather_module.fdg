@@ -258,18 +258,18 @@ fn _authorized(l: Lab, actor, object: pools.Entity) -> bool {
 	let g = l.m.g
 	return pools.alive(g.living,actor)&&pools.alive(g.living,object)&&any(l.agents,a=>a.actor==actor)&&any(l.slots,s=>s.object==object)
 }
-fn _target(l: Lab, actor, object: pools.Entity) -> bool {
+fn _target(l: Lab, actor, object: pools.Entity, player: int) -> bool {
 	let g = l.m.g
-	if actor==object||!_authorized(l,actor,object)||!orders.eligible(g,actor,SEAT) { return false }
+	if actor==object||!_authorized(l,actor,object)||!orders.eligible(g,actor,player) { return false }
 	if !pools.has(g.unit,object)||!pools.has(g.resource_stock,object)||!pools.has(g.transform,object)||!pools.has(g.owner,object) { return false }
 	let node = pools.get(g.unit,object)
 	let stock = pools.get(g.resource_stock,object)
 	let defs = core.rules(g)
 	if core.state(g).grid.surf!=none||node.hp<=num.zero()||node.type_>=len(defs.types)||(node.flags&unit.UNIT_OFF_MAP)!=0||pools.has(g.construction,object) { return false }
 	if stock.res<0||stock.res>=len(defs.resources)||!stock.infinite&&stock.amount<=num.zero() { return false }
-	if defs.types[node.type_].owner_only&&pools.get(g.owner,object).player!=SEAT { return false }
+	if defs.types[node.type_].owner_only&&pools.get(g.owner,object).player!=player { return false }
 	let type_ = defs.types[pools.get(g.unit,actor).type_]
-	return any(type_.gathers,d=>d.res==stock.res)&&core.is_visible(g,SEAT,pools.get(g.transform,object).pos)
+	return any(type_.gathers,d=>d.res==stock.res)&&core.is_visible(g,player,pools.get(g.transform,object).pos)
 }
 fn _point(g: game.Game, e: pools.Entity) -> vec.V3 {
 	let pos = pools.get(g.transform,e).pos
@@ -296,7 +296,10 @@ fn receipt(l: Lab, i: int, action: long) -> bool {
 fn _keep(l: Lab, lease: slots.Lease) -> bool {
 	let a = lease.actor
 	let g = l.m.g
-	if lease.action!=ACTION||lease.slot!=lease.object||!_target(l,a,lease.object) { return false }
+	// BehaviorGameInteractions.h reconciles against the current owner.
+	// Only new observations and deliveries use the authored lab seat.
+	if lease.action!=ACTION||lease.slot!=lease.object||!pools.has(g.owner,a) { return false }
+	if !_target(l,a,lease.object,pools.get(g.owner,a).player) { return false }
 	let q = pools.get(g.orders,a).queue
 	return len(q)>0&&q[0].type_==unit.OrderType.Gather&&q[0].param==unit.GATHER_ONCE_PARAM&&q[0].target_==lease.object
 }
@@ -376,7 +379,7 @@ fn _rank(l: Lab, h: Hooks, i: int, p: Progress, b: slots.Book) -> [long] {
 	sort_by(ordered,s=>pools.packed(s.object))
 	for candidate in ordered {
 		if let d = slots.descriptor(l.access,candidate.object) {
-			if d.object!=candidate.object||d.action!=ACTION||!_target(l,actor,d.object) { continue }
+			if d.object!=candidate.object||d.action!=ACTION||!_target(l,actor,d.object,SEAT) { continue }
 			if d.key<=0||has(keys_seen,d.key)||slots.owner_id(d.object)==0 { return [] }
 			keys_seen[d.key] = true
 			if _remember(memory,_remembered(g,d.object)) { push(admitted,d) }
@@ -519,7 +522,7 @@ fn _deliver(l: Lab, h: Hooks, i: int, b: slots.Book, s: slots.Scope, p: Progress
 	let g = l.m.g
 	let actor = l.agents[i].actor
 	let may = h.may
-	if action!=desired||p.slot!=p.object||!_target(l,actor,p.object)||!orders.idle(g,actor)||!_observed(g,p)||!may(i) { return false }
+	if action!=desired||p.slot!=p.object||!_target(l,actor,p.object,SEAT)||!orders.idle(g,actor)||!_observed(g,p)||!may(i) { return false }
 	if let d = slots.descriptor(l.access,p.slot) {
 		if d.key!=p.key||d.object!=p.object||d.action!=ACTION { return false }
 	} else { return false }
@@ -649,10 +652,10 @@ fn install(m: run.Run, placed: [pools.Entity], config: data.Node, connect: fn(La
 		run.add(m,"demo.ai.community.knowledge",false,g=>knowledge())
 	}
 	run.add(m,"ai.shared-budget",false,g=>turns.give(planner.turns,g.tick))
-	if community.enabled {
-		let prepare = h.prepare
-		run.add(m,"demo.ai.community.prepare",false,g=>prepare())
-	}
+	// GatherModule always supplies the pre-planning callback. With no
+	// community it is empty but remains a named stage in system profiles.
+	let prepare = h.prepare
+	run.add(m,"ai.before-plan",false,g=>prepare())
 	run.add(m,"ai.plan",false,g=>mind.think(planner,g.tick))
 	run.add(m,"demo.ai.gather.dispatch",false,g=>_dispatch(l,h))
 	return l

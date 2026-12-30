@@ -1,0 +1,86 @@
+// Exercise the normal project registry and nativeModules entry, including
+// real placements. The hook records the installed community for assertions.
+use fs
+use game/command
+use game/gather_lab as lab
+use game/gather_module as gather
+use game/gather_slots as slots
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/pools
+use game/project_modules as projects
+use game_data as data
+use process
+
+fn _read(name:str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _open(community,low:bool,found:[lab.Lab]) -> setup.Played! {
+	let rules = data.parse(_read("rules.json")?)?
+	let entry = data.member(rules,"nativeModules").items[0]
+	let cfg = data.member(entry,"config")
+	if low {
+		let budget = data.member(data.member(cfg,"planning"),"sharedBudget")
+		data.put(budget,"organization",data.number_of(255))
+	}
+	if !community {
+		data.put(data.member(cfg,"actors").items[0],"definition",data.number_of(1))
+		data.put(entry,"config",data.without(cfg,"community"))
+	}
+	let wish = setup.Wish {
+		rules:data.write(rules),map_:_read("maps/gather.json")?,seed:29,rate:20,ways:-1,
+		host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+	return setup.begin_with(wish,(r,s,defs,map_,placed)=>projects.attach_with(r,s,defs,map_,placed,l=>lab.bind(l,found)))?
+}
+
+test "gather headless uses the authored stage order and restores matched leases" {
+	for enabled in [false,true] {
+		let found:[lab.Lab] = []
+		let m = _open(enabled,false,found)?
+		assert len(m.g.core.native.entries)==1&&m.g.core.native.entries[0].id=="ai_gather_lab"
+		let expected = ["demo.ai.gather.observe"]
+		if enabled { push(expected,"demo.ai.community.knowledge") }
+		for name in ["ai.shared-budget","ai.before-plan","ai.plan","demo.ai.gather.dispatch"] { push(expected,name) }
+		let order = map(m.run.systems,x=>x.name)
+		let start = pairs.place(order,expected[0])
+		assert start+len(expected)<=len(order)
+		for i in 0..len(expected) { assert order[start+i]==expected[i] }
+		assert run.step(m.run)&&run.step(m.run)
+		if enabled { assert len(pairs.the(found[0].c.l.access.scope).leases)>0 }
+		let bytes = run.write(m.run)
+		let next = _open(enabled,false,[])?
+		assert run.read(next.run,bytes)==""
+		assert run.checksum(next.run)==run.checksum(m.run)
+		assert run.step(m.run)&&run.step(next.run)
+		assert run.checksum(next.run)==run.checksum(m.run)
+	}
+}
+
+test "gather headless preserves an authorized live order after transfer to another computer seat" {
+	let found:[lab.Lab] = []
+	let m = _open(true,false,found)?
+	let l = found[0].c.l
+	assert run.step(m.run)&&run.step(m.run)
+	let scope = pairs.the(l.access.scope)
+	let book = pairs.the(l.access.book)
+	let lease = scope.leases[0]
+	let actor = lease.actor
+	let g = m.g
+	let seat = pools.row(g.player_info,g.side_roster.by_slot[1])
+	g.player_info.data[seat].controller = command.SeatController.Computer
+	g.owner.data[pools.row(g.owner,actor)].player = 1
+	assert slots.reconcile(g,l.access,book,scope,x=>gather._keep(l,x))
+	assert slots.held(scope,actor)
+	g.player_info.data[seat].controller = command.SeatController.Human
+	assert slots.reconcile(g,l.access,book,scope,x=>gather._keep(l,x))
+	assert !slots.held(scope,actor)
+}
+
+test "gather headless reports the native organization budget threshold" {
+	if let _ = _open(true,true,[]) { assert false }
+	else why { assert why=="gatherLab.community: Organization cap >= 256 required" }
+}
