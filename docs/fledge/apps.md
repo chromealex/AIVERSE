@@ -1015,3 +1015,6 @@ when simulation inputs change. Reject unverified modules and scripted projects.
 
 Compiled fx method dispatch. Compare a payout using the original simulation
 API for ratios, decimal construction, interpolation and chained fx methods.
+
+Compiled optional playtest outputs. Require an observed run even when
+the frame and replay destinations are occupied by directories.

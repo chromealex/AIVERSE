@@ -69,6 +69,22 @@ def exercise(program, root, numeric_mode="deterministic", target_arch=None):
     if target_arch:
         arch = "x64" if target_arch == "x86_64" else target_arch
         assert raw.endswith(f"-{arch}|{numeric_mode}".encode("ascii")), raw[-100:]
+    # Native runPlaytest publishes its JSON even if optional writes fail.
+    for folder in ("normal", "blocked"):
+        run_dir = root / folder
+        if folder == "blocked":
+            for name in ("frames/arena-s7-final.png", "frames/arena-s7-incident-1.png",
+                         "replays/arena-s7.rpl"):
+                assert (root / "normal" / name).is_file()
+                (run_dir / name).mkdir(parents=True)
+        observed = invoke(*options, "--quiet", "--playtest", folder)
+        assert final in observed
+        report = json.loads((run_dir / "runs/arena-s7.json").read_text())
+        if folder == "normal":
+            assert report["replay"] == "replays/arena-s7.rpl"
+        else:
+            assert "replay" not in report and "replayCommand" in report
+            assert (run_dir / "replays/arena-s7.rpl").is_dir()
     playback = invoke("--replay", "one.rpl")
     assert playback == "Replay OK: 60 ticks, 0 commands, 3 checkpoints\n"
     (root / project / "base.json").write_text("{}")
