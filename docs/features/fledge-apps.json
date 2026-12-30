@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-map-hosts.md",
+    "engine/fledge/game/headless_actor.fdg",
+    "engine/fledge/game/headless_project.fdg",
+    "engine/fledge/game/headless_playtest.fdg",
+    "tests/fledge/modules/map_hosts_test.fdg",
     "docs/agent-handoffs/fledge-apps-shared-fixture.md",
     "docs/agent-handoffs/fledge-apps-shared-actor.md",
     "engine/fledge/game/actor_run.fdg",

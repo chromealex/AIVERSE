@@ -1,6 +1,7 @@
 // Initial state only, matching play and replaySimulation in apps/headless/main.cpp.
 use actor_project
 use game/battle_map
+use game/headless_actor as actors
 use game/headless_rules
 use game/map_made
 use game/match_run
@@ -62,22 +63,31 @@ fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 	return Prepared { wish, module, rules_path, map_path }
 }
 
-fn voxel(w: match_setup.Wish) -> bool! = data.member(data.parse(w.rules)?, "voxelGame").kind==data.OBJECT
+struct Started { run:match_run.Run, generated:str }
 
-fn start(w: match_setup.Wish) -> match_run.Run! {
-	if voxel(w)? { return voxel_match.begin(w) }
-	return match_setup.begin(w)?.run
+// HostSystems.cpp checks the map before it consults registered modules.
+fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> Started! {
+	let m = data.parse(w.map_)?
+	let rules = data.parse(w.rules)?
+	if match_setup.world_space(m) {
+		let match_ = match_setup.grid_content(rules,m) ? actors.mixed(w,m,asset)? : actors.arena(w,m,asset)?
+		return Started {run:match_.r,generated:match_.generated}
+	}
+	if data.member(rules,"voxelGame").kind==data.OBJECT {
+		return Started {run:voxel_match.begin(w)?,generated:""}
+	}
+	let played = match_setup.begin(w)?
+	let generated = map_made.wanted(m) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
+	return Started {run:played.run,generated}
 }
+
+fn start(w:match_setup.Wish, asset:fn(str)->str!) -> match_run.Run! = _launch(w,asset)?.run
 
 fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 	let p = prepare(a, read)?
-	if voxel(p.wish)? {
-		return Project { run: voxel_match.begin(p.wish)?, module: p.module, rules_path: p.rules_path, map_path: p.map_path, generated: "" }
-	}
-	let played = match_setup.begin(p.wish)?
-	match_run.set_path_workers(played.run, a.workers)
-	let generated = map_made.wanted(data.parse(p.wish.map_)?) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
-	return Project { run: played.run, module: p.module, rules_path: p.rules_path, map_path: p.map_path, generated }
+	let game = _launch(p.wish,name=>read(a.project+"/"+name))?
+	match_run.set_path_workers(game.run, a.workers)
+	return Project {run:game.run,module:p.module,rules_path:p.rules_path,map_path:p.map_path,generated:game.generated}
 }
 
 // A replay names its two files itself. Tile and script references use the
@@ -86,7 +96,8 @@ fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restor
 
 fn restore_with_workers(rep: replay.Replay, read: fn(str) -> str!, workers: int) -> match_run.Run! {
 	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)?
-	let run = start(wish)?
+	let root = data.folder_of(rep.rules_path)
+	let run = start(wish,name=>read(root+name))?
 	match_run.set_path_workers(run, workers)
 	return run
 }

@@ -93,7 +93,7 @@ fn _tick(h:Host,g:game.Game) {
 fn begin(wish:setup.Wish) -> run.Run! {
 	let map_ = data.parse(wish.map_)?
 	let rules = data.parse(wish.rules)?
-	if data.member(map_,"size").kind==data.LIST&&data.member(rules,"types").kind==data.OBJECT {
+	if setup.grid_content(rules,map_) {
 		fail("this project's host systems cannot share a match with grid content (map \"size\" + rules \"types\")")
 	}
 	let c = content.read(rules)?

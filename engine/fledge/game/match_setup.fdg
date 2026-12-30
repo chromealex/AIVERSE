@@ -65,6 +65,14 @@ use rules_raid
 
 // What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `script`: the rules of the game's own that are
 // Fledge (docs/fledge/rule-scripts.md). `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
+// GameCore.h selects host systems from map content before rules expansion.
+fn world_space(m:data.Node) -> bool = data.member(m,"spawns").kind==data.LIST&&data.member(m,"colliders").kind==data.LIST
+
+fn grid_content(rules,m:data.Node) -> bool {
+	let types = data.member(rules,"types").kind
+	return data.member(m,"size").kind==data.LIST&&(types==data.OBJECT||types==data.LIST)
+}
+
 struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, script: rule_scripts.Scripts?, delay: long, record: bool, role: match_run.Role }
 
 // Systems with a world of their own beside the grid: characters or blocks. `begin` adds them to the match.

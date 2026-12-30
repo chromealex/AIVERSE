@@ -48,7 +48,7 @@ fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 	let rules_path = root+data.text_in(manifest,"rules","rules.json")
 	let map_path = projects._source(a,manifest)?
 	let w = projects._wish(data.text_in(manifest,"module","game"),rules_path,map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
-	return projects.start(w)?
+	return projects.start(w,name=>read(root+name))?
 }
 
 fn _drive(r:sim.Run,slots:[int]) -> ! {

@@ -669,3 +669,10 @@ and include native modules after character setup.
 Extend the actor CLI save comparison with the triggerlab project and
 the two spawns from tests/shared_match_test.cpp. Use --shared for that
 fixture and compare both directions of continuation on the same CPU.
+
+### Map-based host selection
+
+Follow GameCore::makeHostSystems when opening a game or voxel manifest
+and rebuilding a recording. Select spawns and colliders before registered
+voxel rules, retain the recorded delay, role and clock, and preserve
+the grid alongside actors when both kinds of content are present.

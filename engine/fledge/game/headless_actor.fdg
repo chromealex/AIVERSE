@@ -8,6 +8,7 @@ use game/actor_rules
 use game/actor_run
 use game/chance
 use game/headless_rules
+use game/map_made
 use game/match_new
 use game/match_run as run
 use game/match_setup as setup
@@ -18,7 +19,7 @@ use rules_doc
 use headless_options as options
 use time
 
-struct Match { r: run.Run, h: host.Host }
+struct Match { r: run.Run, h: host.Host, generated: str }
 
 // GameCore sets up the host after applying the map's rules and preparing
 // its entities. The actor's content checksum must use those same documents.
@@ -29,39 +30,49 @@ fn _join(s: match_start.Start, r: run.Run, hosts: [host.Host]) -> ! {
 }
 
 fn _shared(rules, map_: data.Node, seed: u64, rate: long, read: fn(str)->str!) -> Match! {
+	let script = headless_rules.load(rules, map_, read, headless_binding.compiled())?.script
+	return mixed(setup.Wish {
+		rules: data.write(rules), map_: data.write(map_), seed, rate, ways: -1,
+		host: none, script, delay: 0, record: true, role: run.Role.Offline
+	}, map_, read)?
+}
+
+// Ordinary game projects use the simulation clock and delay from their
+// recording. Only the dedicated FPS runner chooses its own defaults.
+fn mixed(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
 	let hosts: [host.Host] = []
 	let hook = setup.Host { characters: true, begin: (s, r) => _join(s, r, hosts) }
-	let script = headless_rules.load(rules, map_, read, headless_binding.compiled())?.script
 	let m = setup.begin(setup.Wish {
-		rules: data.write(rules), map_: data.write(map_), seed, rate, ways: -1,
-		host: hook, script, delay: 0, record: true, role: run.Role.Offline
+		rules:w.rules,map_:w.map_,seed:w.seed,rate:w.rate,ways:w.ways,
+		host:hook,script:w.script,delay:w.delay,record:w.record,role:w.role
 	})?
 	let h = hosts[0]
 	actor_land.reads(h, read, false)?
-	return Match { r: m.run, h }
+	let generated = map_made.wanted(map_) ? rules_doc.json(m.s.r.b,m.s.map_) : ""
+	return Match { r:m.run, h, generated }
+}
+
+fn arena(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
+	let r = run.new_run(w.seed,w.rate,w.delay,w.record,w.role)
+	r.g.chance = chance.make_random(w.seed, 0xda3e39cb94b95bdb)
+	match_new.seats(r.g, data.member(map_, "players"))
+	let h = actor.begin(r.g, w.rules, w.map_, map(run.seats(r), s => s.team), none)?
+	actor_run.standalone(r, h)?
+	run.finish_setup(r)
+	actor_land.reads(h, read, false)?
+	return Match{r, h, generated:""}
 }
 
 fn _open(p: actor_project.Project, seed: u64, read: fn(str)->str!) -> Match! {
 	let rate = actor_rules.read(p.rules)?.rate
 	let map_ = data.parse(p.map_)?
-	if data.member(map_, "spawns").kind!=data.LIST||data.member(map_, "colliders").kind!=data.LIST {
-		fail("actor::host: the simulation does not run a world-space map")
-	}
-	if data.member(map_, "size").kind==data.LIST {
-		let rules = data.parse(p.rules)?
-		let kinds = data.member(rules, "types").kind
-		if kinds==data.OBJECT||kinds==data.LIST { return _shared(rules, map_, seed, rate, read)? }
-	}
-	// ActorRunner's SimConfig keeps executed orders in saves, even though
-	// exporting an external replay with --record is unsupported.
-	let r = run.new_run(seed, rate, 0, true, run.Role.Offline)
-	r.g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
-	match_new.seats(r.g, data.member(map_, "players"))
-	let h = actor.begin(r.g, p.rules, p.map_, map(run.seats(r), s => s.team), none)?
-	actor_run.standalone(r, h)?
-	run.finish_setup(r)
-	actor_land.reads(h, read, false)?
-	return Match{r, h}
+	if !setup.world_space(map_) { fail("actor::host: the simulation does not run a world-space map") }
+	let rules = data.parse(p.rules)?
+	if setup.grid_content(rules,map_) { return _shared(rules,map_,seed,rate,read)? }
+	return arena(setup.Wish {
+		rules:p.rules,map_:p.map_,seed,rate,ways:-1,host:none,script:none,
+		delay:0,record:true,role:run.Role.Offline
+	},map_,read)?
 }
 
 fn _step(r: run.Run) -> ! {

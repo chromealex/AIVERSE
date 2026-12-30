@@ -9,7 +9,6 @@ use game/headless_project as projects
 use game/map_grid as grid
 use game/map_grid_sphere as sphere
 use game/match_run as sim
-use game/match_setup
 use game/num
 use game/outside
 use game/pairs
@@ -206,8 +205,7 @@ fn _frame(pic: report.Picture) -> [u8]! {
 // Use a fresh simulation: the search opens potential gates on its private grid.
 fn check(a: cli.Args, read: fn(str) -> str!) -> Outcome! {
 	let p = projects.prepare(a, read)?
-	if projects.voxel(p.wish)? { fail("the check needs a grid map") }
-	let r = match_setup.begin(p.wish)?.run
+	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
 	if !core.has_grid(r.g) { fail("the check needs a grid map") }
 	let m = core.state(r.g).grid
 	if m.w<=0 { fail("the map has no grid") }
