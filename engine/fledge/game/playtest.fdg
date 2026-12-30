@@ -20,6 +20,7 @@ use game/rule_scripts
 use game/simulation
 use game_data as data
 use image
+use playtest_run as record
 use playtest_frame as frame
 use playtest_watch as watch
 
@@ -322,76 +323,31 @@ fn finish(w: Watcher, r: match_run.Run, limit: bool) {
 
 // ---- the run as JSON, schema "aiverse.playtest.run/1"
 
-fn _whole(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
-fn _part(x: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(x, places), names: [], items: [] }
-fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: on ? "true" : "false", names: [], items: [] }
-fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
-
-fn _counts(all: {str: long}) -> data.Node {
-	let names = keys(all)
-	sort(names)
-	let out = data.new_object()
-	for n in names { data.put(out, n, _whole(all[n])) }
-	return out
-}
-
-fn _player_node(w: Watcher, p: Player) -> data.Node {
-	let out = data.new_object()
-	data.put(out, "slot", _whole(p.slot))
-	data.put(out, "name", data.text_of(p.name))
-	data.put(out, "team", _whole(p.team))
-	data.put(out, "alive", _truth(p.alive))
-	data.put(out, "passive", _truth(p.passive))
-	data.put(out, "won", _truth(w.result>0&&p.team==w.result))
-	data.put(out, "commands", _whole(p.commands))
-	data.put(out, "events", _whole(p.events))
-	data.put(out, "objectsPeak", _whole(p.most))
-	data.put(out, "objectsFinal", _whole(p.last))
-	if len(p.counts)>0 { data.put(out, "counters", _counts(p.counts)) }
-	return out
-}
-
-fn _incident_node(w: Watcher, i: Incident, folder: str) -> data.Node {
-	let out = data.new_object()
-	data.put(out, "kind", data.text_of(kind_name(i.kind)))
-	data.put(out, "failure", _truth(is_failure(i.kind)))
-	data.put(out, "tick", _whole(i.tick))
-	data.put(out, "second", _part(f64(i.tick)/f64(w.rate), 1))
-	if i.player!=0 { data.put(out, "player", _whole(i.player)) }
-	if i.entity!=0 { data.put(out, "entity", _whole(unchecked(long(i.entity)))) }
-	if i.count>1 { data.put(out, "count", _whole(i.count)) }
-	if i.repeats>1 { data.put(out, "repeats", _whole(i.repeats)) }
-	if let at = i.at {
-		data.put(out, "pos", _list([_part(at.x, 2), _part(at.z, 2)]))
-		data.put(out, "goal", _list([_part(i.goal_x, 2), _part(i.goal_z, 2)]))
-	}
-	data.put(out, "detail", data.text_of(i.detail))
-	if i.picture>=0 { data.put(out, "frame", data.text_of(folder+w.pictures[i.picture].label+".png")) }
-	return out
-}
-
-fn _picture_node(p: Picture, folder: str) -> data.Node {
-	let out = data.new_object()
-	data.put(out, "label", data.text_of(p.label))
-	data.put(out, "tick", _whole(p.tick))
-	data.put(out, "path", data.text_of(folder+p.label+".png"))
-	return out
-}
+fn _whole(n: long) -> data.Node = record._whole(n)
+fn _truth(on: bool) -> data.Node = record._truth(on)
 
 fn told(w: Watcher, g: game.Game, folder: str) -> data.Node {
-	let end = w.finished ? w.end : g.tick
-	let out = data.new_object()
-	data.put(out, "schema", data.text_of("aiverse.playtest.run/1"))
-	data.put(out, "ticks", _whole(end))
-	data.put(out, "tickRate", _whole(w.rate))
-	data.put(out, "seconds", _part(f64(end)/f64(w.rate), 1))
-	data.put(out, "result", _whole(w.result))
-	data.put(out, "stuckDetection", _truth(true))
-	data.put(out, "players", _list(map(w.players, p => _player_node(w, p))))
-	data.put(out, "incidents", _list(map(w.incidents, i => _incident_node(w, i, folder))))
-	if w.dropped>0 { data.put(out, "droppedIncidents", _whole(w.dropped)) }
-	data.put(out, "frames", _list(map(w.pictures, p => _picture_node(p, folder))))
-	return out
+	let seats: [record.PlaytestSeat] = []
+	let names: [str] = []
+	let counts: [long] = []
+	for p in w.players {
+		push(seats, record.PlaytestSeat { commands:p.commands, events:p.events, most:p.most, last:p.last,
+			slot:p.slot, team:p.team, counters:len(p.counts), alive:p.alive, passive:p.passive })
+		let sorted = keys(p.counts)
+		sort(sorted)
+		for key in sorted { push(names,key); push(counts,p.counts[key]) }
+	}
+	let issues: [record.PlaytestFinding] = []
+	for i in w.incidents {
+		var x = 0.0
+		var z = 0.0
+		if let at = i.at { x = at.x; z = at.z }
+		push(issues, record.PlaytestFinding { tick:i.tick, entity:unchecked(long(i.entity)), count:i.count, repeats:i.repeats,
+			x,z,goal_x:i.goal_x,goal_z:i.goal_z,player:i.player,picture:i.picture,placed:i.at!=none,aimed:i.at!=none,failure:is_failure(i.kind) })
+	}
+	return record.document(w.finished ? w.end : g.tick,w.rate,w.dropped,w.result,true,folder,
+		seats,map(w.players,p=>p.name),names,counts,issues,map(w.incidents,i=>kind_name(i.kind)),map(w.incidents,i=>i.detail),
+		map(w.pictures,p=>p.tick),map(w.pictures,p=>p.label))
 }
 
 // ---- a whole run

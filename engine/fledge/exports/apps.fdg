@@ -12,6 +12,7 @@ use mechanic_words
 use planet_map
 use playtest_frame
 use playtest_report
+use playtest_run as record
 use playtest_watch as watch
 use real
 use service_mocks
@@ -281,6 +282,12 @@ use process_forms
 
 // The report of a playtest (playtest_report.fdg): the summary takes a list of runs and gives JSON, the pages take a list of the
 // summary and the runs.
+@export(nemi_fdg_playtest_run) fn playtest_run(end, rate, dropped: long, result: int, intent: bool, folder: str,
+	seats: [record.PlaytestSeat], names, keys_: [str], counts: [long],
+	issues: [record.PlaytestFinding], kinds, details: [str], ticks: [long], labels: [str]) -> str {
+	return game_data.write(record.document(end,rate,dropped,result,intent,folder,seats,names,keys_,counts,issues,kinds,details,ticks,labels))
+}
+
 @export(nemi_fdg_playtest_class) fn playtest_class(kinds: [str], result: long) -> str {
 	return playtest_report.class_of(kinds, result)
 }

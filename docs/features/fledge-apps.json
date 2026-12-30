@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/playtest_run.fdg",
+    "engine/fledge/game/playtest.fdg",
+    "tests/fledge/modules/playtest_run_test.fdg",
+    "docs/agent-handoffs/fledge-apps-playtest-run.md",
     "docs/agent-handoffs/fledge-apps-generated-auto.md",
     "docs/agent-handoffs/fledge-apps-headless-distribution.md",
     "engine/game/fledge/MatchSession.cpp",

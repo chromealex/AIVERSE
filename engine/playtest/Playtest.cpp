@@ -253,64 +253,33 @@ int Observer::captureFrame(Simulation& sim, const std::string& label, const Inci
 }
 
 Json Observer::toJson(const Simulation& sim, const std::string& framePrefix) const {
-    Json r = Json::object();
-    r.set("schema", Json::string("aiverse.playtest.run/1"));
-    const uint32_t end = finished_ ? endTick_ : sim.tick();
-    r.set("ticks", Json::number(int64_t(end)));
-    r.set("tickRate", Json::number(int64_t(tickRate_)));
-    r.set("seconds", Json::number(double(end) / tickRate_, 1));
-    r.set("result", Json::number(int64_t(result_)));
-    r.set("stuckDetection", Json::fromBool(bool(intent_)));
-    Json ps = Json::array();
-    for (auto& s : players_) {
-        Json p = Json::object();
-        p.set("slot", Json::number(int64_t(s.slot)));
-        p.set("name", Json::string(s.name));
-        p.set("team", Json::number(int64_t(s.team)));
-        p.set("alive", Json::fromBool(s.alive));
-        p.set("passive", Json::fromBool(s.passive));
-        p.set("won", Json::fromBool(result_ > 0 && s.team == result_));
-        p.set("commands", Json::number(int64_t(s.commands)));
-        p.set("events", Json::number(int64_t(s.events)));
-        p.set("objectsPeak", Json::number(int64_t(s.objectsPeak)));
-        p.set("objectsFinal", Json::number(int64_t(s.objectsFinal)));
-        if (!s.counters.empty()) {
-            Json c = Json::object();
-            for (auto& [k, v] : s.counters) c.set(k, Json::number(v));
-            p.set("counters", c);
+    std::vector<PlaytestSeat> seats;
+    std::vector<PlaytestFinding> issues;
+    std::vector<int64_t> counts, ticks;
+    GivenTexts names, keys, kinds, details, labels;
+    for (const auto& p : players_) {
+        seats.push_back({int64_t(p.commands), int64_t(p.events), p.objectsPeak, p.objectsFinal,
+                         p.slot, p.team, int32_t(p.counters.size()), p.alive, p.passive});
+        names.list.push_back(given(p.name));
+        for (const auto& [key, count] : p.counters) {
+            keys.list.push_back(given(key));
+            counts.push_back(count);
         }
-        ps.push(p);
     }
-    r.set("players", ps);
-    Json inc = Json::array();
-    for (auto& i : incidents_) {
-        Json j = Json::object();
-        j.set("kind", Json::string(incidentKindName(i.kind)));
-        j.set("failure", Json::fromBool(incidentIsFailure(i.kind)));
-        j.set("tick", Json::number(int64_t(i.tick)));
-        j.set("second", Json::number(double(i.tick) / tickRate_, 1));
-        if (i.player) j.set("player", Json::number(int64_t(i.player)));
-        if (i.entity) j.set("entity", Json::number(int64_t(i.entity)));
-        if (i.count > 1) j.set("count", Json::number(int64_t(i.count)));
-        if (i.repeats > 1) j.set("repeats", Json::number(int64_t(i.repeats)));
-        if (i.hasPos) { Json p = Json::array(); p.push(Json::number(i.x, 2)); p.push(Json::number(i.z, 2)); j.set("pos", p); }
-        if (i.hasGoal) { Json g = Json::array(); g.push(Json::number(i.goalX, 2)); g.push(Json::number(i.goalZ, 2)); j.set("goal", g); }
-        j.set("detail", Json::string(i.detail));
-        if (i.frame >= 0 && size_t(i.frame) < frames_.size()) j.set("frame", Json::string(framePrefix + frames_[size_t(i.frame)].label + ".png"));
-        inc.push(j);
+    for (const auto& i : incidents_) {
+        issues.push_back({i.tick, int64_t(i.entity), i.count, i.repeats, i.x, i.z, i.goalX, i.goalZ,
+                          i.player, i.frame, i.hasPos, i.hasGoal, incidentIsFailure(i.kind)});
+        kinds.list.push_back(given(incidentKindName(i.kind)));
+        details.list.push_back(given(i.detail));
     }
-    r.set("incidents", inc);
-    if (dropped_) r.set("droppedIncidents", Json::number(int64_t(dropped_)));
-    Json fr = Json::array();
-    for (auto& f : frames_) {
-        Json j = Json::object();
-        j.set("label", Json::string(f.label));
-        j.set("tick", Json::number(int64_t(f.tick)));
-        j.set("path", Json::string(framePrefix + f.label + ".png"));
-        fr.push(j);
+    for (const auto& f : frames_) {
+        labels.list.push_back(given(f.label));
+        ticks.push_back(f.tick);
     }
-    r.set("frames", fr);
-    return r;
+    const ThreadMemory memory;
+    return Json::parse(text(nemi_fdg_playtest_run(finished_ ? endTick_ : sim.tick(), tickRate_, int64_t(dropped_),
+        result_, bool(intent_), given(framePrefix), items(std::span(seats)), names, keys, items(std::span(counts)),
+        items(std::span(issues)), kinds, details, items(std::span(ticks)), labels)));
 }
 
 } // namespace nemi::playtest

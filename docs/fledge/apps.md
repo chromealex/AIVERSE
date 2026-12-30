@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Playtest run documents](../agent-handoffs/fledge-apps-playtest-run.md) share player, incident and frame JSON between the standalone runner, native headless and editor. Verify counters, position flags and picture indices.
+
 [Offline headless distribution](../agent-handoffs/fledge-apps-headless-distribution.md) selects the generic source kit pinned in a trusted source tree. Check cache changes, explicit overrides and input drift before compiling with just the C toolchain.
 
 [Generated game maps](../agent-handoffs/fledge-apps-generated-auto.md) selects standalone for local procedural maps and tracks generation templates through configure and build.
@@ -106,7 +108,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
 | Map layers as texts of its document, with the discs and rectangles of old maps | `apps/editor/fledge/cell_rows.fdg` | the layers of `MapDoc::parseJson`, `toJson` and of the bodies in `MapDocPlanet.cpp` |
 | The report of a playtest: classes of runs, balance, the pages (docs/playtest.md) | `engine/fledge/playtest_report.fdg` | `engine/playtest/PlaytestReport.cpp` (rest of it: the calls) |
-| Who is stuck, idle or at a dead end in a playtest, its pictures from above (docs/playtest.md) | `engine/fledge/playtest_watch.fdg`, `playtest_frame.fdg` | `engine/playtest/Playtest.cpp` (rest of it: reading the simulation, PNG, JSON of a run) |
+| Who is stuck, idle or at a dead end in a playtest, its pictures from above (docs/playtest.md) | `engine/fledge/playtest_watch.fdg`, `playtest_frame.fdg` | `engine/playtest/Playtest.cpp` (rest of it: reading the simulation and encoding PNG) |
 | Mechanics from a description: building blocks, reading, the change of the rules (docs/mechanic-composer.md) | `engine/fledge/mechanic_blocks.fdg`, `mechanic_words.fdg`, `mechanic_plan.fdg` | `engine/playtest/MechanicComposer.cpp` (rest of it: JSON of parts and changes, writing them into the rules) |
 | Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | the search of `engine/playtest/SoftlockCheck.cpp` (rest of it: the calls) |
 | Report of a build about its pack, atlas and parts | `apps/editor/fledge/build_report.fdg` | `packReportJson` and the texts of `tools/nemibuild/main.cpp`, `AtlasStats::toJson`, `report` |

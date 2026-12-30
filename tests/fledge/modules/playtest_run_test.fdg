@@ -1,0 +1,26 @@
+use playtest_run as run
+use game_data as data
+
+test "playtest run counters stay with each seat and incident coordinates are independent" {
+	let a = run.PlaytestSeat {commands:2, events:1, most:5, last:4, slot:1, team:3, counters:2, alive:true, passive:false}
+	let b = run.PlaytestSeat {commands:0, events:3, most:2, last:0, slot:2, team:4, counters:1, alive:false, passive:true}
+	let first = run.PlaytestFinding {tick:10,entity:-1,count:2,repeats:4,x:-0.001,z:2.125,goal_x:8.0,goal_z:7.0,
+		player:1,picture:0,placed:true,aimed:false,failure:false}
+	let last = run.PlaytestFinding {tick:22,entity:0,count:1,repeats:1,x:0.0,z:0.0,goal_x:8.0,goal_z:7.0,
+		player:0,picture:1,placed:false,aimed:true,failure:true}
+	let doc = run.document(22,20,3,3,false,"frames/",[a,b],["A","B"],["built","lost","lost"],[long(5),-2,7],
+		[first,last],["stuck","crash"],["test","fault"],[long(10)],["one"])
+	assert data.member(doc,"stuckDetection").text=="false"&&data.member(doc,"droppedIncidents").text=="3"
+	let seats = data.member(doc,"players").items
+	assert data.member(seats[0],"won").text=="true"&&data.member(seats[1],"won").text=="false"
+	assert data.write(data.member(seats[0],"counters"))=="{\"built\":5,\"lost\":-2}"
+	assert data.write(data.member(seats[1],"counters"))=="{\"lost\":7}"
+	let notes = data.member(doc,"incidents").items
+	assert data.write(notes[0])=="{\"kind\":\"stuck\",\"failure\":false,\"tick\":10,\"second\":0.5,\"player\":1,\"entity\":-1,\"count\":2,\"repeats\":4,\"pos\":[0,2.12],\"detail\":\"test\",\"frame\":\"frames/one.png\"}"
+	assert data.write(notes[1])=="{\"kind\":\"crash\",\"failure\":true,\"tick\":22,\"second\":1.1,\"goal\":[8,7],\"detail\":\"fault\"}"
+}
+
+test "playtest run empty document retains the native arrays" {
+	let doc = run.document(0,20,0,-1,true,"",[],[],[],[],[],[],[],[],[])
+	assert data.write(doc)=="{\"schema\":\"aiverse.playtest.run/1\",\"ticks\":0,\"tickRate\":20,\"seconds\":0,\"result\":-1,\"stuckDetection\":true,\"players\":[],\"incidents\":[],\"frames\":[]}"
+}
