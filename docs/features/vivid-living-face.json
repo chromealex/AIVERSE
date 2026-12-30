@@ -18,6 +18,7 @@
     "engine/character/vivid/HumanWardrobe.cpp",
     "apps/studio-native/StudioFacialGpuPreview.cpp",
     "skills/editor/nemi-human-creator/SKILL.md",
+    "tests/vivid/nobody_relief.mjs",
     "tests/vivid/human_face_shape.cpp",
     "tests/vivid/human_appearance.cpp",
     "engine/character/vivid/FaceContact.h",

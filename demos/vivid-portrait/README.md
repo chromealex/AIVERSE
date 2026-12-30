@@ -26,7 +26,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 ```
 
 For the Nobody preview, generate the [live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
-with `--eyes --skin --groom --shirt`. In the configuration above set
+with `--eyes --skin --groom --shirt --relief`. In the configuration above set
 `-DNEMI_VIVID_DEMO_ASSETS="$PWD/build/nb-portrait/live"`.
 The same Renderer3D host then preloads that model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.

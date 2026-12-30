@@ -76,3 +76,9 @@ recovery against the same dense measured portrait.
 Match the long lens and off-axis studio view in Nobody. Adapt its fitted
 shirt and child corrections on the same four anchors. Verify projection,
 cheek input, coverage and lighting in Renderer3D and Chrome.
+
+### Measured surface relief
+Decode the four source sets of oriented colour and relief marks. Keep
+geometry, groom attachments and clay baselines identical. Check the
+live normals and atlas against the plain export, then compare Creator
+and HTML5 in matching poses and light.

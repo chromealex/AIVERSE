@@ -1505,7 +1505,22 @@ Add `--skin` after the output directory to attach the measured pigment
 atlas to the live head. The default look is 58. Each age preset binds
 the skin role. The exporter uses upstream melanin, blood, oxygenation,
 lip contours and spectral reflectance. The freckles use simplified spot
-falloff. This omits the original microrelief and optical lighting passes.
+falloff. Add `--relief` to include measured short grooves, ridges and
+pigment marks from the four age layers. The bridge calls the source CPU
+decoder with a scoped Node hook for its raw WGSL text import. The
+decoder produces oriented records in a 400 mm UV square. The exporter
+samples relief at 1024² and pigment marks at 512² per anchor.
+
+The live head uses a temporary raised copy to compute the normal deltas.
+Tilt is limited to 22° relative to the original surface. The original
+positions and the hair roots remain in place. These normals interpolate
+with the same age weights as the geometry. The portable approximation
+does not reproduce subpixel pores or the full optical lighting passes.
+
+For an offline regression, export the same head twice with `--skin`,
+adding `--relief` only to the second run. Keep all other options equal.
+Run `node tests/vivid/nobody_relief.mjs build/plain build/raised` with
+those output directories to compare geometry, shading, and clay heads.
 
 ### Full portrait preview
 
@@ -1517,7 +1532,7 @@ reading the large hair tables. The command keeps that optimisation off.
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
-  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief
 base=build/nb-portrait/live
 "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
   --asset "$base/asset.json" --appearance "$base/24.json"

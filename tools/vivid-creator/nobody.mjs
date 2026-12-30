@@ -52,6 +52,99 @@ function rgbPng(w,pixels) {
     chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
 
+// Nobody stores short measured ridges and colour marks in a 400 mm UV
+// square. Reconstruct the two profiles used by doku/harita.wgsl at
+// export time. These are source measurements, independent of lighting.
+function rasterMarks(records, size, height) {
+  const pitch = 400/size;
+  const first = new Float32Array(size*size);
+  const second = height ? null : new Float32Array(size*size);
+  assert(records.length%8===0 && records.every(Number.isFinite));
+  for (let i=0;i<records.length;i+=8) {
+    const cx=records[i], cy=records[i+1], dx=records[i+2], dy=records[i+3];
+    const sigma=records[i+4], reach=records[i+5];
+    if (!sigma || !reach) continue;
+    const width=Math.sqrt(sigma*sigma+pitch*pitch/12);
+    const a=records[i+6]*sigma/width, b=records[i+7]*sigma/width;
+    const rx=Math.abs(dx)*reach+6*Math.abs(dy)*width;
+    const ry=Math.abs(dy)*reach+6*Math.abs(dx)*width;
+    const x0=Math.max(0,Math.ceil((cx-rx)/pitch-.5));
+    const x1=Math.min(size-1,Math.floor((cx+rx)/pitch-.5));
+    const y0=Math.max(0,Math.ceil((cy-ry)/pitch-.5));
+    const y1=Math.min(size-1,Math.floor((cy+ry)/pitch-.5));
+    for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) {
+      const px=(x+.5)*pitch-cx, py=(y+.5)*pitch-cy;
+      const t=(dx*px+dy*py)/reach, s=(dx*py-dy*px)/width;
+      if(Math.abs(t)>=1 || Math.abs(s)>6)continue;
+      const k=y*size+x, window=(1-t*t)**2, g=Math.exp(-.5*s*s);
+      if(height) first[k]+=window*(a*(g-.5*Math.exp(-.125*s*s))+b*s*g);
+      else {
+        first[k]+=window*a*g;
+        second[k]+=window*b*g;
+      }
+    }
+  }
+  return [first,second];
+}
+
+// Only the CPU decoder is invoked. Resolve its bundler's raw shader
+// import as text, without evaluating shader source or modifying Nobody.
+async function measuredMarks(adult) {
+  const {registerHooks}=await import('node:module');
+  const shader=pathToFileURL(resolve(source,'src/doku/yaskatman.wgsl'));
+  const hook=registerHooks({load(url,ctx,next) {
+    if(url!==shader.href+'?raw')return next(url,ctx);
+    return {format:'module',shortCircuit:true,
+      source:'export default '+JSON.stringify(readFileSync(shader,'utf8'))};
+  }});
+  try {
+    const {ac}=await upstream('doku/yaskatman.ts');
+    const {YAS_OGRENCI}=await upstream('doku/yasogrenci.ts');
+    const layers=new Map([[58,adult]]);
+    const gains=[[1,1,1,1,1,1,1.6,1.5],[1,.95,.9,.95,1,1,1.6,1.45],[1,0,0,1,1,1,1.65,1.5]];
+    for(const [index,age] of [8,24,90].entries()){
+      const decoder=ac(YAS_OGRENCI[index],gains[index],index);
+      let step;
+      do {step=decoder.next();} while(!step.done);
+      layers.set(age,step.value);
+    }
+    return layers;
+  } finally { hook.deregister(); }
+}
+
+// Derive shading normals on a temporary raised surface. Shared seams
+// receive one displacement. Keep the actual positions, clay references
+// and follicle frames intact, even at the oldest age.
+function reliefNormals(positions, directions, height) {
+  const size=Math.sqrt(height.length);
+  const raised=positions.slice();
+  for(let i=0;i<seam.length;i++){
+    const j=seam[i];
+    const u=Math.min(size-1,Math.max(0,uv[2*j]*size-.5));
+    const v=Math.min(size-1,Math.max(0,uv[2*j+1]*size-.5));
+    const x=Math.floor(u), y=Math.floor(v), fx=u-x, fy=v-y;
+    const row=r=>height[r*size+x]*(1-fx)+height[r*size+Math.min(x+1,size-1)]*fx;
+    const mm=row(y)*(1-fy)+row(Math.min(y+1,size-1))*fy;
+    for(let k=0;k<3;k++)raised[3*i+k]+=directions[3*j+k]*mm*.001;
+  }
+  const result=normals(raised);
+  // Very thin triangles at seams and eyelids can flip when raised.
+  // Project the perturbation into the original tangent plane, fading
+  // unreliable estimates and limiting the local tilt to 22 degrees.
+  const limit=Math.tan(22*Math.PI/180);
+  for(let i=0;i<result.length;i+=3) {
+    const x=directions[i],y=directions[i+1],z=directions[i+2];
+    const dot=x*result[i]+y*result[i+1]+z*result[i+2];
+    const tx=result[i]-dot*x,ty=result[i+1]-dot*y,tz=result[i+2]-dot*z;
+    const gain=Math.max(0,dot)/Math.sqrt(1+(tx*tx+ty*ty+tz*tz)/(limit*limit));
+    const scale=1/Math.hypot(x+tx*gain,y+ty*gain,z+tz*gain);
+    result[i]=(x+tx*gain)*scale;
+    result[i+1]=(y+ty*gain)*scale;
+    result[i+2]=(z+tz*gain)*scale;
+  }
+  return result;
+}
+
 // Bake upstream pigment fields once. All four tiles use the original
 // 400 mm UV domain. The renderer interpolates their linear reflectances.
 async function skinForExport() {
@@ -66,6 +159,7 @@ async function skinForExport() {
   const { deriRengi, srgb, TABLO } = await upstream('cizici/renk.ts');
   const surface = yuzKur(kafaKur(), ADAM);
   const adult = ogrenciAc(), detail = ortaAc();
+  const layers=includeRelief ? await measuredMarks(adult) : null;
   const lip = ten(ADAM).dudak;
   const lipFields = [Math.log(ADAM.melanin*BOLGE.dudak.mel*lip[1]),
     Math.log(ADAM.kan*BOLGE.dudak.kan*lip[0]), lip[2]];
@@ -96,6 +190,9 @@ async function skinForExport() {
   }
   for (const [tile,age] of [8,24,58,90].entries()) {
     const shade = groom?.shade(age);
+    const marks=layers?.get(age);
+    const pigment=marks && rasterMarks(marks.renk,n,false);
+    if(marks)relief.set(age,rasterMarks(marks.kab,2*n,true)[0]);
     const data = YAS_BOYA[age];
     const base = data && resample(data.taban, YAS_KUTU);
     const mid = data && resample(data.orta, YAS_ORTA);
@@ -112,6 +209,10 @@ async function skinForExport() {
       } else {
         const local=detail(u,v);
         fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+0.45*(local?.[k] ?? 0));
+      }
+      if(pigment) {
+        fields[0]+=pigment[0][i];
+        fields[1]+=pigment[1][i];
       }
       const [m,h,o]=fields.map((f,k) => f+amount*(lipAtAge[k]-f));
       const rgb=deriRengi(clamp(Math.exp(m),TABLO.mel),clamp(Math.exp(h),TABLO.kan),clamp(o,TABLO.oks));
@@ -358,6 +459,9 @@ async function shirtForExport() {
   return {samples,topology,exposed};
 }
 
+const includeRelief = process.argv.includes('--relief');
+assert(!includeRelief || process.argv.includes('--skin'),'--relief requires --skin');
+const relief = new Map();
 const shirt = process.argv.includes('--shirt') ? await shirtForExport() : null;
 const includeGroom = process.argv.includes('--groom');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
@@ -367,7 +471,7 @@ const includeEyes = process.argv.includes('--eyes');
 if (includeEyes) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const eyes = includeEyes ? await eyesForExport() : [];
 mkdirSync(output);
-const poses = new Map();
+const poses = new Map(), shading = new Map();
 for (const age of [8, 24, 90, 58]) {
   const dir = join(output, String(age));
   mkdirSync(dir);
@@ -382,6 +486,7 @@ for (const age of [8, 24, 90, 58]) {
   });
   const directions = normals(positions);
   poses.set(age, [positions, directions]);
+  shading.set(age,includeRelief ? reliefNormals(positions,directions,relief.get(age)) : directions);
   const chunks = [positions, directions, uv, indices];
   let size = 0;
   const bufferViews = chunks.map(({byteLength}) => {
@@ -418,6 +523,7 @@ for (const age of [8, 24, 90, 58]) {
   writeAsset(dir);
   if (age === 58) {
     // Relative glTF morphs share the same index and UV streams.
+    chunks[1]=shading.get(58);
     const mesh = gltf.meshes[0];
     const targets = mesh.primitives[0].targets = [];
     mesh.extras = {targetNames: []};
@@ -444,9 +550,9 @@ for (const age of [8, 24, 90, 58]) {
     const addDelta = (sample, base, bounds) =>
       append(sample.map((v,i) => v - base[i]), 'VEC3', bounds);
     for (const anchor of [8, 24, 90]) {
-      const [p, n] = poses.get(anchor);
+      const [p] = poses.get(anchor);
       mesh.extras.targetNames.push('VIVID_AGE_' + anchor);
-      targets.push({POSITION: addDelta(p, positions, true), NORMAL: addDelta(n, directions, false)});
+      targets.push({POSITION: addDelta(p, positions, true), NORMAL: addDelta(shading.get(anchor), shading.get(58), false)});
     }
     const live = join(output, 'live');
     mkdirSync(live);
