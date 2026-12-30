@@ -63,8 +63,16 @@ fn _reload(g: game.Game, e: native.Entry, state: str, live: bool) -> bool {
 	return false
 }
 
+// A command-only twin can remove configuration after setup. These
+// are the two keys accessed with map::at in the generated tick.
+fn _can_tick(fields: {str:long}) -> bool =
+	get(fields,"cfg.period",long(0))>=1&&get(fields,"cfg.amount",long(-1))>=0
+
 fn _tick(g: game.Game, fields: {str:long}) {
-	if g.tick%fields["cfg.period"]==0 { fields["pulse"] += FACTOR*fields["cfg.amount"] }
+	if g.tick%fields["cfg.period"]==0 {
+		// Native operator[] recreates a missing counter only on a pulse.
+		fields["pulse"] = unchecked(get(fields,"pulse",long(0))+FACTOR*fields["cfg.amount"])
+	}
 }
 
 fn _valid(current, saved: {str:long}) -> bool {
@@ -95,6 +103,7 @@ fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed
 	if !run.own(r,owner) { fail("native module 'pulse': live config target is invalid") }
 	g.core.native.reload[owner.target] = (config,saved) => _saved(g,config,saved)
 	g.core.native.legacy_ticks[id] = true
+	g.core.native.can_tick[id] = () => _can_tick(fields)
 	run.add(r,"native.pulse",false,world => _tick(world,fields))
 	return e
 }

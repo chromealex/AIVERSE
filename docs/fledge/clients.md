@@ -954,3 +954,13 @@ Accept the four current NativeLua hook signatures in one bounded source.
 Resolve parameter names per function and check the command fields against
 `pushCommand`. Preserve the strict single-tick parser. See
 [the command hook checks](../agent-handoffs/fledge-clients-twin-hooks.md).
+
+### Live Pulse twin checks
+
+Stage both original Pulse twins and exercise live edits, refusal,
+rollback, replay, save and return to the compiled hooks. Run
+`python3 -B tests/tools/fledge_headless_pulse.py --live` for both
+numeric modes and both compiled versions. See
+[the live data checks](../agent-handoffs/fledge-clients-pulse-live.md).
+Check command-only twins that remove or zero the compiled period,
+then restore a valid configuration through the native owner.

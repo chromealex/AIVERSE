@@ -1,6 +1,7 @@
 """Check both staged Pulse installers or compare matching C++ and Fledge runners.
 
-Use --modules for the installer tests or --parity for the CLI twin checks. With two desktop binaries, build C++ with
+Use --modules for installer tests, --parity for CLI twin checks or --live
+for live edits and restore. With two desktop binaries, build C++ with
 NEMI_FLEDGE_HEADLESS=OFF and NEMI_NATIVE_DIR=tests/fledge/pulse/native.
 Use --app headless --native tests/fledge/pulse/native/project_native.fdg for
 Fledge. Version 2 uses NEMI_TEST_PULSE_V2=ON and Fledge feature pulse_v2.
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "tests/fledge/pulse"
 
 
-def modules(parity=False):
+def modules(parity=False, live=False):
     sys.path.insert(0, str(ROOT))
     from tools.fledge.build_battle import ENGINE, stage, stage_sources
 
@@ -27,10 +28,14 @@ def modules(parity=False):
         for manifest in ("fledge.toml", "fledge.lock"):
             stage(ENGINE / manifest, stage_dir)
         stage(PROJECT, stage_dir)
-        if parity:
+        if parity or live:
             stage(ROOT / "tests/livepatch/twins", stage_dir)
-        case = "parity_test.fdg" if parity else "pulse_test.fdg"
-        test = "pulse parity command" if parity else "pulse project"
+        if live:
+            case, test = "live_test.fdg", "pulse live"
+        elif parity:
+            case, test = "parity_test.fdg", "pulse parity command"
+        else:
+            case, test = "pulse_test.fdg", "pulse project"
         stage(PROJECT / case, stage_dir)
         for numeric in ([], ["--feature", "float"]):
             for logic in ([], ["--feature", "pulse_v2"]):
@@ -73,12 +78,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--modules", action="store_true")
     mode.add_argument("--parity", action="store_true")
+    mode.add_argument("--live", action="store_true")
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("fledge", type=Path, nargs="?")
     a = parser.parse_args()
-    if (a.modules or a.parity) and a.native is None:
-        modules(a.parity)
-    elif not (a.modules or a.parity) and a.native and a.fledge:
+    if (a.modules or a.parity or a.live) and a.native is None:
+        modules(a.parity, a.live)
+    elif not (a.modules or a.parity or a.live) and a.native and a.fledge:
         compare(a.native.resolve(), a.fledge.resolve())
     else:
-        parser.error("use --modules, --parity or pass the native and Fledge binaries")
+        parser.error("use --modules, --parity, --live or pass the native and Fledge binaries")
