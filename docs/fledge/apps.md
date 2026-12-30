@@ -1004,3 +1004,7 @@ a nested block and combines it with a pair of immutable file bindings.
 
 Float selection for data examples. Compare native and standalone
 same-architecture saves and checksums for both modes, adding turn-based.
+
+Compiled demo factories. Compare original project registrations with the
+standalone registry using saves in both directions. Select only exact content
+and native pairs for the matching deterministic demos and mechanics workshop.

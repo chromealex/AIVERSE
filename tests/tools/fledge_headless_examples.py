@@ -19,8 +19,8 @@ CASES = (
 )
 
 
-def check(programs, project, level, digest, folder):
-    args = ["--project", EXAMPLES / project, "--quiet", "--seed", "7", "--max-seconds", "4"]
+def check(programs, project, level, digest, folder, *, root=EXAMPLES, seconds=4):
+    args = ["--project", root / project, "--quiet", "--seed", "7", "--max-seconds", str(seconds)]
     if level:
         args.extend(["--map", level])
 

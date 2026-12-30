@@ -22,13 +22,15 @@ function(nemi_headless_default result)
     # Match the exact checked-in source and content pairs. A same-named
     # project elsewhere may supply unrelated native factories.
     set(genres action-rpg city-builder colony idle moba survival survivors tower-defense)
-    set(labs universal_ai universal_ai_director universal_ai_gather)
+    set(labs universal_ai universal_ai_director universal_ai_gather mechanics520)
+    set(demos campaign-encounter fog-memory order-upgrade selection-targeting)
     set(data_projects)
     foreach(example genres/rts/turn-based projectiles world/picture-stones world/streamed meta/forwardtest)
         list(APPEND data_projects "${PROJECT_SOURCE_DIR}/examples/${example}")
     endforeach()
     set(supported OFF)
     if(((name IN_LIST genres AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/genres/rts/${name}")
+        OR (name IN_LIST demos AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/demos/${name}")
         OR (name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"))
        AND NEMI_NUMERIC_MODE STREQUAL "deterministic"
        AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"

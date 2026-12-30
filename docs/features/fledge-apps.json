@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-demo-factories.md",
+    "tests/tools/fledge_headless_demos.py",
     "docs/agent-handoffs/fledge-apps-data-float.md",
     "docs/agent-handoffs/fledge-apps-income-scope.md",
     "docs/agent-handoffs/fledge-apps-actor-grid.md",

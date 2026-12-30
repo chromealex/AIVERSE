@@ -51,6 +51,15 @@ configure(ON "-DNEMI_CONTENT_DIR=${root}/examples/native/universal_ai_gather")
 configure(OFF -DNEMI_NUMERIC_MODE=float)
 configure(ON -DNEMI_NUMERIC_MODE=deterministic -DNEMI_CONTENT_DIR=templates/skirmish)
 
+foreach(project demos/campaign-encounter demos/fog-memory demos/order-upgrade
+                demos/selection-targeting examples/native/mechanics520)
+    configure(ON "-DNEMI_CONTENT_DIR=${root}/${project}" -DNEMI_NATIVE_DIR= -DNEMI_NUMERIC_MODE=deterministic)
+    configure(OFF "-DNEMI_NATIVE_DIR=${root}/tests/fledge/pulse/native")
+    configure(OFF -DNEMI_NATIVE_DIR= -DNEMI_NUMERIC_MODE=float)
+    configure(OFF -DNEMI_NUMERIC_MODE=deterministic "-DNEMI_CONTENT_DIR=other/${project}")
+endforeach()
+configure(ON -DNEMI_CONTENT_DIR=templates/skirmish)
+
 # Project factories must follow both the selected content and native directory.
 configure(ON "-DNEMI_NATIVE_DIR:PATH=${root}/examples/native/strategy")
 configure(OFF -DNEMI_CONTENT_DIR=other/skirmish)
