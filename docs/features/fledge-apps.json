@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_generation_order.py",
+    "docs/agent-handoffs/fledge-apps-serial-generation.md",
     "tests/tools/fledge_replay_checks.py",
     "docs/agent-handoffs/fledge-apps-replay-checks.md",
     "tests/fledge/modules/replay_checks_test.fdg",

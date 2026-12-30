@@ -6,6 +6,7 @@
     python3 tools/fledge/generate.py --raise           the same with another compiler than the last time
     python3 tools/fledge/generate.py --check           fail if the files there are not what the sources give
 
+Set FLEDGE_GENERATE_SERIAL=1 to run one compiler at a time on a small build volume.
 The C is committed, so that building the engine needs no Fledge compiler and works with the compiler of every
 platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. `VERSION` there names the commit
 of the compiler that made the files; another one may write other C, so the script asks for the same, unless --raise says that this is meant.
@@ -256,14 +257,24 @@ def wide_only(code, made_by):
     return f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ == 8\n{code}#endif\n"
 
 
+def ordered(workers, function, inputs):
+    if os.environ.get("FLEDGE_GENERATE_SERIAL") == "1":
+        return list(map(function, inputs))
+    with ThreadPoolExecutor(workers) as pool:
+        return list(pool.map(function, inputs))
+
+
 def make(name, compiler, folder, made_by=""):
     if name in BY_NUMBERS:
         feature, macro = BY_NUMBERS[name]
-        folders = [folder / "fixed", folder / feature]
-        for one in folders:
-            one.mkdir()
-        with ThreadPoolExecutor(2) as both:
-            fixed, floating = both.map(lambda one: make_one(name, compiler, one, made_by, ["--feature", feature] if one.name == feature else []), folders)
+
+        def variant(features):
+            # Release the compiler output of each mode as soon as its text
+            # has been read. The combined library needs only the two texts.
+            with tempfile.TemporaryDirectory(dir=folder) as work:
+                return make_one(name, compiler, Path(work), made_by, features)
+
+        fixed, floating = ordered(2, variant, [[], ["--feature", feature]])
         if fixed[f"{name}.h"] != floating[f"{name}.h"]:
             sys.exit(f"the exports of {name} depend on the kind of numbers")
         return {**fixed, f"{name}.c": by_numbers(fixed[f"{name}.c"], floating[f"{name}.c"], macro)}
@@ -286,8 +297,7 @@ def make_one(name, compiler, folder, made_by, features):
     if name not in ONLY_64_BITS:
         builds.append(lambda: fledge(source, compiler, "build", "--target", "wasm32-browser", *features, "--lib", "static", f"{name}.fdg",
                                      "-o", small / f"lib{name}.a", "--emit-c", small / f"{name}.c", WASI_SDK_PATH=tools))
-    with ThreadPoolExecutor(2) as both:
-        list(both.map(lambda build: build(), builds))
+    ordered(2, lambda build: build(), builds)
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
         code = with_inlined_values(with_sizes(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))))
@@ -372,8 +382,7 @@ def main():
             return make(library, compiler, Path(folder))
 
     libraries = options.library or list(LIBRARIES)
-    with ThreadPoolExecutor(4) as several:
-        results = several.map(made, libraries)
+    results = ordered(4, made, libraries)
     for library, files in zip(libraries, results):
         # Keep the checked-in C reproducible across compiler formatting changes.
         for name in files:
