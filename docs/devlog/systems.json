@@ -1983,8 +1983,8 @@
           "target": "6.0.0",
           "title": "Проверка лица VIVID в движке и Studio",
           "titleEn": "VIVID face verification in the engine and Studio",
-          "text": "Сравнить с Nobody в 8, 24, 58 и 90 лет при одинаковом свете. Проверить другие лица, сохранение в Studio и MCP, производительность и сглаживание волос в демо HTML5.",
-          "textEn": "Compare with Nobody at ages 8, 24, 58 and 90 under matching light. Verify other faces, Studio and MCP persistence, performance and hair antialiasing in the HTML5 demo."
+          "text": "Сравнить с Nobody в 8, 24, 58 и 90 лет при одинаковом свете и ракурсе, проверить посадку одежды. Проверить другие лица, сохранение в Studio и MCP, производительность и сглаживание волос в демо HTML5.",
+          "textEn": "Compare with Nobody at ages 8, 24, 58 and 90 under matching light and framing, including garment fit. Verify other faces, Studio and MCP persistence, performance and hair antialiasing in the HTML5 demo."
         },
         {
           "id": "vivid-humanoit",

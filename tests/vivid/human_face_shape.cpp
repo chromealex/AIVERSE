@@ -45,6 +45,12 @@ int main(){try{
   check(rejected,"invalid grip accepted");
   vivid::HumanAppearance look;
   look.values["portrait.pressLeft"]=.8f;
+  vivid::CheekTouch picked;
+  check(vivid::portraitTouch({.54f,.51f},{.58f,.46f},picked,true)==1 && picked.held,"studio cheek missed");
+  check(!vivid::portraitTouch({.46f,.51f},{.58f,.46f},picked,true) && !picked.held,"studio nose hit");
+  vivid::HumanFaceShape measured;
+  vivid::appendCheekContact(measured,held,true,58.f);
+  check(std::abs(measured.landmarks.front().from.y-.592f)<1e-5f,"studio cheek anchor");
   auto pressed=vivid::resolveHumanAge({},&look);
   check(pressed.landmarks.size()==1 && pressed.landmarks[0].to.z<pressed.landmarks[0].from.z,"missing cheek landmark");
  }
@@ -163,6 +169,19 @@ int main(){try{
     p.morphDeltas[i*6]=.2f;
     p.morphDeltas[(p.vertexCount+i)*6+1]=.4f;
    }
+  }
+  {
+   auto dressed=m;
+   auto& head=dressed.meshes.front();
+   head.name="VividHead";
+   head.morphTargetNames={"VIVID_AGE_8","VIVID_AGE_24","VIVID_AGE_90"};
+   auto& skin=head.primitives.front();
+   skin.indexCount=3;
+   const auto hidden=skin.firstVertex+skin.vertexCount-1;
+   dressed.vertices.at(hidden).pos.y=-4.f;
+   vivid::HumanFaceShape selection;selection.meshes={"VividHead"};
+   const auto surface=vivid::humanFacePickSurface(dressed,selection);
+   check(surface.lo.y==-4.f && surface.triangles.size()==3,"garment changed face frame or exposed covered triangles");
   }
   auto alias=mesh.primitives.front();
   alias.morphAliasMesh=0;alias.morphAliasPrimitive=0;alias.morphDeltas.clear();

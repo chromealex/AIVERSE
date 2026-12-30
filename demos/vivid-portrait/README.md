@@ -26,13 +26,16 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 ```
 
 For the Nobody preview, generate the [live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
-with all three options. In the configuration above set
+with `--eyes --skin --groom --shirt`. In the configuration above set
 `-DNEMI_VIVID_DEMO_ASSETS="$PWD/build/nb-portrait/live"`.
 The same Renderer3D host then preloads that model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.
 Reconfigure when changing assets. This preview uses simplified strand
 geometry and baked spectral colour maps. It has no free strand simulation,
-independent gaze or original WebGPU lighting.
+independent gaze or original WebGPU lighting. The measured camera uses a
+1.5 m orbit, 385 mm field height, 16° yaw and 3° pitch. The direct key,
+fill and rim approximate the three studio boxes. The two cheek regions
+correspond to the projected skin patches at this fixed camera.
 
 Open the root URL. Use Home and End on the focused age range. Check both eyes,
 hair and jaw, then compare the left cheek against the other side. Reset returns

@@ -71,3 +71,8 @@ Use the existing HumanFaceShape field and all four finite difference
 samples. Skip inactive proportions and leave untouched vertices, tangent
 frames and morph deltas intact. Check neck continuity and Chrome drag
 recovery against the same dense measured portrait.
+
+### Portrait composition
+Match the long lens and off-axis studio view in Nobody. Adapt its fitted
+shirt and child corrections on the same four anchors. Verify projection,
+cheek input, coverage and lighting in Renderer3D and Chrome.

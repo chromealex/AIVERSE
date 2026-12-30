@@ -11,10 +11,10 @@ cloth::Vec projectProbe(cloth::Vec p,cloth::Probe probe){
     return d*float(vivid_contact_scale(distance,probe.radius));
 }
 }
-int portraitTouch(render::float2 start,render::float2 current,CheekTouch& touch){
+int portraitTouch(render::float2 start,render::float2 current,CheekTouch& touch,bool studio){
     for(float axis:{start.x,start.y,current.x,current.y})
         if(!(axis>=0 && axis<=1))throw std::invalid_argument("Invalid portrait pointer");
-    const int side=vivid_portrait_pick(start.x,start.y);
+    const int side=studio?vivid_studio_pick(start.x,start.y):vivid_portrait_pick(start.x,start.y);
     touch=side?CheekTouch{1.f,float(vivid_portrait_pull(current.x-start.x)),
                           float(vivid_portrait_pull(start.y-current.y)),true}:CheekTouch{};
     return side;
@@ -31,10 +31,20 @@ std::vector<CheekSample> sampleCheek(std::span<const float> pressure,const FaceF
     for(size_t i=0;i<pressure.size();++i)samples[i].pressure=pressure[i];
     return sampleCheekGesture({samples.data(),pressure.size()},expression,left,device);
 }
-void appendCheekContact(HumanFaceShape& shape,const CheekSample& contact,bool left){
+void appendCheekContact(HumanFaceShape& shape,const CheekSample& contact,bool left,float measuredAge){
     if(shape.landmarks.size()>=1024)throw std::invalid_argument("No room for cheek contact");
     const auto offset=contact.offset;
     if(!(length(offset)<.04f))throw std::invalid_argument("Invalid cheek displacement");
+    if(measuredAge>0){
+        // Skin UVs (.402/.598, .574) in the normalized head bounds. The
+        // exported shoulder span is about twice the generic face width.
+        const auto w=[&](int age){return float(vivid_age_weight(age,measuredAge));};
+        const auto y=.534f*w(8)+.57f*w(24)+.592f*w(58)+.565f*w(90);
+        const render::float3 point{left?.58f:.422f,y,.884f+.016f*w(8)};
+        const auto delta=render::float3{offset.x/.396f,offset.y/.369f,offset.z/.282f};
+        shape.landmarks.push_back({point,point+delta,.084f,1.f});
+        return;
+    }
     const render::float3 point{left?.7f:.3f,.48f,.86f};
     shape.landmarks.push_back({point,point+offset*(1.f/.2f),.21f,1.f});
 }

@@ -218,6 +218,23 @@ void test() {
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
         eyes.values["eyes.bakedIris"]=1.f;
+        auto measuredPixels=[](float strength){
+            render::Model m;m.meshes.resize(1);m.meshes[0].name="VividHead";
+            m.materials.resize(2);m.materials[1].name="VIVID_AGE_Skin";m.materials[1].baseTex=0;
+            m.materials[0].name="LeftEye";m.materials[0].baseTex=0;
+            m.images.resize(1);m.images[0].width=m.images[0].height=64;
+            m.images[0].rgba.assign(64*64*4,255);
+            HumanAppearance look;
+            look.materials={{"LeftEye","eyes"},{"VIVID_AGE_Skin","skin"}};
+            look.values={{"eyes.bakedIris",1.f},{"eyes.leftU",.5f},{"eyes.centerV",.5f},
+                         {"eyes.irisUvScale",.55f},{"eyes.irisSize",.14f},{"eyes.lidShadow",strength}};
+            bakeHumanAppearance(m,look,64);
+            return m.images.at(m.materials[0].baseTex).rgba;
+        };
+        const auto openEye=measuredPixels(0),underLid=measuredPixels(.92f);
+        const auto topIris=4*(20*64+32),bottomIris=4*(43*64+32);
+        expect(underLid.at(topIris)<underLid.at(bottomIris) && underLid.at(bottomIris)<openEye.at(bottomIris),
+               "Measured eye socket shadow missing");
         const auto painted=pixels(eyes);
         eyes.values["eyes.pupilSize"]=.022f;
         expect(painted==pixels(eyes),"Painted iris changed on legacy asset");

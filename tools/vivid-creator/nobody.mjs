@@ -16,21 +16,21 @@ assert(uv.length === 2 * seam.length && indices.length % 3 === 0);
 assert(indices.every(v => v < seam.length) && seam.every(v => v < seam.length));
 
 // glTF uses one normal per UV vertex. Weld the normal sums across UV seams.
-function normals(p) {
+function normals(p, triangles = indices, weld = seam) {
   const sums = new Float64Array(p.length);
-  for (let i = 0; i < indices.length; i += 3) {
-    const a = 3 * indices[i], b = 3 * indices[i + 1], c = 3 * indices[i + 2];
+  for (let i = 0; i < triangles.length; i += 3) {
+    const a = 3 * triangles[i], b = 3 * triangles[i + 1], c = 3 * triangles[i + 2];
     const x = p[b]-p[a], y = p[b+1]-p[a+1], z = p[b+2]-p[a+2];
     const u = p[c]-p[a], v = p[c+1]-p[a+1], w = p[c+2]-p[a+2];
     for (let k = i; k < i + 3; k++) {
-      const j = 3 * seam[indices[k]];
+      const j = 3 * weld[triangles[k]];
       sums[j] += y*w-z*v;
       sums[j+1] += z*u-x*w;
       sums[j+2] += x*v-y*u;
     }
   }
   const n = new Float32Array(p.length);
-  seam.forEach((v, i) => {
+  weld.forEach((v, i) => {
     const j = 3*v;
     const length = Math.hypot(sums[j], sums[j+1], sums[j+2]);
     assert(length > 0, 'Missing normal at vertex ' + i);
@@ -305,6 +305,60 @@ async function groomForExport() {
   return {groups,geometry,shade};
 }
 
+// Nobody's CPU fitting pass returns a closed ring per row, in mm.
+// Store its rest surface and age offsets in the same eye-centred frame
+// as the head. No GPU cloth simulation or authored topology is required.
+async function shirtForExport() {
+  const { TISORT, A, N } = await upstream('giysi/kalip.ts');
+  const { dik } = await upstream('giysi/dik.ts');
+  const { cocukFark } = await upstream('giysi/cocuk.ts');
+  const { BEDEN } = await upstream('yas/yas.ts');
+  const { gorunenDeri, satirlar, yuzeyde } = await upstream('giysi/yuzey.ts');
+  const head = kafaKur();
+  const { P } = dik(TISORT, head);
+  // Exclude the covered torso just as in the source renderer. Keep
+  // the full bind vertex stream for stable face bounds and morphs.
+  const exposed = gorunenDeri(head,P);
+  assert(exposed.length && exposed.length%3===0 && exposed.every(i=>i<seam.length));
+  const { D } = cocukFark(TISORT);
+  assert(P.length === 3*N && D.length === 4*N && N%A === 0);
+  // The fit is the centre of the cloth. Sample the source spline
+  // through the inner band, rounded collar and exterior. Keep one
+  // circumferential sample per column in the portable mesh.
+  const rows = satirlar(TISORT).s;
+  const count = A*rows.length;
+  const triangles = [];
+  for (let i=0; i<count-A; i++) {
+    const next = (i+1)%A ? i+1 : i+1-A;
+    triangles.push(i,next,i+A, next,next+A,i+A);
+  }
+  const topology = Uint32Array.from(triangles);
+  const weld = Uint32Array.from({length:count}, (_,i)=>i);
+  const samples = new Map();
+  for (const [index,age] of [8,24,58,90].entries()) {
+    const [left,right] = yasGozler(age);
+    const fit = P.map((x,i) => {
+      const k = i%3;
+      const child = age===8 ? D[4*Math.floor(i/3)+k] : 0;
+      return x*BEDEN.olcek[index][k]+1000*(BEDEN.kay[index][k]+child-(left[k]+right[k])/2);
+    });
+    const points = new Float32Array(3*count);
+    for (const [j,row] of rows.entries()) {
+      // Allow one band thickness for collision clearance on the
+      // coarser exported surface. Fade it below the neckline.
+      const clearance = TISORT.yaka.kalin*Math.max(0,1-row[0]/8);
+      for (let i=0;i<A;i++) {
+        const {p,n} = yuzeyde(fit,i,row);
+        for (let k=0;k<3;k++)points[3*(j*A+i)+k]=(p[k]+clearance*n[k])*0.001;
+      }
+    }
+    assert(points.every(Number.isFinite));
+    samples.set(age,{points,normals:normals(points,topology,weld)});
+  }
+  return {samples,topology,exposed};
+}
+
+const shirt = process.argv.includes('--shirt') ? await shirtForExport() : null;
 const includeGroom = process.argv.includes('--groom');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const groom = includeGroom ? await groomForExport() : null;
@@ -438,6 +492,23 @@ for (const age of [8, 24, 90, 58]) {
         });
       }
     }
+    if (shirt) {
+      mesh.primitives[0].indices=append(shirt.exposed,'SCALAR');
+      const material = gltf.materials.length;
+      gltf.materials.push({name:'Jersey',doubleSided:true,pbrMetallicRoughness:{
+        baseColorFactor:[0.002,0.002,0.003,1],metallicFactor:0,roughnessFactor:0.93
+      }});
+      const rest = shirt.samples.get(58);
+      mesh.primitives.push({
+        attributes:{POSITION:append(rest.points,'VEC3',true),NORMAL:append(rest.normals,'VEC3')},
+        indices:append(shirt.topology,'SCALAR'), material,
+        targets:[8,24,90].map(age => {
+          const sample = shirt.samples.get(age);
+          return {POSITION:addDelta(sample.points,rest.points,true),
+            NORMAL:addDelta(sample.normals,rest.normals,false)};
+        })
+      });
+    }
     if (groom) for (const group of groom.groups) {
       if (!group.strands.length) continue;
       const material = gltf.materials.length;
@@ -482,7 +553,7 @@ for (const age of [8, 24, 90, 58]) {
           ...(skin && eyes.length && {
             'eyes.bakedIris':1, 'eyes.irisUvScale':0.55, 'eyes.irisSize':0.14,
             'eyes.pupilSize':0.03915, 'eyes.leftU':0.5, 'eyes.rightU':0.5,
-            'eyes.centerV':0.5, 'eyes.roughness':0.22
+            'eyes.centerV':0.5, 'eyes.roughness':0.22, 'eyes.lidShadow':0.92
           })
         }
       }));

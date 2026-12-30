@@ -1509,7 +1509,7 @@ falloff. This omits the original microrelief and optical lighting passes.
 
 ### Full portrait preview
 
-For the skin, eyes and reduced strand export together, use a fresh output
+For skin, eyes, a reduced groom and the fitted shirt, use a fresh output
 directory. Node 22.23's experimental Float16Array optimiser crashed while
 reading the large hair tables. The command keeps that optimisation off.
 
@@ -1517,7 +1517,7 @@ reading the large hair tables. The command keeps that optimisation off.
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
-  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt
 base=build/nb-portrait/live
 "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
   --asset "$base/asset.json" --appearance "$base/24.json"
@@ -1529,3 +1529,12 @@ barycentric coordinates, tangent, length, radius and curvature. The age
 targets approximate thinning and the atlas includes root shadows.
 The exported geometry has no strand simulation. Use this only for the
 matching topology. Generation can take several minutes.
+
+The optional `--shirt` runs the source CPU fitting pass for TISORT.
+It culls covered torso triangles and samples the original spline rows
+around the collar. The preview adds one collar thickness of clearance at
+the neckline, fading over eight grid rows. It exports the fitted surface
+with the body scale and translation at each anchor,
+including the child pattern correction. The shirt follows age morphs in
+the same eye-centred coordinates as the head. It uses a plain dark knit
+material without the original yarn shader, wind or cloth simulation.

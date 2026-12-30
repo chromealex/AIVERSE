@@ -12,12 +12,18 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/Renderer3D.h"
 #include <emscripten.h>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 using namespace nemi;
 namespace flow=nemi::lib::gameplay::inputflow;
 namespace {
+#ifdef NEMI_PORTRAIT_MEASURED
+constexpr bool studioPortrait=true;
+#else
+constexpr bool studioPortrait=false;
+#endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
                                 "StartX","StartY","PointerX","PointerY","Hold"};
@@ -100,7 +106,7 @@ void refresh(){
             auto shape=vivid::resolveHumanAge(selection,&geometry,work.get());
             for(int i=0;i<2;++i){
                 const auto& stream=contact.cheeks[i];
-                if(stream.remaining)vivid::appendCheekContact(shape,stream.sample,i==0);
+                if(stream.remaining)vivid::appendCheekContact(shape,stream.sample,i==0,studioPortrait?settings.age:0.f);
                 contact.present[i]=stream.remaining!=0;
                 contact.uploaded[i]=stream.sample.offset;
             }
@@ -167,8 +173,19 @@ int nemiMain(int,char**){
         render::prepareModelUpload(*original);
         renderer.setShadowQuality(render::ShadowQuality::Off);
         renderer.lighting.fogDensity=0;
+#ifdef NEMI_PORTRAIT_MEASURED
+        // Approximate Nobody's studio softboxes with the engine's directional
+        // key and two local lights. The key follows 80% of the camera orbit.
+        renderer.lighting.sunDir={-.39f,.69f,.62f};
+        renderer.lighting.sunColor={1.f,.94f,.925f};
+        renderer.lighting.sunIntensity=2.15f;
+        renderer.lighting.skyColor={.25f,.23f,.25f};
+        renderer.lighting.groundColor={.115f,.085f,.078f};
+        renderer.lights.setQuality(render::LightQuality::High);
+#else
         renderer.lighting.sunDir={.25f,.4f,1};
         renderer.lighting.sunIntensity=1.35f;
+#endif
     };
     cb.frame=[](gfx::Device& dev,double dt){
         const bool changed=dirty;
@@ -177,7 +194,7 @@ int nemiMain(int,char**){
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5)))};
             auto& current=scene.get<Settings>(subject);
-            if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip);
+            if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait);
         }
         const auto& current=scene.get<Settings>(subject);
         const auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
@@ -190,9 +207,24 @@ int nemiMain(int,char**){
         }
         if(changed || stepped)refresh();
         render::Camera camera;
-        camera.target={0,-.015f,0};camera.distance=.42f;camera.zNear=.01f;
+        camera.zNear=.01f;
+#ifdef NEMI_PORTRAIT_MEASURED
+        // EV and EVI in sayfa/kamera.ts, relative to the exported eye midpoint.
+        camera.target={-.004f,-.034502f,-.044472f};
+        camera.distance=1.5f;
+        camera.fovY=2.f*std::atan(.385f/(2.f*camera.distance));
+        constexpr float degree=.01745329252f;
+        camera.yaw=16.f*degree;
+        camera.pitch=3.f*degree;
+#else
+        camera.target={0,-.015f,0};camera.distance=.42f;
         camera.pitch=0;camera.yaw=0;
+#endif
         renderer.beginScene(camera,platform::framebufferWidth(),platform::framebufferHeight());
+#ifdef NEMI_PORTRAIT_MEASURED
+        renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.65f);
+        renderer.lights.add({.78f,.66f,-.97f},2.8f,{1.f,.96f,.95f},1.6f);
+#endif
         render::ModelDraw draw;
         draw.model=visible.get();
         draw.world=render::mat4::identity();
@@ -206,7 +238,11 @@ int nemiMain(int,char**){
                                               left.remaining || right.remaining?&blanch:nullptr);
         renderer.drawModel(draw);
         gfx::PassDesc pass;
+#ifdef NEMI_PORTRAIT_MEASURED
+        pass.clearColor[0]=.116f;pass.clearColor[1]=.116f;pass.clearColor[2]=.13f;
+#else
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
+#endif
         renderer.render(pass);
         dev.endPass();
         if(changed || stepped)EM_ASM({window.portraitReady($0,$1,$2);},

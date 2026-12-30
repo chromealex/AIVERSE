@@ -27,9 +27,10 @@ bool advanceCheek(CheekMotion&,CheekTouch,const FaceFrame&,bool left,double seco
                   gfx::Device* device=nullptr);
 std::vector<CheekSample> sampleCheekGesture(std::span<const CheekTouch>,const FaceFrame&,
                                            bool left,gfx::Device* device=nullptr);
-void appendCheekContact(HumanFaceShape&,const CheekSample&,bool left);
-// Only for the square, front-facing HTML5 portrait with a fixed camera.
-int portraitTouch(render::float2 start,render::float2 current,CheekTouch& touch);
+// Supply the measured anchor age for the eye-centred Nobody head.
+void appendCheekContact(HumanFaceShape&,const CheekSample&,bool left,float measuredAge=0);
+// Fixed square HTML5 cameras. Studio uses the off-axis long lens.
+int portraitTouch(render::float2 start,render::float2 current,CheekTouch& touch,bool studio=false);
 CheekSample previewCheek(float pressure,bool left);
 std::vector<CheekSample> sampleCheek(std::span<const float> pressure,const FaceFrame& expression,
                                      bool left,gfx::Device* device=nullptr);

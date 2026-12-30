@@ -50,6 +50,19 @@ Surface surface(const Model& m,const std::vector<std::string>& names,bool includ
    }
    out.points.push_back({id,bind});
   }}
+  // The fitted shirt culls covered skin triangles on unskinned age
+  // meshes. Their bind span still defines the normalized sculpt frame.
+  // Never put those hidden triangles back into the pick surface.
+  if(n.skin<0 && mesh.name=="VividHead" && !mesh.primitives.empty() &&
+     std::find(mesh.morphTargetNames.begin(),mesh.morphTargetNames.end(),"VIVID_AGE_8")!=mesh.morphTargetNames.end()){
+   const auto& skin=mesh.primitives.front();
+   for(size_t i=0;i<skin.vertexCount;++i){
+    const size_t id=skin.firstVertex+i;
+    if(seen.at(id))continue;
+    const auto world=m.bindWorld.at(ni).transformPoint(m.vertices.at(id).pos);
+    out.lo=min3(out.lo,world);out.hi=max3(out.hi,world);
+   }
+  }
  }
  for(const auto& name:names)require(found.contains(name),"Selected facial mesh missing");require(!out.points.empty(),"Empty facial surface");return out;
 }
@@ -326,7 +339,7 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,
  if(look && shape.landmarks.size()<=1022)for(bool left:{false,true}){
   const float pressure=look->get(left?"portrait.pressLeft":"portrait.pressRight");
   if(pressure==0)continue;
-  appendCheekContact(shape,previewCheek(pressure,left),left);
+  appendCheekContact(shape,previewCheek(pressure,left),left,measured?look->get("portrait.age"):0.f);
  }
 #endif
  return shape;

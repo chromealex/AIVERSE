@@ -2541,3 +2541,15 @@ skin role. The native graph and CPU export blend adjacent colours in
 linear space using the same Fledge weights as the geometry. The original
 UV set continues to drive the other surface layers. Keep this reserved
 name off ordinary single-age materials.
+
+For the measured head, keep the full skin vertex span even when the
+shirt hides the torso. The exported triangle list omits covered skin.
+Picking uses only visible triangles while the unskinned sculpt frame
+includes the original span. This keeps a cheek contact in place with
+or without the shirt. The contact centres follow the four age anchors
+of the blush patches at UV (0.402, 0.574) and (0.598, 0.574).
+
+The measured HTML5 demo uses the fixed long-lens studio view. Its
+Fledge pick regions are only valid at that camera and square aspect.
+For a moving camera use a mesh pick. The two measured eye materials
+accept eyes.lidShadow with the same UV scale as the pupil remap.

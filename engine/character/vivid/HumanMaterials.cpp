@@ -946,10 +946,10 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const auto irisColour=g.scalarOp("texture",lookup);
                 color=mix(c(.003f),mix(irisColour,input,iris),pupil);
             }
-            if(library && name=="Eyes" && value("eyes.lidShadow")>0) {
+            if(library && (name=="Eyes" || measuredEye) && value("eyes.lidShadow")>0) {
                 // Soft ocular occlusion beneath the upper lid. Positive V points
                 // down on both canonicalised islands. Leave corneal glints free.
-                const auto delta=sub(uv,center);
+                const auto delta=measuredEye?mul(sub(uv,center),c(uvScale)):sub(uv,center);
                 const auto x=g.scalarOp("red",delta),y=g.scalarOp("green",delta);
                 const auto arch=sub(y,mul(mul(x,x),c(1.8f)));
                 const auto shade=mix(c(.17f),c(1),smooth(-.076f,.037f,arch));
@@ -959,6 +959,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 // corners. Keep the painted-eye response unchanged.
                 const auto corners=mix(c(1),c(editableEye ? .79f : .47f),smooth(ir*1.06f,ir*1.95f,radius));
                 auto occlusion=mul(shade,corners);
+                // The exported iris and sclera contain no baked socket
+                // attenuation. Keep the exposed lower iris in partial shade.
+                if(measuredEye)occlusion=mul(occlusion,c(.46f));
                 if(editableEye) {
                     // Diffuse contact on the lower sclera. Reuse the meniscus
                     // curve so the wet reflection remains above the shadow.

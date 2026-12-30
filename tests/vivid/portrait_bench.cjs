@@ -88,11 +88,17 @@ async function checkRecovery(page, visit) {
   const box = await canvas.boundingBox();
   const move = (x, y) => page.mouse.move(box.x+x*box.width, box.y+y*box.height);
   const rest = await canvas.screenshot();
-  for (const x of [.62, .38]) {
-    await move(x, .56);
+  const studio = await page.locator('h1').innerText() === 'Nobody';
+  await move(studio ? .462 : .5, studio ? .506 : .56);
+  await page.mouse.down();
+  await move(.54, .51);
+  assert(rest.equals(await canvas.screenshot()), 'a drag from the nose grabbed a cheek');
+  await page.mouse.up();
+  for (const x of studio ? [.54, .38] : [.62, .38]) {
+    await move(x, studio ? .51 : .56);
     await page.mouse.down();
     await page.waitForFunction(() => document.querySelector('#state').textContent.includes('щека'));
-    await move(x+.06, .48);
+    await move(x+.06, studio ? .43 : .48);
     const grip = await canvas.screenshot();
     await page.mouse.up();
     await page.waitForSelector('canvas[data-recovering="true"]');

@@ -321,6 +321,25 @@ test "grip respects the tangent disk, signed direction and pressure" {
 	return x>0.5 ? 1 : -1
 }
 
+// The measured studio camera looks across the face from +16 degrees.
+// Projected centres of the two blush patches span all four age anchors.
+@export fn vivid_studio_pick(x, y: f64) -> i32 {
+	let dx = (abs(x-0.462)-0.077)/0.052
+	let dy = (y-0.506)/0.055
+	if dx*dx+dy*dy>1.0 { return 0 }
+	return x>0.462 ? 1 : -1
+}
+
+test "studio cheek regions follow the long lens and miss the nose" {
+	assert vivid_studio_pick(0.402,0.496)==-1
+	assert vivid_studio_pick(0.382,0.51)==-1
+	assert vivid_studio_pick(0.541,0.509)==1
+	assert vivid_studio_pick(0.537,0.511)==1
+	assert vivid_studio_pick(0.462,0.50)==0
+	assert vivid_studio_pick(0.54,0.41)==0
+	assert vivid_studio_pick(0.38,0.60)==0
+}
+
 @export fn vivid_portrait_pull(delta: f64) -> f64 {
 	return math.clamp(delta/0.085, -1.0, 1.0)
 }
