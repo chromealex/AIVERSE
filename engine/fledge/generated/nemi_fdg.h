@@ -29535,6 +29535,10 @@ fl_str nemi_fdg_key_refusal(int32_t status, bool late, fl_str error);
 fl_arr_str nemi_fdg_pack_patterns(fl_str path);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_pack_files(fl_str dir, fl_arr_str ignore, bool links);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_pack_compress_files(fl_arr_str raw, fl_arr_str names, fl_arr_long sizes, fl_arr_int same, int32_t threads, int32_t level, fl_arr_str patterns, fl_arr_int efforts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_pack_checksums(fl_arr_str raw, int32_t threads);
 void nemi_fdg_store_wait(void *door, fl_arr_long rows, int32_t texture);
 void nemi_fdg_store_collect(void *door, fl_arr_long rows, int64_t done);
 void nemi_fdg_store_release(void *door, fl_arr_long rows, bool all);
