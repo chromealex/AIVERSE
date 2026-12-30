@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/script_build.fdg",
+    "tests/fledge/modules/script_build_test.fdg",
+    "docs/agent-handoffs/fledge-world-script-build.md",
     "docs/agent-handoffs/fledge-world-native-registry.md",
     "tests/fledge/modules/native_registry_test.fdg",
     "engine/fledge/game/native_registry.fdg",

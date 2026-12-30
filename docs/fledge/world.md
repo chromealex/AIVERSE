@@ -669,3 +669,10 @@ See [Sea and environment checks](../agent-handoffs/fledge-world-sea-environment.
 Collect compiled declarations in order, reject ambiguous factories at
 admission and restore encoded module state only after checking its full
 wire representation. See [Native registry and codecs](../agent-handoffs/fledge-world-native-registry.md).
+
+### Scripted construction commands
+
+Expose the typed build and sale queries from ScriptStd, keeping payment,
+placement and completion with the match ECS. Check returned costs for
+isolation and rejected purchases for the event visible to the player.
+See [Script build commands](../agent-handoffs/fledge-world-script-build.md).
