@@ -1102,6 +1102,12 @@ Imported functions expand the last bare call in a value list. The hook
 dispatcher still consumes only the first result. Check assignment order,
 aliasing and missing values in [the multiple-result tests](../agent-handoffs/fledge-clients-twin-multiple.md).
 
+### Pass variable arguments to imported functions
+
+Support a final `...` parameter with a separate argument list for each call.
+Check nil preservation, `select`, nested calls and the instruction budget
+against [the variable argument tests](../agent-handoffs/fledge-clients-twin-varargs.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

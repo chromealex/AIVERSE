@@ -8,7 +8,7 @@ const _DEPTH = 32
 struct _Reader {
 	tokens: [str]
 	at, loops: int
-	extended, helper: bool
+	extended, helper, variadic: bool
 	state, command, definition: str
 }
 
@@ -150,10 +150,14 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	if r.extended&&(_take(r,"not")||_take(r,"-")||_take(r,"~")) {
 		return Node { op:word=="-" ? "neg" : (word=="~" ? "invert" : "not"),text:"",args:[_expr(r,12,depth+1)?] }
 	}
+	if _take(r,"...") {
+		if !r.variadic { fail("twin: ... outside a variadic function") }
+		return Node {op:"rest",text:"",args:[]}
+	}
 	if _take(r,"(") {
 		let n = _expr(r,1,depth+1)?
 		_need(r,")")?
-		if n.op=="apply"||n.op=="call"&&n.text=="game.give" {
+		if n.op=="rest"||n.op=="apply"||n.op=="call"&&n.text=="game.give" {
 			return Node {op:"single",text:"",args:[n]}
 		}
 		return n
@@ -233,7 +237,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	for i in 0..count {
 		if i>0 { _need(r,",")? }
 		push(args,_expr(r,1,depth+1)?)
-		if r.extended&&name=="game.give"&&args[i].op=="apply"&&_peek(r)==")" { break }
+		if r.extended&&name=="game.give"&&(args[i].op=="apply"||args[i].op=="rest")&&_peek(r)==")" { break }
 	}
 	_need(r,")")?
 	return Node { op:"call",text:name,args }
@@ -304,8 +308,15 @@ fn _function(r: _Reader, depth: int) -> Node! {
 	let name = _local(r)?
 	_need(r,"(")?
 	let args:[Node] = []
+	let outer = r.variadic
+	r.variadic = false
 	if !_take(r,")") {
 		while true {
+			if _take(r,"...") {
+				r.variadic = true
+				push(args,Node {op:"rest",text:"",args:[]})
+				break
+			}
 			push(args,Node {op:"binding",text:_local(r)?,args:[]})
 			if !_take(r,",") { break }
 		}
@@ -316,6 +327,7 @@ fn _function(r: _Reader, depth: int) -> Node! {
 	r.loops = 0
 	push(args,_block(r,depth+1)?)
 	r.loops = loops
+	r.variadic = outer
 	_need(r,"end")?
 	return Node {op:"function",text:name,args}
 }
@@ -455,7 +467,7 @@ fn _body(r: _Reader) -> Node! {
 }
 
 fn parse(source: str) -> Node! {
-	let r = _Reader { tokens:lua_tokens.scan(source,false)?,at:0,loops:0,helper:false,extended:false,state:"s",command:"",definition:"" }
+	let r = _Reader { tokens:lua_tokens.scan(source,false)?,at:0,loops:0,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
@@ -489,7 +501,7 @@ fn _constant(r:_Reader,local:bool) -> Node! {
 // Global functions are resolved after loading the chunk. A file-local
 // helper is visible only to itself and declarations that follow it.
 fn hooks(source: str) -> {str:Node}! {
-	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,helper:false,extended:true,state:"",command:"",definition:"" }
+	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
@@ -536,8 +548,14 @@ fn hooks(source: str) -> {str:Node}! {
 			r.command = _name(r)?
 			if r.command==r.state||r.command==r.definition { fail("twin: repeated parameter") }
 		}
+		// NativeLua always supplies the named hook parameters exactly.
+		if _take(r,",") {
+			_need(r,"...")?
+			r.variadic = true
+		}
 		_need(r,")")?
 		out[name] = _body(r)?
+		r.variadic = false
 	}
 	if len(out)==0 { fail("twin: expected a hook") }
 	if len(declarations)>0 {

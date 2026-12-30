@@ -34,7 +34,7 @@ struct Hook {
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
 	units, args:Value?
-	results:[Value]
+	results, extra:[Value]
 	fields:{str:long}
 	arrays:{str:[long]}
 	locals:[Local]
@@ -81,7 +81,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
-	if node.op=="var"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
+	if node.op=="var"&&node.text!="select"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
 	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign file constant "+node.text) }
 	let mark = len(names)
 	if node.op=="targets" {
@@ -156,7 +156,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -374,7 +374,10 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 	let values:[Value] = []
 	for i in start..len(nodes) {
 		let n = nodes[i]
-		if i==len(nodes)-1&&n.op=="apply" {
+		if i==len(nodes)-1&&n.op=="rest" {
+			_slots(h,1+len(h.extra))?
+			for v in h.extra { push(values,v) }
+		} else if i==len(nodes)-1&&n.op=="apply" {
 			_spend(h)?
 			for v in _apply(h,g,n)? { push(values,v) }
 		} else {
@@ -386,16 +389,35 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 	return values
 }
 
+// The sandbox keeps Lua's base select. Its indexes count only values
+// following the selector, including nils and any trailing nils.
+fn _select(values:[Value]) -> [Value]! {
+	let key = _at(values,0)
+	if key.kind==STRING&&starts_with(key.text,"#") { return [_number(len(values)-1)] }
+	var i = _integer(key)?
+	if i<0 { i+=len(values) }
+	if i<1 { fail("select: index out of range") }
+	if i>=len(values) { return [] }
+	return values[int(i)..]
+}
+
 fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
 	let callee = _expr(h,g,node.args[0])?
 	let arguments = _values(h,g,node.args,1)?
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
+	if callee.n== -1 { return _select(arguments)? }
 	let closure = h.closures[int(callee.n)]
 	let args = closure.declaration.args
-	let count = len(args)-1
-	_slots(h,len(closure.captured)+count)?
+	let body = len(args)-1
+	let variadic = body>0&&args[body-1].op=="rest"
+	let count = variadic ? body-1 : body
+	let size = variadic&&len(arguments)>count ? len(arguments)-count : 0
+	_slots(h,len(closure.captured)+count+size)?
 	let previous = h.locals
+	let saved = h.extra
+	h.extra = []
+	if size>0 { h.extra = arguments[count..] }
 	let outer = h.results
 	h.locals = closure.captured[..]
 	for i in 0..count {
@@ -404,10 +426,11 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	h.results = []
 	h.depth++
 	var error:str? = none
-	if let _ = _block(h,g,args[count]) {} else why { error = why }
+	if let _ = _block(h,g,args[body]) {} else why { error = why }
 	let result = h.results
 	h.depth--
 	h.locals = previous
+	h.extra = saved
 	h.results = outer
 	if let why = error { fail(why) }
 	return result
@@ -465,8 +488,10 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			i--
 			if h.locals[i].name==name { return h.locals[i].value }
 		}
+		if name=="select" { return Value {kind:FUNCTION,n:-1,text:"",items:none} }
 		fail("unknown local "+name)
 	}
+	if op=="rest" { return _at(h.extra,0) }
 	if op=="single" { return _expr(h,g,node.args[0])? }
 	if op=="apply" { return _at(_apply(h,g,node)?,0) }
 	if op=="call" {
