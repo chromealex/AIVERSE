@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_demo.fdg",
+    "engine/fledge/game/process_forest_physics.fdg",
+    "examples/native/world_processes/planet-demo/native/project_native.fdg",
+    "examples/native/world_processes/planet-demo/native/project_physics.fdg",
+    "tests/fledge/compare/by_script/rigid/planet_forest_test.fdg",
+    "docs/agent-handoffs/fledge-world-forest-physics.md",
     "tests/fledge/modules/heat_conduction_test.fdg",
     "docs/agent-handoffs/fledge-world-heat-speed.md",
     "engine/fledge/soft_ground.fdg",

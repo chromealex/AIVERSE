@@ -27,6 +27,11 @@ use game_data as data
 const ID = "world_processes"
 
 fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
+	install_with(r,cfg,map_,placed,none)?
+}
+
+fn install_with(r:run.Run,cfg,map_:data.Node,placed:[pools.Entity],
+	host:(fn(run.Run,process_forest.Runtime)->!)?) -> ! {
 	let suite = cfg.kind==data.OBJECT ? data.new_object() : cfg
 	for key in cfg.names {
 		if key!="planetForest"&&key!="planetBanks"&&key!="planetForestPhysics" { data.put(suite,key,data.member(cfg,key)) }
@@ -35,7 +40,8 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 		fail("planetForestPhysics requires Boolean")
 	}
 	let forest = policy.effective(cfg,map_)
-	if doc.flag(cfg,"planetForestPhysics") {
+	let physics = doc.flag(cfg,"planetForestPhysics")
+	if physics&&(host==none||forest.kind==data.NOTHING||!run.has_authority(r)) {
 		fail("planetForestPhysics requires a linked single-authority native host")
 	}
 	// The three opt-in schema groups are owned exclusively by this installer.
@@ -74,5 +80,8 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 		let banks = settings.parse(r.g,map_,document,placed,graph)?
 		edges = process_banks.install(r,banks,graph)?
 	}
-	if forest.kind!=data.NOTHING { process_forest.install(r,forest,map_,placed,areas,edges)? }
+	if forest.kind!=data.NOTHING {
+		let trees = process_forest.install(r,forest,map_,placed,areas,edges)?
+		if physics { if let attach = host { attach(r,trees)? } }
+	}
 }

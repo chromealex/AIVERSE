@@ -1,0 +1,161 @@
+// Stage planet-demo/native/project_physics.fdg as project_native.fdg.
+// Mirrors checkScheduledPlanetForestPhysics on the authored planet map.
+use body_rules
+use fs
+use game/archive as ar
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_consequences as bodies
+use game/process_forest as trees
+use game/process_forest_physics as physics
+use game/process_forest_sources as sources
+use game/process_forest_config as policy
+use game/process_roots as roots
+use game/process_source_publisher as statics
+use game/surface
+use game/vec
+use game_data as data
+use math
+use process
+use project_native as project
+
+fn _file(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _forest() -> data.Node! = data.parse(@"{""growthInterval"":1,""decayInterval"":1,""nutrientInterval"":4,""naturalFallPermille"":1000,"+
+	@"""species"":[{""id"":1,""matureTicks"":1,""lifespanTicks"":2,""naturalFallBody"":{""radiusCm"":15,""halfHeightCm"":100}}],"+
+	@"""plants"":[{""entity"":""local_slot"",""species"":1,""key"":1}]}")
+
+fn _demo() -> setup.Wish! {
+	let rules = data.parse(_file("rules.json")?)?
+	data.put(rules,"terrain",data.parse(@"{""model"":""heightfield""}")?)
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	data.put(cfg,"planetForest",_forest()?)
+	data.put(cfg,"planetForestPhysics",data.parse("true")?)
+	return setup.Wish {rules:data.write(rules),map_:_file("maps/planet.json")?,seed:1,rate:20,
+		ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline}
+}
+
+fn _record(r:run.Run) -> bodies.Body {
+	let i = kept._find(r.parts,bodies.ID)
+	assert i>=0
+	let a = ar.reader(kept._chunk(r.parts.all[i]).bytes)
+	assert ar.flag(a,false)
+	let state = bodies.io(a,bodies.fresh())
+	assert len(state.bodies)==1
+	return state.bodies[0]
+}
+
+test "planet rigid admission, natural fall and checkpoint restore" {
+	let w = _demo()?
+	w.role = run.Role.LockstepPeer
+	if let denied = setup.begin(w) { assert false } else why { assert contains(why,"single-authority") }
+	w.role = run.Role.Offline
+	let r = setup.begin(w)?.run
+	for _ in 0..6 { assert run.step(r) }
+	assert _record(r).last==5&&_record(r).body=="terra"
+	let saved = run.write(r)
+	let m = run.moment(r)
+	assert run.step(r)&&_record(r).last==6
+	run.go_back(r,m)
+	assert _record(r).last==5&&str(run.write(r))==str(saved)
+	let peer = setup.begin(w)?.run
+	assert run.read(peer,saved)==""
+	assert run.step(r)&&run.step(peer)
+	assert _record(peer).last==6&&str(run.write(peer))==str(run.write(r))
+}
+
+fn _capture(r:run.Run,m:data.Node,placed:[pools.Entity],out:[trees.Runtime],cache:[physics.Cache]) -> ! {
+	let n = pairs.the(r.g.nature)
+	n.has_common = true
+	n.common = [num.zero(),num.zero(),num.zero(),num.of(200)]
+	let f = trees.install(r,_forest()?,m,placed,none,none)?
+	push(out,f)
+	push(cache,physics.install(r,f,project.open)?)
+}
+
+test "planet rigid replaces changed ground only and drops invalid scenes" {
+	let out:[trees.Runtime] = []
+	let cache:[physics.Cache] = []
+	let r = setup.begin_with(_demo()?,(r,s,defs,m,placed)=>_capture(r,m,placed,out,cache))?.run
+	let c = cache[0]
+	assert run.step(r)
+	let s = pairs.the(pairs.the(r.g.state).grid.surf)
+	let e = c.active["terra"]
+	assert len(e.ground)==24&&len(e.publisher.standing.entries)==1
+	let first = e.ground[0].handle
+	let second = e.ground[1].handle
+	let plan = pairs.the(sources.scenes(out[0],s,1,20,id=>false))[0]
+	let changed = surface.clone_surface(s)
+	changed.corners[34] += 1
+	assert !physics._terrain(e,changed,e.revision,plan.terrain)?
+	assert physics._terrain(e,changed,e.revision+1,plan.terrain)?
+	assert !e.scene.motion.scene.valid(first)&&e.ground[1].handle==second
+	assert !physics._terrain(e,s,e.revision-1,plan.terrain)?
+	e.scene.motion.scene.destroy(second)
+	assert !physics.step(c,r.g,out[0],id=>false)&&len(keys(c.active))==0
+	assert run.step(r)&&c.active["terra"].scene.motion.scene.token!=e.scene.motion.scene.token
+}
+
+// Same durable event as the C++ scheduler check, independently of growth.
+test "planet rigid delivers at zero then one and rebuilds after rollback" {
+	let out:[trees.Runtime] = []
+	let cache:[physics.Cache] = []
+	let r = setup.begin_with(_demo()?,(r,s,defs,m,placed)=>_capture(r,m,placed,out,cache))?.run
+	let s = pairs.the(pairs.the(r.g.state).grid.surf)
+	let plants = out[0].plants
+	let d = pairs.the(plants.roots.delivery)
+	let b = d.bindings[0]
+	let land = pairs.the(plants.authority.state).land
+	var plant = land.plants[0]
+	plant.fallen = true
+	land.plants[0] = plant
+	let fall = pairs.the(roots._event(r.g,s,plant,b,1,0))
+	fall.tangent = pairs.the(roots._frame(s,b)).east
+	assert roots.append(d,[fall])
+	let capsule = policy.Capsule {radius:num.ratio(15,100),half_height:num.of(2),density:num.of(600),friction:num.ratio(1,2)}
+	assert bodies.deliver(pairs.the(pairs.the(out[0].physical).value),s,d,fall,0,capsule)
+	let m = run.moment(r)
+	assert run.step(r)&&_record(r).last==0
+	let e = cache[0].active["terra"]
+	assert len(e.publisher.entries)==1&&len(e.publisher.standing.entries)==0
+	assert run.step(r)&&_record(r).last==1
+	run.go_back(r,m)
+	assert len(keys(cache[0].active))==0
+	assert run.step(r)&&_record(r).last==0
+	assert cache[0].active["terra"].scene.motion.scene.token!=e.scene.motion.scene.token
+}
+
+// A central cell on an odd-sized face is planar. Fire a probe at the
+// interior of a triangle along its normal, first without the tile.
+test "planet rigid ground actually stops a moving probe" {
+	let b = surface.BodyDef {id:"terra",kind:surface.BodyKind.Planet,radius:num.of(12),face_size:3,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),orbit_period:num.zero(),
+		orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0}
+	let tile = physics._mesh([0,0,0,0],b,0,1,1,1,1)
+	let v = tile.vertices
+	let center = (v[0]+v[1]+v[2]+v[3])*0.25
+	let normal = center*(1.0/sqrt(dot(center,center)))
+	let target = (v[0]+v[2]+v[3])*(1.0/3.0)
+	for solid in [false,true] {
+		let scene = project.open(1,20)
+		let owner = scene.motion.scene
+		if solid { assert owner.create(tile)?!=0 }
+		let probe = statics.box(target+normal*2.0,vec3(1.0,1.0,1.0))
+		probe.body.shape = body_rules.BALL
+		probe.body.motion = body_rules.FREE
+		probe.body.speed = normal*(-4.0)
+		let h = owner.create(probe)?
+		assert h!=0
+		for _ in 0..20 { scene.advance() }
+		let point:vec3 = pairs.the(scene.read(h)).position
+		let height:f32 = dot(point-target,normal)
+		if solid { assert height>0.4&&height<0.7 } else { assert height<(-1.5) }
+	}
+}

@@ -1,0 +1,220 @@
+// WorldProcessesPlanetPhysicsHost.h. This owner only runs after explicit
+// single-authority admission. The project supplies the scene implementation.
+// GPU-TWIN and SIMD exempt for serial scene publication and ECS commit.
+use body_rules
+use game/clones
+use game/game
+use game/game_state
+use game/match_run as run
+use game/pairs
+use game/process_consequence_publisher as moving
+use game/process_consequences as bodies
+use game/process_forest as trees
+use game/process_forest_sources as sources
+use game/process_planet_physics as host
+use game/process_source_publisher as statics
+use game/surface
+use game/system_access as access
+use planet_tiles as tiles
+use plant_soil as soil
+use processes
+
+const ID = "worldprocess.planet_forest_physics"
+struct Scene {
+	motion:moving.Owner
+	sleep:fn(long)->bool
+	read:fn(long)->moving.Pose?
+	advance:fn()
+}
+
+struct Tile { heights:[i16],handle:long }
+struct Entry {
+	scene:Scene
+	publisher:moving.Publisher
+	ground:[Tile]
+	revision:u64
+	index:int
+	geometry:surface.Surface?
+}
+
+struct Cache {
+	open:fn(u64,int)->Scene
+	token:u64
+	active:{str:Entry}
+	tab:surface.SphereTables?
+	serial,rate,last:long
+}
+
+fn fresh(open:fn(u64,int)->Scene) -> Cache =
+	Cache {open,token:0,active:{},tab:none,serial:0,rate:0,last:processes.NEVER}
+
+fn clear(c:Cache) {
+	c.active = {}
+	c.tab = none
+	c.last = processes.NEVER
+}
+
+// The forest host requests the complete coarse surface. The ordered tile
+// list for one body cannot change until the topology is replaced.
+fn _mesh(heights:[i16],b:surface.BodyDef,face,x,y,w,h:int) -> statics.Descriptor {
+	let d = statics.box(vec3(0.0,0.0,0.0),vec3(1.0,1.0,1.0))
+	d.body.shape = body_rules.MESH
+	d.indices = array(6*w*h,0)
+	let points:[f32] = tiles.plain(heights,b.face_size,face,x,y,w,h,b.radius,d.indices)
+	for i in 0..len(points)/3 {
+		let k = 3*i
+		push(d.vertices,vec3(points[k],points[k+1],points[k+2]))
+	}
+	return d
+}
+
+fn _live(e:Entry) -> bool {
+	let o = e.scene.motion.scene
+	for tile in e.ground { if !o.valid(tile.handle) { return false } }
+	return true
+}
+
+fn _terrain(e:Entry,s:surface.Surface,revision:u64,t:host.Terrain) -> bool! {
+	if t.index!=e.index||!_live(e) { return false }
+	let b = s.bodies[t.index]
+	let n = b.face_size
+	let count = 6*(n+1)*(n+1)
+	if surface.cube_of(s,t.index).n!=n||b.corner_base<0||b.corner_base>len(s.corners)-count { return false }
+	if let previous = e.geometry {
+		if revision<e.revision||len(e.ground)*3!=len(t.tiles) { return false }
+		if revision==e.revision {
+			if clones.one_surface(previous,s) { return true }
+			if !clones.same_list_i16(previous.corners,s.corners) { return false }
+			e.geometry = s
+			return true
+		}
+	}
+	let heights = s.corners[b.corner_base..b.corner_base+count]
+	let next:[Tile] = []
+	let changed:[int] = []
+	let descriptions:[statics.Descriptor] = []
+	for i in 0..len(t.tiles)/3 {
+		let face = t.tiles[3*i]
+		let x = t.tiles[3*i+1]
+		let y = t.tiles[3*i+2]
+		let w = min(tiles.TILE,n-x)
+		let h = min(tiles.TILE,n-y)
+		let part:[i16] = array((w+1)*(h+1),0)
+		if !tiles.piece(heights,n,face,x,y,w,h,b.radius,part) { return false }
+		if i<len(e.ground)&&clones.same_list_i16(part,e.ground[i].heights) {
+			push(next,e.ground[i])
+		} else {
+			push(next,Tile {heights:part,handle:0})
+			push(changed,i)
+			push(descriptions,_mesh(part,b,face,x,y,w,h))
+		}
+	}
+	let o = e.scene.motion.scene
+	if len(changed)>o.available() { return false }
+	let made:[long] = []
+	for i in 0..len(changed) {
+		if let handle = o.create(descriptions[i]) {
+			if handle==0 {
+				statics._discard(o,made)
+				return false
+			}
+			push(made,handle)
+			next[changed[i]].handle = handle
+		} else why {
+			statics._discard(o,made)
+			fail(why)
+		}
+	}
+	for i in changed { if i<len(e.ground) { o.destroy(e.ground[i].handle) } }
+	e.ground = next
+	e.geometry = s
+	e.revision = revision
+	return true
+}
+
+fn _capture(e:Entry,s:surface.Surface,id:str) -> host.Batch? {
+	// All neighbouring cells are resident. Check every handle and the
+	// same body-local coordinate bounds before and after the solve.
+	if !_live(e) { return none }
+	let batch = moving.capture(e.publisher,e.scene.motion.scene,s,id,e.scene.read)?
+	for p in batch.poses { if !host.inside(s,e.index,p.motion.position) { return none } }
+	return batch
+}
+
+fn _step(c:Cache,g:game.Game,s:surface.Surface,f:trees.Runtime,harvested:fn(soil.PlantId)->bool) -> bool! {
+	let tick = g.tick
+	let rate = g.tick_rate
+	if s.tab==none||tick>=processes.NEVER||rate<10||rate>240 { return false }
+	if c.serial!=g.restored||c.rate!=rate||!clones.one_sphere_tables(c.tab,s.tab)||tick!=c.last+1 {
+		clear(c)
+		c.serial = g.restored
+		c.rate = rate
+		c.tab = s.tab
+	}
+	let plans = sources.scenes(f,s,tick,rate,harvested)
+	if plans==none { return false }
+	let active = pairs.the(plans)
+	let revision = game_state.planet_surface_state2(g).revision
+	let ids:[str] = []
+	let next:{str:Entry} = {}
+	for plan in active {
+		let id = plan.terrain.id
+		if !has(c.active,id) {
+			c.token += 1
+			let scene = c.open(c.token,int(rate))
+			c.active[id] = Entry {scene,publisher:moving.fresh(),ground:[],revision:0,index:plan.terrain.index,geometry:none}
+		}
+		let e = c.active[id]
+		if !_terrain(e,s,revision,plan.terrain)? { return false }
+		if !moving.publish_forest(e.publisher,e.scene.motion.scene,s,plan,f,e.scene.sleep)? { return false }
+		if _capture(e,s,id)==none { return false }
+		push(ids,id)
+		next[id] = e
+	}
+	c.active = next
+	let output:[host.Batch] = []
+	for id in ids {
+		let e = c.active[id]
+		if !moving.apply_gravity(e.publisher,e.scene.motion,g) { return false }
+		e.scene.advance()
+		if let batch = _capture(e,s,id) { push(output,batch) } else { return false }
+	}
+	if !host.publish(pairs.the(f.physical),s,tick,rate,ids,output) { return false }
+	c.last = tick
+	return true
+}
+
+fn step(c:Cache,g:game.Game,f:trees.Runtime,harvested:fn(soil.PlantId)->bool) -> bool {
+	if let state = g.state {
+		if let s = state.grid.surf {
+			if let ok = _step(c,g,s,f,harvested) { if ok { return true } }
+		}
+	}
+	clear(c)
+	return false
+}
+
+fn _tick(c:Cache,r:run.Run,f:trees.Runtime) {
+	// The demo does not install a harvesting system.
+	if !run.has_authority(r)||!step(c,r.g,f,id=>false) {
+		pairs.stop("planet forest physics publication failed; stop authoritative host")
+	}
+}
+
+fn install(r:run.Run,f:trees.Runtime,open:fn(u64,int)->Scene) -> Cache! {
+	if !run.has_authority(r)||r.g.tick_rate<10||r.g.tick_rate>240||f.status==none {
+		fail("planet forest physics requires explicit single authority and forest pipeline")
+	}
+	if f.physical==none { f.physical = bodies.install(r)? }
+	let c = fresh(open)
+	push(r.on_restored,()=>clear(c))
+	let a = access.named(ID)
+	access.read(a,["GravityField","Atmosphere","WindZone","WindShelter","StormEvent"])
+	access.read_world(a,["GravitySettings","State","GameState","PlanetSurfaceState","TerraWeaveAuthorityResource",
+		"PlanetRootDeliveryResource","PlanetDeadwoodResource","ForestHarvestResource"])
+	access.write_world(a,["PlanetConsequenceResource"])
+	a.ordered = true
+	a.stage = "planet.physics"
+	push(r.systems,run.System {name:ID,run:g=>_tick(c,r,f),always:false,access:a})
+	return c
+}
