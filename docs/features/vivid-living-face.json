@@ -23,6 +23,7 @@
     "tests/vivid/nobody_relief.mjs",
     "tests/vivid/nobody_groom.mjs",
     "tests/vivid/nobody_strands.mjs",
+    "tests/vivid/nobody_strand_light.mjs",
     "tests/vivid/nobody_blink.mjs",
     "tests/vivid/nobody_complexion.mjs",
     "tests/vivid/portrait_light.py",

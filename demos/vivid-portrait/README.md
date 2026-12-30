@@ -24,7 +24,7 @@ the still view. Iris has no measured eyelid targets.
 
 For [Nobody](https://github.com/EddizEge/nobody), generate the
 [live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
-with `--eyes --skin --groom --shirt --relief --blink --complexion`.
+with `--eyes --skin --groom --shirt --relief --blink --complexion --strand-light`.
 Use the following commands from the repository root with Fledge
 wasm32-emscripten library output and Emscripten 6.0.13.
 
@@ -45,7 +45,9 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 
 ## Measured portrait
 
-The Renderer3D host preloads the Nobody model, its 34-year preset
+With `--strand-light`, rotate the key to inspect the reflection along
+scalp and beard fibres. The age changes keep the lighter Ash group
+separate. The Renderer3D host preloads the Nobody model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.
 Reconfigure when changing assets. This preview uses simplified strand
 geometry and baked spectral colour maps. It has no free strand simulation

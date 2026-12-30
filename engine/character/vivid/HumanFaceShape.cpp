@@ -258,6 +258,25 @@ std::vector<ModelVertex> blendIdentities(const Model& model,const HumanFaceShape
    }
    if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size() &&
       model.materials[part.material].name=="Eyes")projectCornea(model,part,vertices);
+   if(!shape.ageTargets.empty() && mesh.name=="VividHead" && part.material>=0 &&
+      size_t(part.material)<model.materials.size() && model.findMaterial("VIVID_AGE_Skin")>=0){
+    const auto& name=model.materials[part.material].name;
+    if(name=="Chestnut" || name=="Ash"){
+     // Both edge normals rotate with the strand. Their ordered cross
+     // product recovers the new fibre axis without a tangent morph stream.
+     // Flat brow pairs keep their projected bind tangent.
+     for(size_t i=0;i+1<part.vertexCount;i+=2){
+      auto& left=vertices[size_t(part.firstVertex)+i];
+      auto& right=vertices[size_t(part.firstVertex)+i+1];
+      if(left.uv.x!=right.uv.x || !(right.uv.y>left.uv.y))continue;
+      const auto axis=cross(left.nrm,right.nrm);
+      if(dot(axis,axis)<1e-8f)continue;
+      const auto dir=normalize(axis);
+      left.tangent={dir.x,dir.y,dir.z,left.tangent.w};
+      right.tangent={dir.x,dir.y,dir.z,right.tangent.w};
+     }
+    }
+   }
   }
  }
  return vertices;

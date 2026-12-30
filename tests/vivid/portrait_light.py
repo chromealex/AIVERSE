@@ -2,11 +2,12 @@
 
 Inputs are Nobody docs/ages.jpg, the unshadowed Chrome capture directory
 and a fresh portrait_bench.cjs capture directory at the same viewport.
+An optional fourth directory supplies identical ribbons with plain PBR.
 This measures mean display brightness only, not overall resemblance.
 """
 from pathlib import Path
 import sys
-from PIL import Image, ImageStat
+from PIL import Image, ImageStat, ImageChops
 
 # Approximate pupil midpoint and spacing in each framing, measured once.
 SOURCE = {8: (166, 314, 116), 24: (548, 309, 129),
@@ -28,7 +29,33 @@ def sample(frame, anchor):
     return values
 
 
-def compare(reference, baseline, current):
+def compare_strands(plain, current):
+    # Fixed 1x captures. Check the effect of replacing only the hair shader.
+    regions = {"crown": (280, 82, 387, 115), "brow": (317, 217, 398, 240),
+               "nose": (263, 298, 305, 330), "shirt": (300, 604, 359, 621),
+               "chin": (259, 395, 362, 437)}
+    brows = []
+    for frame in ("age-8", "age-24", "age-58", "age-90", "key-active", "key-left-active"):
+        old, new = (Image.open(folder / f"{frame}.png").convert("L")
+                    for folder in (plain, current))
+        assert old.size == new.size == (631, 631)
+        diff = ImageChops.difference(old, new)
+        changes = {key: ImageStat.Stat(diff.crop(box)).mean[0] for key, box in regions.items()}
+        print(frame, "strand difference", {k: round(v, 2) for k, v in changes.items()})
+        assert changes["nose"] == changes["shirt"] == 0
+        assert changes["crown"] > 0 and changes["brow"] > 0
+        if frame == "age-8":
+            assert changes["chin"] == 0
+        if frame == "age-58":
+            assert changes["chin"] > 0
+        if frame.startswith("key-"):
+            brows.append(changes["brow"])
+    assert abs(brows[0] - brows[1]) > 1, "brow response did not follow key rotation"
+
+
+def compare(reference, baseline, current, plain=None):
+    if plain is not None:
+        compare_strands(plain, current)
     source = Image.open(reference).convert('L')
     assert source.size == (1600, 840)
     error = [0., 0.]

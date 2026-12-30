@@ -1546,7 +1546,7 @@ reading the large hair tables. The command keeps that optimisation off.
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
-  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion --strand-light
 base=build/nb-portrait/live
 "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
   --asset "$base/asset.json" --appearance "$base/24.json"
@@ -1561,6 +1561,18 @@ Creator opens at rest. For regression, run the full export twice in fresh
 directories, omitting `--blink` on the first run. Compare with
 `node tests/vivid/nobody_blink.mjs build/open build/blinking`.
 Run the separate relief comparison without eyelid targets.
+
+Add `--strand-light` with `--groom --skin` to export glTF tangent frames
+for Chestnut and Ash. In these two materials U follows the strand and
+V encodes the root seed with a small edge offset. The measured portrait
+uses VIVID's existing Hair shading model for directional reflection.
+The appearance preserves the two authored colours. Density and grey
+coverage come from the shape targets. Dye, root darkening, variation,
+roughness and shine remain editable. Age morphs recover the hair and
+beard axis from the paired edge normals. Flat brow ribbons project the
+bind tangent onto the new surface. Lashes keep their own material.
+Use `node tests/vivid/nobody_strand_light.mjs build/plain build/lit`
+on two full exports differing only in this flag.
 
 The optional groom samples scalp roots by their packed seed. It takes
 roughly one in five in front and one in twelve behind, all valid beard roots,

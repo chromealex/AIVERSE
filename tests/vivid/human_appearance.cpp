@@ -218,6 +218,36 @@ void test() {
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
         eyes.values["eyes.bakedIris"]=1.f;
+        {
+            render::Model head;
+            head.meshes.resize(1);head.meshes[0].name="VividHead";
+            head.materials.resize(3);
+            head.materials[0].name="VIVID_AGE_Skin";head.materials[0].baseTex=0;
+            head.materials[1].name="Chestnut";head.materials[1].baseColor={.038f,.021f,.014f,1};
+            head.materials[2].name="Ash";head.materials[2].baseColor={.26f,.226f,.187f,1};
+            HumanAppearance look;
+            look.materials={{"VIVID_AGE_Skin","skin"},{"Chestnut","hair"},{"Ash","hair"}};
+            look.values={{"hair.shine",.36f},{"hair.shineWidth",.53f},{"hair.strandCoverage",1}};
+            const auto source=head;
+            for(float years:{8.f,24.f,58.f,90.f}) {
+                look.values["portrait.age"]=years;
+                applyHumanAppearance(head,look);
+                for(int i:{1,2}) {
+                    const auto& m=head.materials[i];
+                    expect(m.shading==render::ShadingModel::Hair && m.humanProfile.x==.36f &&
+                           m.humanProfile.y==.53f && m.alpha==render::AlphaMode::Opaque,
+                           "Measured strands lost hair lobes or enabled card clipping");
+                    expect(m.baseColor.x==source.materials[i].baseColor.x &&
+                           m.baseColor.z==source.materials[i].baseColor.z &&
+                           m.shaderGraph && !m.shaderGraph->glsl.empty() && !m.shaderGraph->msl.empty(),
+                           "Measured hair pigment or shader twin missing");
+                }
+            }
+            auto other=source;
+            look.materials.erase("VIVID_AGE_Skin");
+            applyHumanAppearance(other,look);
+            expect(other.materials[1].humanProfile.x>2.f,"Generic cards lost procedural coverage");
+        }
         auto measuredPixels=[](float strength){
             render::Model m;m.meshes.resize(1);m.meshes[0].name="VividHead";
             m.materials.resize(2);m.materials[1].name="VIVID_AGE_Skin";m.materials[1].baseTex=0;

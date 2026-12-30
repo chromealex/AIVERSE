@@ -140,6 +140,28 @@ int main(){try{
    actor.identities["actor"]=1;
    auto resolved=vivid::resolveHumanAge(actor,&look,&source);
    check(resolved.toJson()==actor.toJson() && resolved.ageTargets.size()==1,"age polluted sculpt");
+   {
+    auto groom=source;
+    auto& p=groom.meshes.front().primitives.front();
+    groom.materials.resize(groom.materials.size()+2);
+    p.material=int(groom.materials.size())-1;
+    groom.materials[p.material].name="Chestnut";
+    groom.materials[p.material-1].name="VIVID_AGE_Skin";
+    for(size_t i=0;i<4;i++){
+     auto& v=groom.vertices.at(p.firstVertex+i);
+     v.uv={0.f,i%2?.51f:.5f};
+     v.tangent={1,0,0,-1};
+     v.nrm={0,0,1};
+     auto* d=p.morphDeltas.data()+6*(p.vertexCount+i);
+     d[3]=i<2?(i==0?-.5f:.5f):0.f;
+     d[4]=d[5]=0.f;
+    }
+    vivid::applyHumanFaceShape(groom,resolved);
+    for(size_t i=0;i<4;i++){
+     const auto t=groom.vertices.at(p.firstVertex+i).tangent;
+     check(t.w==-1 && (i<2 ? t.y>.999f : t.x>.999f),"Aged fibre tangent or flat brow fallback");
+    }
+   }
    const auto before=source.vertices.front().pos;
    vivid::applyHumanFaceShape(source,resolved);
    const auto delta=source.vertices.front().pos-before;

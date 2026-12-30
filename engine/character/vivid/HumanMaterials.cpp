@@ -787,6 +787,19 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             }
             alpha=g.scalarOp("clamp",mul(alpha,c(look.get(role+".coverage"))));
             if(!bakeSize){m.shading=render::ShadingModel::Hair;m.humanProfile={.08f,.65f};}
+        } else if(role=="hair" && library && look.materials.contains("VIVID_AGE_Skin") &&
+                  (name=="Chestnut" || name=="Ash")) {
+            // Measured ribbons already encode age-dependent grey coverage
+            // in geometry. U is distance along the fibre, V its stable seed.
+            // Retain the source pigment instead of using a card texture as
+            // a mask. No procedural discard on subpixel opaque ribbons.
+            const auto root=g.scalarOp("red",uv),seed=g.scalarOp("green",uv);
+            const auto darken=sub(c(1),mul(sub(c(1),root),c(value("hair.rootDarkening"))));
+            const auto variation=add(c(1),mul(sub(seed,c(.5f)),c(value("hair.variation"))));
+            color=mul(mul(input,rgb("hair.dyeR","hair.dyeG","hair.dyeB")),mul(darken,variation));
+            rough=value("hair.roughness");
+            m.shading=render::ShadingModel::Hair;
+            m.humanProfile={value("hair.shine"),value("hair.shineWidth")};
         } else if(role=="hair") {
             rough=value("hair.roughness");
             // Prepared companion atlas stores linear root position and strand seed

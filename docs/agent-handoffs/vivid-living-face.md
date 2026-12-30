@@ -148,3 +148,10 @@ Evaluate scalp, brow and beard centre lines with the source arc and
 brow inflection. Preserve lash closure and scalp selection. Compare all
 beard roots at original width with the sampled export. Test high density
 HTML5 output, four ages, appearance edits, Creator and Studio.
+
+### Measured hair lighting
+
+Use the shared VIVID hair shading model on measured ribbons with
+exported strand tangents. Keep the two source colour groups separate.
+Compare against the arc export with identical geometry, verify native
+materials, Studio and HTML5 at both display densities.

@@ -435,7 +435,7 @@ async function groomForExport() {
       // Submillimetre stubble needs only one segment at portrait scale.
       const steps=lash ? 8 : brow ? (elder ? 6 : 4) : elder ? 5 : beard ? (length<0.0018 ? 1 : 2) : 3;
       const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
-      function trace(age,points,normals,pose) {
+      function trace(age,points,normals,pose,tangents,coords) {
         const [p,n] = pose;
         const point = id => [p[3*id],p[3*id+1],p[3*id+2]];
         const origin=[0,1,2].map(k=>mixAttr(p,k));
@@ -490,7 +490,15 @@ async function groomForExport() {
           const facing=bir(vek(across,dir));
           for (const sign of [-1,1]) {
             points.push(...top(pos,kat(across,width*sign)));
-            normals.push(...(hair || beard ? bir(top(facing,kat(across,sign*0.65))) : normal));
+            const edge=hair || beard ? bir(top(facing,kat(across,sign*.65))) : normal;
+            normals.push(...edge);
+            if(tangents) {
+              // U follows the fibre and V selects its row. Preserve each
+              // brow's skin normal while projecting its tangent onto it.
+              const strand=bir(cik(dir,kat(edge,nok(dir,edge))));
+              tangents.push(...strand,nok(vek(edge,strand),across)<0 ? -1 : 1);
+              coords.push(t,(seed+.5+.25*sign)/65536);
+            }
           }
         }
       }
@@ -501,15 +509,18 @@ async function groomForExport() {
   collect(roots.genc,roots.genc.kok.sayi,true);
   function geometry(group,age,pose=poses.get(age)) {
     const points=[], normals=[], triangles=[];
+    const lit=strandLight && age===58 && group.name!=='Lashes';
+    const tangents=lit ? [] : null, coords=lit ? [] : null;
     for (const {steps,trace} of group.strands) {
       const first=points.length/3;
-      trace(age,points,normals,pose);
+      trace(age,points,normals,pose,tangents,coords);
       if (age===58) for (let j=0;j<steps;j++) {
         const v=first+2*j;
         triangles.push(v,v+1,v+2,v+1,v+3,v+2);
       }
     }
     return {points:Float32Array.from(points),normals:Float32Array.from(normals),
+      ...(lit && {tangents:Float32Array.from(tangents),coords:Float32Array.from(coords)}),
       indices:Uint32Array.from(triangles)};
   }
   function shade(age) {
@@ -658,6 +669,9 @@ const includeRelief = process.argv.includes('--relief');
 assert(!includeRelief || process.argv.includes('--skin'),'--relief requires --skin');
 const relief = new Map();
 const shirt = process.argv.includes('--shirt') ? await shirtForExport() : null;
+const strandLight=process.argv.includes('--strand-light');
+assert(!strandLight || (process.argv.includes('--groom') && process.argv.includes('--skin')),
+  '--strand-light requires --skin and --groom');
 const includeGroom = process.argv.includes('--groom');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const groom = includeGroom ? await groomForExport() : null;
@@ -726,7 +740,7 @@ for (const age of [8, 24, 90, 58]) {
     const append = (delta, type, bounds = false) => {
       assert(delta.every(Number.isFinite), 'Non-finite geometry');
       const bufferView = bufferViews.length;
-      const count = delta.length / ({VEC3: 3, VEC2: 2, SCALAR: 1})[type];
+      const count = delta.length / ({VEC4: 4, VEC3: 3, VEC2: 2, SCALAR: 1})[type];
       const accessor = {bufferView, componentType: type === 'SCALAR' ? 5125 : 5126, count, type};
       if (bounds) {
         accessor.min = [Infinity, Infinity, Infinity];
@@ -818,7 +832,8 @@ for (const age of [8, 24, 90, 58]) {
       }});
       const rest=groom.geometry(group,58);
       mesh.primitives.push({
-        attributes:{POSITION:append(rest.points,'VEC3',true),NORMAL:append(rest.normals,'VEC3')},
+        attributes:{POSITION:append(rest.points,'VEC3',true),NORMAL:append(rest.normals,'VEC3'),
+          ...(rest.tangents && {TANGENT:append(rest.tangents,'VEC4'),TEXCOORD_0:append(rest.coords,'VEC2')})},
         indices:append(rest.indices,'SCALAR'),material,
         targets:[8,24,90].map(years => {
           const sample=groom.geometry(group,years);
@@ -852,10 +867,12 @@ for (const age of [8, 24, 90, 58]) {
       const look = JSON.stringify({
         version: 1, materials: {
           ...(skin && {VIVID_AGE_Skin: 'skin'}),
+          ...(strandLight && {Chestnut:'hair',Ash:'hair'}),
           ...(skin && eyes.length && {LeftEye: 'eyes', RightEye: 'eyes'})
         },
         values: {
           'portrait.age': years,
+          ...(strandLight && {'hair.shine':.36,'hair.shineWidth':.53,'hair.roughness':.59}),
           ...(skin && {'skin.roughness':0.76,'skin.saturation':0.83}),
           ...(skin && eyes.length && {
             'eyes.bakedIris':1, 'eyes.irisUvScale':0.55, 'eyes.irisSize':0.14,
