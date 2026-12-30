@@ -295,6 +295,9 @@ def exercise(base, source):
     verify("ON", "--build", build, "--target", "nemi_headless_data_check")
     if not subprocess.run([*check, "--installer"], cwd=repo, capture_output=True).returncode:
         raise AssertionError("AI was mistaken for a native installer")
+    # Make must see a newer VerifyGlobs stamp for the automatic rebuild.
+    # The direct --check probes below separately exercise stale bindings.
+    time.sleep(2.1)
     installer = project / "native/project_native.fdg"
     pulse = Path(__file__).resolve().parents[1] / "fledge/pulse"
     installer.write_bytes((pulse / "native/project_native.fdg").read_bytes())
