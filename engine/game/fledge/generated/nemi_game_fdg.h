@@ -90,6 +90,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 typedef struct { HeadlessFlags *ptr; int64_t len; } fl_arr_HeadlessFlags;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_GAME_FDG_ABI_VERSION 1u
@@ -109,6 +114,8 @@ int32_t nemi_game_fdg_memory_free(fl_memory *m); /* frees all that is in m, on a
 fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standard, int32_t modules, fl_fn_int_ptr_long__long host);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_group_sample(int32_t n, int64_t tick, int64_t rate, bool mean, bool histogram, fl_arr_long words, fl_arr_long near);
 
 #ifdef __cplusplus
 }
