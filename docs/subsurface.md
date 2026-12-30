@@ -1,5 +1,7 @@
 # Subsurface scattering and translucency
 
+G2. Diffuse transmission uses the material tint and exit Fresnel. The sun and local lights also use their directional phase. With fixed diffuse irradiance and a dark sun, rotating the sun leaves the transmitted hemisphere unchanged. This applies to raster lighting, dynamic GI and ray hits.
+
 One material block for every surface that lets light in or through: leaves, grass, skin and ears, wax,
 marble, jade, snow, ice, curtains and flags, paper, lampshades, plastic, fruit. The block belongs to the
 material (`render::Material::subsurface`), not to a feature: TerraWeave trees and grass, VIVID skin, glTF

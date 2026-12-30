@@ -67,8 +67,8 @@
     "tests/terraweave_grass_meadow_test.cpp",
     "tests/view/appearance_authoring.cpp",
     "tests/vivid/human_appearance.cpp",
-    "tools/modeling/Document.cpp",
-    "tools/modeling/Export.cpp",
+    "libraries/modeling/Document.cpp",
+    "libraries/modeling/Export.cpp",
     "tools/render/gen_subsurface_presets.py",
     ".github/workflows/ci.yml",
     "docs/agent-handoffs/subsurface-birch-web-20261202.md",
@@ -86,7 +86,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Material::subsurface block (wrap/thin/volume), effective resolution of old fields, SUBSURFACE permutation injected only for active blocks, shared GLSL/MSL core used by raster and RT hits, presets in data, glTF/Shader Graph/JSON inputs. Linux gate on e62fd36f2: 102 ctest PASS, former-main frames byte-identical.",
+      "note": "G2 diffuse hemisphere transmission is independent of the solar phase in raster and ray hits. GLSL and SPIR-V compilation checked, Metal source only. Material::subsurface block (wrap/thin/volume), effective resolution of old fields, SUBSURFACE permutation injected only for active blocks, shared GLSL/MSL core used by raster and RT hits, presets in data, glTF/Shader Graph/JSON inputs. Linux gate on e62fd36f2: 102 ctest PASS, former-main frames byte-identical.",
       "evidence": [
         "engine/render/Subsurface.h",
         "engine/render/SubsurfaceShaders.h",
@@ -133,6 +133,7 @@
         "apps/studio-web/src/panels/materialSchema.ts",
         "apps/studio-native/StudioSession.cpp",
         "docs/evidence/subsurface-linux-gate-20261130.json",
+        "docs/agent-handoffs/subsurface-ambient-phase.md",
         "docs/handoffs/subsurface-2026-11-29.md",
         "docs/evidence/subsurface-studio-foliage-inspector.webp"
       ]
@@ -150,7 +151,7 @@
       "note": "materials.json / model view blocks / Modeling documents / glTF extras.aiverseSubsurface store the block; appearance_authoring and Studio preview tests read it back.",
       "evidence": [
         "engine/view/AppearanceAuthoringService.h",
-        "tools/modeling/Export.cpp",
+        "libraries/modeling/Export.cpp",
         "docs/evidence/subsurface-linux-gate-20261130.json"
       ]
     },
@@ -217,6 +218,7 @@
       "status": "pass",
       "note": "Stage handoffs with SHAs, tests and limits.",
       "evidence": [
+        "docs/agent-handoffs/subsurface-ambient-phase.md",
         "docs/handoffs/subsurface-2026-11-29.md"
       ]
     },
