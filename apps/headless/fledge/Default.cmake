@@ -9,15 +9,15 @@ function(nemi_headless_default result)
         return()
     endif()
     # Same-architecture save and resume checks cover both numeric modes.
-    set(templates)
-    if(NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")
-        list(APPEND templates skirmish fps_training fps_arena fps_tactical fps_survival racing voxel_sandbox
-            ambersands borderrush boss_arena clanlands extraction flagsectors fourages
-            frostcrown hearthhaul holdtheline ironfront km2d laneclash lastcolony
-            metaltide mushrooms perk_arena planets road_race scripted showcase
-            shroomwars spellbunkers sporelanes starfall tiles2d topdown_arena
-            underlord wildfire)
+    if(NOT (NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float"))
+        return()
     endif()
+    set(templates skirmish fps_training fps_arena fps_tactical fps_survival racing voxel_sandbox
+        ambersands borderrush boss_arena clanlands extraction flagsectors fourages
+        frostcrown hearthhaul holdtheline ironfront km2d laneclash lastcolony
+        metaltide mushrooms perk_arena planets road_race scripted showcase
+        shroomwars spellbunkers sporelanes starfall tiles2d topdown_arena
+        underlord wildfire)
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
     # Match the exact checked-in source and content pairs. A same-named
     # project elsewhere may supply unrelated native factories.
@@ -32,14 +32,12 @@ function(nemi_headless_default result)
     if(((name IN_LIST genres AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/genres/rts/${name}")
         OR (name IN_LIST demos AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/demos/${name}")
         OR (name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"))
-       AND NEMI_NUMERIC_MODE STREQUAL "deterministic"
        AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND EXISTS "${_native_dir}/CMakeLists.txt"
        AND NOT EXISTS "${_native_dir}/project_ai.fdg"
        AND NOT EXISTS "${_native_dir}/project_native.fdg")
         set(supported ON)
     elseif(NEMI_CONTENT_DIR IN_LIST data_projects
-           AND (NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")
            AND NOT NEMI_NATIVE_DIR
            AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native" AND NOT EXISTS "${_native_dir}")
         # These examples use only data. Reconsider if a native project appears.
@@ -69,7 +67,6 @@ function(nemi_headless_default result)
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
        AND NEMI_FLEDGE_SOURCE AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP
-       AND (NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NEMI_NUMERIC_MODE STREQUAL "float")
        AND NOT NEMI_NATIVE_DIR AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json"
        AND NOT EXISTS "${_native_dir}")

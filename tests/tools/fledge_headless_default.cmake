@@ -98,11 +98,8 @@ foreach(project genres/rts/action-rpg genres/rts/city-builder genres/rts/colony 
     check(NEMI_CONTENT_DIR "${NEMI_CONTENT_DIR}" ON)
     check(NEMI_CONTENT_DIR "other/${project}" OFF)
     check(NEMI_NATIVE_HOT_RELOAD ON OFF)
-    if(project STREQUAL "genres/rts/turn-based")
-        check(NEMI_NUMERIC_MODE float ON)
-    else()
-        check(NEMI_NUMERIC_MODE float OFF)
-    endif()
+    check(NEMI_NUMERIC_MODE float ON)
+    check(NEMI_NUMERIC_MODE unsupported OFF)
     check(_native_dir "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native" OFF)
 endforeach()
 

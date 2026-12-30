@@ -73,6 +73,12 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_default.cmake")
     if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge)
+        set(_demo_args)
+        if(NEMI_NUMERIC_MODE STREQUAL "float")
+            list(APPEND _demo_args --float)
+        endif()
+        add_test(NAME fledge_headless_demos COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_demos.py" $<TARGET_FILE:nemi_headless> ${_demo_args})
         add_test(NAME fledge_headless_examples COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_examples.py" $<TARGET_FILE:nemi_headless>
             --numeric-mode "${NEMI_NUMERIC_MODE}")
@@ -115,8 +121,6 @@ if(NEMI_BUILD_TESTS)
                 add_test(NAME fledge_headless_gather COMMAND "${Python3_EXECUTABLE}" -B
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_gather.py" $<TARGET_FILE:nemi_headless>)
             endif()
-            add_test(NAME fledge_headless_demos COMMAND "${Python3_EXECUTABLE}" -B
-                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_demos.py" $<TARGET_FILE:nemi_headless>)
             add_test(NAME fledge_headless_director COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_director.py" $<TARGET_FILE:nemi_headless>)
             add_test(NAME fledge_headless_waypoints COMMAND "${Python3_EXECUTABLE}" -B

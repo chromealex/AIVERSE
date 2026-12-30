@@ -66,12 +66,13 @@ def checkpoints(text):
     return rate, rows
 
 
-def compare(native, fledge, project, root, *, native_restore_second=0):
+def compare(native, fledge, project, root, *, native_restore_second=0, level=None):
     (root / "game").symlink_to(project, target_is_directory=True)
     programs = {"native": native, "fledge": fledge}
+    map_args = ["--map", level] if level else []
 
     def run(name, *args, status=0):
-        proc = subprocess.run([programs[name], "--project", "game", "--seed", "7", "--quiet",
+        proc = subprocess.run([programs[name], "--project", "game", *map_args, "--seed", "7", "--quiet",
                                "--max-seconds", str(SECONDS), *args], cwd=root,
                               capture_output=True, text=True, timeout=300)
         require(proc.returncode == status,

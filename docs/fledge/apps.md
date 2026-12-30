@@ -1018,3 +1018,8 @@ API for ratios, decimal construction, interpolation and chained fx methods.
 
 Compiled optional playtest outputs. Require an observed run even when
 the frame and replay destinations are occupied by directories.
+
+Float native project factories. Exercise the original C++ registry on the
+same architecture as Fledge, comparing both maps of Fog Memory, the other
+native demos, mechanics520, eight RTS genres and three AI labs. Cover all
+restore modes, playback and cross-loading before enabling AUTO.

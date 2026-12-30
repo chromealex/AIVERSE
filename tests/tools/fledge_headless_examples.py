@@ -25,10 +25,15 @@ def check(programs, project, level, digest, folder, *, root=EXAMPLES, seconds=4)
         args.extend(["--map", level])
 
     def invoke(program, *extra):
+        nonlocal digest
         result = subprocess.run([program, *args, *extra], cwd=folder, text=True,
                                 capture_output=True, timeout=90)
         sums = re.findall(r"^Checksum: ([a-f0-9]+)$", result.stdout, re.M)
-        if result.returncode or sums != [digest]:
+        # Float checks without a same-platform reference compare the
+        # resumed simulation with the uninterrupted run on this machine.
+        if digest is None and len(sums) == 1 and re.fullmatch(r"[a-f0-9]{16}", sums[0]):
+            digest = sums[0]
+        if result.returncode or digest is None or sums != [digest]:
             raise AssertionError((project, level, extra, result.returncode, sums, result.stderr[-250:]))
 
     for i, program in enumerate(programs):
