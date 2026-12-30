@@ -14,21 +14,6 @@
     "headless": "AIVERSE/bin/aiverse_headless",
     "external": true
   },
-  "windows/AIVERSE-4.2.0-5d29655d-windows.zip": {
-    "platform": "windows",
-    "arch": "x86_64",
-    "version": "4.2.0",
-    "commit": "5d29655d",
-    "file": "windows/AIVERSE-4.2.0-5d29655d-windows.zip",
-    "url": "https://github.com/chromealex/AIVERSE/releases/download/v4.2.0/AIVERSE-4.2.0-5d29655d-windows.zip",
-    "size": 641924153,
-    "sha256": "3d917654bce6947dcff241d98f632c107f9152bd12cb6be90841eb2356ff62e3",
-    "root": "AIVERSE",
-    "rtsmcp": "AIVERSE/bin/aiversemcp.exe",
-    "editor": "AIVERSE/bin/AiverseStudio.exe",
-    "headless": "AIVERSE/bin/aiverse_headless.exe",
-    "external": true
-  },
   "macos/AIVERSE-4.2.0-5d29655d-macos.zip": {
     "platform": "macos",
     "arch": "universal",
@@ -41,21 +26,6 @@
     "root": "AIVERSE",
     "rtsmcp": "AIVERSE/bin/aiversemcp",
     "editor": "AIVERSE/bin/AiverseStudioHTML5.app",
-    "headless": "AIVERSE/bin/aiverse_headless",
-    "external": true
-  },
-  "linux/AIVERSE-4.2.0-5d29655d-linux.zip": {
-    "platform": "linux",
-    "arch": "x86_64",
-    "version": "4.2.0",
-    "commit": "5d29655d",
-    "file": "linux/AIVERSE-4.2.0-5d29655d-linux.zip",
-    "url": "https://github.com/chromealex/AIVERSE/releases/download/v4.2.0/AIVERSE-4.2.0-5d29655d-linux.zip",
-    "size": 621946097,
-    "sha256": "822a56491ee89e68f3286f9f478dda60b87df124d70890a04efb6f1f3817e13a",
-    "root": "AIVERSE",
-    "rtsmcp": "AIVERSE/bin/aiversemcp",
-    "editor": null,
     "headless": "AIVERSE/bin/aiverse_headless",
     "external": true
   },
@@ -222,6 +192,36 @@
     "rtsmcp": "AIVERSE/bin/aiversemcp",
     "editor": null,
     "headless": "AIVERSE/bin/aiverse_headless",
+    "external": true
+  },
+  "linux/AIVERSE-5.2.2-2bc6b8b5-linux.zip": {
+    "platform": "linux",
+    "arch": "x86_64",
+    "version": "5.2.2",
+    "commit": "2bc6b8b5",
+    "file": "linux/AIVERSE-5.2.2-2bc6b8b5-linux.zip",
+    "url": "https://github.com/chromealex/AIVERSE/releases/download/v5.2.2/AIVERSE-5.2.2-2bc6b8b5-linux.zip",
+    "size": 688865238,
+    "sha256": "bec3ea8d01af813f7c1837dc39947e406ba8a97cf550d52bf4cb96723d27087f",
+    "root": "AIVERSE",
+    "rtsmcp": "AIVERSE/bin/aiversemcp",
+    "editor": null,
+    "headless": "AIVERSE/bin/aiverse_headless",
+    "external": true
+  },
+  "windows/AIVERSE-5.2.2-2bc6b8b5-windows.zip": {
+    "platform": "windows",
+    "arch": "x86_64",
+    "version": "5.2.2",
+    "commit": "2bc6b8b5",
+    "file": "windows/AIVERSE-5.2.2-2bc6b8b5-windows.zip",
+    "url": "https://github.com/chromealex/AIVERSE/releases/download/v5.2.2/AIVERSE-5.2.2-2bc6b8b5-windows.zip",
+    "size": 699218175,
+    "sha256": "cf1995f72efa1d6c8d7f38d2ca5e4492d271657fd5c7553245ea5eb2bd3b61af",
+    "root": "AIVERSE",
+    "rtsmcp": "AIVERSE/bin/aiversemcp.exe",
+    "editor": "AIVERSE/bin/AiverseStudio.exe",
+    "headless": "AIVERSE/bin/aiverse_headless.exe",
     "external": true
   }
 }

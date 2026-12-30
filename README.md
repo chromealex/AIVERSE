@@ -8,11 +8,11 @@ Published by tools/release/publish_builds.py; this branch is a single commit tha
 
 ## linux
 
+- [AIVERSE-5.2.2-2bc6b8b5-linux.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.2.2/AIVERSE-5.2.2-2bc6b8b5-linux.zip) — 5.2.2, commit `2bc6b8b5`, 657 MB (release asset)
 - [AIVERSE-5.2.1-6bd3c8d2-linux.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.2.1/AIVERSE-5.2.1-6bd3c8d2-linux.zip) — 5.2.1, commit `6bd3c8d2`, 657 MB (release asset)
 - [AIVERSE-5.2.0-6ee31771-linux.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.2.0/AIVERSE-5.2.0-6ee31771-linux.zip) — 5.2.0, commit `6ee31771`, 657 MB (release asset)
 - [AIVERSE-5.1.0-2634f4c3-linux.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.1.0/AIVERSE-5.1.0-2634f4c3-linux.zip) — 5.1.0, commit `2634f4c3`, 644 MB (release asset)
 - [AIVERSE-5.0.0-dd994f3c-linux.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.0.0/AIVERSE-5.0.0-dd994f3c-linux.zip) — 5.0.0, commit `dd994f3c`, 615 MB (release asset)
-- [AIVERSE-4.2.0-5d29655d-linux.zip](https://github.com/chromealex/AIVERSE/releases/download/v4.2.0/AIVERSE-4.2.0-5d29655d-linux.zip) — 4.2.0, commit `5d29655d`, 593 MB (release asset)
 
 ## macos
 
@@ -24,8 +24,8 @@ Published by tools/release/publish_builds.py; this branch is a single commit tha
 
 ## windows
 
+- [AIVERSE-5.2.2-2bc6b8b5-windows.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.2.2/AIVERSE-5.2.2-2bc6b8b5-windows.zip) — 5.2.2, commit `2bc6b8b5`, 667 MB (release asset)
 - [AIVERSE-5.2.1-6bd3c8d2-windows.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.2.1/AIVERSE-5.2.1-6bd3c8d2-windows.zip) — 5.2.1, commit `6bd3c8d2`, 667 MB (release asset)
 - [AIVERSE-5.2.0-6ee31771-windows.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.2.0/AIVERSE-5.2.0-6ee31771-windows.zip) — 5.2.0, commit `6ee31771`, 667 MB (release asset)
 - [AIVERSE-5.1.0-2634f4c3-windows.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.1.0/AIVERSE-5.1.0-2634f4c3-windows.zip) — 5.1.0, commit `2634f4c3`, 654 MB (release asset)
 - [AIVERSE-5.0.0-dd994f3c-windows.zip](https://github.com/chromealex/AIVERSE/releases/download/v5.0.0/AIVERSE-5.0.0-dd994f3c-windows.zip) — 5.0.0, commit `dd994f3c`, 634 MB (release asset)
-- [AIVERSE-4.2.0-5d29655d-windows.zip](https://github.com/chromealex/AIVERSE/releases/download/v4.2.0/AIVERSE-4.2.0-5d29655d-windows.zip) — 4.2.0, commit `5d29655d`, 612 MB (release asset)
