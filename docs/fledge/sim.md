@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Strategy authority session](../agent-handoffs/fledge-sim-strategy-session.md) | `game/actor_authority.fdg`, `game/actor_wire.fdg` | Deathmatch admission, acknowledged inputs, private character views and reconnect across a server restore |
 | [Strategy demonstration](../agent-handoffs/fledge-sim-strategy-demo.md) | `examples/native/strategy/project_native.fdg`, `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg` | Opt-in strategy_demo v4 typed project combining ten strategy libraries with headless commands and saves |
 | [Script bit-pattern grids](../agent-handoffs/fledge-sim-script-ieee-grid.md) | `game/script_ieee_grid.fdg`, `script_ieee.fdg` | ScriptIeee point fields, walkability, burning and owner checks over the shared segment traversal |
 | [Native code staging](../agent-handoffs/fledge-sim-native-hot-stage.md) | `game/native_hot.fdg` | NativeHotReload proposal validation, platform naming, candidate selection and byte checks before the host loader |

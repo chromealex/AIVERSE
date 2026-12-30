@@ -1,0 +1,187 @@
+// Wire.h and Session.cpp for a character-only arena. GPU-TWIN and SIMD exempt
+// for ordered archive fields and the per-recipient privacy boundary.
+use archive as io
+use data_fields
+use game/actor
+use game/actor_gear
+use game/actor_host as host
+use game/actor_people as people
+use game/command
+use game/fnv_sum
+use game/match_setup as setup
+use game/num
+use game/vec
+use game_data as data
+use match_people as m
+use snapshot_delta as delta
+
+const HELLO = 1
+const INPUT = 2
+const SNAPSHOT_DELTA = 4
+const CHAR = 268435456
+const MAX_BYTES = 131072
+
+fn content(rules,map_:data.Node) -> u64 {
+	let sum = fnv_sum.sum()
+	for n in [rules,map_] { fnv_sum.bytes(sum,data.bytes_of(data.write(n))) }
+	if data_fields.flag_in(data.member(map_,"world"),"async",false) { fnv_sum.bytes(sum,data.bytes_of("world-stream-v1")) }
+	if data.has_name(rules,"locomotion")||data.has_name(data.member(rules,"actor"),"locomotion") { fnv_sum.bytes(sum,data.bytes_of("traversal-pose-v1")) }
+	if setup.grid_content(rules,map_) { fnv_sum.bytes(sum,data.bytes_of("grid-objects-v1")) }
+	return sum.at
+}
+
+fn header(a:io.Archive,kind:int) -> int {
+	let magic = io.wide(a,0x46505331,4)
+	let protocol = io.wide(a,6,4)
+	let got = int(io.wide(a,kind,1))
+	if magic!=0x46505331||protocol!=6 { a.ok = false }
+	return got
+}
+
+fn hello(id:u64) -> [u8] {
+	let a = io.writer()
+	header(a,HELLO)
+	io.unsigned(a,id)
+	return a.data
+}
+
+fn last(p:people.Crowd,k:int) -> long = people.as_long(people.key(p,k,m.I_LAST_SEQUENCE))
+
+// Input has no slot. The admitted connection supplies it during decode.
+fn keys(slot:int,seq:long,args:[long]) -> command.Command {
+	let c = command.command_with([],args)
+	c.type_ = 1
+	c.player = slot
+	c.seq = seq
+	return c
+}
+
+fn input_packet(seq:long,args:[long]) -> [u8] {
+	let a = io.writer()
+	header(a,INPUT)
+	for i in 0..2 { io.wide(a,args[i],4) }
+	for i in 2..4 { io.number(a,num.from_steps(args[i])) }
+	for i in 4..6 { io.wide(a,args[i],4) }
+	io.wide(a,seq,4)
+	io.wide(a,args[6],1)
+	io.wide(a,args[7],4)
+	return a.data
+}
+
+fn read_input(a:io.Archive,slot:int) -> command.Command? {
+	let args:[long] = array(8,0)
+	for i in 0..2 { args[i] = io.signed(a,0,4) }
+	for i in 2..4 {
+		let n = io.number(a,num.zero())
+		if !(n>=num.of(-1)&&n<=num.one()) { return none }
+		args[i] = num.steps(n)
+	}
+	for i in 4..6 { args[i] = io.wide(a,0,4) }
+	let seq = io.wide(a,0,4)
+	args[6] = io.wide(a,0,1)
+	args[7] = io.wide(a,0,4)
+	if !a.ok||io.left(a)!=0 { return none }
+	return keys(slot,seq,args)
+}
+
+fn _hide(p:people.Crowd,k:int) {
+	let i = k-1
+	for field in [m.I_AHEAD,m.I_ASIDE,m.I_KEYS,m.I_VIEW,m.I_SEQUENCE,m.I_ARGUMENT] { people.set_key(p,k,field,0) }
+	p.keys[i*m.KEYS+m.I_YAW] = num.zero()
+	p.keys[i*m.KEYS+m.I_PITCH] = num.zero()
+	p.keys1[i*m.KEYS1+m.I_ACTION] = 0
+	for field in [m.ROUNDS,m.RESERVE,m.HITS] { people.set_arm(p,k,field,0) }
+	for j in 0..8 { people.set_arm(p,k,m.KEPT_ROUNDS+j,0) }
+	p.bags[i] = []
+	p.money[i] = 0
+	p.act1[i*m.ACT1] = 0
+	p.act4[i*m.ACT4+m.A_UNTIL] = 0
+	p.act4[i*m.ACT4+m.A_TARGET] = 0
+}
+
+fn supported(h:host.Host) -> bool =
+	h.last==none&&h.rides.race==none&&h.modes==none&&h.shared==none&&
+	len(h.shots.owner)==0&&len(h.things.owner)==0&&len(h.cars.owner)==0
+
+fn records(h:host.Host,slot,winner:int) -> delta.Records? {
+	if !supported(h)||slot<1||slot>h.people.count { return none }
+	let r = delta.no_records()
+	let a = io.writer()
+	io.wide(a,h.g.tick,4)
+	io.wide(a,last(h.people,slot),4)
+	io.wide(a,slot,1)
+	io.signed(a,winner,4)
+	actor.round_bytes(a,h.round,h.round4,h.round1)
+	io.signed(a,h.state[0],4)
+	io.flag(a,false) // disabled LastStandingView
+	actor_gear.bytes(a,len(h.gear)>0 ? h.gear[slot-1] : actor_gear.bare())
+	io.flag(a,false) // disabled RaceView
+	delta.add(r,0,a.data,0,len(a.data))
+	let copy = people.copied(h.people)
+	let radius = h.rules.interest
+	for k in 1..copy.count+1 {
+		if k!=slot {
+			if vec.square(people.pos(copy,k)-people.pos(copy,slot))>radius*radius { continue }
+			_hide(copy,k)
+		}
+		let row = io.writer()
+		people.person(row,copy,k)
+		delta.add(r,CHAR+k,row.data,0,len(row.data))
+	}
+	return r
+}
+
+struct Snapshot {
+	tick,ack:long
+	slot,winner,round:int
+	match_:[num.Num], match4:[int], match1:[u8]
+	gear:actor_gear.Loadout
+	characters:people.Crowd // packed in visible slot order
+}
+
+fn _valid(p:people.Crowd,k:int) -> bool {
+	let pos = people.pos(p,k)
+	let edge = num.of(100000)
+	for n in [pos.x,pos.y,pos.z] { if !(n>=num.of(-100000)&&n<=edge) { return false } }
+	if people.team(p,k)==0||people.health(p,k)<0||people.health(p,k)>100||people.arm1(p,k,0)>=4||people.arm1(p,k,m.OWNED)>15 { return false }
+	let armor = people.hurt(p,k,m.ARMOR)
+	if armor<0||armor>100||p.money[k-1]<0||p.money[k-1]>16000||len(p.bags[k-1])>24 { return false }
+	for item in p.bags[k-1] { if item.kind<1||item.kind>9||item.count<1||item.count>20 { return false } }
+	for i in 0..5 {
+		let ammo = people.arm(p,k,i==4 ? m.ROUNDS : m.KEPT_ROUNDS+i)
+		let spare = people.arm(p,k,i==4 ? m.RESERVE : m.KEPT_RESERVE+i)
+		if ammo<0||ammo>1500||spare<0||spare>100000 { return false }
+	}
+	return true
+}
+
+fn snapshot(r:delta.Records) -> Snapshot? {
+	if len(r.ids)<2||len(r.ids)>201||r.ids[0]!=0 { return none }
+	let a = io.reader(r.bytes[0..r.ends[0]])
+	let tick = io.wide(a,0,4)
+	let ack = io.wide(a,0,4)
+	let slot = int(io.wide(a,0,1))
+	let winner = io.signed(a,0,4)
+	let n = array(8,num.zero())
+	let w:[int] = array(16,0)
+	let b:[u8] = array(64,0)
+	actor.round_bytes(a,n,w,b)
+	let round = io.signed(a,0,4)
+	if io.flag(a,false) { return none }
+	let gear = actor_gear.bare()
+	actor_gear.bytes(a,gear)
+	if io.flag(a,false)||len(gear.pieces)>16||!a.ok||io.left(a)!=0 { return none }
+	let characters = people.crowd(len(r.ids)-1)
+	var own = false
+	var previous = 0
+	for k in 1..len(r.ids) {
+		let record = io.reader(r.bytes[r.ends[k-1]..r.ends[k]])
+		people.person(record,characters,k)
+		let id = int(characters.id1[(k-1)*m.ID1])
+		if !record.ok||io.left(record)!=0||id<=previous||id>200||r.ids[k]!=CHAR+id||!_valid(characters,k) { return none }
+		previous = id
+		if id==slot { own = true }
+	}
+	if !own { return none }
+	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,gear,characters}
+}
