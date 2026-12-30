@@ -3,6 +3,8 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/native.fdg",
+    "docs/agent-handoffs/fledge-sim-pulse-reload.md",
     "tests/fledge/pulse/game.json",
     "tests/fledge/pulse/rules.json",
     "tests/fledge/pulse/map.json",

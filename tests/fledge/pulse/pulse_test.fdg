@@ -1,4 +1,5 @@
 use game/headless_project as projects
+use game/live_command
 use game/match_run as run
 use game_data as data
 use headless_options as options
@@ -23,7 +24,7 @@ test "pulse project generated tick logic, archive and config validation" {
 		assert e.fields["pulse"]==long(i/7+1)*98304*pulse.FACTOR
 	}
 	let other = _match()?
-	assert run.read(other,run.write(r))==""
+	assert run.read(other,run.write(r))==""&&len(other.reloaded)==0
 	assert run.checksum(r)==run.checksum(other)
 	for i in 0..8 {
 		assert run.step(r)&&run.step(other)
@@ -54,4 +55,73 @@ test "pulse project live configuration preserves the counter and rollback restor
 	assert f["pulse"]==count+32768*pulse.FACTOR
 	run.go_back(r,saved)
 	assert run.checksum(r)==original&&f["pulse"]==count&&f["cfg.period"]==10
+}
+
+test "pulse project restores the recorded configuration into a fresh match" {
+	let a = _match()?
+	let target = "native:pulse"
+	let first = run.write(a)
+	assert run.apply_data(a,target,data.bytes_of("{\"period\":10,\"amount\":2}"))==run.EditResult.Ok
+	for _ in 0..25 { assert run.step(a) }
+	let next = "{\"period\":4,\"amount\":0.5}"
+	assert run.apply_data(a,target,data.bytes_of(next))==run.EditResult.Ok
+	for _ in 0..20 { assert run.step(a) }
+	let saved = run.write(a)
+	let b = _match()?
+	let f = b.g.core.native.entries[0].fields
+	assert run.read(b,saved)==""
+	assert run.checksum(a)==run.checksum(b)&&run.data_state(b,target)==next
+	assert f["cfg.amount"]==32768&&f["cfg.period"]==4&&f["pulse"]==(3*131072+5*32768)*pulse.FACTOR
+	for _ in 0..8 {
+		assert run.step(a)&&run.step(b)
+		assert run.checksum(a)==run.checksum(b)
+	}
+	assert run.read(b,first)==""
+	assert !run.is_reloaded(b,target)&&f["pulse"]==0&&f["cfg.period"]==7
+	assert run.read(b,saved)==""&&run.data_state(b,target)==next
+}
+
+test "pulse project refuses an unrecorded or inconsistent config without touching the old match" {
+	let a = _match()?
+	let b = _match()?
+	let target = "native:pulse"
+	assert run.step(b)
+	let sum = run.checksum(b)
+	let initial = run.data_state(b,target)
+	assert run.apply_data(a,target,data.bytes_of("{\"period\":4}"))==run.EditResult.Ok
+	// An archive with a different config string must fail even when the fields
+	// and normal state checksum still match the genuine change.
+	let bytes = run.write(a)
+	let needle = data.bytes_of("{\"period\":4}")
+	var found = -1
+	for i in 0..len(bytes)-len(needle)+1 {
+		if str(bytes[i..i+len(needle)])==str(needle) {
+			found = i
+		}
+	}
+	assert found>=0
+	bytes[found+len(needle)-2] = '5'
+	assert run.read(b,bytes)!=""
+	assert run.checksum(b)==sum&&run.data_state(b,target)==initial
+	assert len(b.g.core.native.expected)==0
+	let e = a.g.core.native.entries[0]
+	e.fields["cfg.period"] = 6
+	assert run.read(b,run.write(a))!=""
+	e.fields["cfg.period"] = 4
+	a.executed = []
+	assert run.read(b,run.write(a))!=""
+	assert run.checksum(b)==sum&&run.data_state(b,target)==initial
+}
+
+test "pulse project validates all config edits before mutating a match" {
+	let a = _match()?
+	let b = _match()?
+	assert run.step(b)
+	let serial = b.g.restored
+	let before = run.checksum(b)
+	for bad in ["{\"period\":0}", "{\"unit\":\"bad\"}", "{\"amount\":1}"+join(array(65536," "), "")] {
+		a.executed = live_command.pieces("native:pulse",data.bytes_of(bad))
+		assert run.read(b,run.write(a))=="invalid native configuration record"
+		assert run.checksum(b)==before&&b.g.restored==serial&&len(b.reloaded)==0
+	}
 }

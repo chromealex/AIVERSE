@@ -796,12 +796,11 @@ fn _run_piece(r: Run, c: command.Command) {
 	game.flush(r.g)
 }
 
-// After a save was read: what owners keep outside of the match is made again from the record.
-fn _install_record(r: Run) -> bool {
-	live_command.reset(r.pieces)
-	let states: {str: str} = {}
+// Reloadable native modules validate their configuration from the log
+// before loading any world state. Other owners fold against the restored world.
+fn _fold_record(r: Run, commands: [command.Command], states: {str:str}, configs: bool) -> bool {
 	let pieces = live_command.assembler()
-	for c in r.executed {
+	for c in commands {
 		if !live_command.is_data(c) {
 			live_command.reset(pieces)
 			continue
@@ -809,19 +808,29 @@ fn _install_record(r: Run) -> bool {
 		let whole = live_command.feed(pieces, c)
 		if whole==none { continue }
 		let p = pairs.the(whole)
+		if has(r.g.core.native.reload,p.target)!=configs { continue }
 		let at = _owner(r, p.target)
-		if at<0 { return false }
+		if at<0||configs&&len(p.data)>r.owners[at].most { return false }
 		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
 		let next = _after(r.owners[at], states[p.target], str(p.data))
 		if next==none { return false }
 		states[p.target] = pairs.the(next)
 	}
+	return true
+}
+
+// After a save was read: what owners keep outside of the match is made again from the record.
+fn _install_record(r: Run, states: {str:str}) -> bool {
+	live_command.reset(r.pieces)
+	if !_fold_record(r,r.executed,states,false) { return false }
 	for target in pairs.in_order_of_keys(r.reloaded) {
 		if !has(states, target)&&!_install(r, target, r.reloaded[target].base) { return false }
 	}
 	for target in pairs.in_order_of_keys(states) {
 		if !has(r.reloaded, target) {
 			let base = _saved(r.owners[_owner(r, target)])
+			// Preflight includes the setup config even if no reload was recorded.
+			if has(r.g.core.native.reload,target)&&states[target]==base { continue }
 			r.reloaded[target] = Reloaded { base: base, current: base, sum: _sum(base) }
 		}
 		if !_install(r, target, states[target]) { return false }
@@ -1203,6 +1212,13 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	if !_is_sound(living) { return "invalid entity allocator state" }
 	if len(players)!=len(seats(r)) { return "player count differs (load into simulation set up from same map)" }
 	let g = r.g
+	let configs: {str:str} = {}
+	for target in keys(g.core.native.reload) {
+		let at = _owner(r,target)
+		if at<0 { return "unknown configuration owner" }
+		configs[target] = has(r.reloaded,target) ? r.reloaded[target].base : _saved(r.owners[at])
+	}
+	if len(configs)>0&&!_fold_record(r,executed,configs,true) { return "invalid native configuration record" }
 	let before = r.sharing!=none ? share_moment(r) : moment(r)
 	before_write(r)
 	let old_executed = r.executed
@@ -1221,7 +1237,7 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	g.events = []
 	g.sent = []
 	r.behind = 0.0
-	let why = _read_rest(r, a, version, mode, players)
+	let why = _read_rest(r, a, version, mode, players, configs)
 	if why!="" {
 		_put_back(r, before)
 		r.executed = old_executed
@@ -1232,11 +1248,14 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	return why
 }
 
-fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo]) -> str {
+fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo], configs: {str:str}) -> str {
 	let g = r.g
 	if !_restore_seats(r, players) { return "player entities differ from the save state" }
-	if !_state(r, a)||!a.ok { return "corrupt module state" }
-	if !_install_record(r) { return "live data reload in the save state does not apply to this game" }
+	g.core.native.expected = configs
+	let ok = _state(r, a)
+	g.core.native.expected = {}
+	if !ok||!a.ok { return "corrupt module state" }
+	if !_install_record(r,configs) { return "live data reload in the save state does not apply to this game" }
 	if a.legacy_planet_v11&&planets.minimum_save_version(g)!=12 { return "missing legacy planetary terrain payload" }
 	let loaded = persistent_ecs.new_loaded()
 	if version>=10 {

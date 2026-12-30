@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Native configuration reload in saves](../agent-handoffs/fledge-sim-pulse-reload.md) | `game/native.fdg` and `game/match_run.fdg` | `Native.cpp` archive checks and `Simulation::reinstallLiveDataFromLog` for explicitly reloadable module configs |
 | [Pulse project tests](../agent-handoffs/fledge-sim-pulse.md) | `tests/fledge/pulse/native/project_native.fdg` | Tests of both generated `PulseModule.cpp` versions on a project-specific build |
 | [Headless actor and voxel templates](../agent-handoffs/fledge-sim-headless-six.md) | `apps/headless/fledge/Default.cmake` | Fresh supported deterministic builds of five actor templates and `voxel_sandbox` now select the standalone Fledge runner |
 | [Garrison collector allocation](../agent-handoffs/fledge-sim-garrison.md) | `game/economy.fdg` | `sysGarrison` growth and route group cleanup in the former `engine/game/Economy.cpp` |

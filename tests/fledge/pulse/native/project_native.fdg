@@ -74,6 +74,13 @@ fn _valid(current, saved: {str:long}) -> bool {
 	return has(saved,"pulse")&&len(saved)==4
 }
 
+fn _saved(g: game.Game, config: str, fields: {str:long}) -> bool {
+	if let cfg = data.parse(config) {
+		if let params = _params(g,cfg) { return _valid(params,fields) }
+	}
+	return false
+}
+
 fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed: [pools.Entity],command: int) -> native.Entry! {
 	if !handles(id) { fail("no compiled project installer for "+id) }
 	let fields = match _params(r.g,cfg) {
@@ -86,6 +93,7 @@ fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed
 	let owner = run.Owner { target:"native:pulse", most:65536, save:() => e.config,
 		fold:(before,payload) => _fold(g,payload), install:(state,live) => _reload(g,e,state,live) }
 	if !run.own(r,owner) { fail("native module 'pulse': live config target is invalid") }
+	g.core.native.reload[owner.target] = (config,saved) => _saved(g,config,saved)
 	run.add(r,"native.pulse",false,world => _tick(world,fields))
 	return e
 }
