@@ -178,13 +178,34 @@ fn step(s:Server) -> bool {
 
 // The admission probe only consumes confirmed states. Prediction requires
 // a separate replica host with its own local collision world.
+// Endpoints and fresh admission belong to the host. A failed dial returns
+// none. Only an accepted snapshot advances the silence deadline.
+struct Failover {
+	world:[u8],silence,progress,retry,retries:long,dial:fn()->net.Conn?
+}
+
 struct Client {
+	backup:Failover?,ready:bool
 	conn:net.Conn, content:u64, sent:bool, latest:wire.Snapshot?
 	seq:long, receiver:delta.Receiver, predicted:prediction.State?
 }
 
 fn client(conn:net.Conn,content:u64) -> Client =
-	Client {conn,content,sent:false,latest:none,seq:0,receiver:delta.new_receiver(32),predicted:none}
+	Client {backup:none,ready:false,conn,content,sent:false,latest:none,seq:0,receiver:delta.new_receiver(32),predicted:none}
+
+fn enable_failover(c:Client,world:str,silence:long,dial:fn()->net.Conn?) -> bool {
+	if c.sent||c.backup!=none||silence<500||silence>60000 { return false }
+	if let id=wire.world_id(world) {
+		c.backup=Failover {world:id,silence,progress:-1,retry:-1,retries:0,dial}
+		return true
+	}
+	return false
+}
+
+fn reconnecting(c:Client) -> bool {
+	if let f=c.backup { return !c.ready&&(f.retry>=0||f.retries>0) }
+	return false
+}
 
 fn replica(conn:net.Conn,content:u64,m:arena.Match) -> Client! {
 	if m.r.role!=run.Role.ReplicaClient { fail("prediction requires a replica") }
@@ -199,42 +220,74 @@ fn update_streaming(c:Client) {
 	if let p = c.predicted { prediction.prepare(p,c.latest) }
 }
 
-fn _accept(c:Client,b:[u8]) {
+fn _accept(c:Client,b:[u8],now:long) {
 	if len(b)<9||len(b)>wire.MAX_BYTES { return }
 	let a = io.reader(b)
 	let kind = wire.header(a,0)
 	if !a.ok { return }
 	if kind==wire.SNAPSHOT {
 		let local = delta.no_records()
-		if let v = wire.classic(a,local) { _admit(c,v,local) }
+		if let v = wire.classic(a,local) { _admit(c,v,local,now) }
 	} else if kind==wire.SNAPSHOT_DELTA {
 		if let packet = delta.receive(c.receiver,b[9..]) {
-			if let v = wire.snapshot(packet.state) { _admit(c,v,packet.state) }
+			if let v = wire.snapshot(packet.state) { _admit(c,v,packet.state,now) }
 		}
 	}
 }
 
-fn _admit(c:Client,v:wire.Snapshot,r:delta.Records) {
+fn _admit(c:Client,v:wire.Snapshot,r:delta.Records,now:long) {
 	if let p = c.predicted { if v.slot>p.h.people.count { return } }
 	if let old = c.latest {
-		if v.tick<=old.tick||v.slot!=old.slot||v.ack<old.ack||v.ack>c.seq { return }
-	} else { c.seq = v.ack }
+		if v.tick<=old.tick||v.slot!=old.slot||v.ack<old.ack||c.ready&&v.ack>c.seq { return }
+	}
+	if !c.ready { c.seq=v.ack }
+	c.ready=true
+	if let f=c.backup { f.progress=now }
 	c.latest = v
 	if let p = c.predicted { prediction.reconcile(p,v,r) }
 }
 
 fn update(c:Client,now:long) {
+	if let f=c.backup {
+		if f.retry>=0 {
+			if now-f.retry<250 { return }
+			f.retry=now
+			f.retries+=1
+			let dial=f.dial
+			if let conn=dial() {
+				c.conn=conn
+				f.retry=-1
+				f.progress=now
+			} else { return }
+		}
+		if f.progress<0 { f.progress=now }
+	}
 	c.conn.update(now)
 	if !c.sent&&c.conn.state()==net.ConnState.Connected {
-		net.say(c.conn,wire.hello(c.content))
-		c.sent = true
+		if let f=c.backup {
+			var tick:long=0
+			if let v=c.latest { tick=v.tick }
+			net.say(c.conn,wire.world_hello(c.content,f.world,tick,c.seq))
+		} else { net.say(c.conn,wire.hello(c.content)) }
+		c.sent=true
 	}
 	for _ in 0..64 {
-		if let b = net.hear(c.conn) { _accept(c,b) } else { break }
+		if let b=net.hear(c.conn) { _accept(c,b,now) } else { break }
+	}
+	if let f=c.backup {
+		if c.conn.state()!=net.ConnState.Closed&&now-f.progress<f.silence { return }
+		c.conn.close()
+		c.sent=false
+		c.ready=false
+		f.retry=now
+		c.receiver=delta.new_receiver(c.receiver.history)
+		if let v=c.latest { c.seq=v.ack }
+		if let p=c.predicted { prediction.discard(p,c.latest) }
 	}
 }
 
 fn submit(c:Client,args:[long]) -> bool {
+	if !c.ready { return false }
 	if let v = c.latest {
 		if c.conn.state()==net.ConnState.Closed||c.seq-v.ack>=256||c.seq>=4294967295||len(args)!=8 { return false }
 		let input = args[..]

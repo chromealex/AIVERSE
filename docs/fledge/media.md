@@ -1,5 +1,9 @@
 # Fledge in the engine: media
 
+Restore the [persistent authority connection](../agent-handoffs/fledge-media-authority-failover.md)
+after losing a world owner. Verify the world greeting and preserve the
+confirmed slot, tick and input sequence when a standby takes over.
+
 The [authority commander feed](../agent-handoffs/fledge-media-commander-feed.md)
 uses the C++ packet sequence for a running match. Tests cover tick wrap,
 value ownership, confirmations and resynchronization.

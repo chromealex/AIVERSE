@@ -24,6 +24,7 @@ use game/pools
 use game/vec
 use game_data as data
 use match_people as m
+use net_tickets as tickets
 use snapshot_delta as delta
 
 const HELLO = 1
@@ -75,6 +76,23 @@ fn hello(id:u64) -> [u8] {
 	let a = io.writer()
 	header(a,HELLO)
 	io.unsigned(a,id)
+	return a.data
+}
+
+fn world_id(text:str) -> [u8]? {
+	if len(text)!=32 { return none }
+	let id=tickets.unhex(text)?
+	if !any(id,b=>b!=0) { return none }
+	return id
+}
+
+fn world_hello(content_id:u64,id:[u8],tick,ack:long) -> [u8] {
+	let a=io.writer()
+	header(a,WORLD_HELLO)
+	io.unsigned(a,content_id)
+	for b in id { io.wide(a,b,1) }
+	io.wide(a,tick,4)
+	io.wide(a,ack,4)
 	return a.data
 }
 

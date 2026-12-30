@@ -107,3 +107,18 @@ fn reconcile(p:State,v:wire.Snapshot,r:delta.Records) {
 	if n>0 { p.pending = p.pending[n..] }
 	for input in p.pending { _predict(p.h,v,input.args) }
 }
+
+// Session.cpp drops all speculation on disconnect. Restore the confirmed
+// character by visible slot, which need not be the packed row number.
+fn discard(p:State,latest:wire.Snapshot?) {
+	p.pending=[]
+	if let v=latest {
+		for i in 0..v.characters.count {
+			if v.characters.id1[i*m.ID1]!=v.slot { continue }
+			let a=io.writer()
+			people.person(a,v.characters,i+1)
+			people.person(io.reader(a.data),p.h.people,v.slot)
+			return
+		}
+	}
+}
