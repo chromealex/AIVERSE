@@ -4,6 +4,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Offline headless distribution](../agent-handoffs/fledge-apps-headless-distribution.md) selects the generic source kit pinned in a trusted source tree. Check cache changes, explicit overrides and input drift before compiling with just the C toolchain.
 
+[Generated game maps](../agent-handoffs/fledge-apps-generated-auto.md) selects standalone for local procedural maps and tracks generation templates through configure and build.
+
 [Headless roster](../agent-handoffs/fledge-apps-roster.md) shares match status, results and unit dumps across hosts. Check native text, timing and match checksums.
 
 [Group benchmark](../agent-handoffs/fledge-apps-group-bench.md) shares unit creation, the move order and distance sampling with native project builds. Compare both flow modes, surface goals and checksums.

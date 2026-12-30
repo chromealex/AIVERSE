@@ -92,7 +92,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             if source.is_file() and source.suffix == ".lua":
                 names[name] = None
 
-    def read(name, *, rules=False, map_entry=False):
+    def read(name, *, rules=False, map_entry=False, game_map=False):
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -115,8 +115,16 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                     not isinstance(n, str) or not n.startswith("scripts/") or not n.endswith(".lua") or n not in names
                     for n in entries):
                 raise ValueError("expected bound local Lua entries")
-        if any(doc.get(key) for key in ("extends", "$scriptSources", "plugins", "generate")):
+        if any(doc.get(key) for key in ("extends", "$scriptSources", "plugins")):
             raise ValueError("requires additional project inputs")
+        if "generate" in doc:
+            request = doc["generate"]
+            if not game_map or not isinstance(request, dict):
+                raise ValueError("unexpected generation request")
+            # MapGen::prepareGenerate and battle_map.prepare_loaded read a
+            # template relative to the project. Its JSON is data only.
+            if "template" in request and "templateData" not in request:
+                read(request["template"])
         if doc.get("viewScripts"):
             views = doc["viewScripts"]
             if not (bound or (view_only and name != "game.json")) or not isinstance(views, list):
@@ -164,11 +172,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         raise ValueError("expected game views")
     base = [name for doc in docs for name in doc.get("scripts") or []]
     sequences = {}
+    game_map = manifest.get("module", "game") == "game"
     for entry in maps:
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")
         name = entry.get("file")
-        doc = read(name, map_entry=catalog or rules_map is not None or index is not None)
+        doc = read(name, game_map=game_map, map_entry=catalog or rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
     if lab or catalog or view_only:
@@ -184,7 +193,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 raise ValueError("linked project map input")
             name = path.relative_to(root).as_posix()
             if path.suffix == ".json" and name not in sequences:
-                read(name)
+                read(name, game_map=True)
     if view_only:
         _view_dependencies(root, view_sources, view_files, names)
     if rules_map is not None:

@@ -161,6 +161,30 @@ def exercise(base, source):
     # reconsider the target before the first run with the new Lua rules.
     second = project / "maps/b.json"
     original = second.read_text()
+    # Generation on a non-default map must keep the original template
+    # tracked. An unchanged mtime must not hide a new unbound script.
+    template = project / "layout.json"
+    template.write_text(original)
+    request = {"preset": "field", "seed": "match", "players": 2, "params": {"size": [36, 24]}}
+    second.write_text(json.dumps({"generate": request}))
+    configure("ON")
+    for bad in ("../layout.json", "absent.json", "maps/b.json"):
+        second.write_text(json.dumps({"generate": dict(request, template=bad)}))
+        configure("OFF")
+    second.write_text(json.dumps({"generate": dict(request, template="layout.json")}))
+    configure("ON")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    time_before = template.stat().st_mtime_ns
+    template.write_text('{"scripts":["logic.lua"]}')
+    os.utime(template, ns=(time_before, time_before))
+    stale = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                           capture_output=True, text=True, timeout=90)
+    if stale.returncode == 0 or "Project inputs changed" not in stale.stderr:
+        raise AssertionError("same-time template edit escaped the build check")
+    configure("OFF")
+    template.write_text(original)
+    second.write_text(original)
+    configure("ON")
     stamp = second.stat().st_mtime_ns
     second.write_text('{"scripts":["logic.lua"]}')
     os.utime(second, ns=(stamp, stamp))
