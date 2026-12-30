@@ -55,3 +55,18 @@ test "headless project: refuse missing scripts, unknown modules and generated ou
 	a.generate = "isles"
 	if let _ = project.open(a, _read(files)) { assert false } else e { assert e!="" }
 }
+
+test "headless project: planet path override reaches replay and explicit CLI wins" {
+	let read = _read(_files())
+	assert cli.parse_with_hpa([],"p","")?.planet_hpa == -1
+	assert cli.parse_with_hpa([],"p","off")?.planet_hpa==1
+	let a = cli.parse_with_hpa([],"p","0suffix")?
+	let p = project.open(a,read)?
+	let rep = headless_replay.recording(p.run,"test",p.module,p.rules_path,p.map_path,read)
+	let r = project.restore_configured(rep,read,0,a.planet_hpa)?
+	assert pairs.the(p.run.g.state).grid.sphere_hpa_min_cells==1<<30
+	assert pairs.the(r.g.state).grid.sphere_hpa_min_cells==1<<30
+	let b = cli.parse_with_hpa(["--planet-hpa","on"],"p","0")?
+	let on = project.restore_configured(rep,read,0,b.planet_hpa)?
+	assert pairs.the(on.g.state).grid.sphere_hpa_min_cells==0
+}

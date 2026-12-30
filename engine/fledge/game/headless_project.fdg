@@ -92,10 +92,10 @@ fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 
 // A replay names its two files itself. Tile and script references use the
 // parent of the recorded rules path, without consulting the current manifest.
-fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restore_with_workers(rep, read, -1)
+fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restore_configured(rep, read, -1, -1)
 
-fn restore_with_workers(rep: replay.Replay, read: fn(str) -> str!, workers: int) -> match_run.Run! {
-	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)?
+fn restore_configured(rep: replay.Replay, read: fn(str) -> str!, workers, ways: int) -> match_run.Run! {
+	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, ways)?
 	let root = data.folder_of(rep.rules_path)
 	let run = start(wish,name=>read(root+name))?
 	match_run.set_path_workers(run, workers)

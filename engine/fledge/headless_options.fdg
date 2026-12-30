@@ -1,5 +1,5 @@
 // apps/headless/main.cpp. No argv[0]. The host resolves the default skirmish
-// directory and applies planet_hpa to NEMI_PLANET_HPA only if set.
+// directory and passes the NEMI_PLANET_HPA default before parsing CLI overrides.
 use game/num
 use game_data
 use real
@@ -113,7 +113,13 @@ fn _ratio(s: str) -> num.Num {
 fn _bench(a: Args) -> bool = a.bench_paths>0||a.bench_nav>0||a.bench_group>0
 
 fn parse(args: [str], default_project: str) -> Args! {
+	return parse_with_hpa(args,default_project,"")?
+}
+
+// GameCore reads the first byte. The CLI overrides it before any match.
+fn parse_with_hpa(args:[str],default_project,hpa:str) -> Args! {
 	let a = usual(default_project)
+	if hpa!="" { a.planet_hpa = hpa[0]=='0' ? 0 : 1 }
 	var i = 0
 	while i<len(args) {
 		let k = args[i]

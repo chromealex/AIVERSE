@@ -738,3 +738,5 @@ Softlock authoring API. Restore the native map options and a query-only grid sna
 Bot descriptor and terrain. Preserve caller settings across independent matches, restore the multi-source range query and check registry replacement against the native controller host.
 
 Map scripts. Use Script.cpp ordering and deduplication for rules and map entries in local and network games. Allow a compiled installer to cover map-specific scripts and test the bound input order.
+
+Planet path settings. Preserve the environment override and explicit argument precedence on play, replay and desync capture.
