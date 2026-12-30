@@ -136,6 +136,31 @@ struct Naive {
 struct Rng { uint64_t s; uint32_t operator()(uint32_t n) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return uint32_t((s >> 11) % n); } };
 
 void known() {
+    {   // Step 65 used to require a second page. The next call reuses the same host vector.
+        SoftlockMap m;
+        SoftlockOptions o;
+        o.budget = 0;
+        m.cells = 66;
+        m.walkable.assign(m.cells, 1);
+        NEMI_TEST_CHECK(checkSoftlock(m, o).error == "the map has no cells");
+        m.steps = [](int cell, std::vector<SoftlockStep>& out) {
+            if (cell) out.push_back({0});
+            else for (int i = 1; i < 66; ++i) out.push_back({i});
+        };
+        m.cells = 65;
+        NEMI_TEST_CHECK(checkSoftlock(m, o).error == "the map has no cells");
+        m.cells = 66;
+        NEMI_TEST_CHECK(checkSoftlock(m, o).error == "budget must be positive");
+        o.budget = o.maxFindings = size_t(-1);
+        NEMI_TEST_CHECK(checkSoftlock(m, o).error == "no start");
+        m.starts = {0};
+        const auto* safe = softlockStatusName(SoftlockStatus::Safe);
+        const auto r = checkSoftlock(m, o);
+        NEMI_TEST_CHECK(r.status == SoftlockStatus::Safe && r.regions == 1 && r.states == 1 && r.returnOnly);
+        NEMI_TEST_CHECK(std::string(softlockStatusName(SoftlockStatus::Invalid)) == "invalid");
+        NEMI_TEST_CHECK(std::string(softlockStatusName(SoftlockStatus(255))) == "?");
+        NEMI_TEST_CHECK(std::string(safe) == "safe");
+    }
     {   // a key behind a chute: jumping first loses the key for good
         Board b({"#########", "#K.S.L..#", "#########", "#.D...G.#", "#########"});
         // upper corridor, chute L -> lower corridor; the lower exit needs the key

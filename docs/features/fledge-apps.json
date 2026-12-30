@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-softlock-boundary.md",
+    "tests/fledge/modules/softlock_boundary_test.fdg",
+    "tests/softlock_check_test.cpp",
     "docs/agent-handoffs/fledge-apps-headless-only.md",
     "tests/tools/fledge_headless_only.py",
     "apps/headless/fledge/Only.cmake",
