@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/actor_save.fdg",
+    "engine/fledge/game/actor_vehicles.fdg",
+    "tests/fledge/modules/shared_cars_test.fdg",
+    "docs/agent-handoffs/fledge-clients-shared-cars.md",
     "engine/fledge/game/shared_match.fdg",
     "engine/fledge/game/system_registration.fdg",
     "tests/fledge/modules/system_registration_test.fdg",

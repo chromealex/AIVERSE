@@ -40,10 +40,11 @@ struct Rides {
 	zones: [surfaces.VehicleSurfaceZone]
 	tagged: {long: long} // solids that say what they are made of
 	race: vehicle_race.VehicleRace?
+	telemetry_revision: long
 	told: {long: cars.VehicleTelemetry} // by the index of the car, for the view only
 }
 
-fn nothing() -> Rides = Rides { rules: vehicles.new_drive_rules(), zones: [], tagged: {}, race: none, told: {} }
+fn nothing() -> Rides = Rides { rules: vehicles.new_drive_rules(), zones: [], tagged: {}, race: none, telemetry_revision: 0, told: {} }
 
 // ---- the beginning ----
 
@@ -53,6 +54,8 @@ fn _key(b: rules.Book[num.Num], key: str) -> doc.At = rules.at(b, doc.At { row: 
 
 fn begin(h: host.Host, b: rules.Book[num.Num]) -> ! {
 	let r = h.rides
+	pairs.clear_map(r.told)
+	r.telemetry_revision = h.g.restored
 	let typed = h.rules.vehicles!=""
 	var grid = false
 	if let s = h.shared { grid = s.grid_vehicles }
@@ -468,6 +471,12 @@ fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 // ---- the tick ----
 
 fn tick(h: host.Host, frames: pools.Pool[vehicles.VehicleFrame]) {
+	// ActorHost::tickVehicles discards view data from the old timeline
+	// even when no cars remain after a restore.
+	if h.rides.telemetry_revision!=h.g.restored {
+		pairs.clear_map(h.rides.told)
+		h.rides.telemetry_revision = h.g.restored
+	}
 	if len(h.g.vehicle_drive.owner)==0 { return }
 	for r in host.rows_of_cars(h) { if let d = _drive(h, r) { _seats(h, h.cars.owner[r], d) } }
 	vehicle_host.step_vehicles(h.g, _binding(h), h.rides.rules, h.g.tick, h.g.dt, frames, h.rides.race)

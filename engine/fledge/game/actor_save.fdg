@@ -469,7 +469,9 @@ fn put_parts(h: host.Host, s: MatchParts) {
 	pools.empty(h.things)
 	for i in 0..len(s.shots) { pools.put(h.shots, s.shot_of[i], s.shots[i]) }
 	for i in 0..len(s.things) { pools.put(h.things, s.thing_of[i], s.things[i]) }
-	if len(h.rides.rules.vehicles)>0 { pools.empty(h.g.vehicle_drive) } // else those are cars of the match on the grid
+	// A declared vehicleTypes block owns the drive pool even with no
+	// definitions. Without that block the grid restores its own vehicles.
+	if h.rules.vehicles!="" { pools.empty(h.g.vehicle_drive) }
 	for r in 0..len(s.cars.owner) { if let d = s.typed[r].drive { pools.put(h.g.vehicle_drive, s.cars.owner[r], d) } }
 	if let bots = h.minds { bots.minds = s.minds }
 	if let modes = h.modes { modes.who = s.ways }
