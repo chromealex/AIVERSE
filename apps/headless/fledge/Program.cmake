@@ -82,8 +82,12 @@ if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_headless_auto COMMAND "${CMAKE_COMMAND}"
             "-DSOURCE=${NEMI_FLEDGE_SOURCE}" "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/headless-auto-test"
             -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
-        add_test(NAME fledge_headless_native_dir COMMAND "${Python3_EXECUTABLE}" -B
-            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_native_dir.py" "${NEMI_FLEDGE_SOURCE}")
+        add_test(NAME fledge_headless_only COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_only.py" "${NEMI_FLEDGE_SOURCE}")
+        if(NOT NEMI_HEADLESS_ONLY)
+            add_test(NAME fledge_headless_native_dir COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_native_dir.py" "${NEMI_FLEDGE_SOURCE}")
+        endif()
         add_test(NAME fledge_headless_data COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_data.py" "${NEMI_FLEDGE_SOURCE}")
         if(EXISTS "${NEMI_TEMPLATES_DIR}/scripted/scripts/lib/util.lua" AND

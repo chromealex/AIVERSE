@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Headless without C++](../agent-handoffs/fledge-apps-headless-only.md) builds the production runner from the repository root with only C and the pinned compiler or verified kit. Exercise project selection, rejected inputs and the same match checks as the desktop build.
+
 [Playtest CLI output](../agent-handoffs/fledge-apps-playtest-output.md) shares reproduction commands and terminal verdicts for observed matches and softlocks.
 
 [Playtest run documents](../agent-handoffs/fledge-apps-playtest-run.md) share player, incident and frame JSON between the standalone runner, native headless and editor. Verify counters, position flags and picture indices.

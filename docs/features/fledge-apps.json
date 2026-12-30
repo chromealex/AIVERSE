@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-only.md",
+    "tests/tools/fledge_headless_only.py",
+    "apps/headless/fledge/Only.cmake",
+    "engine/game/native/Directory.cmake",
+    "platform/cmake/TemplatePackages.cmake",
+    "platform/cmake/PortablePaths.cmake",
     "engine/fledge/playtest_output.fdg",
     "tests/fledge/modules/playtest_output_test.fdg",
     "docs/agent-handoffs/fledge-apps-playtest-output.md",
