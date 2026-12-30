@@ -122,16 +122,17 @@ fn _bind(r:sim.Run,found:{str:str},read:fn(str)->str!,report:data.Node) -> {str:
 			push(data.member(report,"missing").items,data.text_of(id))
 			continue
 		}
-		if let source = read(found[id]) {
-			if let h = twin_hook.install(r,id,source,e.fields) {
-				hooks[id] = h
-				push(data.member(report,"twinned").items,data.text_of(id))
-			} else why {
-				push(data.member(report,"refused").items,data.text_of(id+": "+why))
-			}
-		} else why {
+		// Native findLuaTwins stores an empty payload if the stream fails.
+		let source = read(found[id])??""
+		let result = sim.apply_data(r,"lua:"+id,data.bytes_of(source))
+		if result!=sim.EditResult.Ok {
+			let why = result==sim.EditResult.Refused&&r.why!="" ? r.why : "refused"
 			push(data.member(report,"refused").items,data.text_of(id+": "+why))
+			continue
 		}
+		push(data.member(report,"twinned").items,data.text_of(id))
+		// "static" restores the compiled hooks and has no Lua diagnostics.
+		if let h = twin_hook.status(r.g,id) { hooks[id] = h }
 	}
 	return hooks
 }
@@ -161,7 +162,7 @@ fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply
 				data.put(info,"last",data.text_of(h.last))
 				data.put(errors,id,info)
 			}
-			ok_ = len(hooks)>0&&a.twin_ticks>0&&len(errors.items)==0&&data.member(report,"firstDivergence").text=="-1"&&
+			ok_ = len(data.member(report,"twinned").items)>0&&a.twin_ticks>0&&len(errors.items)==0&&data.member(report,"firstDivergence").text=="-1"&&
 				(!a.require_twins||len(data.member(report,"missing").items)==0)
 		}
 	}

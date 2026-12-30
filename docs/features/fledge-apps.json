@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-parity-install.md",
     "docs/agent-handoffs/fledge-apps-twin-order.md",
     "docs/agent-handoffs/fledge-apps-headless-compiler.md",
     "docs/agent-handoffs/fledge-apps-actor-objects.md",

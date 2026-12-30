@@ -152,3 +152,14 @@ test "imported income twin reports array additions even when stock is equal" {
 	assert data.member(diff[0],"key").text=="[array]log"
 	assert data.member(diff[0],"cpp").text=="missing"&&data.member(diff[0],"lua").text=="size 2"
 }
+
+test "twin parity uses the module live owner for reset and payload bounds" {
+	let reset = _compare_income("static",42)?
+	assert data.member(reset,"ok").text=="true"&&data.member(reset,"ticks").text=="42"
+	assert data.member(reset,"twinned").items[0].text=="income"
+	let empty = _compare_income("",2)?
+	assert data.member(empty,"ticks").text=="0"&&data.member(empty,"refused").items[0].text=="income: refused"
+	let oversized = _compare_income(join(array(257,join(array(1024," "), "")),""),2)?
+	assert data.member(oversized,"ticks").text=="0"
+	assert data.member(oversized,"refused").items[0].text=="income: payload size"
+}

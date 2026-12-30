@@ -34,7 +34,7 @@ end
 """
 
 
-def check(project, runner, source, cap, duplicate=False):
+def check(project, runner, source, cap, duplicate=False, refusal=None):
     first = project / "native"
     if duplicate:
         other = first / "a.b"
@@ -54,6 +54,10 @@ def check(project, runner, source, cap, duplicate=False):
     prefix = "LUA TWIN PARITY "
     assert run.stdout.startswith(prefix), (run.returncode, run.stderr)
     report = json.loads(run.stdout[len(prefix):])
+    if refusal:
+        assert run.returncode == 1 and not report["ok"] and report["ticks"] == 0, report
+        assert report["twinned"] == [] and report["refused"] == ["income: " + refusal], report
+        return report
     assert report["twinned"] == ["income"] and not report["refused"] and not report["errors"], report
     divergence = 1 if source == EDIT else 21 if cap else -1
     assert report["firstDivergence"] == divergence and report["ok"] == (divergence < 0), report
@@ -87,6 +91,13 @@ def main():
                 reference = reports[0]
             print("Income", "edited" if source == EDIT else "original", "cap", cap,
                   "first divergence", reports[0]["firstDivergence"], flush=True)
+        for source, refusal in (("static", None), ("", "refused"),
+                                ("function tick(s) end" + " " * 262145, "payload size")):
+            reports = [check(project, p.resolve(), source, False, refusal=refusal) for p in args.runner]
+            assert all(row == reports[0] for row in reports), reports
+            if not refusal:
+                assert reports[0] == reference
+        print("Income live reset and payload limits OK", flush=True)
         # "a" precedes both "a.b" and the existing file at native's root.
         for runner in args.runner:
             assert check(project, runner.resolve(), original, False, duplicate=True) == reference

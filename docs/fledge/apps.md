@@ -955,3 +955,7 @@ Root integration. Preserve the two-argument nemi_fledge_program from
 platform/cmake/Fledge.cmake for the existing tools after enabling headless
 and network programs. Check its availability after both fixture includes
 and configure the complete engine.
+
+Twin parity installation. Match LuaTwinParity.h and Simulation::applyLiveData
+by routing imports through the registered lua target. Cover restoring the
+compiled logic, malformed input, payload limits and runtime diagnostics.
