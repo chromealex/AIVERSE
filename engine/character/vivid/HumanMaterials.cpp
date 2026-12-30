@@ -880,8 +880,10 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             const auto radius=mul(g.scalarOp("length3",sub(uv,center)),c(uvScale));
             const float ir=value("eyes.irisSize"),pr=value("eyes.pupilSize");
             const auto iris=smooth(ir-.006f,ir+.006f,radius);
-            const bool measuredEye=library && (name=="LeftEye" || name=="RightEye") &&
-                look.materials.contains("VIVID_AGE_Skin") && value("eyes.bakedIris")>0.5f;
+            const bool fittedEye=library && (name=="LeftEye" || name=="RightEye") &&
+                look.materials.contains("VIVID_TRANSFER_Skin") && value("eyes.bakedIris")>0.5f;
+            const bool measuredEye=fittedEye || (library && (name=="LeftEye" || name=="RightEye") &&
+                look.materials.contains("VIVID_AGE_Skin") && value("eyes.bakedIris")>0.5f);
             const bool liveEye=library && !bakeSize && (name=="Eyes" || measuredEye);
             std::string optics;
             if(liveEye){
@@ -980,7 +982,14 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const auto remap=add(c(rest),mul(sub(radius,edge),slope));
                 const auto scale=g.binary("divide",remap,add(radius,c(.00001f)));
                 const auto lookup=add(center,mul(sub(uv,center),scale));
-                const auto irisColour=g.scalarOp("texture",lookup);
+                auto irisColour=g.scalarOp("texture",lookup);
+                if(fittedEye) {
+                    // Preserve the measured fibres relative to the average
+                    // linear luminance of the Nobody iris annulus. Tint
+                    // only the iris so edits leave sclera and pupil intact.
+                    const auto fibres=mul(g.binary("dot3",irisColour,g.color({.2126f,.7152f,.0722f})),c(7.f));
+                    irisColour=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),fibres);
+                }
                 color=mix(c(.003f),mix(irisColour,input,iris),pupil);
             }
             if(library && (name=="Eyes" || measuredEye) && value("eyes.lidShadow")>0) {

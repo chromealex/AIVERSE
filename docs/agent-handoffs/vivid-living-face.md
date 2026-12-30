@@ -227,3 +227,11 @@ visibility, native shader and tangent handling, Studio and HTML5.
 The initial Iris strand build submitted warm cheek edits in about
 81 ms. Extend the shared face brush snapshot to catalog identities
 and verify parity with the full pass at rest and under deformation.
+
+### Measured optics on catalog portraits
+
+Fit both Nobody globes and their corneal surfaces to each recipient.
+Preserve separate iris maps, editable recipient pigment, age-dependent
+socket motion, pupil remapping and the studio window reflection.
+Verify gaze, optical response, cold and warm runs, native appearance
+and linked Studio persistence with both characters.

@@ -40,6 +40,8 @@
     "tests/vivid/portrait_pigment.py",
     "tests/vivid/portrait_bust.py",
     "tests/vivid/portrait_strands.py",
+    "tests/vivid/portrait_eyes.py",
+    "tools/vivid-creator/transfer_eyes.py",
     "tools/vivid-creator/transfer_strands.py",
     "tools/vivid-creator/transfer_bust.py",
     "tools/vivid-creator/transfer_pigment.py",

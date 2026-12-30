@@ -300,3 +300,26 @@ VIVID Heads UV layout and the same age curve as vivid_face.fdg.
 Use the output as NEMI_VIVID_DEMO_ASSETS with the same browser checks
 as the bust. Changing age captures a new neutral mesh for the brush
 preview. Gaze and cheek edits reuse it until the next age edit.
+
+### Measured corneas for the two catalog heads
+
+Use a Nobody export with `--eyes` and the fitted strand packs above.
+Choose fresh output directories for each actor.
+
+```sh
+python3 -B tools/vivid-creator/transfer_eyes.py "$ANCHORS/live" "$IRIS_HAIR" "$IRIS_EYES"
+python3 -B tools/vivid-creator/transfer_eyes.py "$ANCHORS/live" "$OMAR_HAIR" "$OMAR_EYES"
+```
+
+Build and run the portrait benchmark with each output as
+`NEMI_VIVID_DEMO_ASSETS`. Use the corresponding capture directory
+for the binocular response test.
+
+```sh
+python3 -B tests/vivid/portrait_eyes.py "$ANCHORS/live" "$IRIS_HAIR" "$IRIS_EYES" "$IRIS_CAPTURES"
+python3 -B tests/vivid/portrait_eyes.py "$ANCHORS/live" "$OMAR_HAIR" "$OMAR_EYES" "$OMAR_CAPTURES"
+```
+
+The measured globes follow the catalog sockets through the age curve.
+They retain the measured iris diameter and use the recipient's RGB
+pigment. Eyelids, brows and lashes still use catalog geometry.

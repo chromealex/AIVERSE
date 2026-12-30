@@ -303,6 +303,31 @@ void test() {
             expect(eye.shading==render::ShadingModel::Eye && eye.fixedLight.x>0 &&
                    eye.fixedLight.y>0 && std::abs(eye.fixedLight.z+.625f/1.3f)<1e-5f,
                    "Measured iris lost window reflection or pupil remap");
+            {
+                auto fitted=m;
+                fitted.materials[1].name="VIVID_TRANSFER_Skin";
+                auto recipient=look;
+                recipient.materials.erase("VIVID_AGE_Skin");
+                recipient.materials["VIVID_TRANSFER_Skin"]="skin";
+                recipient.values["eyes.irisR"]=.18f;
+                recipient.values["eyes.irisB"]=.01f;
+                auto rendered=fitted;
+                applyHumanAppearance(rendered,recipient);
+                const auto& optics=rendered.materials[0];
+                expect(optics.fixedLight.z==eye.fixedLight.z && optics.shaderGraph &&
+                       !optics.shaderGraph->glsl.empty() && !optics.shaderGraph->msl.empty(),
+                       "Transferred globe lost the studio window");
+                auto red=fitted;
+                bakeHumanAppearance(red,recipient,64);
+                std::swap(recipient.values["eyes.irisR"],recipient.values["eyes.irisB"]);
+                bakeHumanAppearance(fitted,recipient,64);
+                const auto& a=red.images.at(red.materials[0].baseTex).rgba;
+                const auto& b=fitted.images.at(fitted.materials[0].baseTex).rgba;
+                const auto ring=4*(32*64+43);
+                expect(a[ring]>a[ring+2] && b[ring]<b[ring+2] &&
+                       a[0]==b[0] && a[2]==b[2] && a[4*(32*64+32)]==b[4*(32*64+32)],
+                       "Transferred pigment lost iris isolation");
+            }
             auto catalog=m;
             catalog.materials[0].name="Eyes";
             auto other=look;

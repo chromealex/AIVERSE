@@ -7766,7 +7766,8 @@ catalog identities lowered that to 22.5 ms with 19 matching frames.
 This comparison preceded the normal correction. The final packs
 still add about 40 MiB each and age changes link two programs.
 
-The initial recording collided with an existing evidence ID. Reran with a unique ID.\ndocs/evidence/vivid-living-face-catalog-strands.json covers five ages per head,
+The initial recording collided with an existing evidence ID. Reran with a unique ID.
+docs/evidence/vivid-living-face-catalog-strands.json covers five ages per head,
 root distance, tangent frame, collar, 38 reproduced Chrome frames,
 two linked Studio profile round trips and nine Mac tests.
 Next improve eyes, brows and neck shading. Platform, performance and
