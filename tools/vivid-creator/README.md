@@ -1522,6 +1522,15 @@ does not reproduce subpixel pores or the full optical lighting passes.
 At 58 the exporter applies the source nose mask and colour compression,
 with a 0.55 contrast gain for overlapping marks at preview resolution.
 
+Add `--complexion` with `--skin` for a 2048² atlas with 1024² per age.
+The offline bake runs Nobody's progressive `yasBoyaKur` with the head's
+surface metric. It samples melanin and blood deviations for freckles and
+small vessels at 8, 24 and 90. The 58 anchor uses the adult fields with
+local detail gain 0.65 and measured mark gain 0.8. Relief resolution
+and the groom shadow grid stay fixed. RGB8 texture storage before mipmaps
+increases from 3 to 12 MiB. Compare two otherwise identical full exports
+using `node tests/vivid/nobody_complexion.mjs build/compact build/full`.
+
 For an offline regression, export the same head twice with `--skin`,
 adding `--relief` only to the second run. Keep all other options equal.
 Run `node tests/vivid/nobody_relief.mjs build/plain build/raised` with
@@ -1537,7 +1546,7 @@ reading the large hair tables. The command keeps that optimisation off.
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
-  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion
 base=build/nb-portrait/live
 "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
   --asset "$base/asset.json" --appearance "$base/24.json"

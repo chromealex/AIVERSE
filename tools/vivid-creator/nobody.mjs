@@ -165,13 +165,54 @@ async function skinForExport() {
   const lip = ten(ADAM).dudak;
   const lipFields = [Math.log(ADAM.melanin*BOLGE.dudak.mel*lip[1]),
     Math.log(ADAM.kan*BOLGE.dudak.kan*lip[0]), lip[2]];
-  const n = 512, w = 2*n, stride = w*3+1;
+  const n = includeComplexion ? 1024 : 512, w = 2*n, stride = w*3+1;
   const pixels = Buffer.alloc(w*stride);
   const clamp = (x, [lo, hi]) => Math.max(lo, Math.min(hi, x));
   const unit = x => Math.max(0, Math.min(1, x));
   function resample(fields, [x,y,width,height]) {
     return fields.map(f => ornekle(yasAc(f), f[0], n, n,
       [-x/width, -y/height, 1/width, 1/height]));
+  }
+  const complexion = new Map();
+  if (includeComplexion) {
+    // Match the source metric texture independently of the pigment resolution.
+    const { yasBoyaKur, belirisYasi } = await upstream('doku/yasboya.ts');
+    const q=256, metric=new Uint8Array(4*q*q);
+    const onset=new Float32Array(2*q*q), pores=new Uint8Array(q*q);
+    for(let i=0;i<q*q;i++) {
+      const u=(i%q+.5)/q, v=(Math.floor(i/q)+.5)/q;
+      const weights=surface.agirlik(u,v);
+      onset.set(belirisYasi(weights),2*i);
+      const density=ADLAR.reduce((sum,key,k)=>sum+weights[k]*BOLGE[key].nG,0);
+      assert(Number.isFinite(density));
+      pores[i]=Math.round(255*unit(density/100));
+      const scale=surface.olcek(u,v);
+      for(let k=0;k<3;k++) {
+        assert(Number.isFinite(scale[k]));
+        metric[4*i+k]=Math.round(255*unit(scale[k]/3+(k===1 ? .5 : 0)));
+      }
+    }
+    const bake=yasBoyaKur(q,onset,pores,n,metric,(index,bytes)=>{
+      assert.equal(bytes.length,4*n*n);
+      complexion.set([8,24,90][index],bytes);
+    });
+    while(!bake.next().done) { /* exhaust progressive source bake */ }
+    assert.equal(complexion.size,3);
+  }
+  function applyComplexion(fields,bytes) {
+    const [u,v,width,height]=YAS_BENEK;
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
+      const a=((x+.5)/n-u)/width, b=((y+.5)/n-v)/height;
+      if(a<0 || b<0 || a>1 || b>1)continue;
+      const px=clamp(a,[.006,.994])*n-.5, py=clamp(b,[.006,.994])*n-.5;
+      const j=Math.floor(px), i=Math.floor(py), dx=px-j, dy=py-i;
+      for(let k=0;k<2;k++) {
+        const p=4*(i*n+j)+k, r=p+4*n;
+        const top=bytes[p]*(1-dx)+bytes[p+4]*dx;
+        const bottom=bytes[r]*(1-dx)+bytes[r+4]*dx;
+        fields[k][y*n+x]+=(top*(1-dy)+bottom*dy-128)/100;
+      }
+    }
   }
   function spots(fields, encoded) {
     const digit = i => KOD64[encoded.charCodeAt(i)];
@@ -194,11 +235,12 @@ async function skinForExport() {
     const shade = groom?.shade(age);
     const marks=layers?.get(age);
     const pigment=marks && rasterMarks(marks.renk,n,false);
-    if(marks)relief.set(age,rasterMarks(marks.kab,2*n,true)[0]);
+    if(marks)relief.set(age,rasterMarks(marks.kab,1024,true)[0]);
     const data = YAS_BOYA[age];
     const base = data && resample(data.taban, YAS_KUTU);
     const mid = data && resample(data.orta, YAS_ORTA);
-    if (data) spots(base, data.leke);
+    if (data && includeComplexion) applyComplexion(base,complexion.get(age));
+    else if (data) spots(base, data.leke);
     const lipAtAge = lipFields.map((v,i) => v+(data?.dudak[i] ?? 0));
     for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
       const u=(x+0.5)/n, v=(y+0.5)/n, i=y*n+x;
@@ -210,7 +252,7 @@ async function skinForExport() {
         fields=base.map((channel,k) => channel[i]+edge*mid[k][i]);
       } else {
         const local=detail(u,v);
-        fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+0.45*(local?.[k] ?? 0));
+        fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+(includeComplexion ? .65 : .45)*(local?.[k] ?? 0));
       }
       if(pigment) {
         let mel=pigment[0][i], blood=pigment[1][i];
@@ -221,7 +263,7 @@ async function skinForExport() {
           const mask=1-.65*unit(weights[nose[0]]+weights[nose[1]]+weights[nose[2]]);
           // Limit the contrast at preview resolution, where several
           // separate pigment marks can occupy the same texel.
-          const gain=.55*mask*unit(adult.oku('pr',u,v));
+          const gain=(includeComplexion ? .8 : .55)*mask*unit(adult.oku('pr',u,v));
           mel*=gain;
           blood*=gain;
           const density=8.4*mel+8*blood;
@@ -240,7 +282,7 @@ async function skinForExport() {
       const offset=((tile>>1)*n+y)*stride+1+3*((tile%2)*n+x);
       for (let k=0;k<3;k++) {
         assert(Number.isFinite(rgb[k]));
-        pixels[offset+k]=Math.round(255*unit(srgb(rgb[k]*(shade ? shade(x,y,k) : 1))));
+        pixels[offset+k]=Math.round(255*unit(srgb(rgb[k]*(shade ? shade(Math.floor(x*512/n),Math.floor(y*512/n),k) : 1))));
       }
     }
   }
@@ -583,6 +625,8 @@ async function exportBlinks(gltf,mesh,store) {
   }
 }
 
+const includeComplexion = process.argv.includes('--complexion');
+assert(!includeComplexion || process.argv.includes('--skin'),'--complexion requires --skin');
 const includeRelief = process.argv.includes('--relief');
 assert(!includeRelief || process.argv.includes('--skin'),'--relief requires --skin');
 const relief = new Map();

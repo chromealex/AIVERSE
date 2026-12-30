@@ -20,24 +20,32 @@ fixations. Models exported with all four eyelid targets also blink.
 Use «Смыкание век» to set minimum closure manually. Reset restores
 the still view. Iris has no measured eyelid targets.
 
-Use Fledge with wasm32-emscripten library output, Emscripten 6.0.13 and the
-[CC0 vivid-heads 1.0.0 pack](https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads).
-Verify the archive against the package manifest before extracting. VIVID_HEADS
-points to the directory containing VividHeads and looks.
+## Choose the portrait before configuring
+
+For [Nobody](https://github.com/EddizEge/nobody), generate the
+[live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
+with `--eyes --skin --groom --shirt --relief --blink --complexion`.
+Use the following commands from the repository root with Fledge
+wasm32-emscripten library output and Emscripten 6.0.13.
+
+To preview Iris instead, verify and extract the
+[CC0 vivid-heads 1.0.0 pack](https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads)
+against its package manifest. Change the first line to point to
+the directory containing VividHeads and looks.
 
 ```sh
+portrait_assets="$PWD/build/nb-portrait/live"
 emcmake cmake -S . -B "$BUILD_ROOT" -DCMAKE_BUILD_TYPE=Release \
   -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_WEB_EXCEPTIONS=wasm \
   -DNEMI_ENABLE_CLOTH=ON -DNEMI_VIVID_FLEDGE="$FLEDGE" \
-  -DNEMI_VIVID_DEMO_ASSETS="$VIVID_HEADS"
+  -DNEMI_VIVID_DEMO_ASSETS="$portrait_assets"
 cmake --build "$BUILD_ROOT" --target nemi_vivid_portrait
 python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 ```
 
-For the Nobody preview, generate the [live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
-with `--eyes --skin --groom --shirt --relief --blink`. In the configuration above set
-`-DNEMI_VIVID_DEMO_ASSETS="$PWD/build/nb-portrait/live"`.
-The same Renderer3D host then preloads that model, its 34-year preset
+## Measured portrait
+
+The Renderer3D host preloads the Nobody model, its 34-year preset
 and the MIT license. CMake substitutes the model title and credits.
 Reconfigure when changing assets. This preview uses simplified strand
 geometry and baked spectral colour maps. It has no free strand simulation

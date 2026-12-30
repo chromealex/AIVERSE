@@ -133,3 +133,11 @@ the previous portrait. Preserve static models and the default draw path.
 Route measured eyelids through Studio's existing face idle and Animator
 clock. Rebind the age blend on edits and clear it on model replacement.
 Protect authored clips and the comparison view.
+
+### Measured skin pigment
+
+Use the Nobody CPU age spot and blood vessel rasterizer and measured
+adult pigment landmarks in the optional high-resolution export. Preserve
+shape, hair roots, normal and blink channels, UV coordinates and the
+compact export. Compare four ages, portrait exposure, local skin detail,
+Chrome edits, native Creator and Studio.
