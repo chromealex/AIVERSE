@@ -41,7 +41,7 @@ fn _name(r: _Reader) -> str! {
 
 fn _local(r: _Reader) -> str! {
 	let name = _name(r)?
-	if _parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","ipairs","error"],name) {
+	if _parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
 		fail("twin: reserved name "+name)
 	}
 	return name
@@ -201,7 +201,9 @@ fn _index(r:_Reader,depth:int) -> Node! {
 
 fn numeric(name:str) -> bool = contains(["tonumber","type","math.abs","math.min","math.max",
 	"math.floor","math.ceil","math.sqrt","math.tointeger","math.type"],name)
-fn builtin(name:str) -> bool = numeric(name)||name=="table.count"||name=="setmetatable"||name=="getmetatable"||name=="math.random"
+fn iterator(name:str) -> bool = name=="ipairs"||name=="pairs"||name=="sorted_pairs"
+
+fn builtin(name:str) -> bool = iterator(name)||numeric(name)||name=="table.count"||name=="setmetatable"||name=="getmetatable"||name=="math.random"
 
 fn traffic(name:str) -> bool = contains(["game.traffic_light","game.traffic_kind","game.traffic_gang","game.traffic_clock",
 	"game.traffic_citizen","game.traffic_incidents","game.traffic_report"],name)
@@ -416,24 +418,9 @@ fn _loop(r: _Reader, depth: int) -> Node! {
 	}
 	let value = _take(r,",") ? (_loop_name(r)?) : ""
 	_need(r,"in")?
-	let iterator = _peek(r)
-	if _parameter(r,iterator) { fail("twin: "+iterator+" conflicts with a parameter") }
-	if _take(r,"pairs")||_take(r,"sorted_pairs") {
-		let arguments = Node {line:r.lines[r.at-1],op:"iterator",text:iterator,args:[]}
-		_need(r,"(")?
-		if !_take(r,")") {
-			for arg in _values(r,depth)? { push(arguments.args,arg) }
-			_need(r,")")?
-		}
-		let body = _loop_body(r,depth)?
-		return Node {line:0,op:"ordered",text:index,args:[arguments,Node {line:0,op:"binding",text:value,args:[]},body]}
-	}
-	_need(r,"ipairs")?
-	_need(r,"(")?
-	let source = _expr(r,1,depth+1)?
-	_need(r,")")?
+	let inputs = Node {line:r.lines[r.at],op:"inputs",text:"",args:_values(r,depth)?}
 	let body = _loop_body(r,depth)?
-	return Node {line:0,op:"each",text:index,args:[source,Node {line:0,op:"binding",text:value,args:[]},body]}
+	return Node {line:0,op:"generic",text:index,args:[inputs,Node {line:0,op:"binding",text:value,args:[]},body]}
 }
 
 fn _literal(r:_Reader) -> bool = _peek(r)!=""&&r.tokens[r.at+1]=="="&&r.tokens[r.at+2]=="function"

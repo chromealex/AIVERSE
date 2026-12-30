@@ -62,3 +62,71 @@ fn ordered(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
 	}
 	return false
 }
+
+// Lua returns a fresh closure for sortedPairs, but reuses ipairsaux.
+// Negative function ids are internal to one hook invocation.
+struct Walk {
+	source:vm.Value
+	keys_:[vm.Value]
+	cursor:int
+}
+
+fn factory(name:str) -> vm.Value = vm.Value {kind:vm.FUNCTION,n:-6,text:name=="ipairs" ? name : "pairs",items:none}
+
+fn _lookup(h:vm.Hook,t,k:vm.Value) -> vm.Value! {
+	let owner = len(h.meta)>0 ? (base.access(h,t,k,false)?) : t
+	return vm._index(h,owner,k)?
+}
+
+fn call(h:vm.Hook,callee:vm.Value,args:[vm.Value],name:str) -> [vm.Value]! {
+	let t = vm._at(args,0)
+	if callee.n== -6 {
+		if callee.text=="ipairs" {
+			if len(args)==0 { fail("bad argument #1 to '"+name+"' (value expected)") }
+			return [vm.Value {kind:vm.FUNCTION,n:-7,text:"",items:none},t,vm._number(0)]
+		}
+		vm._slots(h,1)?
+		let snapshot = _keys(h,t)?
+		let id = -8-long(len(h.walks))
+		push(h.walks,Walk {source:t,keys_:snapshot,cursor:0})
+		return [vm.Value {kind:vm.FUNCTION,n:id,text:"",items:none},t,vm._nil()]
+	}
+	if callee.n== -7 {
+		let i = vm._integer(vm._at(args,1))?
+		let key = vm._number(unchecked(i+1))
+		let value = _lookup(h,t,key)?
+		if value.kind==vm.NIL { return [value] }
+		return [key,value]
+	}
+	let walk = h.walks[int(-8-callee.n)]
+	if walk.cursor>=len(walk.keys_) { return [] }
+	let key = walk.keys_[walk.cursor]
+	walk.cursor++
+	return [key,_lookup(h,walk.source,key)?]
+}
+
+// The control value survives assignments to visible loop locals. Only nil
+// ends the loop. Each callback consumes budget even with an empty body.
+fn generic_loop(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let inputs = vm._values(h,g,node.args[0].args,0)?
+	let step = vm._at(inputs,0)
+	let state = vm._at(inputs,1)
+	var control = vm._at(inputs,2)
+	if vm._truth(vm._at(inputs,3)) { fail("twin: closing iterators are unsupported") }
+	let mark = len(h.locals)
+	let name = node.args[1].text
+	while true {
+		vm._spend(h)?
+		if h.depth>=vm.MAX_CALLS { fail("twin call depth exceeded") }
+		if node.line>0 { h.line = node.line }
+		let row = vm._call_value(h,g,step,[state,control],"for iterator")?
+		control = vm._at(row,0)
+		if control.kind==vm.NIL { return false }
+		push(h.locals,vm.Local {name:node.text,value:control})
+		if name!="" { push(h.locals,vm.Local {name,value:vm._at(row,1)}) }
+		let flow = vm._block(h,g,node.args[2])?
+		while len(h.locals)>mark { pop(h.locals) }
+		if flow!=vm.Flow.Next { return flow==vm.Flow.Returned }
+	}
+	return false
+}

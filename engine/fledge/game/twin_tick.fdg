@@ -68,6 +68,7 @@ struct Hook {
 	arrays:{str:[long]}
 	locals:[Local]
 	closures:[Closure]
+	walks:[twin_pairs.Walk]
 	constants:{str:Value}
 	depth,line:int
 	budget:int
@@ -147,7 +148,6 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		while len(names)>mark { pop(names) }
 		return
 	}
-	if node.op=="iterator"&&_resolve(names,node.text)!="" { fail("shadowed iterator "+node.text) }
 	if node.op=="var"&&node.text=="table.count"&&_resolve(names,"table")!="" {
 		// An ordinary local named table still owns its count field.
 		node.op = "index"
@@ -155,10 +155,24 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		node.args = [syntax.Node {line:node.line,op:"var",text:"table",args:[]},
 			syntax.Node {line:node.line,op:"string",text:"count",args:[]}]
 	}
-	if node.op=="each"||node.op=="ordered"||node.op=="range" {
+	if node.op=="each"||node.op=="ordered"||node.op=="generic"||node.op=="range" {
 		let each = node.op!="range"
 		let count = each ? 1 : 3
 		for i in 0..count { _check(node.args[i],names,depth+1)? }
+		// Lower direct, unshadowed calls once. In particular a local
+		// named pairs must still be looked up at the point of use.
+		if node.op=="generic"&&len(node.args[0].args)==1 {
+			let call = node.args[0].args[0]
+			if call.op=="apply"&&syntax.iterator(call.text)&&_resolve(names,call.text)=="" {
+				if call.text!="ipairs" {
+					node.op = "ordered"
+					node.args[0].args = call.args[1..]
+				} else if len(call.args)==2 {
+					node.op = "each"
+					node.args[0] = call.args[1]
+				}
+			}
+		}
 		push(names,node.text)
 		if each&&node.args[1].text!="" { push(names,node.args[1].text) }
 		_check(node.args[len(node.args)-1],names,depth+1)?
@@ -194,7 +208,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -582,6 +596,7 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+	if op=="var"&&syntax.iterator(name)&&!has(scope.shadowed,name) { return twin_pairs.factory(name) }
 	if op=="apply"&&name=="table.count"&&!has(scope.shadowed,"table")&&!has(scope.hook.constants,"table") {
 		return twin_pairs.count(scope.hook,_initial_values(node.args,1,scope,true)?)?
 	}
@@ -825,7 +840,12 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
 	let callee = _expr(h,g,node.args[0])?
 	let arguments = _values(h,g,node.args,1)?
-	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
+	return _call_value(h,g,callee,arguments,node.text)?
+}
+
+fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [Value]! {
+	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+name) }
+	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
 	if callee.n== -5 {
 		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
 		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
@@ -864,7 +884,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	h.results = []
 	h.depth++
 	var error:str? = none
-	if let p = h.profiler { profile.enter(p,node.text,closure.declaration.line,h.line) }
+	if let p = h.profiler { profile.enter(p,name,closure.declaration.line,h.line) }
 	if let _ = _block(h,g,args[body]) {} else why { error = why }
 	if let p = h.profiler { profile.leave(p) }
 	let result = h.results
@@ -1155,6 +1175,7 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			i--
 			if h.locals[i].name==name { return h.locals[i].value }
 		}
+		if syntax.iterator(name) { return twin_pairs.factory(name) }
 		if syntax.builtin(name) { return Value {kind:FUNCTION,n:-5,text:name,items:none} }
 		if name=="assert" { return Value {kind:FUNCTION,n:-4,text:"",items:none} }
 		if name=="print" { return Value {kind:FUNCTION,n:-3,text:"",items:none} }
@@ -1388,6 +1409,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			if _conditional(h,g,node)? { return Flow.Returned }
 		} else if node.op=="range" {
 			if _range(h,g,node)? { return Flow.Returned }
+		} else if node.op=="generic" {
+			if twin_pairs.generic_loop(h,g,node)? { return Flow.Returned }
 		} else if node.op=="ordered" {
 			if twin_pairs.ordered(h,g,node)? { return Flow.Returned }
 		} else if node.op=="for"||node.op=="each" {
@@ -1465,6 +1488,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	}
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }
+	if len(h.walks)>0 { h.walks = [] }
 	h.cmd = none
 	if len(h.extra)>0 { h.extra = [] }
 	h.copy = none
