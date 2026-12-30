@@ -1,6 +1,6 @@
 # Presentation adapter sums on macOS arm64
 
-Base `12c3713755`, implementation `a163d2e14e`, plan `docs/fledge/core.md` and manifest `docs/features/fledge-engine.json`. Last shared progress reading was 31.3% switched and 58.3% written.
+Base `12c3713755`, implementation `a163d2e14e`, plan `docs/fledge/core.md` and manifest `docs/features/fledge-engine.json`. Last shared progress reading was 31.3% switched and 58.4% written.
 
 ## Scope of the comparison
 

@@ -41,3 +41,15 @@ for 20001 ticks (a4e53aa54e9b565d). Both p95 samples went from 3 to
 2 microseconds. Progress before integration was 31.3% switched and
 58.4% written. Windows and a full v2 build were not run. Next, close
 the remaining project-specific rule binding dependency.
+
+## Combined sources at 09e65356ef
+
+Recreated the Pulse kit and rebuilt the root Release target after merging
+the Lua constructor, deformation and presentation checks. Pulse v1 twin
+checks, cross-replays at 0 through 40, saves and logs passed again. The
+12-pair comparison at 20001 ticks retained a4e53aa54e9b565d, 36 versus
+24 ms and p95 of 3 versus 2 microseconds. The five integrated module
+fixtures passed. All seven previously failing presentation invocations
+also passed through module_tests.waiting_tests after adding tools/fledge
+to the import path of the driver. This does not resolve the two earlier
+kernel discrepancies documented in fledge-core-presentation-sums-mac.md.
