@@ -23,6 +23,10 @@ function(nemi_headless_default result)
     # project elsewhere may supply unrelated native factories.
     set(genres action-rpg city-builder colony idle moba survival survivors tower-defense)
     set(labs universal_ai universal_ai_director universal_ai_gather)
+    set(data_projects)
+    foreach(example genres/rts/turn-based projectiles world/picture-stones world/streamed meta/forwardtest)
+        list(APPEND data_projects "${PROJECT_SOURCE_DIR}/examples/${example}")
+    endforeach()
     set(supported OFF)
     if(((name IN_LIST genres AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/genres/rts/${name}")
         OR (name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"))
@@ -32,10 +36,10 @@ function(nemi_headless_default result)
        AND NOT EXISTS "${_native_dir}/project_ai.fdg"
        AND NOT EXISTS "${_native_dir}/project_native.fdg")
         set(supported ON)
-    elseif(NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/genres/rts/turn-based"
+    elseif(NEMI_CONTENT_DIR IN_LIST data_projects
            AND NEMI_NUMERIC_MODE STREQUAL "deterministic" AND NOT NEMI_NATIVE_DIR
            AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native" AND NOT EXISTS "${_native_dir}")
-        # This example uses only data. Reconsider if a native project appears.
+        # These examples use only data. Reconsider if a native project appears.
         set(supported ON)
     elseif(NEMI_NUMERIC_MODE STREQUAL "deterministic"
            AND EXISTS "${_native_dir}/CMakeLists.txt"

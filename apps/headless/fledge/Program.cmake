@@ -90,6 +90,8 @@ if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_headless_ai_staging COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_ai_staging.py")
         if(NOT NEMI_FLEDGE_RULES AND NOT _project_fledge)
+            add_test(NAME fledge_headless_examples COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_examples.py" $<TARGET_FILE:nemi_headless>)
             if(NEMI_TEMPLATES_DIR)
                 add_test(NAME fledge_headless_openings COMMAND "${Python3_EXECUTABLE}" -B
                     "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_openings.py"

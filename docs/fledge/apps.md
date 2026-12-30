@@ -991,3 +991,7 @@ with the native and standalone server and check owner state after reconnect.
 
 Compiled Income variadic helper. Forward the last three arguments with
 select and compare against native Lua with and without a resource cap.
+
+Standalone selection for data examples. Check the three projectile maps,
+picture stones, the streamed world and forwardtest against native saves,
+then enable their exact repository roots in deterministic AUTO builds.

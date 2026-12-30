@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-data-examples.md",
+    "tests/tools/fledge_headless_examples.py",
     "docs/agent-handoffs/fledge-apps-income-varargs.md",
     "docs/agent-handoffs/fledge-apps-actor-traversal.md",
     "docs/agent-handoffs/fledge-apps-auto-link.md",

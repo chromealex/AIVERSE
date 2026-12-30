@@ -36,6 +36,13 @@ configure(OFF -DNEMI_NUMERIC_MODE=deterministic -DNEMI_NATIVE_HOT_RELOAD=ON)
 configure(OFF -DNEMI_NATIVE_HOT_RELOAD=OFF "-DNEMI_NATIVE_DIR:PATH=${root}/tests/fledge/pulse/native")
 configure(ON -DNEMI_NATIVE_DIR= -DNEMI_CONTENT_DIR=templates/skirmish)
 
+foreach(example projectiles world/picture-stones world/streamed meta/forwardtest)
+    configure(ON "-DNEMI_CONTENT_DIR=${root}/examples/${example}" -DNEMI_NUMERIC_MODE=deterministic -DNEMI_NATIVE_DIR=)
+    configure(OFF -DNEMI_NUMERIC_MODE=float)
+    configure(OFF -DNEMI_NUMERIC_MODE=deterministic "-DNEMI_NATIVE_DIR=${root}/tests/fledge/pulse/native")
+    configure(OFF -DNEMI_NATIVE_DIR= "-DNEMI_CONTENT_DIR=other/examples/${example}")
+endforeach()
+
 # Use built-in rules only in the original repository project.
 configure(ON "-DNEMI_CONTENT_DIR=${root}/examples/genres/rts/turn-based")
 configure(OFF "-DNEMI_NATIVE_DIR=${root}/games/bunker-wars/native")
