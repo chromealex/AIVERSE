@@ -173,7 +173,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "25fe39db22 records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
+      "note": "275f8b52ff records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -198,7 +198,8 @@
         "docs/evidence/vivid-living-face-bust.json",
         "docs/evidence/vivid-living-face-brush-parity.json",
         "docs/evidence/vivid-living-face-catalog-strands.json",
-        "docs/evidence/vivid-living-face-catalog-optics.json"
+        "docs/evidence/vivid-living-face-catalog-optics.json",
+        "docs/evidence/vivid-living-face-catalog-relief.json"
       ]
     },
     "platforms": {
@@ -223,7 +224,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Use transfer_eyes.py after transfer_strands.py to fit the measured eyeballs to each catalog actor. Eyelids remain catalog geometry.",
+      "note": "Use transfer_relief.py after transfer_eyes.py to restore age-dependent surface detail. Inner lid margins and lips keep their original deformation.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -254,12 +255,13 @@
         "docs/evidence/vivid-living-face-pigment.json",
         "docs/evidence/vivid-living-face-bust.json",
         "docs/evidence/vivid-living-face-catalog-strands.json",
-        "docs/evidence/vivid-living-face-catalog-optics.json"
+        "docs/evidence/vivid-living-face-catalog-optics.json",
+        "docs/evidence/vivid-living-face-catalog-relief.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "25fe39db22 verified both corneas, iris pigment, age offsets and binocular light and gaze response for Iris and Omar, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
+      "note": "275f8b52ff verified interpolated surface orientation, unchanged age 34 frames, age 90 relighting and binocular response for Iris and Omar, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -282,7 +284,8 @@
         "docs/evidence/vivid-living-face-pigment.json",
         "docs/evidence/vivid-living-face-bust.json",
         "docs/evidence/vivid-living-face-catalog-strands.json",
-        "docs/evidence/vivid-living-face-catalog-optics.json"
+        "docs/evidence/vivid-living-face-catalog-optics.json",
+        "docs/evidence/vivid-living-face-catalog-relief.json"
       ]
     },
     "handoff": {
@@ -325,6 +328,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-catalog-optics.json"
+    "docs/evidence/vivid-living-face-catalog-relief.json"
   ]
 }

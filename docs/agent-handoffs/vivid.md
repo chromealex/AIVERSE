@@ -7788,3 +7788,21 @@ captures, Studio save and restore through MCP and nine Mac tests.
 Next address age relief around the lids and cheeks. The catalog still
 has its original lids and brows. Full platform and performance gates
 remain open. No generated packs or new frames uploaded.
+
+### 2026-12-31 · Catalog facial relief · 275f8b52ff
+
+tools/vivid-creator/transfer_relief.py samples measured age deltas
+at two scales in the same chart as transfer_pigment.py. It transports
+normal displacement and local tilt to the existing signed targets.
+The first child pass inverted adult cheek creases. Compensating the
+adult bind and widening the child filter reduced peak displacement
+at eight from 1.28 to 0.66 mm on Iris and 1.40 to 0.69 mm on Omar.
+
+tests/vivid/portrait_relief.py sampled 33 blend states per actor.
+Minimum triangle orientation cosines against the smooth warp were
+0.829 and 0.721. Both 34-year frames matched the prior packs exactly.
+docs/evidence/vivid-living-face-catalog-relief.json records 38 repeat
+captures, opposite age 90 key directions and reset, nine Mac tests
+and signed Studio persistence through MCP. Next address neck bands
+and the angular collar, fine skin shading and per-identity eyelids.
+Full release and platform checks remain open. No new frames uploaded.
