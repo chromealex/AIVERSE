@@ -1,0 +1,99 @@
+use battle_options
+use digests
+use game/battle_cli as cli
+use game/battle_duel as duel
+use game/battle_duel_host as host
+use game/headless_rules as attached
+use game/match_run as run
+use game/num
+use game/pairs
+use game/rule_scripts as scripts
+use game/tables
+use game_data as data
+use hero_duel as hero
+
+fn _hash(text: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(text)),false))
+
+fn _files() -> {str:str} = {
+	"game.json": @"{""id"":""flight"",""maps"":[{""file"":""arena.json""}]}",
+	"rules.json": @"{""scripts"":[""scripts/one.lua""],""types"":{""drone"":{""health"":{""max"":40},""move"":{""speed"":3}}},""directControl"":{""heroes"":[""drone""]}}",
+	"arena.json": @"{""scripts"":[""scripts/two.lua"",""scripts/one.lua""],""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""drone"",""owner"":1,""pos"":[2,2]},{""type"":""drone"",""owner"":2,""pos"":[9,9]}]}",
+	"scripts/one.lua": "require('lib.extra')",
+	"scripts/two.lua": "return 2",
+	"scripts/lib/extra.lua": "return 3"
+}
+
+fn _register(s: scripts.Scripts) {
+	scripts.action(s,"pilot",(g,call)=>tables.set_whole(scripts.state(g),"pilot",1))
+}
+
+fn _binding(files:{str:str}) -> attached.Binding = attached.Binding {
+	names:["scripts/one.lua","scripts/two.lua"],
+	hashes:{"scripts/one.lua":_hash(files["scripts/one.lua"]),"scripts/two.lua":_hash(files["scripts/two.lua"]),
+		"scripts/lib/extra.lua":_hash(files["scripts/lib/extra.lua"])},
+	register:_register
+}
+
+test "battle binding validates map order and imported bytes before allocating" {
+	let files = _files()
+	let read: fn(str,str)->str! = (project,name)=>files[name]
+	let o = battle_options.load(["--project","flight"])?
+	let b = _binding(files)
+	if let _ = cli._host(o,read,p=>none) { assert false }
+	else why { assert contains(why,"needs compiled rule scripts") }
+	b.names = ["scripts/two.lua","scripts/one.lua"]
+	if let _ = cli._host(o,read,p=>b) { assert false }
+	else why { assert contains(why,"list changed") }
+	b.names = ["scripts/one.lua","scripts/two.lua"]
+	files["scripts/lib/extra.lua"] = "return 4"
+	if let _ = cli._host(o,read,p=>b) { assert false }
+	else why { assert contains(why,"changed rule script: scripts/lib/extra.lua") }
+	files["rules.json"] = @"{""scripts"":[""scripts/raid.lua""],""directControl"":{}}"
+	files["arena.json"] = "{}"
+	files["scripts/raid.lua"] = "changed"
+	if let _ = cli._host(o,read,p=>none) { assert false }
+	else why { assert contains(why,"changed rule script: scripts/raid.lua") }
+}
+
+test "battle binding isolates compiled script state across peers and reconnects" {
+	if num.FLOAT { return }
+	let files = _files()
+	let o = battle_options.load(["--project","flight"])?
+	let b = _binding(files)
+	let h = cli._host(o,(project,name)=>files[name],p=>b)?
+	assert h.id=="rts-flight"
+	let text = h.map_json(2,100)
+	let f = h.prepare(17)
+	let a = f.create(text,7,20,2,none)?
+	assert scripts.has_function(scripts._of(a.run.g),"pilot")
+	let initial = run.checksum(a.run)
+	tables.set_whole(scripts.state(a.run.g),"pilot",4)
+	for factory in [h.prepare(18),f] {
+		let fresh = factory.create(text,7,20,2,none)?
+		assert tables.whole(scripts.state(fresh.run.g),"pilot")==0
+		assert run.checksum(fresh.run)==initial
+	}
+}
+
+test "battle binding HeroDuel uses Json integer semantics in both numeric modes" {
+	let text = @"{""players"":[{""team"":1.999999},{""team"":9007199254740993}],""heroDuel"":{""size"":30.999999,""hp"":99.999999,""killsToWin"":9.999999,""ticks"":-1}}"
+	let d = duel.create(text,3,20,2,none,run.Role.Offline)?
+	let more = num.FLOAT ? 0 : 1
+	assert d.rules.size==30+more&&d.rules.kills==9+more&&d.rules.ticks==4294967295
+	let h = pairs.the(duel.hero(d,1))
+	assert h.facts[hero.TEAM]==1+more&&h.facts[hero.HP]==99+more
+	assert pairs.the(duel.hero(d,2)).facts[hero.TEAM]==1
+	if let _ = duel.create(@"{""players"":[{""team"":1e2}]}",3,20,2,none,run.Role.Offline) { assert false }
+	else why { assert contains(why,"exponents") }
+}
+
+test "battle binding preserves the unsigned duration through the signed duel map" {
+	let h = host.host()
+	let text = h.map_json(2,4294967295)
+	assert data.member(data.member(data.parse(text)?,"heroDuel"),"ticks").text=="-1"
+	let d = duel.create(text,3,20,2,none,run.Role.Offline)?
+	assert d.rules.ticks==4294967295
+	let empty = duel.create("{}",3,20,2,none,run.Role.Offline)?
+	assert len(duel.result_blob(empty))==0&&duel.verdict(empty)==0
+}

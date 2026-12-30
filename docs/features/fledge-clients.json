@@ -3,6 +3,12 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/battle_duel_host.fdg",
+    "engine/fledge/game/battle_duel.fdg",
+    "apps/battle/fledge/main.fdg",
+    "tests/fledge/modules/battle_bindings_test.fdg",
+    "tests/tools/fledge_headless_map_rules.py",
+    "docs/agent-handoffs/fledge-clients-battle-bindings.md",
     "engine/fledge/game/example_intents.fdg",
     "engine/fledge/game/director_delivery.fdg",
     "tests/fledge/modules/example_intents_test.fdg",

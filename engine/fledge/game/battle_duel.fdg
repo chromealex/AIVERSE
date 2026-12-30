@@ -3,6 +3,8 @@
 // GPU-TWIN: exempt — small ordered network fixture with immediate kills.
 // SIMD: exempt — the arithmetic belongs to hero_duel.fdg.
 use data_fields
+use game/actor_rules as books
+use rules_doc as fields
 use game/chance
 use game/command
 use game/components
@@ -146,20 +148,29 @@ fn _leave(d: Duel, i: int) {
 }
 
 fn create(map_json: str, seed: u64, rate, delay: long, payload: letters.Payload?, role: run.Role) -> Duel! {
-	let map_ = data.parse(map_json)?
-	let cfg = data.member(map_, "heroDuel")
+	// Json::getInt keeps 64-bit literals and truncates decimals after Real rounding.
+	let book = books.book(map_json)?
+	let cfg = fields.at(book, fields.sent(0), "heroDuel")
+	let roster = fields.at(book, fields.sent(0), "players")
+	let players = data.new_list()
+	for seat in fields.items(book, roster) {
+		let player = data.tree(book.doc.text, book.doc.plain, book.doc.rows, seat.row)
+		let team = fields.whole(book, seat, "team", len(players.items)+1)?
+		if player.kind==data.OBJECT { data.put(player, "team", data.number_of(int(team&255))) }
+		push(players.items, player)
+	}
 	let r = run.new_run(seed, rate, delay, true, role)
 	let g = r.g
 	g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
-	match_new.seats(g, data.member(map_, "players"))
+	match_new.seats(g, players)
 	let seats = run.seats(r)
-	if len(seats)==0||len(seats)>255 { fail("hero duel needs 1 to 255 seats") }
+	if len(seats)>255 { fail("hero duel supports at most 255 seats") }
 	let rules = duel.DuelRules {
-		size: data_fields.narrow(data_fields.whole_in(cfg, "size", 30)?)
-		kills: data_fields.narrow(data_fields.whole_in(cfg, "killsToWin", 10)?)
-		ticks: (data_fields.whole_in(cfg, "ticks", 2400)?)&4294967295, rate: g.tick_rate
+		size: data_fields.narrow(fields.whole(book, cfg, "size", 30)?)
+		kills: data_fields.narrow(fields.whole(book, cfg, "killsToWin", 10)?)
+		ticks: (fields.whole(book, cfg, "ticks", 2400)?)&4294967295, rate: g.tick_rate
 	}
-	let hp = data_fields.narrow(data_fields.whole_in(cfg, "hp", 100)?)
+	let hp = data_fields.narrow(fields.whole(book, cfg, "hp", 100)?)
 	let d = Duel {
 		match_: r, rules, heroes: pools.pool(() => _hero()), bullets: pools.pool(() => _bullet())
 		places: [], shots: [], facts: [], shot_facts: []

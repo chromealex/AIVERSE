@@ -4,6 +4,7 @@ use battle_commands
 use cli
 use fs
 use game/battle_cli
+use headless_binding
 use lines
 use net_ways
 use sockets
@@ -40,7 +41,7 @@ fn main() {
 		resolve: (host, port) => net_ways.address(host, port, false)
 		port: address => net_ways._udp(0, sockets.family(address), false)
 	}
-	let reply = battle_cli.run(tools, cmd, rest, _content, project => none)
+	let reply = battle_cli.run(tools, cmd, rest, _content, project => headless_binding.compiled())
 	if reply.out!="" { print(reply.out) }
 	if reply.error!="" { _stderr(reply.error+"\n") }
 	exit(reply.code)

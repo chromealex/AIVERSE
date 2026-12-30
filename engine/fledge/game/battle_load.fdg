@@ -122,7 +122,7 @@ fn _allocate(cfg: battle_options.Config, h: Host, n: net_sim.Network, home, key:
 		a.rules = cfg.settings??server.battle_rules(cfg.tick_rate)
 		a.allowed = h.commands
 		a.join_ms = 15000
-		a.most_seconds = cfg.seconds+60
+		a.most_seconds = (cfg.seconds+60)&4294967295
 		a.seed = unchecked(cfg.seed*7919+u64(m))
 		for i in 0..cfg.players {
 			push(a.players, server.AllocatedPlayer { id: $"p{m}-{i}", slot: i+1, team: i%2+1, kind: match_house.HUMAN, name: $"Bot {i+1}", loadout: h.loadout(i) })
@@ -132,7 +132,7 @@ fn _allocate(cfg: battle_options.Config, h: Host, n: net_sim.Network, home, key:
 			continue
 		}
 		for p in a.players {
-			let claims = net_tickets.Claims { game: a.id, until: _WALL+u64(n.now+(cfg.seconds+600)*1000), build: net_tickets.compat_hash(compat), player: p.id, slot: p.slot, to_server: [], to_client: [] }
+			let claims = net_tickets.Claims { game: a.id, until: _WALL+u64(n.now+((cfg.seconds+600)&4294967295)*1000), build: net_tickets.compat_hash(compat), player: p.id, slot: p.slot, to_server: [], to_client: [] }
 			let ticket = net_tickets.issue(random, key, claims,"10.0.0.1:27015")
 			let line = _Line { n, home, link: cfg.link, ticket, match_index: m, port: 40000+p.slot*100, reconnects: -1 }
 			let c = client.new_client(_connect(line), client.Identity { name: p.name, game: a.game, key: 0 }, 0)
@@ -347,7 +347,8 @@ fn run(cfg: battle_options.Config, h: Host, random: fn([u8])) -> Result! {
 	let s = server.new_server(setup)
 	let home = net_sim.address(10, 0, 0, 1, 27015)
 	server.attach(s, net_sim.open(n, home, net_sim.clean()), key, () => _WALL+u64(n.now), net_udp.safe_times(), net_udp.SAFE_REPEAT)
-	let text = h.map_json(cfg.players, cfg.seconds*cfg.tick_rate)
+	let ticks = unchecked(cfg.seconds*cfg.tick_rate)&4294967295
+	let text = h.map_json(cfg.players, ticks)
 	let bots: [_Bot] = []
 	_allocate(cfg, h, n, home, key, random, s, text, bots, r)
 	var error: str? = none

@@ -29,7 +29,7 @@ fn _prepare(seed: u64) -> load.Factory {
 
 fn host() -> load.Host = load.Host {
 	id: "heroduel", commands: [components.CMD_DIRECT_CONTROL, components.CMD_DIRECT_CONTROL_ABILITY]
-	map_json: (players, ticks) => hero_duel.map(players, int(ticks), 1000000)
+	map_json: (players, ticks) => hero_duel.map(players, unchecked(int(ticks)), 1000000)
 	loadout: p => [(100+p*10)&255, (10+p)&255]
 	prepare: seed => _prepare(seed)
 }

@@ -87,6 +87,10 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `apps/battle/HeroDuel.h`: `game/battle_duel.fdg` and `hero_duel.fdg` own setup, commands, state, rollback and results.
+- `apps/battle/UnitBattle.h`: `game/battle_project.fdg` exposes the project, map overrides, patch and bot periods. Scripts use compiled rule bindings.
+- `apps/battle/BattleLoad.h`: `battle_options.fdg`, `game/battle_load.fdg` and `game/battle_duel_host.fdg` expose the host, settings, metrics and reports for fixed lockstep.
+
 - `examples/native/income/Income.cpp`: `game/resource_goal.fdg`, `game/native_system.fdg` and `game/project_modules.fdg` for the static and live settings.
 - `examples/native/mechanics520/native/Workshop.cpp`: `game/workshop_module.fdg` in the project registry.
 - `examples/native/mechanics520/WorkshopIntent.h`: `game/example_intents.fdg` selects among offered script commands.
@@ -404,7 +408,9 @@ differs: two clouds of smoke at one place cover the view once, not twice.
 
 ## Hosted unit battles
 
-The [load loop](../agent-handoffs/fledge-clients-battle-load.md) uses the existing match server, clients and simulated datagrams. The [load command](../agent-handoffs/fledge-clients-battle-cli.md) selects the duel or a project in Fledge. The native executable still awaits the switch.
+[Battle script bindings](../agent-handoffs/fledge-clients-battle-bindings.md) verify ordered rules and map sources before allocating a match and give each attachment independent compiled rule state.
+
+The [load loop](../agent-handoffs/fledge-clients-battle-load.md) uses the existing match server, clients and simulated datagrams. The [load command](../agent-handoffs/fledge-clients-battle-cli.md) selects the duel or a project in Fledge. The standalone CLI accepts `--rules` with `--rules-project` at build time and an optional `--rules-map`. The updated entry point still needs a built binary comparison for a scripted project.
 
 The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. The [project and match stage](../agent-handoffs/fledge-clients-battle-project.md) covers project loading, match creation, rollback positions and results. The network host still owns submission. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
 
