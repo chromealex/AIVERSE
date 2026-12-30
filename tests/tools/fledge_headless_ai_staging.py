@@ -54,6 +54,27 @@ class PolicyStaging(unittest.TestCase):
         for k, original in defaults.items():
             self.assertEqual((builder.ENGINE / f"project_{k}.fdg").read_bytes(), original)
 
+    def test_parallel_module_tests(self):
+        imports = self.root / "imports"
+        imports.mkdir()
+        (imports / "game").mkdir()
+        (imports / "demo.fdg").touch()
+        builder.stage(self.ai, imports)
+        (imports / self.ai.name).rename(imports / "demo_test.fdg")
+        with patch.object(builder, "ENGINE", imports):
+            builder.stage_sources(self.root)
+        self.assertTrue((self.root / "demo.fdg").is_file())
+        self.assertFalse((self.root / "demo_test.fdg").is_symlink())
+        self.assertFalse((self.root / "demo_test.fdg").exists())
+
+    def test_pulse_feature_requires_its_installer(self):
+        for args in ([], ["--native", self.native]):
+            err = io.StringIO()
+            with redirect_stderr(err), self.assertRaises(SystemExit) as result:
+                self.invoke("--app", "headless", "--pulse-v2", *args)
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("--pulse-v2 requires", err.getvalue())
+
     def test_shared_decisions(self):
         project = ROOT / "games/bunker-wars"
         ai = project / "native/project_ai.fdg"

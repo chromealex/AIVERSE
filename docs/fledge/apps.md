@@ -878,3 +878,18 @@ checksum logs and cross-load the original native builds' saves.
 Project AI defaults. Check the original Director and Waypoint registrars
 with their stock project directories. Test classic and shared snapshots
 plus byte-for-byte saves before enabling deterministic selection.
+
+Pulse project build. Carry the original test project's version switch
+through standalone compilation. Reconfigure one build directory and
+compare each binary with both original Lua twins for 300 ticks.
+
+RTS turn-based project. Check the ninth example against the native
+runner before extending automatic project selection.
+
+Parallel headless builds. Exclude temporary module tests from the
+standalone compiler inputs and Make prerequisites. Verify staging with
+a linked test while preserving the game module.
+
+Gather Lab selection. Build the original GatherModule registrar and
+compare commands, replay and resumed checksums against standalone
+Fledge before selecting the repository project automatically.

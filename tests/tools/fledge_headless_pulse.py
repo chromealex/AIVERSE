@@ -4,9 +4,11 @@ Use --modules for installer tests, --parity for CLI twin checks or --live
 for live edits and restore. With two desktop binaries, build C++ with
 NEMI_FLEDGE_HEADLESS=OFF and NEMI_NATIVE_DIR=tests/fledge/pulse/native.
 Use --app headless --native tests/fledge/pulse/native/project_native.fdg for
-Fledge. Version 2 uses NEMI_TEST_PULSE_V2=ON and Fledge feature pulse_v2.
+Fledge. Version 2 uses NEMI_TEST_PULSE_V2=ON or --pulse-v2 for build_battle.py.
 """
 import argparse
+import json
+import shutil
 import os
 from pathlib import Path
 import re
@@ -44,6 +46,32 @@ def modules(parity=False, live=False):
                                cwd=stage_dir, env={**os.environ, "TMPDIR": temp}, check=True)
 
 
+def compiled(exe, version):
+    """Check that changing the CMake option actually rebuilt the installer."""
+    with tempfile.TemporaryDirectory() as temp:
+        project = Path(temp)
+        (project / "native").mkdir()
+        for name in ("game.json", "rules.json", "map.json"):
+            shutil.copyfile(PROJECT / name, project / name)
+        for twin, name in enumerate(("pulse.twin.lua", "pulse_v2.twin.lua"), 1):
+            shutil.copyfile(ROOT / "tests/livepatch/twins" / name, project / "native/pulse.twin.lua")
+            result = subprocess.run([exe, "--project", project, "--lua-twin-parity", "--require-twins",
+                                     "--seed", "5", "--twin-ticks", "300"],
+                                    cwd=temp, capture_output=True, text=True, timeout=60)
+            prefix = "LUA TWIN PARITY "
+            assert result.stdout.startswith(prefix), result.stderr
+            report = json.loads(result.stdout[len(prefix):])
+            assert report["twinned"] == ["pulse"] and not report["errors"] and not report["refused"]
+            same = twin == version
+            assert result.returncode == int(not same) and report["ok"] == same
+            assert report["ticks"] == (300 if same else 1)
+            assert report["firstDivergence"] == (-1 if same else 1)
+            if not same:
+                diff, = report["differences"]
+                assert diff["key"] == "pulse" and int(diff["cpp"]) == version * 98304
+                assert int(diff["lua"]) == twin * 98304
+
+
 def compare(native, fledge):
     with tempfile.TemporaryDirectory() as temp:
         def run(exe, *args):
@@ -78,11 +106,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--modules", action="store_true")
     mode.add_argument("--parity", action="store_true")
+    mode.add_argument("--version", type=int, choices=(1, 2))
     mode.add_argument("--live", action="store_true")
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("fledge", type=Path, nargs="?")
     a = parser.parse_args()
-    if (a.modules or a.parity or a.live) and a.native is None:
+    if a.version and a.native and not a.fledge:
+        compiled(a.native.resolve(), a.version)
+    elif a.version:
+        parser.error("--version needs one compiled runner")
+    elif (a.modules or a.parity or a.live) and a.native is None:
         modules(a.parity, a.live)
     elif not (a.modules or a.parity or a.live) and a.native and a.fledge:
         compare(a.native.resolve(), a.fledge.resolve())

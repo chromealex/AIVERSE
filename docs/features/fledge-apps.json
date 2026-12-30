@@ -5,6 +5,8 @@
   "changed_paths": [
     "docs/agent-handoffs/fledge-apps-headless-ai-restore.md",
     "docs/agent-handoffs/fledge-apps-headless-genres-auto.md",
+    "docs/agent-handoffs/fledge-sim-headless-turn-based.md",
+    "docs/agent-handoffs/fledge-apps-pulse-build.md",
     "docs/agent-handoffs/fledge-apps-headless-bw-auto.md",
     "docs/agent-handoffs/fledge-apps-bishop-restore.md",
     "engine/fledge/game/bw_ai_scan.fdg",
@@ -203,6 +205,7 @@
     "docs/agent-handoffs/fledge-apps-community-host.md",
     "tests/tools/fledge_headless_gather.py",
     "docs/agent-handoffs/fledge-apps-gather.md",
+    "docs/agent-handoffs/fledge-apps-gather-auto.md",
     "docs/agent-handoffs/fledge-apps-capture.md",
     "docs/agent-handoffs/fledge-apps-complete-routes.md",
     "docs/agent-handoffs/fledge-apps-learned-routes.md",

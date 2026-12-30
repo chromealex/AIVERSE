@@ -48,6 +48,8 @@ def stage_ai_modules(folder, ai):
 def stage_sources(folder, rules=None, native=None, ai=None, server=None):
     overrides = {"project_native.fdg": native, "project_ai.fdg": ai, "project_server.fdg": server}
     for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
+        if source.name.endswith("_test.fdg"):
+            continue
         if rules and source.name == "headless_binding.fdg":
             continue
         if replacement := overrides.get(source.name):
@@ -141,6 +143,7 @@ def main():
     parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
+    parser.add_argument("--pulse-v2", action="store_true", help="use the second Pulse test installer")
     parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
     parser.add_argument("--server-extensions", type=Path, help="Fledge server extension registry for --app server")
     parser.add_argument("--ai", type=Path, help="Fledge module defining policies() for the headless runner")
@@ -159,6 +162,9 @@ def main():
         sys.path.insert(0, str(ROOT))
     if args.native and (args.app != "headless" or not args.native.is_file() or args.native.suffix != ".fdg"):
         parser.error("--native requires --app headless and an existing .fdg installer")
+    if args.pulse_v2 and (not args.native or args.native.resolve() !=
+                          ROOT / "tests/fledge/pulse/native/project_native.fdg"):
+        parser.error("--pulse-v2 requires the Pulse test installer")
     if args.ai and (args.app != "headless" or not args.ai.is_file() or args.ai.suffix != ".fdg"):
         parser.error("--ai requires --app headless and an existing .fdg policy module")
     registry = args.server_extensions
@@ -204,6 +210,8 @@ def main():
         flags = ["--release"] if args.release else []
         if args.numeric_mode == "float":
             flags.extend(("--feature", "float"))
+        if args.pulse_v2:
+            flags.extend(("--feature", "pulse_v2"))
         if args.emit_c_only:
             # Fledge also links a host binary. It may have a different CPU
             # from the replay ID specified for CMake, so keep it temporary.

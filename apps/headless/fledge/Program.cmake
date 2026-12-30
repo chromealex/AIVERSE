@@ -21,9 +21,18 @@ if(_native_dir)
     endforeach()
     list(APPEND _rules_inputs ${_project_fledge})
 endif()
+set(_pulse_version)
+if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native")
+    option(NEMI_TEST_PULSE_V2 "Select the doubled Pulse logic for this test project" OFF)
+    set(_pulse_version 1)
+    if(NEMI_TEST_PULSE_V2)
+        list(APPEND _rules_args --pulse-v2)
+        set(_pulse_version 2)
+    endif()
+endif()
 # Make also needs a changed prerequisite when switching modules, removing a
 # script or returning to the generic build with an older source timestamp.
-string(SHA256 _rules_key "${_rules_inputs}")
+string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
 file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
 nemi_fledge_program(nemi_headless headless headless/main program)
 if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
@@ -52,7 +61,11 @@ if(NEMI_BUILD_TESTS)
             $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
     endif()
     if(NOT NEMI_FLEDGE_RULES AND NEMI_NUMERIC_MODE STREQUAL "deterministic")
-        if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
+        if(_pulse_version)
+            add_test(NAME fledge_headless_pulse COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_pulse.py"
+                --version "${_pulse_version}" $<TARGET_FILE:nemi_headless>)
+        elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
            AND EXISTS "${NEMI_TEMPLATES_DIR}/shroomwars/game.json")
             add_test(NAME fledge_headless_bw_finish COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_bw_finish.py"
