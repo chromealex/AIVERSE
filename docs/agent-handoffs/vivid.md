@@ -7682,3 +7682,20 @@ age, pressure, wetness, save, reset, load and apply for both variants.
 These sculpts share anatomy, textures and groom with the same measured
 source. General transfer to other topologies, independent skin and
 groom authoring, full tool coverage and release checks remain open.
+
+### 2026-12-31 · Catalog age transfer · 03169326cd
+
+tools/vivid-creator/transfer_age.py fits paired Nobody motion onto
+Iris and Omar separately. A hard socket boundary folded the first
+Omar warp. Blending both fields passed the sampled Jacobian check.
+tests/vivid/portrait_transfer.py verified the six surfaces per actor
+and unchanged original buffers. The signed age channels cancel at 34.
+The demo now applies the identity in one pass with age and pressure.
+Against the previous Iris demo 2670 pixels around the eyes changed
+at 34 (mean absolute channel difference 0.00983 over the frame).
+Both packs ran cold and warm and reproduced all 30 Chrome frames.
+Nine Mac tests passed. See vivid-living-face-transfer and
+vivid-living-face-transfer-runtime under docs/evidence.
+These heads still use catalog skin, lashes and hair. Next transfer
+surface detail, verify the new packs in Studio and MCP and complete
+platform, performance and release checks. No new portraits published.

@@ -1,0 +1,11 @@
+{
+  "sha": "03169326cd8c85b0a29c0f7b2fb96202c7f35dc6",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 tests/vivid/portrait_transfer.py build/heads.zip build/age2-iris build/age2-omar; diff -qr build/age2-iris build/age-iris; echo \"Iris staged pack identical\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-transfer.log.txt",
+  "sha256": "553ae785cfecc9942a764a40b02783660bc5e3272558e38fe6e7bd2d50cee762"
+}
