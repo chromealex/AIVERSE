@@ -34,6 +34,42 @@ typedef struct { const char *ptr; int64_t len; } fl_str;
 static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
 #endif
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef struct HeadlessFlags { uint64_t seed; uint64_t twinTicks; uint64_t ratioBits; double stuckSeconds; double deadEndSeconds; double idleSeconds; double frozenSeconds; uint32_t desyncAt; uint32_t maxSeconds; uint32_t saveAt; uint32_t restoreAt; uint32_t restoreTicks; int32_t desyncDetail; int32_t players; int32_t benchPaths; int32_t benchClear; int32_t benchNav; int32_t benchBody; int32_t benchGroup; int32_t benchFlow; int32_t planetHpa; int32_t workers; int32_t difficulty; bool desyncState; bool verifyRestore; bool cowSnapshots; bool profile; bool quiet; bool dump; bool luaTwinParity; bool requireTwins; bool playtestFrames; bool playtestTwin; } HeadlessFlags; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(HeadlessFlags) == 136);
+FL_STATIC_ASSERT(FL_ALIGNOF(HeadlessFlags) == 8);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, seed) == 0);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, twinTicks) == 8);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, ratioBits) == 16);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, stuckSeconds) == 24);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, deadEndSeconds) == 32);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, idleSeconds) == 40);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, frozenSeconds) == 48);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, desyncAt) == 56);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, maxSeconds) == 60);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, saveAt) == 64);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, restoreAt) == 68);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, restoreTicks) == 72);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, desyncDetail) == 76);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, players) == 80);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchPaths) == 84);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchClear) == 88);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchNav) == 92);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchBody) == 96);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchGroup) == 100);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchFlow) == 104);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, planetHpa) == 108);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, workers) == 112);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, difficulty) == 116);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, desyncState) == 120);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, verifyRestore) == 121);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, cowSnapshots) == 122);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, profile) == 123);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, quiet) == 124);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, dump) == 125);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, luaTwinParity) == 126);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, requireTwins) == 127);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestFrames) == 128);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestTwin) == 129);
 #ifndef FL_TYPE_fl_fn_int_long_ptr_long__long
 #define FL_TYPE_fl_fn_int_long_ptr_long__long
 typedef struct { int64_t (*fn)(void *ctx, int32_t, int64_t, void *, int64_t); void *ctx; } fl_fn_int_long_ptr_long__long;
@@ -43,6 +79,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_long_ptr_long__long) == FL_ALIGNOF(void *)
 #define FL_TYPE_fl_fn_int_ptr_long__long
 typedef struct { int64_t (*fn)(void *ctx, int32_t, void *, int64_t); void *ctx; } fl_fn_int_ptr_long__long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_ptr_long__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_str
+#define FL_TYPE_fl_arr_str
+typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_HeadlessFlags
+#define FL_TYPE_fl_arr_HeadlessFlags
+typedef struct { HeadlessFlags *ptr; int64_t len; } fl_arr_HeadlessFlags;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
@@ -61,6 +107,8 @@ int32_t nemi_game_fdg_memory_free(fl_memory *m); /* frees all that is in m, on a
 
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standard, int32_t modules, fl_fn_int_ptr_long__long host);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
 
 #ifdef __cplusplus
 }
