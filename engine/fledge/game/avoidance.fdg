@@ -1,8 +1,8 @@
+use crowd_rules as orca
 use compute_choice
 use compute_profile
 use compute_twins
 use game/ability_data
-use game/clones
 use game/colliders
 use game/components
 use game/crowd
@@ -145,12 +145,17 @@ struct Workspace {
 }
 
 struct Neighbours {
+	lines: [orca.Line[num.Num]]
+	out: [orca.Two[num.Num]]
 	others: [crowd.CrowdOther]
-	nb: [pairs.Pair[num.Num, int]]
+	nb: [Candidate]
 	orca_row: [u32]
 }
 
-fn _neighbours() -> Neighbours = Neighbours { others: [], nb: [], orca_row: [] }
+fn _neighbours() -> Neighbours = Neighbours {
+	others: [], nb: [], orca_row: [], lines: [],
+	out: [orca.Two { x:num.zero(), y:num.zero() }]
+}
 
 fn workspace() -> Workspace = Workspace {
 	slots: [], agents: [], by_index: [], yields: [], vehicle_bodies: [],
@@ -184,6 +189,20 @@ fn det(a: vec.V2, b: vec.V2) -> num.Num {
 fn normalize(v: vec.V2) -> vec.V2 {
 	let l = vec.length2(v)
 	return l>num.zero() ? v/l : vec.V2 { x: num.zero(), y: num.zero() }
+}
+
+// Feed the same ORCA solver directly from this lane's neighbour list.
+// The flat-row entry remains available for packed callers and comparisons.
+fn steer(local_: Neighbours, a: Agent, ahead, step: num.Num) -> vec.V2 {
+	pairs.clear(local_.lines)
+	let velocity = orca.Two { x:a.v.x, y:a.v.y }
+	for b in local_.others {
+		let p = orca.Two { x:b.place.x-a.p.x, y:b.place.y-a.p.y }
+		let v = orca.Two { x:a.v.x-b.velocity.x, y:a.v.y-b.velocity.y }
+		push(local_.lines, orca.boundary(velocity, p, v, a.r+b.radius, ahead, step, b.share))
+	}
+	let result = orca.nearest_velocity(local_.lines, a.speed, orca.Two { x:a.pref.x, y:a.pref.y }, local_.out)
+	return vec.V2 { x:result.x, y:result.y }
 }
 
 fn keep_clear(place: vec.V2, velocity: vec.V2, wish: vec.V2, radius: num.Num, speed: num.Num, others: [crowd.CrowdOther], ahead: num.Num, step: num.Num) -> vec.V2 {
@@ -487,11 +506,30 @@ fn _vehicle_crossing_wait(g: game.Game, crossing_scratch: [driving.CrossingWait]
 	return false
 }
 
-fn _nearer(g: game.Game, agents: [Agent], x: pairs.Pair[num.Num, int], y: pairs.Pair[num.Num, int]) -> bool {
-	return x.a!=y.a ? x.a<y.a : agents[x.b].e.index<agents[y.b].e.index
+// Store a candidate inline, with the tie break fixed at collection.
+value struct Candidate { distance: num.Num, index: long, agent: int }
+
+fn _before(a, b: Candidate) -> bool = a.distance!=b.distance ? a.distance<b.distance : a.index<b.index
+
+// Short neighbourhoods dominate sparse scenes. Keep equal entries in
+// visit order (a vehicle may contribute several discs with one entity).
+fn order_neighbours(nb: [Candidate]) {
+	if len(nb)>24 {
+		sort_by(nb, (a,b) => _before(a,b))
+		return
+	}
+	for i in 1..len(nb) {
+		let p = nb[i]
+		var j = i
+		while j>0&&_before(p,nb[j-1]) {
+			nb[j] = nb[j-1]
+			j -= 1
+		}
+		if j!=i { nb[j] = p }
+	}
 }
 
-fn _step_move_agents(g: game.Game, agents: [Agent], a: Agent, reach_sq: num.Num, nb: [pairs.Pair[num.Num, int]], j: int) {
+fn _step_move_agents(g: game.Game, agents: [Agent], a: Agent, reach_sq: num.Num, nb: [Candidate], j: int) {
 	let b = agents[j]
 	if b.e==a.e {
 		return
@@ -507,10 +545,10 @@ fn _step_move_agents(g: game.Game, agents: [Agent], a: Agent, reach_sq: num.Num,
 	if d2>reach_sq {
 		return
 	}
-	push(nb, pairs.Pair { a: d2, b: j })
+	push(nb, Candidate { distance: d2, index: b.e.index, agent: j })
 }
 
-fn _step_move_agents2(g: game.Game, a: Agent, by_index: [int], agents: [Agent], reach: num.Num, nb: [pairs.Pair[num.Num, int]], o: pools.Entity) {
+fn _step_move_agents2(g: game.Game, a: Agent, by_index: [int], agents: [Agent], reach: num.Num, nb: [Candidate], o: pools.Entity) {
 	if o==a.e||o.index>=len(by_index)||by_index[o.index]<0 {
 		return
 	}
@@ -525,7 +563,7 @@ fn _step_move_agents2(g: game.Game, a: Agent, by_index: [int], agents: [Agent], 
 	if d2>reach*reach {
 		return
 	}
-	push(nb, pairs.Pair { a: d2, b: by_index[o.index] })
+	push(nb, Candidate { distance: d2, index: b.e.index, agent: by_index[o.index] })
 }
 
 fn _step_move_agents3(g: game.Game, added: [int], k: int, a: Agent, ray_len_sq: num.Num, ray: vec.V2, orca_batch: bool, orca_row: [u32], orca_statics: [pairs.Pair[vec.V2, num.Num]], others2: [crowd.CrowdOther], dir: vec.V2, nearest_ahead: [num.Num], aside: [vec.V2], unused: int, c: colliders.Item) {
@@ -576,32 +614,25 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 		let air = (a.layer&game_data.LAYER_AIR)!=0
 		let reach = a.speed*pairs.the(g.core.rules).movement.time_horizon+a.r+num.ratio(3, 2)
 		pairs.clear(nb)
-		var sorted = 0
 		if cell_grid {
 			let reach_sq = reach*reach
 			let window = dense_cell_lists.clamped_rect(cells, num.floored(a.p.x-reach), num.floored(a.p.y-reach), num.floored(a.p.x+reach), num.floored(a.p.y+reach))
 			dense_cell_lists.visit(cells, window, p1 => _step_move_agents(g, agents, a, reach_sq, nb, p1))
 			// same flow crowd: skipped below anyway
-			sorted = min(len(nb), 2*k+8)
-			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
 		} else {
 			map_grid.query32(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
-			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
-			sorted = len(nb)
 		}
 		pairs.clear(others2)
 		pairs.clear(orca_row)
+		if len(nb)==0&&(air||colliders.static_colliders_empty(gs.colliders)) { continue }
+		if len(nb)>1 { order_neighbours(nb) }
 		let dir = normalize(a.pref)
 		var used = 0
 		for ni in 0..len(nb) {
 			if used>=k {
 				break
 			}
-			if ni==sorted {
-				sorted = len(nb)
-				sorted = len(nb)
-			}
-			let bi = nb[ni].b
+			let bi = nb[ni].agent
 			let b = agents[bi]
 			let ally = b.owner==a.owner||allies[a.owner*256+b.owner]!=0
 			// same flow-field goal: no velocity obstacle between followers (they move the same way; separation keeps
@@ -666,14 +697,14 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 			continue
 		}
 		if orca_batch {
-			push(orca_solve_list, pairs.place_where(agents, it => clones.one_agent(it, a)))
+			push(orca_solve_list, ai)
 			push(orca_nb, len(orca_row))
 			pairs.append(orca_nb, orca_row)
 			pairs.resize(orca_nb, int(len(orca_nb)+orca_k-len(orca_row)), 0)
 			continue
 		}
 		let t0: long = g.core.compute.profiler!=none ? 0 : 0
-		a.nv = keep_clear(a.p, a.v, a.pref, a.r, a.speed, others2, inv_th, inv_dt)
+		a.nv = steer(local_, a, inv_th, inv_dt)
 		if g.core.compute.profiler!=none {
 			solve_ns[0] += u64(0-t0)
 		}
@@ -711,23 +742,24 @@ fn _ok(g: game.Game, gs: game_state.GameState, ignore_grid: bool, a: Agent, tr: 
 	if ignore_grid {
 		return true
 	}
-	let cx0: [int] = [0]
-	let cy0: [int] = [0]
-	let cx: [int] = [0]
-	let cy: [int] = [0]
-	map_grid.cell_xy(g_, g.transform.data[tr].pos, cx0, cy0)
-	map_grid.cell_xy(g_, np, cx, cy)
-	if cx[0]==cx0[0]&&cy[0]==cy0[0] {
+	// Only the planar movement system calls this function. Preserve raw
+	// out-of-bounds coordinates when sliding out of blocked cells.
+	let old = g.transform.data[tr].pos
+	let cx0 = map_grid.cell_x(g_, old.x)
+	let cy0 = map_grid.cell_y(g_, old.z)
+	let cx = map_grid.cell_x(g_, np.x)
+	let cy = map_grid.cell_y(g_, np.z)
+	if cx==cx0&&cy==cy0 {
 		return true
 	}
-	if !map_grid.passable(g_, cx0[0], cy0[0], t.path_layer) {
+	if !map_grid.passable(g_, cx0, cy0, t.path_layer) {
 		return true
 	}
 	// leaving a blocked cell
-	if cx[0]!=cx0[0]&&cy[0]!=cy0[0] {
-		return map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy0[0], t.path_layer)&&map_grid.can_step(g_, cx[0], cy0[0], cx[0], cy[0], t.path_layer)&&map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer)
+	if cx!=cx0&&cy!=cy0 {
+		return map_grid.can_step(g_, cx0, cy0, cx, cy0, t.path_layer)&&map_grid.can_step(g_, cx, cy0, cx, cy, t.path_layer)&&map_grid.can_step(g_, cx0, cy0, cx, cy, t.path_layer)
 	}
-	return map_grid.can_step(g_, cx0[0], cy0[0], cx[0], cy[0], t.path_layer)
+	return map_grid.can_step(g_, cx0, cy0, cx, cy, t.path_layer)
 }
 
 fn move_agents(g: game.Game) {
@@ -831,11 +863,11 @@ fn move_agents(g: game.Game) {
 				pairs.clear(m.path)
 			}
 			var speed = game_core.stat(g, e, game_data.Stat.Speed)
-			let cx: [int] = [0]
-			let cy: [int] = [0]
-			map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
-			if pairs.the(g.core.rules).road_network.enabled&&map_grid.inside(g_, cx[0], cy[0])&&(g_.flags[map_grid.index(g_, cx[0], cy[0])]&map_grid.CELL_ROAD)!=0 {
-				speed = speed*pairs.the(g.core.rules).road_network.speed
+			if pairs.the(g.core.rules).road_network.enabled {
+				let at = map_grid.cell_of(g_, g.transform.data[tr].pos)
+				if at>=0&&(g_.flags[at]&map_grid.CELL_ROAD)!=0 {
+					speed = speed*pairs.the(g.core.rules).road_network.speed
+				}
 			}
 			a.speed = speed
 			while m.moving&&m.path_pos<len(m.path) {
@@ -923,8 +955,7 @@ fn move_agents(g: game.Game) {
 	pairs.clear(yields)
 	let others = work.serial.others
 	// Neighbour lookup: a one-cell grid over the agents (exactly the spatial-hash candidates within `reach`: the
-	// hash query covers at least `reach` around the agent), and the distance order is sorted only as far as it
-	// is read (the order is total: ties by entity index).
+	// hash query covers at least `reach` around the agent). Order candidates by distance then entity ID.
 	let cell_grid = !g.core.generic_separation
 	// DenseCellLists.build clears the previous occupied cells before reuse.
 	let cells = scratch.avoidance_cells
@@ -1090,7 +1121,7 @@ fn move_agents(g: game.Game) {
 						push(others, crowd.CrowdOther { place: b.p, velocity: b.v, radius: b.r, share: resp })
 					}
 				}
-				a.nv = keep_clear(a.p, a.v, a.pref, a.r, a.speed, others, inv_th, inv_dt)
+				a.nv = steer(work.serial, a, inv_th, inv_dt)
 			}
 		}
 	} else if orca_cpu_ns[0]!=0&&g.core.compute.profiler!=none {
@@ -1119,8 +1150,9 @@ fn move_agents(g: game.Game) {
 			np = _ok(g, gs, ignore_grid, a, tr, vehicle_bodies, g_, t, sx) ? sx : (_ok(g, gs, ignore_grid, a, tr, vehicle_bodies, g_, t, sz) ? sz : g.transform.data[tr].pos)
 		}
 		let moved = np-g.transform.data[tr].pos
-		if vec.length(moved)>num.zero() {
-			g.unit.data[u].facing = moved/vec.length(moved)
+		let travelled = vec.length(moved)
+		if travelled>num.zero() {
+			g.unit.data[u].facing = moved/travelled
 		}
 		g.transform.data[tr].pos = np
 		m.vel = moved*inv_dt
@@ -1140,7 +1172,7 @@ fn move_agents(g: game.Game) {
 			}
 		}
 		// stuck behind something that doesn't yield: re-path around standing units
-		if vec.length(moved)*inv_dt<num.part(vec.length2(a.pref), 5) {
+		if travelled*inv_dt<num.part(vec.length2(a.pref), 5) {
 			m.stuck += dt
 		} else {
 			m.stuck = num.most(num.zero(), m.stuck-dt)

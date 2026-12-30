@@ -14,6 +14,7 @@ fn _times[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x*k, y: a.y*k }
 fn _over[T: real.Real](a: Two[T], k: T) -> Two[T] = Two { x: a.x/k, y: a.y/k }
 fn _dot[T: real.Real](a, b: Two[T]) -> T = a.x*b.x+a.y*b.y
 fn _turn[T: real.Real](a, b: Two[T]) -> T = a.x*b.y-a.y*b.x
+fn _offset[T: real.Real](dir, a, b: Two[T]) -> T = dir.x*(a.y-b.y)-dir.y*(a.x-b.x)
 fn _length[T: real.Real](a: Two[T]) -> T = real.root(_dot(a, a))
 
 fn _unit[T: real.Real](a: Two[T]) -> Two[T] {
@@ -32,13 +33,12 @@ struct Line[T] {
 
 // The velocities of one body with which it does not touch another for the time 1/ahead, or parts from it within 1/step if they
 // overlap. `share` is the part of the change that the first one makes.
-fn _line[T: real.Real](place, velocity, other, other_velocity: Two[T], r, ahead, step, share: T) -> Line[T] {
+// p = other position - position, v = velocity - other velocity, r = combined radius.
+fn boundary[T: real.Real](velocity, p, v: Two[T], r, ahead, step, share: T) -> Line[T] {
 	let zero = real.whole(r, 0)
-	let p = _gap(other, place)
-	let v = _gap(velocity, other_velocity)
 	let square = _dot(p, p)
-	if !(r*r<square) { return _away(velocity, _gap(v, _times(p, step)), r*step, share) }
-	let w = _gap(v, _times(p, ahead))
+	if !(r*r<square) { return _away(velocity, Two { x:v.x-p.x*step, y:v.y-p.y*step }, r*step, share) }
+	let w = Two { x:v.x-p.x*ahead, y:v.y-p.y*ahead }
 	let far = _dot(w, w)
 	let d = _dot(w, p)
 	if d<zero&&r*r*far<d*d { return _away(velocity, w, r*ahead, share) }
@@ -69,7 +69,7 @@ fn _on_line[T: real.Real](lines: [Line[T]], i: int, speed: T, wish: Two[T], fart
 	var high = real.minus(middle)+root
 	for j in 0..i {
 		let turn = _turn(l.along, lines[j].along)
-		let off = _turn(lines[j].along, _gap(l.point, lines[j].point))
+		let off = _offset(lines[j].along, l.point, lines[j].point)
 		if _flat(turn) {
 			if off<zero { return false }
 			continue
@@ -105,7 +105,7 @@ fn _solve[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], farthest: bool
 	if farthest { out[0] = _times(wish, speed) } else if speed*speed<_dot(wish, wish) { out[0] = _times(_unit(wish), speed) }
 	let zero = real.whole(speed, 0)
 	for i in 0..len(lines) {
-		if zero<_turn(lines[i].along, _gap(lines[i].point, out[0]))&&!_on_line(lines, i, speed, wish, farthest, out) { return i }
+		if zero<_offset(lines[i].along, lines[i].point, out[0])&&!_on_line(lines, i, speed, wish, farthest, out) { return i }
 	}
 	return len(lines)
 }
@@ -115,7 +115,7 @@ fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]]) {
 	var broken = real.whole(speed, 0)
 	for i in first..len(lines) {
 		let a = lines[i]
-		if !(broken<_turn(a.along, _gap(a.point, out[0]))) { continue }
+		if !(broken<_offset(a.along, a.point, out[0])) { continue }
 		let others: [Line[T]] = []
 		for j in 0..i {
 			let b = lines[j]
@@ -124,14 +124,21 @@ fn _least[T: real.Real](lines: [Line[T]], first: int, speed: T, out: [Two[T]]) {
 			if _flat(turn) {
 				if real.whole(speed, 0)<_dot(a.along, b.along) { continue }
 			} else {
-				p = _plus(a.point, _times(a.along, _turn(b.along, _gap(a.point, b.point))/turn))
+				p = _plus(a.point, _times(a.along, _offset(b.along, a.point, b.point)/turn))
 			}
 			push(others, Line { point: p, along: _unit(_gap(b.along, a.along)) })
 		}
 		let old = out[0]
 		if _solve(others, speed, Two { x: real.minus(a.along.y), y: a.along.x }, true, out)<len(others) { out[0] = old }
-		broken = _turn(a.along, _gap(a.point, out[0]))
+		broken = _offset(a.along, a.point, out[0])
 	}
+}
+
+// One output slot per caller. Reuse it and the line buffer for the next agent.
+fn nearest_velocity[T: real.Real](lines: [Line[T]], speed: T, wish: Two[T], out: [Two[T]]) -> Two[T] {
+	let failed = _solve(lines, speed, wish, false, out)
+	if failed<len(lines) { _least(lines, failed, speed, out) }
+	return out[0]
 }
 
 fn _two[T: real.Real](row: [T], i: int) -> Two[T] = Two { x: row[i], y: row[i+1] }
@@ -140,15 +147,16 @@ fn _two[T: real.Real](row: [T], i: int) -> Two[T] = Two { x: row[i], y: row[i+1]
 // highest speed; the result goes behind them. Each of `others`: place, velocity, radius and the share that the body takes.
 fn avoid[T: real.Real](me, others: [T], ahead, step: T) {
 	let lines: [Line[T]] = []
+	let place = _two(me, 0)
+	let velocity = _two(me, 2)
 	for i in 0..len(others)/6 {
 		let o = i*6
-		push(lines, _line(_two(me, 0), _two(me, 2), _two(others, o), _two(others, o+2), me[6]+others[o+4], ahead, step, others[o+5]))
+		push(lines, boundary(velocity, _gap(_two(others, o), place), _gap(velocity, _two(others, o+2)), me[6]+others[o+4], ahead, step, others[o+5]))
 	}
-	let out = [_two(me, 4)]
-	let failed = _solve(lines, me[7], _two(me, 4), false, out)
-	if failed<len(lines) { _least(lines, failed, me[7], out) }
-	me[8] = out[0].x
-	me[9] = out[0].y
+	let wish = _two(me, 4)
+	let answer = nearest_velocity(lines, me[7], wish, [wish])
+	me[8] = answer.x
+	me[9] = answer.y
 }
 
 // ---- Flocks ----

@@ -3,14 +3,14 @@ use game/map_grid
 use game/pairs
 use game/pools
 
-struct BucketRect {
+value struct BucketRect {
 	x0: int
 	x1: int
 	y0: int
 	y1: int
 }
 
-struct BucketCell {
+value struct BucketCell {
 	x: int
 	y: int
 }

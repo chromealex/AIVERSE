@@ -3,6 +3,13 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/avoidance.fdg",
+    "engine/fledge/game/dense_cell_lists.fdg",
+    "engine/fledge/game/crowd.fdg",
+    "engine/fledge/game/dense_buckets.fdg",
+    "engine/fledge/crowd_rules.fdg",
+    "tests/fledge/modules/movement_hot_test.fdg",
+    "docs/agent-handoffs/fledge-sim-movement-hot.md",
     "engine/fledge/game/transmute_setup.fdg",
     "engine/fledge/game/transmute_map.fdg",
     "engine/fledge/game/ecs_transmute_host.fdg",

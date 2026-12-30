@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Unit movement and ORCA](../agent-handoffs/fledge-sim-movement-hot.md) | `game/avoidance.fdg`, `game/dense_cell_lists.fdg` | Reduce per-agent storage and dispatch in the grid, neighbour ordering and integration while retaining the shared ORCA solver |
 | [GameCore TRANSMUTE map](../agent-handoffs/fledge-sim-core-transmute.md) | `game/transmute_setup.fdg`, `game/transmute_map.fdg`, `game/match_setup.fdg` | Install authored body properties, shared commands, optional action budgets and lease expiry for standalone matches |
 | [View-only demo eligibility](../agent-handoffs/fledge-sim-view-only.md) | `apps/headless/fledge/Default.cmake`, `tools/fledge/headless_data.py` | Select standalone headless for four checked-in projects whose only extension is a named view script, with native save comparisons and a build-time guard |
 | [GameCore map and placement](../agent-handoffs/fledge-sim-core-map.md) | `game/game.fdg`, `game/game_core.fdg`, `game/match_setup.fdg` | Preserve the resolved match document and authored entity indices at setup, expose generated data to project modules and reject planet arrays for shared hosts |

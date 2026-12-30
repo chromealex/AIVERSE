@@ -19,17 +19,20 @@ fn new_dense_cell_lists() -> DenseCellLists {
 	}
 }
 
-fn _step(me: DenseCellLists, fn_: fn(int), cell: int) {
-	var j = me.head[cell]
-	while j>=0 {
-		fn_(j)
-		j = me.next[j]
-	}
-}
-
-// fn(item) for every member of the rect, rows then columns.
+// Keep the bucket loop here so empty cells need no callback. Visit
+// populated rows, columns and members in the order used by DenseCellLists.
 fn visit(me: DenseCellLists, rect: dense_buckets.BucketRect, fn_: fn(int)) {
-	dense_buckets.for_each_bucket_cell32(rect, me.w, p1 => _step(me, fn_, p1))
+	if dense_buckets.bucket_rect_empty(rect) { return }
+	for y in rect.y0..rect.y1+1 {
+		let row = y*me.w
+		for x in rect.x0..rect.x1+1 {
+			var j = me.head[row+x]
+			while j>=0 {
+				fn_(j)
+				j = me.next[j]
+			}
+		}
+	}
 }
 
 fn _c(v: long, n: int) -> int {
@@ -90,5 +93,5 @@ fn clamped_cell(x: long, y: long, w: int, h: int) -> int {
 
 // fn(item) for every member of the rect, rows then columns.
 fn visit2(me: DenseCellLists, rect: dense_buckets.BucketRect, fn_: fn(int)) {
-	dense_buckets.for_each_bucket_cell32(rect, me.w, p1 => _step(me, fn_, p1))
+	visit(me, rect, fn_)
 }

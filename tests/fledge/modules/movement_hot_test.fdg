@@ -1,0 +1,104 @@
+use game/avoidance
+use game/crowd
+use game/dense_cell_lists as cells
+use game/dense_buckets as buckets
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/units
+use game/vec
+
+test "movement dense windows preserve member order and ignore empty ranges" {
+	let grid=cells.new_dense_cell_lists()
+	let at=[8,0,2,8,7,5,0]
+	cells.build(grid,3,3,len(at),i=>at[i])
+	let got:[int]=[]
+	cells.visit(grid,buckets.new_bucket_rect(),i=>push(got,i))
+	assert len(got)==0
+	cells.visit(grid,cells.clamped_rect(grid,-2,0,8,8),i=>push(got,i))
+	let expected=[1,6,2,5,4,0,3]
+	assert len(got)==len(expected)
+	for i in 0..len(got) { assert got[i]==expected[i] }
+	pairs.clear(got)
+	cells.visit2(grid,cells.clamped_rect(grid,2,1,2,2),i=>push(got,i))
+	assert len(got)==3&&got[0]==5&&got[1]==0&&got[2]==3
+}
+
+test "movement orders both sparse and crowded neighbours by distance then entity" {
+	for n in [0,1,2,8,24,25,100] {
+		let row:[avoidance.Candidate]=[]
+		for i in 0..n {
+			push(row,avoidance.Candidate {distance:num.of(i%3),index:n-i,agent:i})
+		}
+		avoidance.order_neighbours(row)
+		var k=0
+		for distance in 0..3 {
+			for j in 0..n {
+				let i=n-1-j
+				if i%3==distance {
+					assert row[k].agent==i
+					k+=1
+				}
+			}
+		}
+		assert k==n
+	}
+}
+
+fn _crossing(reference:bool) -> run.Run! {
+	let w=setup._small(@"{""size"":[12,12],""victory"":{""mode"":""score"",""seconds"":600,""keyLoses"":false},""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[4,5]},{""type"":""scout"",""owner"":2,""pos"":[6,5]},{""type"":""scout"",""owner"":1,""pos"":[5,4]},{""type"":""scout"",""owner"":2,""pos"":[5,6]}]}")
+	let m=setup.begin(w)?
+	m.g.core.generic_separation=reference
+	let x=[9,1,5,5]
+	let y=[5,5,9,1]
+	for i in 0..4 {
+		units.move_to(m.g,m.placed[i],vec.V3 {x:num.of(x[i]),y:num.zero(),z:num.of(y[i])},num.zero())
+	}
+	return m.run
+}
+
+test "movement crossing agrees with the generic hash and repeats after rollback" {
+	let m=_crossing(false)?
+	let other=_crossing(true)?
+	let before=run.moment(m)
+	let sums:[long]=[]
+	for i in 0..8 {
+		assert run.step(m)&&run.step(other)
+		if i==0 { assert len(core.core_scratch(m.g).avoidance_work.serial.others)==3 }
+		assert run.checksum(m)==run.checksum(other)
+		push(sums,run.checksum(m))
+	}
+	run.go_back(m,before)
+	for sum in sums {
+		assert run.step(m)
+		assert run.checksum(m)==sum
+	}
+}
+
+test "movement ORCA workspace agrees with packed solver through dense and empty rows" {
+	let lane=avoidance.workspace().serial
+	let a=avoidance.new_agent()
+	let half=num.ratio(1,2)
+	let ahead=num.ratio(2,3)
+	let step=num.of(20)
+	a.r=half
+	a.speed=num.of(2)
+	a.v=vec.V2 {x:half,y:num.ratio(-1,4)}
+	a.pref=vec.V2 {x:num.of(2),y:half}
+	for n in [8,1,0,3,7,0] {
+		pairs.clear(lane.others)
+		a.p=vec.V2 {x:num.of(n),y:num.one()}
+		for i in 0..n {
+			push(lane.others,crowd.CrowdOther {
+				place:vec.V2 {x:a.p.x+num.ratio(i-2,3),y:num.of(i%3)},
+				velocity:vec.V2 {x:num.of(-1),y:half},
+				radius:num.ratio(1,3),share:i==1 ? num.one() : half
+			})
+		}
+		let reference=avoidance.keep_clear(a.p,a.v,a.pref,a.r,a.speed,lane.others,ahead,step)
+		assert avoidance.steer(lane,a,ahead,step)==reference
+		assert len(lane.lines)==n&&len(lane.out)==1
+	}
+}
