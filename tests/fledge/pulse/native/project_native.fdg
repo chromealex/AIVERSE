@@ -1,0 +1,91 @@
+// Test-only project installer for tests/livepatch/generated/{,v2/}PulseModule.cpp.
+// GPU-TWIN and SIMD exempt for one counter on an ordered tick boundary.
+use game/game
+use game/game_core
+use game/game_data as defs
+use game/match_run as run
+use game/native
+use game/num
+use game/pools
+use game/rule_scripts
+use game_data as data
+use real
+
+if feature("pulse_v2") {
+	const FACTOR: long = 2
+} else {
+	const FACTOR: long = 1
+}
+
+fn handles(id: str) -> bool = id=="pulse"
+
+fn _number(cfg: data.Node, key: str, other: num.Num, why: str) -> num.Num! {
+	let x = data.member(cfg,key)
+	if x.kind==data.NOTHING { return other }
+	if x.kind==data.NUMBER {
+		if let n = real.read(num.one(),data.bytes_of(x.text),0,len(x.text)) { return n }
+	}
+	fail(why)
+}
+
+fn _params(g: game.Game, cfg: data.Node) -> {str:long}! {
+	if cfg.kind!=data.OBJECT { fail("config must be an object") }
+	for key in cfg.names {
+		if !contains(["period","amount","unit"],key) { fail("unknown config key '"+key+"'") }
+	}
+	let period = _number(cfg,"period",num.of(20),"period: integer expected")?
+	if num.steps(period)%65536!=0 { fail("period: integer expected") }
+	if num.cut(period)<1 { fail("period: below 1") }
+	let amount = _number(cfg,"amount",num.ratio(3,2),"amount: number expected")?
+	if amount<num.zero() { fail("amount: below 0") }
+	let name = data.member(cfg,"unit")
+	if name.kind!=data.NOTHING&&name.kind!=data.TEXT { fail("unit: type id expected") }
+	let unit = defs.find_type(game_core.rules(g),data.text_in(cfg,"unit","mushroom"))
+	if unit<0 { fail("unit: unknown type") }
+	return {"cfg.period":num.cut(period),"cfg.amount":num.steps(amount),"cfg.unit":long(unit)}
+}
+
+fn _fold(g: game.Game, payload: str) -> str! {
+	let cfg = data.parse(payload)?
+	if cfg.kind!=data.OBJECT { fail("config must be a JSON object") }
+	if let _ = _params(g,cfg) { return data.write(cfg) }
+	fail("native module 'pulse' refused the config")
+}
+
+fn _reload(g: game.Game, e: native.Entry, state: str, live: bool) -> bool {
+	if let cfg = data.parse(state) {
+		if let params = _params(g,cfg) {
+			if live { for k in keys(params) { e.fields[k] = params[k] } }
+			e.config = state
+			return true
+		}
+	}
+	return false
+}
+
+fn _tick(g: game.Game, fields: {str:long}) {
+	if g.tick%fields["cfg.period"]==0 { fields["pulse"] += FACTOR*fields["cfg.amount"] }
+}
+
+fn _valid(current, saved: {str:long}) -> bool {
+	for key in ["cfg.period","cfg.amount","cfg.unit"] {
+		if !has(saved,key)||saved[key]!=current[key] { return false }
+	}
+	return has(saved,"pulse")&&len(saved)==4
+}
+
+fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed: [pools.Entity],command: int) -> native.Entry! {
+	if !handles(id) { fail("no compiled project installer for "+id) }
+	let fields = match _params(r.g,cfg) {
+		ok(v) => v
+		err(why) => fail("native module 'pulse': "+why)
+	}
+	fields["pulse"] = 0
+	let e = native.Entry { id, version:1, command, config:data.write(cfg), fields, valid:_valid }
+	let g = r.g
+	let owner = run.Owner { target:"native:pulse", most:65536, save:() => e.config,
+		fold:(before,payload) => _fold(g,payload), install:(state,live) => _reload(g,e,state,live) }
+	if !run.own(r,owner) { fail("native module 'pulse': live config target is invalid") }
+	run.add(r,"native.pulse",false,world => _tick(world,fields))
+	return e
+}

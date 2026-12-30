@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Pulse project tests](../agent-handoffs/fledge-sim-pulse.md) | `tests/fledge/pulse/native/project_native.fdg` | Tests of both generated `PulseModule.cpp` versions on a project-specific build |
 | [Headless actor and voxel templates](../agent-handoffs/fledge-sim-headless-six.md) | `apps/headless/fledge/Default.cmake` | Fresh supported deterministic builds of five actor templates and `voxel_sandbox` now select the standalone Fledge runner |
 | [Garrison collector allocation](../agent-handoffs/fledge-sim-garrison.md) | `game/economy.fdg` | `sysGarrison` growth and route group cleanup in the former `engine/game/Economy.cpp` |
 | [Network bot](../agent-handoffs/fledge-sim-netbot.md) | `game/netbot.fdg` and `apps/netbot/fledge/main.fdg` | `apps/netbot/main.cpp` lobby, match and computer players |

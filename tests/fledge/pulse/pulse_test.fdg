@@ -1,0 +1,57 @@
+use game/headless_project as projects
+use game/match_run as run
+use game_data as data
+use headless_options as options
+use map_info
+use project_native as pulse
+
+fn _match() -> run.Run! {
+	let a = options.usual("pulse")
+	a.seed = 5
+	return projects.open(a,map_info._read)?.run
+}
+
+test "pulse project generated tick logic, archive and config validation" {
+	let r = _match()?
+	let e = r.g.core.native.entries[0]
+	assert e.id=="pulse"&&e.version==1&&e.command==0
+	assert any(r.systems,s => s.name=="native.pulse")
+	assert len(e.fields)==4&&e.fields["cfg.unit"]==0&&e.fields["cfg.amount"]==98304&&e.fields["cfg.period"]==7
+	assert e.fields["pulse"]==0
+	for i in 0..22 {
+		assert run.step(r)
+		assert e.fields["pulse"]==long(i/7+1)*98304*pulse.FACTOR
+	}
+	let other = _match()?
+	assert run.read(other,run.write(r))==""
+	assert run.checksum(r)==run.checksum(other)
+	for i in 0..8 {
+		assert run.step(r)&&run.step(other)
+		assert run.checksum(r)==run.checksum(other)
+	}
+	let defaults = pulse._params(r.g,data.parse("{\"period\":null,\"amount\":null,\"unit\":null}")?)?
+	assert defaults["cfg.period"]==20&&defaults["cfg.amount"]==98304&&defaults["cfg.unit"]==0
+	for bad in ["[]","{\"perod\":5}","{\"period\":0}","{\"period\":1.5}","{\"amount\":-1}","{\"amount\":true}","{\"unit\":5}","{\"unit\":\"missing\"}"] {
+		assert run.check_data(r,"native:pulse",bad)!=""
+	}
+}
+
+test "pulse project live configuration preserves the counter and rollback restores all fields" {
+	let r = _match()?
+	let target = "native:pulse"
+	let f = r.g.core.native.entries[0].fields
+	assert run.apply_data(r,target,data.bytes_of("{\"period\":10,\"amount\":2}"))==run.EditResult.Ok
+	for _ in 0..25 { assert run.step(r) }
+	let count = 3*131072*pulse.FACTOR
+	assert f["pulse"]==count
+	let saved = run.moment(r)
+	let original = run.checksum(r)
+	assert run.apply_data(r,target,data.bytes_of("{\"period\":3,\"unit\":\"missing\"}"))==run.EditResult.Refused
+	assert run.checksum(r)==original
+	assert run.apply_data(r,target,data.bytes_of("{\"period\":4,\"amount\":0.5}"))==run.EditResult.Ok
+	assert f["cfg.period"]==4&&f["cfg.amount"]==32768&&f["pulse"]==count
+	for _ in 0..4 { assert run.step(r) }
+	assert f["pulse"]==count+32768*pulse.FACTOR
+	run.go_back(r,saved)
+	assert run.checksum(r)==original&&f["pulse"]==count&&f["cfg.period"]==10
+}

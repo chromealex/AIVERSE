@@ -1,0 +1,7 @@
+{
+  "nativeModules": [{"id": "pulse", "config": {"period": 7, "amount": 1.5, "unit": "mushroom"}}],
+  "victory": {"mode": "score", "seconds": 1000, "keyLoses": false},
+  "types": {
+    "mushroom": {"key": true, "structure": {"footprint": [2, 2]}, "health": {"max": 300}}
+  }
+}
