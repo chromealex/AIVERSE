@@ -49,7 +49,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Read PHYSIS and LIQUA samples only. Presentation state belongs to the caller. Reuse attached guides and existing skin and eye graphs.",
+      "note": "Layer audit passed. VIVID reads PHYSIS and LIQUA and never writes to the simulation. Full execution review outstanding.",
       "evidence": []
     },
     "native_api": {
@@ -88,7 +88,7 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "Age, gray lock, left and right pressure, light, temperature and signed wind preserved in named looks.",
+      "note": "Frost and signed wind also round-trip through MCP.",
       "evidence": [
         "tests/vivid/portrait_mcp.py"
       ]
@@ -100,7 +100,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Chrome first age edit 341 ms cold and 321 ms warm. No full performance suite.",
+      "note": "Latest local Chrome first age edit 336 ms and 309 ms on reload. No full performance suite.",
       "evidence": []
     },
     "platforms": {
@@ -114,13 +114,16 @@
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Standalone MCP schema, save, rejected overwrite and reopen with --no-editor. Fledge scalar tests and CPU volume recovery exercised separately.",
+      "evidence": [
+        "docs/evidence/vivid-living-face-frost.json",
+        "tests/vivid/portrait_mcp.py"
+      ]
     },
     "examples": {
       "status": "pass",
-      "note": "Iris rendered in Chrome on first load and reload. Age, pressure, moisture, illumination and reset checked.",
+      "note": "Chrome first and repeated load. Five cold edits, reset and warm age change. Three seconds of exposure per sample.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -133,9 +136,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Six Mac CTests and live named look MCP round trip passed on c37782a5c1.",
+      "note": "Six Mac CTests, MCP, layer edges and catalog on e78c627dc9.",
       "evidence": [
-        "docs/evidence/vivid-living-face-native.json"
+        "docs/evidence/vivid-living-face-frost.json"
       ]
     },
     "handoff": {
@@ -170,6 +173,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-native.json"
+    "docs/evidence/vivid-living-face-frost.json"
   ]
 }

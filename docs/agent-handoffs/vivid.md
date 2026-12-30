@@ -6852,3 +6852,20 @@ the clean commit. Chrome cold/warm 838/641 ms and age response 336/312 ms.
 Cold reset byte-identical. An earlier shader rebuild took 1087 ms for the
 first age edit. Three generated web compiler warnings remain. Next address
 dynamic expression response and exposure, plus release readiness review.
+
+### Surface frost · e78c627dc9
+
+FaceWeather exchanges water and frost, accepts snow, preserves signed X wind
+and exposes portrait.frost through appearance schema, shader graphs and MCP.
+HTML5 evaluates three seconds of exposure at 120 Hz. First shader produced
+large patches. Reduced coverage and used two noise scales. Fine ice visible
+at full initial moisture and -20 C. No transport of individual droplets.
+Fledge passed 8/8. Fast native rebuild missed HumanCreatorOps and the MCP
+schema assertion failed. Regular target builds fixed the stale object and
+standalone MCP passed. See docs/evidence/vivid-living-face-frost.log.txt
+for the clean repeat including six CTests, architecture layers and catalog.
+Chrome cold/warm 818/666 ms, age input 336/309 ms. Five cold controls changed
+the rendered frame. Cold reset PNG matched initial. Warm age change passed.
+Previous strict readiness reported ten outstanding areas. Headless checks
+now recorded. Next address expression skin and drag, art and release checks.
+Draft PR #729 targets 6.0.0. No release, site publication or merged quick run.
