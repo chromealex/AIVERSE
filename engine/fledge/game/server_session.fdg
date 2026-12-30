@@ -7,6 +7,7 @@ use server_options as options
 struct Extension {
 	start:fn(host.Server)->!
 	update:fn(long)
+	close:fn()
 }
 
 struct Factory {
@@ -52,6 +53,7 @@ fn _configure(a:options.Args,registry:[Factory],read:fn(str)->str!) -> [Extensio
 fn close(s:Session) {
 	if s.closed { return }
 	s.closed = true
+	for e in s.all { e.close() }
 	host.close(s.server)
 	s.ports.close()
 }

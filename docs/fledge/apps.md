@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `examples/native/universal_ai_gather/native/CommunityServerExtension.cpp`: `game/community_server.fdg`, `game/community_confirmed.fdg` for the optional server registry. The original reserved command collision remains.
+
 - `engine/net/voxel/VoxelReplication.h`: `game/voxel_replication.fdg` for the Fledge voxel session. Native peers still include the header.
 
 The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
@@ -711,3 +713,5 @@ Support an explicit bw_ai v1 entry beside the controller in a project build. Ret
 Voxel session transport. Preserve VM wire bytes, per-peer revisions, snapshot budgets, unload order and gap recovery before connecting the Fledge client mirror.
 
 Gather Lab confirmed-input machine. Supply a separate nonrecording reference match for final relay batches, preserving checksums and single-use replies without changing the reserved input types.
+
+Gather server extension. Opt in at standalone server staging. Check dedicated game, private spool, room lease, rules hash, cast and replay requirements. Keep the existing live-edit reservation.

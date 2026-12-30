@@ -11,6 +11,7 @@ use net_tickets
 use net_ways
 use server_options as options
 use standalone_build
+use project_server
 use time
 
 link "SocketHost.c"
@@ -120,7 +121,7 @@ fn main() {
 	if !_signals() { _stderr("error: server requires POSIX signal handling\n"); exit(1) }
 	let status = [2]
 	let build = headless_build.id(standalone_build.PREFIX)
-	let s = match session.open(a,[],_read,build,_now(),(server,opts)=>_listen(server,opts,status),_out,status) {
+	let s = match session.open(a,project_server.factories(_read),_read,build,_now(),(server,opts)=>_listen(server,opts,status),_out,status) {
 		ok(value)=>value
 		err(why)=>{
 			if why!="" { _stderr(why+"\n") }

@@ -11,7 +11,7 @@ fn _random(b:[u8]) {}
 fn _configured(config:data.Node,cfg:host.Settings,events:[str]) -> session.Extension! {
 	push(events,"configure")
 	cfg.name = data.text_in(config,"name","default")
-	return session.Extension {start:s=>_start(s,events),update:t=>push(events,"extension")}
+	return session.Extension {start:s=>_start(s,events),update:t=>push(events,"extension"),close:()=>push(events,"release")}
 }
 fn _start(s:host.Server,events:[str]) -> ! {
 	push(events,"start")
@@ -49,7 +49,7 @@ test "server session configures before listening and fences before simulation" {
 	session.close(s)
 	session.close(s)
 	session.update(s,180000,x=>push(lines,x))
-	assert join(events,",")=="configure,listen custom,start,control,server,extension,control,server,extension,close"
+	assert join(events,",")=="configure,listen custom,start,control,server,extension,control,server,extension,release,close"
 }
 
 test "server session startup failure closes listeners exactly once" {
@@ -65,5 +65,5 @@ test "server session startup failure closes listeners exactly once" {
 	if let _ = _open("test",events,lines,status) { assert false } else why {
 		assert status[0]==1&&why=="error: extension test: missing name"
 	}
-	assert join(events,",")=="configure,listen default,start,close"
+	assert join(events,",")=="configure,listen default,start,release,close"
 }
