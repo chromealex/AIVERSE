@@ -102,6 +102,10 @@ def bindings(native, pulse_v2):
 
 
 def selection(options):
+    if options.app == "community":
+        if any((options.native_dir, options.pulse_v2, options.rules_project, options.rules, options.rules_map)):
+            raise KitError("the community host uses only the built-in Gather installer")
+        return {"app": "community"}, []
     project, flags = bindings(options.native_dir, options.pulse_v2)
     root, module, name = options.rules_project, options.rules, options.rules_map
     if not (root or module or name):
@@ -129,10 +133,11 @@ def selection(options):
     return project, flags
 
 
-def metadata(arch, mode):
+def metadata(arch, mode, app):
     # Mirror build_battle.stage_sources and stage_host without staging or
     # importing the compiler. Replay build identity uses the CMake version.
-    paths = [BUILDER, RELEASE, ROOT / "apps/headless/fledge/main.fdg",
+    entry = "community.fdg" if app == "community" else "main.fdg"
+    paths = [BUILDER, RELEASE, ROOT / "apps/headless/fledge" / entry,
              ENGINE / "fledge.toml", ENGINE / "fledge.lock", ENGINE / "generated/VERSION"]
     paths.extend(p for p in ENGINE.glob("*.fdg")
                  if not p.name.endswith("_test.fdg") and not p.match("test_process_*.fdg"))
@@ -169,13 +174,13 @@ def create(directory, arch, mode, options):
     if directory.exists() or directory.is_symlink():
         raise FileExistsError
     project, flags = selection(options)
-    before = metadata(arch, mode) | project
+    before = metadata(arch, mode, options.app) | project
     directory.parent.mkdir(parents=True, exist_ok=True)
     # The compiler writes scratch data adjacent to its output. Only expose
     # the translation unit after a successful locked build.
     with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".nemi-kit-") as work:
         program = Path(work) / "program.c"
-        subprocess.run([sys.executable, "-B", BUILDER, "--app", "headless", "--emit-c-only",
+        subprocess.run([sys.executable, "-B", BUILDER, "--app", options.app, "--emit-c-only",
                         "--release", "--numeric-mode", mode, "--target-arch", arch, *flags, program],
                        cwd=ROOT, env=dict(os.environ, FLEDGE=str(compiler)), check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -190,7 +195,7 @@ def create(directory, arch, mode, options):
             target = directory / path.relative_to(checkout)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-    if before != (metadata(arch, mode) | selection(options)[0]):
+    if before != (metadata(arch, mode, options.app) | selection(options)[0]):
         raise KitError("headless inputs changed during generation")
     before["files"] = payload(directory)
     release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
@@ -205,7 +210,7 @@ def verify(directory, arch, mode, options):
     if directory.is_symlink() or path.is_symlink() or not path.is_file():
         raise KitError("missing or linked manifest")
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    expected = metadata(arch, mode) | selection(options)[0]
+    expected = metadata(arch, mode, options.app) | selection(options)[0]
     if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
     for key, value in expected.items():
@@ -224,6 +229,7 @@ def main():
     parser = Parser(description=__doc__, prog="headless_kit.py")
     parser.add_argument("command", choices=("create", "verify"))
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--app", choices=("headless", "community"), default="headless")
     parser.add_argument("--arch", required=True, choices=("arm64", "x86_64"))
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
     parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")

@@ -33,6 +33,7 @@ class Kit(unittest.TestCase):
             shutil.copyfile(REPO / name, self.repo / name)
         write(self.repo / "CMakeLists.txt", "project(NEMI VERSION 1.2.3)")
         write(self.repo / "apps/headless/fledge/main.fdg", "test entry")
+        write(self.repo / "apps/headless/fledge/community.fdg", "test entry")
         self.engine = self.repo / "engine/fledge"
         write(self.engine / "generated/VERSION", "test pin")
         for name in ("fledge.toml", "fledge.lock", "game/system.fdg", "gpu.c", "shared.fdg", "project_native.fdg", "project_ai.fdg"):
@@ -73,6 +74,19 @@ else:
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    def test_community_entry(self):
+        flags = ["--app", "community"]
+        self.call(flags=flags, success=False)
+        self.kit = self.root / "host kit"
+        self.call("create", flags=flags)
+        self.call(flags=flags)
+        self.call(success=False)
+        self.call(flags=[*flags, "--native-dir", self.root], success=False)
+        (self.repo / "apps/headless/fledge/main.fdg").write_text("different game")
+        self.call(flags=flags)
+        (self.repo / "apps/headless/fledge/community.fdg").write_text("different host")
+        self.call(flags=flags, success=False)
 
     def test_map_rule_kit(self):
         from fledge_headless_rule_sets import create

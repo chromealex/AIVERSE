@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Community kit](../agent-handoffs/fledge-apps-community-kit.md) selects the independent compiled Gather host without a Fledge checkout.
+
 [Compiled rule kits](../agent-handoffs/fledge-apps-rules-kit.md) verify ordered Lua sources, composed rules and per-map Fledge registrations before compiler-free selection.
 
 [Project-specific source kits](../agent-handoffs/fledge-apps-project-kit.md) bind compiled installers, AI modules and Pulse version to the compiler-free headless build.

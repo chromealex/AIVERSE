@@ -3848,6 +3848,10 @@ if(NEMI_BUILD_HEADLESS)
         include(apps/headless/fledge/Community.cmake)
         nemi_add_community("${_community_checkout}")
     endif()
+    if(NEMI_FLEDGE_COMMUNITY_KIT AND NOT TARGET nemi_community_llm_host)
+        include("${PROJECT_SOURCE_DIR}/apps/headless/fledge/Community.cmake")
+        nemi_add_community_kit()
+    endif()
     if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT TARGET nemi_community_llm_host)
         add_executable(nemi_community_llm_host
             apps/headless/CommunityLlmHost.cpp

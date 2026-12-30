@@ -12,7 +12,7 @@ FIXTURE = Path(__file__).resolve().with_name("fledge_headless_targets")
 ROOT = FIXTURE.parents[2]
 
 
-def exercise(kit, mode, arch, work, pulse=None, lab=False):
+def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
     for name in ("program.c", "manifest.json"):
         if not (kit / name).is_file():
             raise AssertionError(f"Missing kit file {name}")
@@ -36,7 +36,7 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False):
     # Change only a private copy. A stale input after configuration must
     # fail the actual target before compiling any of the executable sources.
     copy = work / "stale kit"
-    if not pulse and not lab:
+    if not pulse and not lab and not community:
         shutil.copytree(kit, copy)
 
     other_mode = "float" if mode == "deterministic" else "deterministic"
@@ -52,6 +52,20 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False):
         override = work / "processor.cmake"
         override.write_text('set(CMAKE_SYSTEM_PROCESSOR "${TEST_PROCESSOR}")\n', encoding="utf-8")
         settings = [f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={override}"]
+
+    if community:
+        def host(expected, *options):
+            configure("OFF", f"-DEXPECT_COMMUNITY={expected}", *options)
+        host("ON", f"-DNEMI_FLEDGE_COMMUNITY_KIT:PATH={kit}", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}",
+             f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}", "-DNEMI_FLEDGE_COMMUNITY_HOST=ON", *settings)
+        for option, blocked, restored in (
+            ("NEMI_PROTECT_CONTENT", "ON", "OFF"), ("NEMI_NATIVE_HOT_RELOAD", "ON", "OFF"),
+            ("NEMI_FLEDGE_HEADLESS", "OFF", "AUTO"), ("NEMI_FLEDGE_COMMUNITY_HOST", "OFF", "ON"),
+            ("NEMI_NUMERIC_MODE", other_mode, mode), (processor, other_arch, arch),
+        ):
+            host("OFF", f"-D{option}={blocked}")
+            host("ON", f"-D{option}={restored}")
+        return
 
     if lab:
         project = work / "lab project"
@@ -130,9 +144,10 @@ def main():
     parser.add_argument("--arch", choices=("arm64", "x86_64"), required=True)
     parser.add_argument("--pulse", type=int, choices=(1, 2))
     parser.add_argument("--lab", action="store_true")
+    parser.add_argument("--community", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="headless-kit-") as directory:
-        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse, args.lab)
+        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse, args.lab, args.community)
 
 
 if __name__ == "__main__":
