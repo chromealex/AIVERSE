@@ -6869,3 +6869,25 @@ the rendered frame. Cold reset PNG matched initial. Warm age change passed.
 Previous strict readiness reported ten outstanding areas. Headless checks
 now recorded. Next address expression skin and drag, art and release checks.
 Draft PR #729 targets 6.0.0. No release, site publication or merged quick run.
+
+### Expression skin · 5ac2ed4d4e
+
+Fledge maps blended FaceFrame muscle signals to four transient gains.
+ActorMouth combines skin and oral overrides on the bound actor. HumanMaterials
+and the materialDetail node bridge the regular U2 detail row to GLSL and MSL.
+No layout or material equality change. Static bake samples neutral expression.
+The first implementation overflowed the 192-node budget on layered makeup.
+Packed four arcs into one vector and compacted live graph operations with the
+existing bounded expression compiler. New stress test combines age, wet frost,
+bilateral contact and generated makeup. An artist review remains outstanding.
+
+Fledge 9/9. Seven Mac CTests in 18.10 s, live MCP, layers and 354 skills passed.
+See docs/evidence/vivid-living-face-expression.log.txt. Metal Creator Iris at
+90 rendered successfully. Chrome six cold controls and two warm controls passed.
+Local cold/warm 1696/620 ms. Age input 1087/314 ms. Cold frost edit 1789 ms.
+Expression timings include intermediate screenshot collection, excluded.
+At fixed geometry and age 34, pixel differences of at least 3/255 in one
+channel vs rest were 1651 smile, 1165 anger, 1121 surprise. All changes within
+the face. Surprise affected only forehead rows 160–186. Reset byte-identical.
+Web does not animate the mouth shape. Studio already drives matching actor
+morph channels. Next check tangential cheek motion and interactive recovery.

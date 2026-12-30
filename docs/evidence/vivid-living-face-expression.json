@@ -1,0 +1,11 @@
+{
+  "sha": "5ac2ed4d4ea30b0247f27398caee3664191a8f1d",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; ctest --test-dir build/debug -R \"^(shader_graph|vivid_face_shape|vivid_human_appearance|vivid_human_import|studio_facial_gpu|studio_human_creator|studio_human_appearance_session)$\" --no-tests=error | sed -n \"/Start  *[0-9]/,$ p\"; python3 tests/vivid/portrait_mcp.py build/debug/nemimcp .; python3 tools/layers/check_layers.py; python3 tools/skills/catalog.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-expression.log.txt",
+  "sha256": "f4ec0c767e5373f2e1d81bce8b709a3cd995bb78d89fb422580c4f07af2fd111"
+}
