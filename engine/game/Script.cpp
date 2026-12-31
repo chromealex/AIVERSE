@@ -739,42 +739,12 @@ bool serialize(lua_State* L, int idx, std::string& out, std::string& where, int 
     }
 }
 
-namespace {
-size_t skipValue(const std::string& in, size_t pos, int depth) {   // 0 on malformed input
-    if (pos >= in.size() || depth > 40) return 0;
-    const char t = in[pos++];
-    switch (t) {
-    case 't': case 'f': return pos;
-    case 'i': case 'x': return pos + 8 <= in.size() ? pos + 8 : 0;
-    case 's': {
-        if (pos + 8 > in.size()) return 0;
-        uint64_t n = getU64(in, pos);
-        pos += 8;
-        return n <= in.size() - pos ? pos + size_t(n) : 0;
-    }
-    case '{': {
-        if (pos + 8 > in.size()) return 0;
-        uint64_t n = getU64(in, pos);
-        pos += 8;
-        for (uint64_t i = 0; i < 2 * n; ++i) if (!(pos = skipValue(in, pos, depth + 1))) return 0;
-        return pos;
-    }
-    default: return 0;
-    }
-}
-} // namespace
-
 bool blobHasKey(const std::string& in, const char* key) {
-    if (in.size() < 9 || in[0] != '{') return false;
-    const uint64_t n = getU64(in, 1);
-    const size_t klen = std::strlen(key);
-    size_t pos = 9;
-    for (uint64_t i = 0; i < n; ++i) {
-        if (pos >= in.size()) return false;
-        if (in[pos] == 's' && pos + 9 <= in.size() && getU64(in, pos + 1) == klen && in.compare(pos + 9, klen, key) == 0) return true;
-        if (!(pos = skipValue(in, pos, 1)) || !(pos = skipValue(in, pos, 1))) return false;
-    }
-    return false;
+    if (!key || in.size() < 9 || in[0] != '{') return false;
+    // Fledge borrows these views for this call. Its array ABI has no const qualifier.
+    return nemi_game_fdg_blob_has_key(
+        {reinterpret_cast<uint8_t*>(const_cast<char*>(in.data())), int64_t(in.size())},
+        {reinterpret_cast<uint8_t*>(const_cast<char*>(key)), int64_t(std::strlen(key))});
 }
 
 size_t deserialize(lua_State* L, const std::string& in, size_t pos, int depth) {
