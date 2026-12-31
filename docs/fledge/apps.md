@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Avoid loading unused Apple UI services for ordinary desktop headless runs. Keep other consumers and custom hosts unchanged. See [checks](../agent-handoffs/fledge-apps-mac-launch.md).
+
 Resolve the game project once through the Fledge manifest plan for native play and Lua twin comparison. See [checks](../agent-handoffs/fledge-apps-manifest-plan.md).
 
 Use the Fledge softlock analysis and artifacts for native project headless as well as standalone. See [checks](../agent-handoffs/fledge-apps-softlock-match.md).
