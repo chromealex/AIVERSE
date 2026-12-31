@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Use the Fledge softlock analysis and artifacts for native project headless as well as standalone. See [checks](../agent-handoffs/fledge-apps-softlock-match.md).
+
 Reduce per-cell side lookups during city vision passes and check against the reference order. See [checks](../agent-handoffs/fledge-apps-city-vision.md).
 
 Move the city load loop, reconnects and simulation reporting to Fledge. See [checks](../agent-handoffs/fledge-apps-city-load.md).

@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_softlock.py",
+    "docs/agent-handoffs/fledge-apps-softlock-match.md",
     "tests/fledge/modules/city_vision_test.fdg",
     "docs/agent-handoffs/fledge-apps-city-vision.md",
     "engine/fledge/game/city_load_run.fdg",
