@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Share writable script tables during synchronous nested game calls and publish changes at the outer return. See [checks](../agent-handoffs/fledge-apps-project-guards.md).
+
 Execute project damage modifiers, veto hooks and script commands with the match VM and native payment rules. See [checks](../agent-handoffs/fledge-apps-project-guards.md).
 Verify script hooks for damage, orders, construction, training and casting with real units, bots and rejection messages. See [checks](../agent-handoffs/fledge-apps-project-veto.md).
 
