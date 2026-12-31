@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Connect opt-in component change journals to world pools, preserve unsigned ordering and reject lossy drains. See [checks](../agent-handoffs/fledge-core-ecs-journal.md).
+
 Connect bounded volume queries to GridLinks and decode baked static scenes for ground meshes. See [checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
 
 Complete incoming links, runtime switches and directed bounds, verify visibility and build multi-floor meshes from package geometry. See [checks](../agent-handoffs/fledge-core-nav-links.md).

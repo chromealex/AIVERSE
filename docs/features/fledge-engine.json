@@ -3,6 +3,11 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/change_journal.fdg",
+    "engine/fledge/ecs_world.fdg",
+    "tests/fledge/modules/ecs_journal_test.fdg",
+    "tests/fledge/compare/old_sums/ecs_journal.cpp",
+    "docs/agent-handoffs/fledge-core-ecs-journal.md",
     "tests/tools/fledge_headless_strategy.py",
     "docs/agent-handoffs/fledge-core-strategy-copy.md",
     "engine/fledge/game_document.fdg",
