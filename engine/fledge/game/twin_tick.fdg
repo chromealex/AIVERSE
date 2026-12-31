@@ -43,6 +43,8 @@ const RECORD = 9
 const USERDATA = 10
 const MAX_CALLS = 24
 const TWIN_MEMORY = 64*1024*1024
+// NativeLua::Scope binds a fresh Vm allowance on every hook call.
+const TWIN_LIMIT = 1000000
 
 // NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
 // before joining, including the case where a loop doubles a string.
@@ -84,6 +86,7 @@ struct Hook {
 	constants:{str:Value}
 	depth,line:int
 	budget:long
+	exhausted:bool
 	strings:Strings
 	available:int
 	errors:long
@@ -250,7 +253,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,exhausted:false,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -351,6 +354,7 @@ fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 }
 
 fn _exhausted(h:Hook) -> ! {
+	h.exhausted=true
 	if h.session.meter!=none { h.budget = -1 }
 	fail("tick instruction limit exceeded")
 }
@@ -1430,6 +1434,39 @@ fn _players(h:Hook,g:game.Game) -> Value = _list(map(api.players(g),p=>long(p)),
 
 enum Flow { Next, Broke, Returned }
 
+// A single local integer reduction has no calls, captured loop variable
+// or intermediate side effects. Sum the progression modulo 2^64. Retain
+// the interpreter for profiling and partial execution on budget failure.
+fn _reduce_range(h:Hook,node:syntax.Node,first,last,step:long) -> bool {
+	let body=node.args[3]
+	if h.profiler!=none||body.op!="block"||len(body.args)!=1 { return false }
+	let stmt=body.args[0]
+	if stmt.op!="assign"||stmt.text==node.text { return false }
+	let expr=stmt.args[0]
+	if expr.op!="+"&&expr.op!="-" { return false }
+	let a=expr.args[0]
+	let b=expr.args[1]
+	if a.op!="var"||b.op!="var" { return false }
+	if !(a.text==stmt.text&&b.text==node.text||expr.op=="+"&&b.text==stmt.text&&a.text==node.text) { return false }
+	var i=len(h.locals)-1
+	while i>=0&&h.locals[i].name!=stmt.text { i-- }
+	if i<0||h.locals[i].value.kind!=INTEGER { return false }
+	if step>0 ? first>last : first<last { return true }
+	let span=step>0 ? unchecked(u64(last)-u64(first)) : unchecked(u64(first)-u64(last))
+	let stride=step>0 ? u64(step) : unchecked(u64(0)-u64(step))
+	let extra=span/stride
+	// Loop step, assignment, arithmetic operator and both reads.
+	if h.budget<5||extra>=u64(h.budget/5) { return false }
+	let n=long(extra)+1
+	let pairs_=n%2==0 ? unchecked((n/2)*(n-1)) : unchecked(n*((n-1)/2))
+	let delta=unchecked(first*n+step*pairs_)
+	let value=h.locals[i].value.n
+	h.locals[i].value=_number(expr.op=="+" ? unchecked(value+delta) : unchecked(value-delta))
+	h.budget-=5*n
+	h.line=stmt.line
+	return true
+}
+
 // lvm.c forprep and OP_FORLOOP evaluate the header once and keep
 // the visible variable separate from the internal control index.
 fn _range(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
@@ -1440,6 +1477,7 @@ fn _range(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let step = _integer(stride)?
 	if step==0 { fail("'for' step is zero") }
 	let last = _integer(limit)?
+	if _reduce_range(h,node,index,last,step) { return false }
 	let mark = len(h.locals)
 	while step>0 ? index<=last : index>=last {
 		_spend(h)?
@@ -1491,6 +1529,12 @@ fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 fn _conditional(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let mark = len(h.locals)
 	let body = node.args[len(node.args)-1]
+	// With no profiler or side effects, a literal true empty loop cannot
+	// leave the block except by spending the rest of this invocation.
+	if h.profiler==none&&node.op=="while"&&len(body.args)==0&&node.args[0].op=="bool"&&node.args[0].text=="true" {
+		h.budget=0
+		_exhausted(h)?
+	}
 	while node.op=="repeat"||_truth(_expr(h,g,node.args[0])?) {
 		_spend(h)?
 		let flow = _block(h,g,body)?
@@ -1688,6 +1732,11 @@ fn located(h:Hook,why:str) -> str {
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool =
 	_invoke(h,g,name,id,c,none,100000)
 
+// Live modules use the native VM limit independently of the project and
+// player meters. Keep small, unbound expression evaluators on their own cap.
+fn invoke_twin(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool =
+	_invoke(h,g,name,id,c,none,TWIN_LIMIT)
+
 // ScriptEngine hookCall collects at most two scalar results. Keep their
 // Lua types so nil, false, zero and a fixed-point value stay distinct.
 fn project_results(h:Hook,g:game.Game,args:[Value]) -> [Value] = _results(h,g,args,none)
@@ -1744,6 +1793,7 @@ fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?,rema
 	h.line = 0
 	let default_ = name=="filter_command"
 	h.budget = remaining
+	h.exhausted=false
 	h.strings.left = h.available
 	h.cmd = c
 	h.results = []
@@ -1773,7 +1823,9 @@ fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?,rema
 		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {
 		h.errors++
-		h.last = (h.project ? "" : name+": ")+located(h,why)
+		if h.exhausted&&!h.project&&remaining==TWIN_LIMIT {
+			h.last = name+$": instruction budget exceeded ({TWIN_LIMIT} per tick): endless loop?"
+		} else { h.last = (h.project ? "" : name+": ")+located(h,why) }
 	}
 	if let p = h.profiler {
 		if has(h.bodies,name) { profile.leave(p) }

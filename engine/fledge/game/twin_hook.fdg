@@ -257,7 +257,7 @@ fn _report(h:tick.Hook,g:game.Game,id:str) {
 
 fn _call(h:tick.Hook,g:game.Game,id,name,definition:str,c:command.Command?) -> bool {
 	let before = h.errors
-	let accepted = tick.invoke(h,g,name,definition,c)
+	let accepted = tick.invoke_twin(h,g,name,definition,c)
 	if h.errors!=before { _report(h,g,id) }
 	return accepted
 }

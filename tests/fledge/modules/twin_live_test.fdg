@@ -5,6 +5,7 @@ use game/native
 use game/num
 use game/sides
 use game/twin_hook
+use game/twin_profile as profile
 use game_data as data
 
 fn _match(source:str) -> run.Run! {
@@ -108,4 +109,79 @@ test "live twin rejects malformed and excessive conditional chains" {
 		"if false then "+join(array(50,"elseif false then "),"")+"end"] {
 		assert _edit(r,"function tick(s) "+bad+" end")==run.EditResult.Refused
 	}
+}
+
+test "live twins reset their work limit per hook and preserve distinct diagnostics" {
+	let r=_match(@"function tick(s)
+		if game.tick()<2 then while true do end end
+		s.v.ok=game.tick()
+	end
+	function command(s,c)
+		local n=0
+		for i=1,25000 do n=n+i end
+		s.v.sum=n
+	end")?
+	let lines:[str]=[]
+	twin_hook.diagnostics(r,line=>push(lines,line))
+	let c=command.new_command()
+	c.type_=40000
+	for i in 0..2 {
+		assert run.step(r)
+		native.command(r.g.core.native,c)
+	}
+	let fields=r.g.core.native.entries[0].fields
+	assert fields["sum"]==312512500&&len(lines)==1
+	assert lines[0]=="[lua:income] tick: instruction budget exceeded (1000000 per tick): endless loop?\n"
+	assert run.step(r)&&fields["ok"]==2
+	if let h=twin_hook.status(r.g,"income") {
+		assert h.errors==2&&!h.exhausted&&len(h.locals)==0&&h.cmd==none
+	} else { assert false }
+}
+
+test "live integer reductions preserve signed strides, shadowing and wrapping" {
+	let r=_match(@"function tick(s)
+		local n=7
+		for i=9,-4,-3 do n=n-i end
+		assert(n==-8)
+		for i=3,-1 do n=n+i end
+		assert(n==-8)
+		do
+			local n=1
+			for i=math.maxinteger-1,math.maxinteger do n=i+n end
+			assert(n==-2)
+		end
+		local m=0
+		for i=0,math.mininteger,math.mininteger do m=m+i end
+		assert(m==math.mininteger)
+		for n=1,5 do n=n+n end
+		assert(n==-8)
+		s.v.n=n
+	end")?
+	assert run.step(r)
+	if let h=twin_hook.status(r.g,"income") {
+		if h.errors!=0 { fail(h.last) }
+		assert h.fields["n"]== -8
+	} else { assert false }
+}
+
+test "live integer reductions cost the same steps as profiled execution" {
+	let source=@"function tick(s)
+		local n=1
+		for i=9,-4,-3 do n=n-i end
+		for i=2,10,3 do n=n+i end
+		s.v.n=n
+	end"
+	let plain=_match(source)?
+	let measured=_match(source)?
+	let rows:[str]=[]
+	if let p=profile.open(k=>k=="NEMI_LUA_PROFILE" ? "test" : none,()=>long(0),()=>long(0),(k,v)=>push(rows,v)) {
+		twin_hook.profiling(measured,p)
+	} else { assert false }
+	assert run.step(plain)&&run.step(measured)
+	if let a=twin_hook.status(plain.g,"income") {
+		if let b=twin_hook.status(measured.g,"income") {
+			assert a.errors==0&&b.errors==0&&a.fields["n"]==1&&b.fields["n"]==1
+			assert a.budget==b.budget&&a.budget<1000000
+		} else { assert false }
+	} else { assert false }
 }
