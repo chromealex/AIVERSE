@@ -1,0 +1,99 @@
+"""Verify AUTO for complete copies of the two built-in Skirmish installers."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def exercise_installer_copies(work, source):
+    build = work / "installer-config"
+    fixture = Path(__file__).with_name("fledge_headless_targets")
+
+    def configure(expected, mode="deterministic", explicit=False, *options):
+        cmd = ["cmake", "-S", fixture, "-B", build, "-DEXPECT=TRACK", f"-DNEMI_CONTENT_DIR={project}",
+               f"-DNEMI_NATIVE_DIR:PATH={native if explicit else ''}", f"-DNEMI_FLEDGE_SOURCE={source}",
+               f"-DNEMI_NUMERIC_MODE={mode}", "-DNEMI_FLEDGE_HEADLESS=AUTO", "-DNEMI_NATIVE_HOT_RELOAD=OFF",
+               *options]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=90)
+        selected = (build / "selection.txt").read_text()
+        assert selected == expected, (example, mode, explicit, selected, expected)
+        if expected == "ON":
+            # Program.cmake hashes the exact builder arguments and dependencies.
+            # A staged --native or --ai override changes the generic key.
+            keys = list((build / "headless-fledge" / mode).glob("*/binding.key"))
+            assert len(keys) == 1
+            assert keys[0].read_text().strip() == hashlib.sha256(f";;{mode}".encode()).hexdigest()
+
+    def check(target, expected=None):
+        p = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_"+target+"_check"],
+                           capture_output=True, timeout=90)
+        if expected is None:
+            assert p.returncode == 0, (example, target)
+        else:
+            assert p.returncode and expected in p.stderr, (example, target)
+
+    def replace_preserving_stamp(path, body):
+        stamp = path.stat()
+        path.write_bytes(body)
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+    for example, module, cpp in (("libraries", "library_demo", "LibraryDemo.cpp"),
+                                 ("strategy", "strategy_demo", "Strategy.cpp")):
+        project = work / ("Renamed " + example)
+        native = project / "native"
+        shutil.copytree(ROOT / "examples/native" / example, native)
+        (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
+        (project / "a.json").write_text('{"size":[8,8],"players":[{"team":1}]}')
+        (project / "rules.json").write_text('{"include":["fragment.json"]}')
+        fragment = project / "fragment.json"
+        fragment.write_text(json.dumps({"nativeModules": [{"id": module, "config": {}}]}))
+        for mode in ("deterministic", "float"):
+            for explicit in (False, True):
+                configure("ON", mode, explicit)
+                check("factory")
+                check("data")
+
+        original = fragment.read_bytes()
+        replace_preserving_stamp(fragment, original.replace(module.encode(), b"income"))
+        check("data", b"Project inputs changed")
+        configure("OFF")
+        replace_preserving_stamp(fragment, original)
+        for name in ("project_native.fdg", "CMakeLists.txt", cpp,
+                     "systems-settings.json" if example == "libraries" else "Definitions.h"):
+            configure("ON")
+            path = native / name
+            original = path.read_bytes()
+            replace_preserving_stamp(path, original + b" ")
+            check("factory", b"Sample factory changed")
+            configure("OFF")
+            replace_preserving_stamp(path, original)
+
+        configure("OFF", "float", True, "-DNEMI_NATIVE_HOT_RELOAD=ON")
+        configure("OFF", "float", False, "-DNEMI_FLEDGE_HEADLESS=OFF")
+        configure("ON")
+        extra = native / "project_ai.fdg"
+        extra.write_text("extra")
+        configure("OFF")
+        extra.rename(project / extra.name)
+        configure("ON")
+        installer = native / "project_native.fdg"
+        moved = project / installer.name
+        installer.rename(moved)
+        configure("OFF")
+        installer.symlink_to(moved)
+        configure("OFF")
+        print(example, "generic installer and copy guards OK", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        exercise_installer_copies(Path(work), args.source.resolve())

@@ -4,6 +4,8 @@
   "owner": "engine",
   "changed_paths": [
     "docs/agent-handoffs/fledge-apps-income-literals.md",
+    "tests/tools/fledge_headless_installer_copies.py",
+    "docs/agent-handoffs/fledge-apps-installer-copies.md",
     "docs/agent-handoffs/fledge-apps-income-helpers.md",
     "engine/fledge/tools/income_catalog.fdg",
     "docs/agent-handoffs/fledge-apps-income-auto-twin.md",

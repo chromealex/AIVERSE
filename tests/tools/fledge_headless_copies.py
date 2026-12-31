@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from fledge_headless_examples import check
+from fledge_headless_installer_copies import exercise_installer_copies
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECTS = ["demos/" + name for name in ("campaign-encounter", "fog-memory", "order-upgrade", "selection-targeting")]
@@ -18,6 +19,7 @@ PROJECTS += ["examples/native/" + name for name in (
 
 
 def exercise(d, source, runners, income_runners):
+    exercise_installer_copies(d, source)
     build = d / "build"
     fixture = Path(__file__).with_name("fledge_headless_targets")
 

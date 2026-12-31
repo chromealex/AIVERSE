@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Extend standalone Income selection to module literals while keeping executable initializers out of configuration. See [checks](../agent-handoffs/fledge-apps-income-literals.md).
+Select the built-in library and strategy installers for exact project copies. Verify all source and data inputs again at build time and keep the generic runner free of project overrides. See [checks](../agent-handoffs/fledge-apps-installer-copies.md).
 
 Check local functions and wrapped Income ticks as data for compiler-backed selection and offline kit creation. Retain the native host for unsupported initializers. See [checks](../agent-handoffs/fledge-apps-income-helpers.md).
 

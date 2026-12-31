@@ -13,7 +13,10 @@ endif()
 # Stage optional installers and AI policies independently. Watching both
 # exact names also catches files added after the initial configuration.
 set(_project_fledge)
-if(_native_dir)
+# A pinned project copy uses the engine's generic installer. Its own
+# installer is an input to the factory guard, never a compiler override.
+get_property(_builtin_copy DIRECTORY PROPERTY NEMI_HEADLESS_BUILTIN_COPY)
+if(_native_dir AND NOT _builtin_copy)
     foreach(_kind IN ITEMS native ai)
         file(GLOB _binding CONFIGURE_DEPENDS "${_native_dir}/project_${_kind}.fdg")
         if(_binding)

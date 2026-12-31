@@ -9,6 +9,11 @@ import sys
 from tools.fledge.build_battle import _document, _registrations, rule_fragments
 
 
+# CMake pins the entire native directory for these copies, including
+# project_native.fdg. The generic runner supplies both registrations.
+BUILTIN_COPIES = {"library_demo", "strategy_demo"}
+
+
 def _view_dependencies(root, declared, files, names):
     # Match Script.cpp requiredFiles and battle_project._required. The
     # headless runner embeds these texts, it does not run view code.
@@ -70,7 +75,9 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     if sample:
         # CMake verifies the complete factory against its source pins on
         # configure and every build. The data must request that exact owner.
-        if not (native / "CMakeLists.txt").is_file() or installer.exists() or ai.exists():
+        if (not (native / "CMakeLists.txt").is_file() or ai.exists() or ai.is_symlink()
+                or installer.is_symlink() or installer.is_file() != (sample in BUILTIN_COPIES)
+                or (installer.exists() and not installer.is_file())):
             raise ValueError("sample factory changed")
     elif native.exists():
         entries = list(native.iterdir())
@@ -278,7 +285,10 @@ if __name__ == "__main__":
                        view_only=args.view_only, lab=args.lab, catalog=args.catalog,
                        wizard=wizard, sample=args.sample)
         if args.check:
-            for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
+            builtin = args.sample in BUILTIN_COPIES
+            if builtin and args.installer:
+                raise ValueError("unexpected project override for a built-in installer")
+            for name, enabled in (("project_native.fdg", args.installer or builtin), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:
                     raise ValueError("project binding changed")
         if not args.check:
