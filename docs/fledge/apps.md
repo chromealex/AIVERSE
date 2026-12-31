@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Use the Fledge BW policy and installer for the documented project registration after validating the native factory and project data. See [checks](../agent-handoffs/fledge-apps-bw-registration.md).
+
 Use the shared JsonRows conversion in native example installers without serializing their module configuration. See [checks](../agent-handoffs/fledge-apps-module-rows.md).
 
 Route relocated planet projects through their own pinned Fledge installer including offline builds. See [checks](../agent-handoffs/fledge-apps-planet-copies.md).

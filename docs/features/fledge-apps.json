@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-bw-registration.md",
     "engine/fledge/game_access.fdg",
     "engine/fledge/game/gather_module.fdg",
     "engine/fledge/game/fog_tour.fdg",
