@@ -1,0 +1,11 @@
+{
+  "sha": "e83f5098e006b14575e4294f6761be7c7df32d11",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-childskin\" \"build/output/playwright/$actor-childskin-check\";done; python3 -B tests/vivid/portrait_child_skin.py build build/output/playwright;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-childskin-catalog.log.txt",
+  "sha256": "7c5812f4522b585a7e283894c17600c2035f6b746a171ca381c0401fad11fd69"
+}

@@ -559,3 +559,23 @@ The catalog child atlas retains dark painted eye sockets. Compare
 the relative tone with the measured age-eight pigment, transfer
 the low-frequency cheek normals and protect the lashes, lid margin
 and adult anchors. Check closure, open eyes and the adult renders.
+
+### Child skin · e83f5098e0
+
+The eight-year catalog atlas retained a dark painted orbital shadow.
+With --volume --skin the converter transfers relative orbital pigment
+in log RGB from the eight-year reference tile and smooths cheek
+shading with the measured normal field. Use the same input as for
+--volume, with a new destination. The two outputs have identical
+positions, texture alpha and adult tiles. Iris and Omar retain local
+contrast near the lids. Mean absolute error in vertical cheek normals
+fell from .0445 to .0344 and from .0919 to .0233 respectively.
+
+Both eight-year open and shut renders changed. Ten adult frames
+were identical. Two cold/warm HTML5 runs, twelve linked Studio
+applications and nine Mac checks passed. See the childskin native
+and catalog reports. The local comparison is child-skin.html.
+Omar retains strong brow and nasolabial shadows. Perceived age and
+lid silhouette still need work. The release base advanced to dc60b7a993.
+Dry three-way merges for the three common paths returned zero, with
+valid combined JSON. The new combined build has not been tested.
