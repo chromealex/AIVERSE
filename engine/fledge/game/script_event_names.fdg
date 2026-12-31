@@ -1,0 +1,74 @@
+// Lua-visible simulation events. Internal events have no script name.
+use game/components
+
+struct Name {
+	type_: int
+	name: str
+}
+const _TRIGGER_FIRED = 54
+fn entries() -> [Name] = [
+	Name { type_: components.EV_SPAWNED, name: "spawned" }, Name { type_: components.EV_DIED, name: "unit_died" },
+	Name { type_: components.EV_ATTACK, name: "attack" }, Name { type_: components.EV_HIT, name: "damage" },
+	Name { type_: components.EV_TRAIN_STARTED, name: "train_started" }, Name { type_: components.EV_TRAIN_DONE, name: "trained" },
+	Name { type_: components.EV_BUILD_PLACED, name: "build_placed" }, Name { type_: components.EV_BUILD_DONE, name: "built" },
+	Name { type_: components.EV_GATHERED, name: "gathered" }, Name { type_: components.EV_CAPTURED, name: "captured" },
+	Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, Name { type_: components.EV_NOT_ENOUGH, name: "not_enough" },
+	Name { type_: components.EV_RESEARCHED, name: "researched" }, Name { type_: components.EV_LEVEL_UP, name: "level_up" },
+	Name { type_: components.EV_ABILITY, name: "ability" }, Name { type_: components.EV_MISS, name: "miss" },
+	Name { type_: components.EV_READY_TO_PLACE, name: "ready_to_place" }, Name { type_: components.EV_SOLD, name: "sold" },
+	Name { type_: components.EV_REGION_CLAIMED, name: "region_claimed" }, Name { type_: components.EV_WAVE, name: "wave" },
+	Name { type_: components.EV_LOW_POWER, name: "low_power" }, Name { type_: components.EV_PLAYER_LEFT, name: "player_left" },
+	Name { type_: components.EV_CHAT, name: "chat" }, Name { type_: components.EV_UPGRADED, name: "upgraded" },
+	Name { type_: components.EV_MESSAGE, name: "message" }, Name { type_: components.EV_DUG, name: "dug" },
+	Name { type_: components.EV_TERRITORY, name: "territory" }, Name { type_: components.EV_ROOM_PAINTED, name: "room_painted" },
+	Name { type_: components.EV_RECRUITED, name: "recruited" }, Name { type_: components.EV_CREATURE_LEFT, name: "creature_left" },
+	Name { type_: components.EV_PICKED_UP, name: "picked_up" }, Name { type_: components.EV_DROPPED, name: "dropped" },
+	Name { type_: components.EV_SLAPPED, name: "slapped" }, Name { type_: components.EV_POSSESSED, name: "possessed" },
+	Name { type_: components.EV_CAMPAIGN_FIGHT_END, name: "campaign_fight_end" }, Name { type_: components.EV_CAMPAIGN_WOUND, name: "campaign_wound" },
+	Name { type_: components.EV_PAYDAY, name: "payday" }, Name { type_: components.EV_PLAYER_ABILITY, name: "player_ability" },
+	Name { type_: components.EV_PRODUCED, name: "produced" }, Name { type_: components.EV_DELIVERED, name: "delivered" },
+	Name { type_: components.EV_ROAD_BUILT, name: "road_built" }, Name { type_: components.EV_LANES_CHANGED, name: "lanes_changed" },
+	Name { type_: components.EV_STATUS_START, name: "status_start" }, Name { type_: components.EV_STATUS_END, name: "status_end" },
+	Name { type_: components.EV_AREA_START, name: "area_start" }, Name { type_: components.EV_AREA_TRIGGER, name: "area_trigger" },
+	Name { type_: components.EV_AREA_END, name: "area_end" }, Name { type_: components.EV_PROJECTILE_LAUNCH, name: "projectile_launch" },
+	Name { type_: components.EV_IMPACT, name: "impact" }, Name { type_: components.EV_CHAIN_JUMP, name: "chain_jump" },
+	Name { type_: components.EV_CAST_START, name: "cast_start" }, Name { type_: components.EV_CHANNEL_START, name: "channel_start" },
+	Name { type_: components.EV_CHANNEL_END, name: "channel_end" }, Name { type_: components.EV_ALERT, name: "alert" },
+	Name { type_: components.EV_GARRISON_CHANGED, name: "garrison_changed" }, Name { type_: components.EV_TRANSIT_START, name: "transit_start" },
+	Name { type_: components.EV_TRANSIT_END, name: "transit_end" }, Name { type_: _TRIGGER_FIRED, name: "trigger_fired" },
+	Name { type_: components.EV_LOADED, name: "loaded" }, Name { type_: components.EV_UNLOADED, name: "unloaded" },
+	Name { type_: components.EV_CYCLE_PHASE, name: "cycle_phase" }, Name { type_: components.EV_TRADED, name: "traded" },
+	Name { type_: components.EV_DIPLOMACY, name: "diplomacy" }, Name { type_: components.EV_ITEM, name: "item" },
+	Name { type_: components.EV_MERGED, name: "merged" }, Name { type_: components.EV_OBJECTIVE, name: "objective" },
+	Name { type_: components.EV_DIALOG, name: "dialog" }, Name { type_: components.EV_CAMERA, name: "camera" },
+	Name { type_: components.EV_MISSION_END, name: "mission_end" }, Name { type_: components.EV_LEARNED, name: "learned" },
+	Name { type_: components.EV_CREW_KILLED, name: "crew_killed" }, Name { type_: components.EV_CREWED, name: "crewed" },
+	Name { type_: components.EV_INFECTED, name: "infected" }, Name { type_: components.EV_SUBMERGED, name: "submerged" },
+	Name { type_: components.EV_TRAP_FIRED, name: "trap_fired" }, Name { type_: components.EV_GROUP_TELEPORT, name: "group_teleport" },
+	Name { type_: components.EV_PAVED, name: "paved" }, Name { type_: components.EV_MORALE, name: "morale" }, Name { type_: components.EV_TURN, name: "turn" },
+	Name { type_: components.EV_RAID_PHASE, name: "raid_phase" }, Name { type_: components.EV_RAID_POINT, name: "raid_point" },
+	Name { type_: components.EV_RAID_CHANNEL, name: "raid_channel" }, Name { type_: components.EV_RAID_EXTRACTED, name: "raid_extracted" },
+	Name { type_: components.EV_RAID_LOOT, name: "raid_loot" }, Name { type_: components.EV_RAID_INTERACT, name: "raid_interact" },
+	Name { type_: components.EV_RAID_OBJECTIVE, name: "raid_objective" }, Name { type_: components.EV_RAID_PLAYER, name: "raid_player" },
+	Name { type_: components.EV_PROG_XP, name: "progression_xp" }, Name { type_: components.EV_PROG_LEVEL, name: "progression_level" },
+	Name { type_: components.EV_PROG_OFFER, name: "progression_offer" }, Name { type_: components.EV_PROG_PERK, name: "progression_perk" },
+	Name { type_: components.EV_PROG_RECRUIT, name: "progression_recruit" }, Name { type_: components.EV_PROG_ORB, name: "progression_orb" },
+	Name { type_: components.EV_PROG_SUMMON, name: "progression_summon" }, Name { type_: components.EV_BOSS_ENGAGED, name: "boss_engaged" },
+	Name { type_: components.EV_BOSS_PHASE, name: "boss_phase" }, Name { type_: components.EV_BOSS_ENRAGED, name: "boss_enraged" },
+	Name { type_: components.EV_BOSS_ADDS, name: "boss_adds" }, Name { type_: components.EV_BOSS_DEFEATED, name: "boss_defeated" },
+	Name { type_: components.EV_BOSS_WINDOW, name: "boss_window" }, Name { type_: components.EV_TELEGRAPH_START, name: "telegraph_start" },
+	Name { type_: components.EV_TELEGRAPH_STRIKE, name: "telegraph_strike" }, Name { type_: components.EV_TELEGRAPH_END, name: "telegraph_end" },
+	Name { type_: components.EV_ATTACK_RELEASED, name: "attack_release" }, Name { type_: components.EV_ATTACK_WINDUP, name: "attack_start" },
+	Name { type_: components.EV_ATTACK_CANCELLED, name: "attack_cancelled" }, Name { type_: components.EV_ATTACK_RECOVERY_END, name: "attack_recovery_end" },
+	Name { type_: components.EV_BOUNTY, name: "bounty" }, Name { type_: components.EV_REMOVED, name: "removed" }
+]
+
+// Keep gaps empty so native consumers can copy the table once, by wire ID.
+fn by_type() -> [str] {
+	let rows = entries()
+	var size = 0
+	for row in rows { if row.type_>=size { size = row.type_+1 } }
+	let names = array(size,"")
+	for row in rows { names[row.type_] = row.name }
+	return names
+}

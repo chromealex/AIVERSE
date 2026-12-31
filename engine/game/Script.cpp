@@ -816,48 +816,38 @@ bool loadChunk(Vm& vm, const std::string& name, const std::string& text, std::st
 
 // Every simulation event by its Lua name (on(name, fn) in simulation scripts, view.on in view scripts)
 namespace {
-const std::pair<uint16_t, const char*> kSimEventNames[] = {
-    {kEvSpawned, "spawned"}, {kEvDied, "unit_died"}, {kEvAttack, "attack"}, {kEvHit, "damage"},
-    {kEvTrainStarted, "train_started"}, {kEvTrainDone, "trained"}, {kEvBuildPlaced, "build_placed"},
-    {kEvBuildDone, "built"}, {kEvGathered, "gathered"}, {kEvCaptured, "captured"},
-    {kEvPlayerDefeated, "player_defeated"}, {kEvNotEnough, "not_enough"}, {kEvResearched, "researched"},
-    {kEvLevelUp, "level_up"}, {kEvAbility, "ability"}, {kEvMiss, "miss"}, {kEvReadyToPlace, "ready_to_place"},
-    {kEvSold, "sold"}, {kEvRegionClaimed, "region_claimed"}, {kEvWave, "wave"}, {kEvLowPower, "low_power"},
-    {kEvPlayerLeft, "player_left"}, {kEvChat, "chat"}, {kEvUpgraded, "upgraded"}, {kEvMessage, "message"}, {kEvDug, "dug"}, {kEvTerritory, "territory"},
-    {kEvRoomPainted, "room_painted"}, {kEvRecruited, "recruited"}, {kEvCreatureLeft, "creature_left"},
-    {kEvPickedUp, "picked_up"}, {kEvDropped, "dropped"}, {kEvSlapped, "slapped"}, {kEvPossessed, "possessed"},
-    {kEvCampaignFightEnd, "campaign_fight_end"}, {kEvCampaignWound, "campaign_wound"},
-    {kEvPayday, "payday"}, {kEvPlayerAbility, "player_ability"}, {kEvProduced, "produced"},
-    {kEvDelivered, "delivered"}, {kEvRoadBuilt, "road_built"}, {kEvLanesChanged, "lanes_changed"},
-    {kEvStatusStart, "status_start"}, {kEvStatusEnd, "status_end"}, {kEvAreaStart, "area_start"},
-    {kEvAreaTrigger, "area_trigger"}, {kEvAreaEnd, "area_end"}, {kEvProjectileLaunch, "projectile_launch"},
-    {kEvImpact, "impact"}, {kEvChainJump, "chain_jump"}, {kEvCastStart, "cast_start"},
-    {kEvChannelStart, "channel_start"}, {kEvChannelEnd, "channel_end"}, {kEvAlert, "alert"},
-    {kEvGarrisonChanged, "garrison_changed"}, {kEvTransitStart, "transit_start"}, {kEvTransitEnd, "transit_end"},
-    {kEvTriggerFired, "trigger_fired"}, {kEvLoaded, "loaded"}, {kEvUnloaded, "unloaded"},
-    {kEvCyclePhase, "cycle_phase"}, {kEvTraded, "traded"}, {kEvDiplomacy, "diplomacy"}, {kEvItem, "item"},
-    {kEvMerged, "merged"}, {kEvObjective, "objective"}, {kEvDialog, "dialog"}, {kEvCamera, "camera"},
-    {kEvMissionEnd, "mission_end"}, {kEvLearned, "learned"}, {kEvCrewKilled, "crew_killed"}, {kEvCrewed, "crewed"},
-    {kEvInfected, "infected"}, {kEvSubmerged, "submerged"}, {kEvTrapFired, "trap_fired"},
-    {kEvGroupTeleport, "group_teleport"}, {kEvPaved, "paved"}, {kEvMorale, "morale"}, {kEvTurn, "turn"},
-    {kEvRaidPhase, "raid_phase"}, {kEvRaidPoint, "raid_point"}, {kEvRaidChannel, "raid_channel"}, {kEvRaidExtracted, "raid_extracted"},
-    {kEvRaidLoot, "raid_loot"}, {kEvRaidInteract, "raid_interact"}, {kEvRaidObjective, "raid_objective"}, {kEvRaidPlayer, "raid_player"},
-    {kEvProgXp, "progression_xp"}, {kEvProgLevel, "progression_level"}, {kEvProgOffer, "progression_offer"}, {kEvProgPerk, "progression_perk"},
-    {kEvProgRecruit, "progression_recruit"}, {kEvProgOrb, "progression_orb"}, {kEvProgSummon, "progression_summon"},
-    {kEvBossEngaged, "boss_engaged"}, {kEvBossPhase, "boss_phase"}, {kEvBossEnraged, "boss_enraged"}, {kEvBossAdds, "boss_adds"},
-    {kEvBossDefeated, "boss_defeated"}, {kEvBossWindow, "boss_window"}, {kEvTelegraphStart, "telegraph_start"},
-    {kEvTelegraphStrike, "telegraph_strike"}, {kEvTelegraphEnd, "telegraph_end"},
-    {kEvAttackReleased, "attack_release"}, {kEvAttackWindup, "attack_start"}, {kEvAttackCancelled, "attack_cancelled"}, {kEvAttackRecoveryEnd, "attack_recovery_end"},
-    {kEvBounty, "bounty"}, {kEvRemoved, "removed"},
+struct SimEventIndex {
+    std::unordered_map<std::string, int> types;
+    std::vector<const char*> names;
+    SimEventIndex() {
+        const auto rows = nemi_game_fdg_event_names();
+        if (!rows.ptr) {
+            const char* error = nemi_game_fdg_error();
+            throw std::runtime_error(error ? error : "missing script event names");
+        }
+        types.reserve(size_t(rows.len));
+        names.resize(size_t(rows.len));
+        for (int i = 0; i < rows.len; ++i) {
+            const auto row = rows.ptr[i];
+            if (!row.len) continue;
+            // Keep the key's stable address, independent of the Fledge call arena.
+            names[i] = types.emplace(std::string(row.ptr, size_t(row.len)), i).first->first.c_str();
+        }
+    }
 };
+const SimEventIndex& simEvents() {
+    static const SimEventIndex events;
+    return events;
+}
 } // namespace
 const char* simEventName(uint16_t type) {
-    for (auto& [t, n] : kSimEventNames) if (t == type) return n;
-    return nullptr;
+    const auto& names = simEvents().names;
+    return type < names.size() ? names[type] : nullptr;
 }
 int simEventType(const std::string& name) {
-    for (auto& [t, n] : kSimEventNames) if (name == n) return t;
-    return -1;
+    const auto& types = simEvents().types;
+    auto it = types.find(name);
+    return it == types.end() ? -1 : it->second;
 }
 
 bool protectedCall(Vm& vm, int nargs, int nresults, std::string* error) {

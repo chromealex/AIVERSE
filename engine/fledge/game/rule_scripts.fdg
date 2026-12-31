@@ -27,6 +27,7 @@ use game/outside
 use game/pairs
 use game/pools
 use game/script_commands
+use game/script_event_names as catalog
 use game/sides
 use game/simulation
 use game/tables
@@ -295,86 +296,24 @@ fn has_function(s: Scripts, name: str) -> bool = has(s.actions, name)||has(s.con
 
 // --- events by name
 
-struct _Name {
-	type_: int
-	name: str
-}
-const _TRIGGER_FIRED = 54
-fn _names() -> [_Name] = [
-	_Name { type_: components.EV_SPAWNED, name: "spawned" }, _Name { type_: components.EV_DIED, name: "unit_died" },
-	_Name { type_: components.EV_ATTACK, name: "attack" }, _Name { type_: components.EV_HIT, name: "damage" },
-	_Name { type_: components.EV_TRAIN_STARTED, name: "train_started" }, _Name { type_: components.EV_TRAIN_DONE, name: "trained" },
-	_Name { type_: components.EV_BUILD_PLACED, name: "build_placed" }, _Name { type_: components.EV_BUILD_DONE, name: "built" },
-	_Name { type_: components.EV_GATHERED, name: "gathered" }, _Name { type_: components.EV_CAPTURED, name: "captured" },
-	_Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, _Name { type_: components.EV_NOT_ENOUGH, name: "not_enough" },
-	_Name { type_: components.EV_RESEARCHED, name: "researched" }, _Name { type_: components.EV_LEVEL_UP, name: "level_up" },
-	_Name { type_: components.EV_ABILITY, name: "ability" }, _Name { type_: components.EV_MISS, name: "miss" },
-	_Name { type_: components.EV_READY_TO_PLACE, name: "ready_to_place" }, _Name { type_: components.EV_SOLD, name: "sold" },
-	_Name { type_: components.EV_REGION_CLAIMED, name: "region_claimed" }, _Name { type_: components.EV_WAVE, name: "wave" },
-	_Name { type_: components.EV_LOW_POWER, name: "low_power" }, _Name { type_: components.EV_PLAYER_LEFT, name: "player_left" },
-	_Name { type_: components.EV_CHAT, name: "chat" }, _Name { type_: components.EV_UPGRADED, name: "upgraded" },
-	_Name { type_: components.EV_MESSAGE, name: "message" }, _Name { type_: components.EV_DUG, name: "dug" },
-	_Name { type_: components.EV_TERRITORY, name: "territory" }, _Name { type_: components.EV_ROOM_PAINTED, name: "room_painted" },
-	_Name { type_: components.EV_RECRUITED, name: "recruited" }, _Name { type_: components.EV_CREATURE_LEFT, name: "creature_left" },
-	_Name { type_: components.EV_PICKED_UP, name: "picked_up" }, _Name { type_: components.EV_DROPPED, name: "dropped" },
-	_Name { type_: components.EV_SLAPPED, name: "slapped" }, _Name { type_: components.EV_POSSESSED, name: "possessed" },
-	_Name { type_: components.EV_CAMPAIGN_FIGHT_END, name: "campaign_fight_end" }, _Name { type_: components.EV_CAMPAIGN_WOUND, name: "campaign_wound" },
-	_Name { type_: components.EV_PAYDAY, name: "payday" }, _Name { type_: components.EV_PLAYER_ABILITY, name: "player_ability" },
-	_Name { type_: components.EV_PRODUCED, name: "produced" }, _Name { type_: components.EV_DELIVERED, name: "delivered" },
-	_Name { type_: components.EV_ROAD_BUILT, name: "road_built" }, _Name { type_: components.EV_LANES_CHANGED, name: "lanes_changed" },
-	_Name { type_: components.EV_STATUS_START, name: "status_start" }, _Name { type_: components.EV_STATUS_END, name: "status_end" },
-	_Name { type_: components.EV_AREA_START, name: "area_start" }, _Name { type_: components.EV_AREA_TRIGGER, name: "area_trigger" },
-	_Name { type_: components.EV_AREA_END, name: "area_end" }, _Name { type_: components.EV_PROJECTILE_LAUNCH, name: "projectile_launch" },
-	_Name { type_: components.EV_IMPACT, name: "impact" }, _Name { type_: components.EV_CHAIN_JUMP, name: "chain_jump" },
-	_Name { type_: components.EV_CAST_START, name: "cast_start" }, _Name { type_: components.EV_CHANNEL_START, name: "channel_start" },
-	_Name { type_: components.EV_CHANNEL_END, name: "channel_end" }, _Name { type_: components.EV_ALERT, name: "alert" },
-	_Name { type_: components.EV_GARRISON_CHANGED, name: "garrison_changed" }, _Name { type_: components.EV_TRANSIT_START, name: "transit_start" },
-	_Name { type_: components.EV_TRANSIT_END, name: "transit_end" }, _Name { type_: _TRIGGER_FIRED, name: "trigger_fired" },
-	_Name { type_: components.EV_LOADED, name: "loaded" }, _Name { type_: components.EV_UNLOADED, name: "unloaded" },
-	_Name { type_: components.EV_CYCLE_PHASE, name: "cycle_phase" }, _Name { type_: components.EV_TRADED, name: "traded" },
-	_Name { type_: components.EV_DIPLOMACY, name: "diplomacy" }, _Name { type_: components.EV_ITEM, name: "item" },
-	_Name { type_: components.EV_MERGED, name: "merged" }, _Name { type_: components.EV_OBJECTIVE, name: "objective" },
-	_Name { type_: components.EV_DIALOG, name: "dialog" }, _Name { type_: components.EV_CAMERA, name: "camera" },
-	_Name { type_: components.EV_MISSION_END, name: "mission_end" }, _Name { type_: components.EV_LEARNED, name: "learned" },
-	_Name { type_: components.EV_CREW_KILLED, name: "crew_killed" }, _Name { type_: components.EV_CREWED, name: "crewed" },
-	_Name { type_: components.EV_INFECTED, name: "infected" }, _Name { type_: components.EV_SUBMERGED, name: "submerged" },
-	_Name { type_: components.EV_TRAP_FIRED, name: "trap_fired" }, _Name { type_: components.EV_GROUP_TELEPORT, name: "group_teleport" },
-	_Name { type_: components.EV_PAVED, name: "paved" }, _Name { type_: components.EV_MORALE, name: "morale" }, _Name { type_: components.EV_TURN, name: "turn" },
-	_Name { type_: components.EV_RAID_PHASE, name: "raid_phase" }, _Name { type_: components.EV_RAID_POINT, name: "raid_point" },
-	_Name { type_: components.EV_RAID_CHANNEL, name: "raid_channel" }, _Name { type_: components.EV_RAID_EXTRACTED, name: "raid_extracted" },
-	_Name { type_: components.EV_RAID_LOOT, name: "raid_loot" }, _Name { type_: components.EV_RAID_INTERACT, name: "raid_interact" },
-	_Name { type_: components.EV_RAID_OBJECTIVE, name: "raid_objective" }, _Name { type_: components.EV_RAID_PLAYER, name: "raid_player" },
-	_Name { type_: components.EV_PROG_XP, name: "progression_xp" }, _Name { type_: components.EV_PROG_LEVEL, name: "progression_level" },
-	_Name { type_: components.EV_PROG_OFFER, name: "progression_offer" }, _Name { type_: components.EV_PROG_PERK, name: "progression_perk" },
-	_Name { type_: components.EV_PROG_RECRUIT, name: "progression_recruit" }, _Name { type_: components.EV_PROG_ORB, name: "progression_orb" },
-	_Name { type_: components.EV_PROG_SUMMON, name: "progression_summon" }, _Name { type_: components.EV_BOSS_ENGAGED, name: "boss_engaged" },
-	_Name { type_: components.EV_BOSS_PHASE, name: "boss_phase" }, _Name { type_: components.EV_BOSS_ENRAGED, name: "boss_enraged" },
-	_Name { type_: components.EV_BOSS_ADDS, name: "boss_adds" }, _Name { type_: components.EV_BOSS_DEFEATED, name: "boss_defeated" },
-	_Name { type_: components.EV_BOSS_WINDOW, name: "boss_window" }, _Name { type_: components.EV_TELEGRAPH_START, name: "telegraph_start" },
-	_Name { type_: components.EV_TELEGRAPH_STRIKE, name: "telegraph_strike" }, _Name { type_: components.EV_TELEGRAPH_END, name: "telegraph_end" },
-	_Name { type_: components.EV_ATTACK_RELEASED, name: "attack_release" }, _Name { type_: components.EV_ATTACK_WINDUP, name: "attack_start" },
-	_Name { type_: components.EV_ATTACK_CANCELLED, name: "attack_cancelled" }, _Name { type_: components.EV_ATTACK_RECOVERY_END, name: "attack_recovery_end" },
-	_Name { type_: components.EV_BOUNTY, name: "bounty" }, _Name { type_: components.EV_REMOVED, name: "removed" }
-]
-
 // Events that say more than `Any` does: these come first, whatever the order in which handlers were registered.
-fn _first_names() -> [_Name] = [
-	_Name { type_: components.EV_DIED, name: "unit_died" }, _Name { type_: components.EV_SPAWNED, name: "spawned" },
-	_Name { type_: components.EV_BUILD_DONE, name: "built" }, _Name { type_: components.EV_TRAIN_DONE, name: "trained" },
-	_Name { type_: components.EV_RESEARCHED, name: "researched" }, _Name { type_: components.EV_CAPTURED, name: "captured" },
-	_Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, _Name { type_: components.EV_ABILITY, name: "ability" },
-	_Name { type_: components.EV_HIT, name: "damage" }, _Name { type_: components.EV_LEVEL_UP, name: "level_up" },
-	_Name { type_: components.EV_UPGRADED, name: "upgraded" }
+fn _first_names() -> [catalog.Name] = [
+	catalog.Name { type_: components.EV_DIED, name: "unit_died" }, catalog.Name { type_: components.EV_SPAWNED, name: "spawned" },
+	catalog.Name { type_: components.EV_BUILD_DONE, name: "built" }, catalog.Name { type_: components.EV_TRAIN_DONE, name: "trained" },
+	catalog.Name { type_: components.EV_RESEARCHED, name: "researched" }, catalog.Name { type_: components.EV_CAPTURED, name: "captured" },
+	catalog.Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, catalog.Name { type_: components.EV_ABILITY, name: "ability" },
+	catalog.Name { type_: components.EV_HIT, name: "damage" }, catalog.Name { type_: components.EV_LEVEL_UP, name: "level_up" },
+	catalog.Name { type_: components.EV_UPGRADED, name: "upgraded" }
 ]
 
-fn _type_in(all: [_Name], name: str) -> int {
+fn _type_in(all: [catalog.Name], name: str) -> int {
 	for n in all { if n.name==name { return n.type_ } }
 	return -1
 }
 fn _named(name: str) -> int = _type_in(_first_names(), name)
-fn event_type(name: str) -> int = _type_in(_names(), name)
+fn event_type(name: str) -> int = _type_in(catalog.entries(), name)
 fn event_name(type_: int) -> str {
-	for n in _names() { if n.type_==type_ { return n.name } }
+	for n in catalog.entries() { if n.type_==type_ { return n.name } }
 	return "event"
 }
 
