@@ -25,7 +25,7 @@ fn _type(g: game.Game, config: data.Node, key, fallback: str) -> long! {
 }
 
 fn setup(g: game.Game, config: data.Node) -> {str: long}! {
-	let b = access.reader(config,num.one(),none)?
+	let b = access.reader(config,num.one(),none)
 	let root = doc.At {row:0}
 	let player = book.whole(b,root,"player",1)?
 	let house = _type(g,config,"house","outpost")?
