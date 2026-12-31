@@ -126,6 +126,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ActorBoundary) == FL_ALIGNOF(int64_t));
 typedef struct { bool (*fn)(void *ctx, int32_t, fl_str); void *ctx; } fl_fn_int_str__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__bool) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_arr_u8
+#define FL_TYPE_fl_arr_u8
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int__int
+#define FL_TYPE_fl_fn_int__int
+typedef struct { int32_t (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__int) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_GAME_FDG_ABI_VERSION 1u
@@ -177,6 +187,11 @@ int32_t nemi_game_fdg_bot_load(fl_str text, fl_arr_long slots, fl_fn_int_str__bo
 int32_t nemi_game_fdg_generate_request(fl_str preset, fl_str symmetry, fl_str params, fl_str name, int32_t players, int32_t slots, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 int32_t nemi_game_fdg_generate_summary(fl_str info, fl_str dimensions, bool planet, int64_t count, uint64_t digest, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_float_literal(fl_str text);
+bool nemi_game_fdg_blob_has_key(fl_arr_u8 blob, fl_arr_u8 key);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_required_files(fl_arr_u8 text, int32_t first, fl_fn_int__int next_at);
 
 #ifdef __cplusplus
 }
