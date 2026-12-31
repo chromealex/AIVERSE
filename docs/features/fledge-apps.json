@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_copies.py",
+    "docs/agent-handoffs/fledge-apps-sample-copies.md",
     "tests/tools/fledge_city_udp.py",
     "docs/agent-handoffs/fledge-apps-city-udp.md",
     "engine/fledge/game/city_cli.fdg",
