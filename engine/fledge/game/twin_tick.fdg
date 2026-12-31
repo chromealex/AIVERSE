@@ -49,7 +49,7 @@ const TWIN_LIMIT = 1000000
 // NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
 // before joining, including the case where a loop doubles a string.
 struct Strings { left:int }
-struct Initializers { hook:Hook, shadowed:{str:bool}, aliases:{str:str} }
+struct Initializers { hook:Hook, shadowed:{str:bool}, aliases:{str:str}, file:[syntax.Node], parameters:{str:Value} }
 
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
@@ -123,6 +123,7 @@ fn _resolve(names:[str],name:str) -> str {
 
 fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 	if depth>64 { fail("tick expression too deep") }
+	if node.op=="factory" { return } // already checked in the factory declaration
 	if node.op=="int"&&!is_long(node.text) { fail("integer out of range") }
 	if contains(["field","set","array","size","item","store"],node.op) {
 		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
@@ -262,7 +263,7 @@ fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node
 	if len(bodies)==0&&len(declarations)>0 {
 		_check(syntax.Node {line:0,op:"file",text:"0",args:declarations},[],0,id)?
 	}
-	let scope = Initializers {hook,shadowed:{},aliases:{}}
+	let scope = Initializers {hook,shadowed:{},aliases:{},file:declarations,parameters:{}}
 	for i in 0..len(declarations) {
 		let f = declarations[i]
 		if !_constant(f) {
@@ -336,13 +337,32 @@ fn _choices(file:syntax.Chunk,h:Hook) {
 		let name = d.text
 		if _global(d)&&(syntax._hook_name(name)||syntax._retired(name)!="") {
 			let f = file.declarations[slot]
-			let body = syntax._alias(name,f)
-			let before = f.op=="lambda" ? slot : slot+1
+			let factory = f.op=="factory"
+			let body = syntax._alias(name,factory ? f.args[1] : f)
+			let origin = factory ? int(f.args[0].text) : slot
+			let before = file.declarations[origin].op=="lambda" ? origin : origin+1
+			if factory {
+				let prefix = [f.args[0]]
+				for n in body.args { push(prefix,n) }
+				body.args = prefix
+			}
 			file.bodies[name] = syntax._framed(body,before,file.declarations)
 		}
 		d.op = "reuse"
 		d.args = [syntax.Node {line:0,op:"slot",text:str(slot),args:[]}]
 		remove(h.constants,name)
+	}
+	// The named binding can be reassigned before another alias invokes
+	// the factory. Keep the original closure index, independent of the cell.
+	if any(file.declarations,d=>d.op=="factory") {
+		let indices:[int] = []
+		var next = 0
+		for d in file.declarations {
+			push(indices,next)
+			if starts_with(d.text,"@")||_constant(d)||d.op=="reuse" { continue }
+			if d.op=="factory" { d.args[0].text = str(indices[int(d.args[0].text)]) }
+			next++
+		}
 	}
 }
 
@@ -662,9 +682,42 @@ fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 	return v
 }
 
+// The only executable part of a factory is scalar initialization. Reuse
+// load-time evaluation, which has no Game, RNG or mutable VM environment.
+fn _capture(scope:Initializers,output:syntax.Node,name:str,v:Value) -> ! {
+	if v.kind==FUNCTION||v.kind==RECORD||v.items!=none { fail("twin: expected a scalar factory argument") }
+	let cells = output.args[0].args
+	let key = output.text+"."+str(len(cells))
+	scope.hook.constants[key] = v
+	scope.parameters[name] = v
+	let slot = syntax.Node {line:0,op:"slot",text:key,args:[]}
+	push(cells,syntax.Node {line:0,op:"capture",text:name,args:[slot]})
+}
+
+fn _factory_call(scope:Initializers,n:syntax.Node) -> Value! {
+	let out = scope.file[int(n.text)]
+	let fn_ = scope.file[int(out.args[0].text)]
+	let args = _initial_values(n.args,1,scope,false)?
+	let last = len(fn_.args)-1
+	let body = fn_.args[last].args
+	let cost = 64*(last+len(body))
+	if cost>scope.hook.strings.left { fail("twin string budget exceeded") }
+	scope.hook.strings.left-=cost
+	out.text = "~"+n.text
+	let frame = Initializers {hook:scope.hook,shadowed:scope.shadowed,aliases:scope.aliases,file:scope.file,parameters:{}}
+	for i in 0..last { _capture(frame,out,fn_.args[i].text,_at(args,i))? }
+	for i in 0..len(body)-1 {
+		let step = body[i]
+		if step.op=="call" { _initializer(step,frame)? }
+		else { _capture(frame,out,step.text,_initializer(step.args[0],frame)?)? }
+	}
+	return Value {kind:FUNCTION,n:long(n.text),text:"",items:none}
+}
+
 fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	let op = node.op
 	let name = node.text
+	if op=="factory_call" { return _factory_call(scope,node)? }
 	if op=="file_function" { return Value {kind:FUNCTION,n:long(name),text:"",items:none} }
 	if op=="int" { return _number(long(name)) }
 	if op=="bool" { return _bool(name=="true") }
@@ -700,6 +753,7 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var" {
+		if has(scope.parameters,name) { return scope.parameters[name] }
 		let slot = get(scope.aliases,name,name)
 		if has(scope.hook.constants,slot) { return scope.hook.constants[slot] }
 	}
@@ -875,7 +929,7 @@ fn _define(h:Hook,node:syntax.Node) -> ! {
 // Bind in source order. Each import sees only its own locals. Reusing the
 // exported cell value preserves Lua function identity across aliases.
 fn _module(h:Hook,g:game.Game,f:syntax.Node) -> Value! {
-	if f.op=="constant" { return _initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{},aliases:{}})? }
+	if f.op=="constant" { return _initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{},aliases:{},file:[],parameters:{}})? }
 	let path=f.args[0].text
 	let loaded=h.session.loaded
 	if !has(loaded,path) {
@@ -913,13 +967,21 @@ fn _project_file(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 	}
 }
 
+fn _captures(h:Hook,cells:syntax.Node,locals:[Local]) -> ! {
+	_slots(h,len(cells.args))?
+	for cell in cells.args {
+		push(locals,Local {name:cell.text,value:h.constants[cell.args[0].text]})
+	}
+}
+
 // File helpers have immutable bindings and no persistent environment.
 // Allocate their indices first so global references can point forward.
 fn _file(h:Hook,node:syntax.Node) -> ! {
 	let file:[Local] = []
 	let all:[Local] = []
 	let before = int(node.text)
-	var index = len(h.closures)
+	let base_index = len(h.closures)
+	var index = base_index
 	for i in 0..len(node.args) {
 		let f = node.args[i]
 		let value = _constant(f) ? h.constants[f.text] : (f.op=="reuse" ? all[int(f.args[0].text)].value :
@@ -936,6 +998,14 @@ fn _file(h:Hook,node:syntax.Node) -> ! {
 		// callback may have captured the cell before the assignment.
 		if f.op=="reuse"&&len(f.args)==2 {
 			all[int(f.args[1].text)].value = all[i].value
+			continue
+		}
+		if f.op=="factory" {
+			let env = h.closures[base_index+int(f.args[0].text)].captured
+			_slots(h,len(env)+1)?
+			let captured = env[..]
+			_captures(h,f.args[0],captured)?
+			push(h.closures,Closure {declaration:f.args[1],captured})
 			continue
 		}
 		if !_global(f)&&f.op!="lambda" { push(file,all[i]) }
@@ -1725,6 +1795,7 @@ fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 		if statement.line>0 { h.line = statement.line }
 		_spend(h)?
 		if statement.op=="file" { _file(h,statement)?; continue }
+		if statement.op=="captures" { _captures(h,statement,h.locals)?; continue }
 		if statement.op=="project_file" { _project_file(h,g,statement)?; continue }
 		if statement.op=="hook_tail" {
 			for arg in statement.args { push(h.extra,_expr(h,g,arg)?) }

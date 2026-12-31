@@ -1001,6 +1001,38 @@ fn _callback(r:_Reader,g:_Globals,key:str,declarations:[Node],definitions:[Defin
 	return d.before
 }
 
+// A checked factory is a file-local function ending in one returned
+// closure. Reserve a fresh identity per call. The evaluator fills the
+// slot only if the expression is reached, keeping short-circuit semantics.
+fn _factory(call:Node,declarations:[Node],index:int) -> ! {
+	let f = declarations[index]
+	if f.op!="function"&&f.op!="lambda" { fail("twin: expected a local factory") }
+	let last = len(f.args)-1
+	let body = f.args[last].args
+	if len(body)==0||last>0&&f.args[last-1].op=="rest" { fail("twin: expected a fixed-arity factory") }
+	let result = body[len(body)-1]
+	if result.op!="return"||len(result.args)!=1||result.args[0].op!="anonymous" {
+		fail("twin: factory must return one function")
+	}
+	let bound:{str:bool} = {}
+	for i in 0..last { bound[f.args[i].text] = true }
+	for i in 0..len(body)-1 {
+		let step = body[i]
+		if step.op!="local"&&step.op!="const"&&!(step.op=="call"&&step.text=="error") {
+			fail("twin: expected scalar factory bindings")
+		}
+		if step.op!="call" { bound[step.text] = true }
+	}
+	// Persistent mutations must travel through NativeState, never an
+	// untracked upvalue which cannot survive a save or rollback.
+	_frozen(result.args[0],bound)?
+	let slot = len(declarations)
+	let cells = Node {line:0,op:"captures",text:str(index),args:[]}
+	push(declarations,Node {line:call.line,op:"factory",text:"@"+str(slot),args:[cells,result.args[0]]})
+	call.op = "factory_call"
+	call.text = str(slot)
+}
+
 // A load-time function is represented by its declaration slot until the
 // existing scalar evaluator has short-circuited the expression. Do not
 // visit the body here: its free names belong to the invocation scope.
@@ -1036,6 +1068,9 @@ fn _operands(r:_Reader,g:_Globals,value:Node,declarations:[Node],helpers:{str:in
 		return
 	}
 	for child in value.args { _operands(r,g,child,declarations,helpers,definitions)? }
+	if value.op=="apply"&&value.args[0].op=="file_function"&&has(g.locals,value.text) {
+		_factory(value,declarations,int(value.args[0].text))?
+	}
 }
 
 fn _expression(r:_Reader,g:_Globals,declarations:[Node],helpers:{str:int},definitions:[Definition]) -> Node! {
@@ -1103,7 +1138,7 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 			let paren = can_bind&&g.id!=""&&wrapped&&(has(helpers,token)||_replaceable(g,token))
 			if paren { r.at++ }
 			let key = _peek(r)
-			let direct = can_bind&&(g.id==""||key!=""&&_power(r.tokens[r.at+1])==0)
+			let direct = can_bind&&(g.id==""||key!=""&&r.tokens[r.at+1]!="("&&_power(r.tokens[r.at+1])==0)
 			let global = direct&&g.id!=""&&!has(g.locals,key)&&_replaceable(g,key)
 			var index = direct ? get(helpers,key,-1) : -1
 			if global&&has(g.latest,key) { index = _callback(r,g,key,declarations,definitions)? }
