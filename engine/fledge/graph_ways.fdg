@@ -27,7 +27,8 @@ fn _sum(a, b: long) -> long = min(a+b, NEVER)
 fn _entry(guess, cost: long, cell: int) -> u128 = u128(guess)<<64|u128(cost)<<32|u128(cell)
 fn _cell(e: u128) -> int = int(long(e&0xffffffff))
 fn _cost(e: u128) -> long = long(e>>32&0xffffffff)
-fn _is_good(steps: [Step], size: int) -> bool = all(steps, s => s.to>=0&&s.to<size&&s.cost>0&&s.cost<=NEVER)
+fn _valid(s: Step, size: int) -> bool = s.to>=0&&s.to<size&&s.cost>0&&s.cost<=NEVER
+fn _is_good(steps: [Step], size: int) -> bool = all(steps, s => _valid(s, size))
 fn _has(g: Graph, cell: int) -> bool = cell>=0&&cell<g.size&&g.is_open(cell)
 
 // ---- one way
@@ -37,6 +38,17 @@ fn cheapest(g: Graph, start, goal: int, most: long, guess: fn(int) -> long) -> R
 	if let route = _search(g,start,goal,most,guess) { return _reached(route) }
 	return none
 }
+
+// Checked graph calls preserve malformed-edge diagnostics. No path is
+// an ordinary route with no cells, including an exhausted search budget.
+fn a_star(g: Graph, start, goal: int, most: long, guess: fn(int, int) -> long) -> Route! =
+	_search(g, start, goal, most, i => guess(i, goal))?
+
+fn dijkstra(g: Graph, start, goal: int, most: long) -> Route! =
+	_search(g, start, goal, most, _blind)?
+
+// The native heuristic is converted to uint64_t before the uint32_t cap.
+fn _estimate(cost: long) -> long = cost<0 ? NEVER : min(cost, NEVER)
 
 fn _empty() -> Route = Route {cells:[],cost:0}
 fn _reached(r:Route) -> Route? = len(r.cells)==0 ? none : r
@@ -50,7 +62,7 @@ fn _search(g:Graph,start,goal:int,most:long,guess:fn(int)->long) -> Route! {
 	let before = array(g.size, -1)
 	let open = collections.heap[u128]()
 	costs[start] = 0
-	push(open, _entry(min(guess(start), NEVER), 0, start))
+	push(open, _entry(_estimate(guess(start)), 0, start))
 	var left = most
 	while len(open)>0&&left>0 {
 		let e = pop(open)??0
@@ -59,14 +71,13 @@ fn _search(g:Graph,start,goal:int,most:long,guess:fn(int)->long) -> Route! {
 		if cost!=long(costs[cell]) { continue }
 		left -= 1
 		if cell==goal { break }
-		let steps = g.steps(cell)
-		if !_is_good(steps,g.size) { fail("Nemi graph malformed edge") }
-		for s in steps {
+		for s in g.steps(cell) {
+			if !_valid(s, g.size) { fail("Nemi graph malformed edge") }
 			let next = _sum(cost, s.cost)
 			if next>=long(costs[s.to]) { continue }
 			costs[s.to] = next
 			before[s.to] = cell
-			push(open, _entry(_sum(next, min(guess(s.to), NEVER)), next, s.to))
+			push(open, _entry(_sum(next, _estimate(guess(s.to))), next, s.to))
 		}
 	}
 	if long(costs[goal])==NEVER { return _empty() }
@@ -91,7 +102,13 @@ struct Field {
 
 // Looks at no more than `most` cells, those near to the goals first.
 fn field(g: Graph, goals: [int], most: int) -> Field {
-	assert g.size>0&&g.size<=MOST&&most>0
+	if let result = build_flow(g, goals, most) { return result }
+	assert false
+	return Field {cost: [], next: []}
+}
+
+fn build_flow(g: Graph, goals: [int], most: long) -> Field! {
+	if g.size<1||g.size>MOST||most<1 { fail("Nemi flow graph budget") }
 	// Steps backwards: those that lead to a cell lie together.
 	let from: [int] = []
 	let to: [int] = []
@@ -100,11 +117,11 @@ fn field(g: Graph, goals: [int], most: int) -> Field {
 	for cell in 0..g.size {
 		if !g.is_open(cell) { continue }
 		let steps = g.steps(cell)
-		assert _is_good(steps, g.size)
+		if !_is_good(steps, g.size) { fail("Nemi flow malformed edge") }
 		for s in steps {
 			push(from, cell)
 			push(to, s.to)
-			push(price, min(s.cost, NEVER))
+			push(price, s.cost)
 			at[s.to+1] += 1
 		}
 	}

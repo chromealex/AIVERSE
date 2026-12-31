@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Verify seeded integer Dijkstra, checked graph searches and reverse flow budgets against the original native loops. See [checks](../agent-handoffs/fledge-media-graph-search.md).
+
 Verify graph region cache ownership, bounded rebuilds, hierarchy fallback and incomplete route costs against the native graph search. See [checks](../agent-handoffs/fledge-media-graph-regions.md).
 
 Measure dense shard queries and preserve exact neighbour order in both numeric modes. See [checks](../agent-handoffs/fledge-media-shard-density.md).
@@ -441,6 +443,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
 ## Ready, waits for its callers
+
+- `engine/nav/BestFirstSearch.h`: `best_first.fdg` (seeded integer Dijkstra with forward relaxation and custom infinity)
+- `engine/nav/GraphSearch.h`: `graph_ways.fdg` (checked A*, Dijkstra and multi-goal reverse flow over directed graphs)
 
 - `engine/nav/GraphHierarchy.h`: `graph_ways.fdg` (directed corridors, portal statistics, cluster limits and full-search fallback)
 - `engine/nav/GraphRegionCache.h`: `graph_ways.fdg` (owned rows, atomic edits, cached HPA and complete flow fields with visit limits)
