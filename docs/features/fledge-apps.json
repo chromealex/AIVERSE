@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/Triggers.cpp",
+    "engine/fledge/game/game_core.fdg",
+    "engine/game/lua/triggers.lua",
+    "engine/game/lua/embed.cmake",
+    "tests/tools/fledge_trigger_dispatch.py",
+    "docs/agent-handoffs/fledge-apps-trigger-dispatch.md",
     "docs/agent-handoffs/fledge-apps-headless-only-modules.md",
     "docs/agent-handoffs/fledge-apps-kit-pin-lines.md",
     "tests/tools/fledge_headless_copies.py",
