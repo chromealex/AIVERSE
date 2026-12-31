@@ -79,3 +79,51 @@ fn offer(platform:Platform,id:str,files:[File],accept:fn(str)->str?) -> [str] {
 	}
 	return offered
 }
+
+// NativeAbi.h: the export name stays stable across descriptor versions.
+// Sizes and identity must come from the trusted C++ host, never from a proposal.
+const ABI_SYMBOL = "aiverse_native_module_abi_v1"
+const ABI_VERSION: long = 3
+
+struct HostLayout { module_size, state_size: long, toolchain: str }
+
+// Value snapshot of NemiNativeModuleAbi. A missing C string differs from "".
+// Callbacks are presence flags only. No addresses cross this boundary.
+struct Abi {
+	abi, module_size, state_size: u32
+	toolchain, id: str?
+	version: u32
+	create, destroy: bool
+}
+
+// strcmp and string comparison with a char* stop at the first zero byte.
+fn _cstring(text:str) -> str {
+	for i in 0..len(text) { if text[i]==0 { return text[..i] } }
+	return text
+}
+
+fn _matches(raw:str?,expected:str) -> bool {
+	if let text=raw { return expected==_cstring(text) }
+	return false
+}
+
+// loadNativeCode checks the table before the host may call create. Module
+// versions are returned unchanged, including zero, independently of ABI 3.
+fn check_abi(host:HostLayout,expected_id:str,exported:bool,table:Abi?) -> long! {
+	if !exported { fail("no "+ABI_SYMBOL+" export") }
+	if let a=table {
+		if a.abi!=ABI_VERSION {
+			fail("native module ABI "+str(a.abi)+" is incompatible, rebuild with the AIVERSE 5.0 SDK (ABI "+str(ABI_VERSION)+")")
+		}
+		if a.module_size!=host.module_size||a.state_size!=host.state_size { fail("NativeModule layout differs from this engine") }
+		if !_matches(a.toolchain,_cstring(host.toolchain)) { fail("built with another compiler or standard library") }
+		if !_matches(a.id,expected_id) { fail("module id differs") }
+		if !a.create||!a.destroy { fail("incomplete ABI table") }
+		return a.version
+	}
+	fail("missing native module ABI table")
+}
+
+fn check_instance(created:bool) -> ! {
+	if !created { fail("factory returned null") }
+}
