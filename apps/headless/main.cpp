@@ -318,14 +318,11 @@ static int play(const Args& a) {
         // the map with a "generate" block is written next to the replay (or the scratch output) so that
         // --replay regenerates exactly the same terrain from the recorded seed
         Json m = Json::parseFile(mapPath);
-        Json g = Json::object();
-        g.set("preset", Json::string(a.generate));
-        g.set("seed", Json::string("match"));
-        g.set("players", Json::number(int64_t(a.players > 0 ? a.players : std::max<int>(2, int(m["players"].size())))));
-        g.set("symmetry", Json::string(a.symmetry));
-        if (!a.genParams.empty()) g.set("params", Json::parse(a.genParams));
-        g.set("template", Json::string(fs::relative(mapPath, a.project).generic_string()));
-        m.set("generate", g);
+        fl_str request{};
+        if (nemi_game_fdg_generate_request(fl_cstr(a.generate.c_str()), fl_cstr(a.symmetry.c_str()),
+                fl_cstr(a.genParams.c_str()), fl_cstr(fs::relative(mapPath, a.project).generic_string().c_str()),
+                a.players, int(m["players"].size()), &request)) throw std::runtime_error(nemi_game_fdg_error());
+        m.set("generate", Json::parse(std::string(request.ptr, size_t(request.len))));
         mapPath = (a.record.empty() ? (fs::temp_directory_path() / ("nemi_gen_" + a.generate + "_" + std::to_string(a.seed) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json")).string() : a.record + ".map.json");
         std::ofstream(mapPath) << m.dump();
     }
@@ -345,18 +342,13 @@ static int play(const Args& a) {
     if (auto* rm = sim.module().getIf<game::GameCore>(); rm && rm->generatedMap()) {
         const Json& gm = *rm->generatedMap();
         if (!a.quiet) {
-            const Json& gi = gm["generated"];
-            std::string size = std::to_string(gm["size"][size_t(0)].integer()) + "x" + std::to_string(gm["size"][size_t(1)].integer());
-            if (gm["world"].isObject()) {   // planet maps: bodies and face sizes
-                size = gi.getStr("layout");
-                for (auto& b : gm["world"]["bodies"].items())
-                    if (b.has("faceSize")) size += " " + b.getStr("id") + ":" + std::to_string(b.getInt("faceSize"));
-            }
-            std::printf("Generated: preset=%s seed=%lld players=%lld symmetry=%s size=%s objects=%zu hash=%016llx\n", gi.getStr("preset").c_str(),
-                        (long long)gi.getInt("seed"), (long long)gi.getInt("players"), gi.getStr("symmetry").c_str(), size.c_str(),
-                        gm["entities"].size(), (unsigned long long)gen::mapHash(gm));
-            if (gi.has("paths")) std::printf("  paths %s  connected=%d\n", gi["paths"].dump(-1).c_str(), int(gi.getBool("connected")));
-            for (auto& w : gi["warnings"].items()) std::printf("  warning: %s\n", w.str().c_str());
+            const bool planet = gm["world"].isObject();
+            fl_str summary{};
+            if (nemi_game_fdg_generate_summary(fl_cstr(gm["generated"].dump(-1).c_str()),
+                    fl_cstr((planet ? gm["world"]["bodies"] : gm["size"]).dump(-1).c_str()),
+                    planet, int64_t(gm["entities"].size()), gen::mapHash(gm), &summary))
+                throw std::runtime_error(nemi_game_fdg_error());
+            std::printf("%.*s\n", int(summary.len), summary.ptr);
         }
         if (!a.genOut.empty()) { std::ofstream(a.genOut) << gm.dump(); if (!a.quiet) std::printf("Generated map written: %s\n", a.genOut.c_str()); }
     }

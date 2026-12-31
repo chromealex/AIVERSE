@@ -7,21 +7,14 @@ use game/headless_json
 use hashes
 use headless_options as cli
 use process
-use relaunch
+use generation_cli as gen
 use time
 
 fn _request(a: cli.Args, source, name: str) -> data.Node! = _from_map(a,data.parse(source)?,name)
 
 fn _from_map(a:cli.Args,m:data.Node,name:str) -> data.Node! {
 	if m.kind!=data.OBJECT { fail("generate: expected a map object") }
-	let g = data.new_object()
-	data.put(g, "preset", data.text_of(a.generate))
-	data.put(g, "seed", data.text_of("match"))
-	let players = a.players>0 ? a.players : max(2, len(data.member(m, "players").items))
-	data.put(g, "players", data.number_of(players))
-	data.put(g, "symmetry", data.text_of(a.symmetry))
-	if a.gen_params!="" { data.put(g, "params", data.parse(a.gen_params)?) }
-	data.put(g, "template", data.text_of(name))
+	let g = gen.request(a.generate,a.symmetry,a.gen_params,name,a.players,len(data.member(m,"players").items))?
 	data.put(m, "generate", g)
 	return m
 }
@@ -70,40 +63,16 @@ fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> !
 	a.generated_path = path
 }
 
-fn _text(m: data.Node, k: str) -> str = data.text_in(m, k, "")
-fn _number(m: data.Node, k: str) -> str {
-	let n = data.member(m, k)
-	return n.kind==data.NUMBER ? n.text : "0"
-}
-
-fn _size(m, info: data.Node) -> str {
-	let world = data.member(m, "world")
-	if world.kind==data.OBJECT {
-		var size = _text(info, "layout")
-		for body in data.member(world, "bodies").items {
-			if data.has_name(body, "faceSize") { size += " "+_text(body, "id")+":"+_number(body, "faceSize") }
-		}
-		return size
-	}
-	let pair = data.member(m, "size").items
-	return len(pair)>=2 ? pair[0].text+"x"+pair[1].text : "0x0"
-}
-
 fn report(a: cli.Args, generated: str, write: fn(str, [u8]) -> bool) -> str! {
 	if generated==""||a.quiet&&a.gen_out=="" { return "" }
 	let m = data.parse(generated)?
 	let lines: [str] = []
 	if !a.quiet {
-		let info = data.member(m, "generated")
-		let count = len(data.member(m, "entities").items)
-		let hash = relaunch.hex16(unchecked(long(hashes.fnv64(data.write(m)))))
-		let size = _size(m, info)
-		push(lines, "Generated: preset="+_text(info, "preset")+" seed="+_number(info, "seed")+" players="+_number(info, "players")+" symmetry="+_text(info, "symmetry")+$" size={size} objects={count} hash={hash}")
-		if data.has_name(info, "paths") {
-			let connected = data.member(info, "connected").text=="true" ? "1" : "0"
-			push(lines, "  paths "+data.write(data.member(info, "paths"))+"  connected="+connected)
-		}
-		for warning in data.member(info, "warnings").items { push(lines, "  warning: "+warning.text) }
+		let world = data.member(m,"world")
+		let planet = world.kind==data.OBJECT
+		let dimensions = planet ? data.member(world,"bodies") : data.member(m,"size")
+		push(lines,gen.summary(data.member(m,"generated"),dimensions,planet,
+			long(len(data.member(m,"entities").items)),hashes.fnv64(data.write(m))))
 	}
 	if a.gen_out!="" {
 		_save(write, a.gen_out, m)?

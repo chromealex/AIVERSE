@@ -1,0 +1,19 @@
+use generation_cli as gen
+use game_data as data
+
+test "generation CLI preserves parameters, player precedence and template names" {
+	let doc = gen.request("field","auto","","map.json",0,1)?
+	assert data.write(doc)==@"{""preset"":""field"",""seed"":""match"",""players"":2,""symmetry"":""auto"",""template"":""map.json""}"
+	let request = gen.request("field","mirror",@"{""gain"":1.2500}","maps/a b.json",4,7)?
+	assert data.write(request)==@"{""preset"":""field"",""seed"":""match"",""players"":4,""symmetry"":""mirror"",""params"":{""gain"":1.2500},""template"":""maps/a b.json""}"
+	assert data.member(gen.request("field","auto","","map.json",-1,7)?,"players").text=="7"
+	if let _ = gen.request("bad","auto","[","",1,2) { assert false } else message { assert starts_with(message,"JSON error at ") }
+}
+
+test "generation CLI formats the supplied map digest, ordered body sizes, paths and warnings" {
+	let info = data.parse(@"{""preset"":""rocky"",""seed"":-1,""players"":2,""symmetry"":""point"",""layout"":""ring"",""paths"":[[1,2,4.50]],""connected"":true,""warnings"":[""first"",""second""]}")?
+	let bodies = data.parse(@"[{""id"":""a"",""faceSize"":16},{""id"":""other""},{""id"":""b"",""faceSize"":32}]")?
+	let lines = gen.summary(info,bodies,true,19,0xfedcba9876543210)
+	assert lines=="Generated: preset=rocky seed=-1 players=2 symmetry=point size=ring a:16 b:32 objects=19 hash=fedcba9876543210\n  paths [[1,2,4.50]]  connected=1\n  warning: first\n  warning: second"
+	assert gen.summary(data.new_object(),data.parse("[16,24]")?,false,3,7)=="Generated: preset= seed=0 players=0 symmetry= size=16x24 objects=3 hash=0000000000000007"
+}

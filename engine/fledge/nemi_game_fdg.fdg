@@ -18,6 +18,7 @@ use game/game
 use game/game_core
 use game/grid_fields
 use game/headless_bench
+use generation_cli as gen
 use replay_checks as checks
 use game/heat_map
 use game/lanes
@@ -267,3 +268,9 @@ fn _run_at(g: game.Game, i: int) {
 
 @export(nemi_game_fdg_bot_load) fn bot_load(text:str,slots:[long],apply:fn(int,str)->bool) -> str! =
 	sidecar.restore(text,slots,apply)
+
+@export(nemi_game_fdg_generate_request) fn generate_request(preset,symmetry,params,name:str,players,slots:int) -> str! =
+	data.write(gen.request(preset,symmetry,params,name,players,slots)?)
+
+@export(nemi_game_fdg_generate_summary) fn generate_summary(info,dimensions:str,planet:bool,count:long,digest:u64) -> str! =
+	gen.summary(data.parse(info)?,data.parse(dimensions)?,planet,count,digest)
