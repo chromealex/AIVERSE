@@ -26,7 +26,7 @@ abstract_unreachable even at the goal. An outside endpoint leaves it unset.
 * Compiled the original tests/libraries/nav_composite.cpp with the two
   Fixed translation units and the matching existing nemi_fledge library,
   once with NEMI_NUMERIC_FLOAT=0 and once with 1. Both reported 152 routes,
-  four algorithms by region, no reachability differences, a 4628-cost link
+  four regions, no reachability differences, a 4628-cost link
   route shortened from 17 to 7 points and all 30 edited queries matching a
   fresh planner after 894 cached legs.
 * A temporary C++20 probe included the original CompositePlanner.h and
