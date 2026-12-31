@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Check the direct trigger diagnostics with and without a named project source, including per-handler disablement. See [checks](../agent-handoffs/fledge-world-project-trigger-errors.md).
+
 Match the isolated per-call work limit of live Lua twins and compare recovery, reports and diagnostics to the native host. See [checks](../agent-handoffs/fledge-world-twin-scope.md).
 Match NativeLua load-time visibility, local hook names and retired callbacks declared by assignment. See [checks](../agent-handoffs/fledge-world-twin-loading.md).
 

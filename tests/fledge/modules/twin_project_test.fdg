@@ -1,5 +1,9 @@
 use game/lua_tokens as lex
+use game/headless_rules as attached
+use game/match_run as run
 use game/match_setup as setup
+use game/rule_scripts as rules
+use game_data as data
 use game/num
 use game/script_triggers as script
 use game/triggers
@@ -52,7 +56,8 @@ test "project Lua distinguishes omitted arguments from nil and zero" {
 	for arg in ["","nil","false","'1'"] {
 		let bad=_body("std.triggers("+arg+")","")?
 		vm.tick(bad,g)
-		assert bad.errors==1&&bad.last=="tick: std.triggers: integer expected"
+		// An anonymous project body has no file location or native hook prefix.
+		assert bad.errors==1&&bad.last=="std.triggers: integer expected"
 	}
 }
 
@@ -63,4 +68,30 @@ test "project and native Lua do not inherit each other's globals" {
 	for code in ["twin.type_name(1)","local f=twin.resource_name","s.v.foo=1","return s","core.unknown()","std.other()"] {
 		if let _=_body(code,"") { assert false }
 	}
+}
+
+test "project Lua reports the trigger call site and disables only each failing handler" {
+	let name="scripts/probe.lua"
+	let files=data.new_object()
+	var source=""
+	for arg in ["","nil","false","'1'"] {
+		source+="on('tick',function(tick)\n  std.triggers("+arg+")\nend)\n"
+	}
+	source+="on('tick',function(tick) game.set_var('observed',tick) end)"
+	data.put(files,name,data.text_of(source))
+	let w=setup._small(@"{""size"":[36,24],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""hall"",""pos"":[3,3],""owner"":1},{""type"":""hall"",""pos"":[20,10],""owner"":2}]}")
+	w.script=attached.make(attached.factory([name],none,files,"headless")?)
+	let p=setup.begin(w)?
+	for _ in 0..3 { assert run.step(p.run) }
+	let s=rules._of(p.g)
+	assert s.errors==4&&len(s.said)==4
+	for i in 0..4 {
+		let line=3*i+1
+		let expected=name+":"+str(line+1)+": std.triggers: integer expected [tick handler "+name+":"+str(line)+" disabled]"
+		let entry=s.said[i]
+		if entry.text!=expected { fail(entry.text) }
+		assert entry.wrong&&entry.tick==0&&s.disabled[i]==1
+	}
+	assert s.disabled[4]==0&&triggers._var(p.g,"observed")==num.of(2)
 }
