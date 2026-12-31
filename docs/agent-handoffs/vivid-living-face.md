@@ -449,3 +449,25 @@ coverage pass that expands subpixel radii after deformation, reducing
 opacity by the original width fraction. Keep the physical vertex data,
 age channels and dry and wet poses. Compare matched Renderer3D frames
 on all three actors, with native and Web shader paths.
+
+### Projected lash coverage · b166cc216f
+
+After the wet fit use transfer_lashes.py --coverage before Studio packing.
+The importer and Renderer3D consume radius metadata for single-sided
+blended tubes in GLSL and Metal. The projection adjusts the visible width
+after deformation. All 331 tubes per actor retain their geometry and
+morph buffers. Other viewers can ignore the material extras.
+
+The first Omar browser run timed out during staging. Repeated on the
+completed build. An exploratory 15 percent reduction threshold failed on
+Iris. The committed check requires lower four-neighbour luma residual in
+every pair and includes lower lids near the frame midpoint on catalog
+heads. Across 27 Chrome pairs at DPR 2, the residual on changed pixels
+fell by about 7 to 56 percent. This measures smoothing only. Lashes
+look lighter and shadow casting with blended materials remains unverified.
+The three cold and warm web runs, twelve linked Studio applications
+and nine Mac checks passed. See docs/evidence/vivid-living-face-fibreaa-{web,catalog,native}.log.txt.
+Comparison captures stay local. The original and VIVID home cameras
+share yaw, pitch and distance. Match framing before comparing portraits.
+Next inspect sclera exposure, lid shape and iris colour in the four ages.
+Hairline density, skin relief and overall resemblance still need work.
