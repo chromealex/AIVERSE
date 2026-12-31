@@ -4,6 +4,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Headless distribution target](../agent-handoffs/fledge-apps-distribution-target.md) creates a portable source kit from a generic standalone configuration. Verify existing kits on every invocation, reject project bindings and leave foreign outputs untouched.
 [Headless source archives](../agent-handoffs/fledge-apps-headless-sources.md) verify kit input digests inside the Git snapshot. Materialize linked inputs and restore text line endings only when the exact manifest hash agrees. Check omitted modules, link cycles, aliases and escapes before packaging.
+[Income and generic kits](../agent-handoffs/fledge-apps-income-kit.md) allow Skirmish with the verified built-in Income factory to use explicit and distribution kits. Recheck the factory before compilation and reject replacement code or installers.
 
 [Sequential generation](../agent-handoffs/fledge-apps-serial-generation.md) limits concurrent compiler scratch files during headless integration. Compare all generated files with the parallel build before landing.
 

@@ -6,6 +6,10 @@ set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted headless source kit created 
 # owner. A different ENTRY (including createTypedIncomeModule) needs C++.
 function(nemi_headless_income_factory result directory)
     set(${result} OFF PARENT_SCOPE)
+    if(IS_SYMLINK "${directory}" OR EXISTS "${directory}/project_native.fdg"
+       OR EXISTS "${directory}/project_ai.fdg")
+        return()
+    endif()
     foreach(input CMakeLists.txt Income.cpp)
         if(NOT EXISTS "${directory}/${input}" OR IS_DIRECTORY "${directory}/${input}"
            OR IS_SYMLINK "${directory}/${input}")
@@ -25,9 +29,22 @@ function(nemi_headless_income_factory result directory)
     endif()
 endfunction()
 
+# The build must also detect a replacement that preserved file timestamps.
+if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+    nemi_headless_income_factory(valid "${CMAKE_CURRENT_LIST_DIR}/../../../examples/native/income")
+    if(NOT valid)
+        message(FATAL_ERROR "Income factory changed since kit selection")
+    endif()
+    return()
+endif()
+
 # Only switch standard builds. A project can provide its own C++
 # factories and Lua sources, neither of which the standalone compiler reads.
 function(nemi_headless_default result)
+    # Optional second result identifies the specific built-in factory.
+    if(ARGC GREATER 1)
+        set(${ARGV1} OFF PARENT_SCOPE)
+    endif()
     set(${result} OFF PARENT_SCOPE)
     # TemplatesDir.h can fall back to a custom, compiled-in directory
     # without --project. Standalone binaries never embed local paths.
@@ -101,6 +118,9 @@ function(nemi_headless_default result)
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                     "${_native_dir}/CMakeLists.txt" "${_native_dir}/Income.cpp")
                 nemi_headless_income_factory(supported "${_native_dir}")
+                if(ARGC GREATER 1 AND supported)
+                    set(${ARGV1} ON PARENT_SCOPE)
+                endif()
             endif()
         elseif(name STREQUAL "shroomwars"
                AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
@@ -173,7 +193,7 @@ endfunction()
 # The separate pin binds the manifest during subsequent incremental builds.
 function(nemi_distribution_kit result pin)
     if(NEMI_FLEDGE_SOURCE OR NOT "$ENV{NEMI_FLEDGE_SOURCE}" STREQUAL "" OR NOT "$ENV{FLEDGE}" STREQUAL ""
-       OR NEMI_NATIVE_DIR OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP
+       OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP
        OR NOT NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$" OR CMAKE_CROSSCOMPILING OR MSVC)
         return()
     endif()
@@ -234,12 +254,12 @@ function(nemi_headless_kit result)
     if(_native_dir)
         file(GLOB installers CONFIGURE_DEPENDS "${_native_dir}/project_native.fdg" "${_native_dir}/project_ai.fdg")
     endif()
-    if((NEMI_NATIVE_DIR AND NOT installers) OR (pin AND installers))
+    if(pin AND installers)
         return()
     endif()
     set(_kit_candidate ON)
-    nemi_headless_default(eligible)
-    if(NOT eligible)
+    nemi_headless_default(eligible income)
+    if(NOT eligible OR (NEMI_NATIVE_DIR AND NOT installers AND NOT income))
         return()
     endif()
     nemi_fledge_target_arch(arch)
@@ -266,6 +286,12 @@ function(nemi_headless_kit result)
     endif()
     execute_process(COMMAND ${verify} RESULT_VARIABLE status TIMEOUT 90 OUTPUT_QUIET)
     if(status STREQUAL "0")
+        if(income)
+            add_custom_target(nemi_headless_income_check
+                COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" VERBATIM)
+            # Program.cmake creates this target after selection.
+            cmake_language(DEFER CALL add_dependencies nemi_headless_kit_check nemi_headless_income_check)
+        endif()
         set(${result} "${kit}" PARENT_SCOPE)
         set(_nemi_kit_verify "${verify}" PARENT_SCOPE)
     endif()

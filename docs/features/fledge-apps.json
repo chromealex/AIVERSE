@@ -11,6 +11,7 @@
     "tools/release/headless_sources.py",
     "tests/tools/fledge_headless_sources.py",
     "docs/agent-handoffs/fledge-apps-headless-sources.md",
+    "docs/agent-handoffs/fledge-apps-income-kit.md",
     "tests/tools/fledge_generation_order.py",
     "docs/agent-handoffs/fledge-apps-serial-generation.md",
     "tests/tools/fledge_replay_checks.py",
