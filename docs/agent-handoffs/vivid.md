@@ -7905,3 +7905,12 @@ their previous home frames byte for byte. The 12 degree pose helps compare landm
 unevenly. The bridge and chin still look bright at older ages.
 Next inspect skin shading and strand highlights. New renders remain
 local. Release gate and platform checks remain open.
+
+### 2026-12-31 · Camera regression evidence · a7ccea75de
+
+The readiness check flagged the previous native report because it
+predates the camera changes. Rechecked tests/vivid/portrait_lids.py
+against both current web builds, linked Studio and MCP on both heads
+and the nine Mac cases. docs/evidence/vivid-living-face-camera-native.json
+supersedes the old report in the active set. The previous report stays
+in the evidence history. Next check light response on the nose and chin.

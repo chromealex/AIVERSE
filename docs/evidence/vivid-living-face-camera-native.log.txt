@@ -1,0 +1,54 @@
+iris 8 measured lid motion passed
+iris 24 measured lid motion passed
+iris 58 measured lid motion passed
+iris 90 measured lid motion passed
+iris 8 blink pixels [1486, 1771]
+iris 24 blink pixels [1425, 1742]
+iris 58 blink pixels [1410, 1596]
+iris 90 blink pixels [1431, 1684]
+iris 34 blink pixels [1441, 1718]
+PASS catalog blink iris
+omar 8 measured lid motion passed
+omar 24 measured lid motion passed
+omar 58 measured lid motion passed
+omar 90 measured lid motion passed
+omar 8 blink pixels [1694, 1966]
+omar 24 blink pixels [1676, 1911]
+omar 58 blink pixels [1664, 1936]
+omar 90 blink pixels [1644, 1795]
+omar 34 blink pixels [1691, 1876]
+PASS catalog blink omar
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.10 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.29 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.09 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    2.53 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.61 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.16 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed    8.04 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    0.99 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed    7.37 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  40.27 sec

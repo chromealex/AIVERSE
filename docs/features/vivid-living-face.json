@@ -279,7 +279,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "7df43017a1 verified home reset, optical zoom, left and right orbit, both cheek drags in frontal 2x view and age round trips in Chrome on Nobody, Iris and Omar. 12 home frames matched the earlier builds byte for byte. Native coverage is recorded separately in the preceding lid report.",
+      "note": "7df43017a1 verified home reset, optical zoom, left and right orbit, both cheek drags in frontal 2x view and age round trips in Chrome on Nobody, Iris and Omar. 12 home frames matched the earlier builds byte for byte. a7ccea75de verified the lid regressions, both linked Studio MCP persistence runs and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -308,7 +308,8 @@
         "docs/evidence/vivid-living-face-catalog-brows.json",
         "docs/evidence/vivid-living-face-catalog-youth.json",
         "docs/evidence/vivid-living-face-catalog-lids.json",
-        "docs/evidence/vivid-living-face-camera.json"
+        "docs/evidence/vivid-living-face-camera.json",
+        "docs/evidence/vivid-living-face-camera-native.json"
       ]
     },
     "handoff": {
@@ -352,6 +353,6 @@
   },
   "test_reports": [
     "docs/evidence/vivid-living-face-camera.json",
-    "docs/evidence/vivid-living-face-catalog-lids.json"
+    "docs/evidence/vivid-living-face-camera-native.json"
   ]
 }
