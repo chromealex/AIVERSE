@@ -1,0 +1,80 @@
+use staged_value as hot
+use game/digest
+
+fn _parse(v:int) -> int? {
+	if v<0 { return none }
+	return v
+}
+
+fn _good(v:int) -> bool = v<10
+
+test "pending settings survive failed publication at both revision boundaries" {
+	let s = hot.staged(2)
+	s.revision = 0x7fffffffffffffff
+	assert hot.stage(s,3,_good)
+	assert !hot.commit(s,true,0xffffffffffffffff)
+	assert hot.commit(s,true,0x7fffffffffffffff)&&s.revision==0x8000000000000000
+	s.revision = 0xfffffffffffffffe
+	assert hot.stage(s,4,_good)&&!hot.commit(s,false,s.revision)
+	assert hot.commit(s,true,s.revision)&&s.revision==0xffffffffffffffff
+	assert hot.stage(s,5,_good)&&!hot.commit(s,true,s.revision)
+	assert s.revision==0xffffffffffffffff&&hot.current(s)==4&&s.pending&&s.waiting==5
+	hot.cancel(s)
+	assert !s.pending
+}
+
+fn _read(s:hot.Staged[int],v:int) -> int? {
+	assert !s.pending
+	return _parse(v)
+}
+
+test "parse sees no pending setting and validation cannot publish a nested candidate later" {
+	let s = hot.staged(1)
+	assert hot.stage(s,2,_good)
+	assert !hot.stage_input(s,-1,v=>_read(s,v),v=>hot.stage(s,8,_good))
+	assert !s.pending
+	assert !hot.stage_input(s,10,_parse,v=>!hot.stage(s,8,_good))
+	assert !hot.commit(s,true,0)
+	assert hot.stage_input(s,3,_parse,v=>hot.stage(s,8,_good))
+	assert hot.commit(s,true,0)&&hot.current(s)==3&&!hot.commit(s,true,1)
+}
+
+test "staged settings also handle reference values without retaining cancelled candidates" {
+	let s = hot.staged([2])
+	assert hot.stage(s,[3],v=>len(v)>0)
+	hot.cancel(s)
+	assert !s.pending&&s.waiting[0]==2
+	assert hot.stage(s,[4],v=>len(v)>0)&&hot.commit(s,true,0)
+	assert hot.current(s)[0]==4&&!s.pending
+}
+
+// C++ HotReload<int>, 5 initial revisions x every sequence of five operations.
+// FNV-1a over the result, current value, revision and pending value at each step.
+test "settings agree with 84035 native operation sequences" {
+	let h = digest.new_hasher()
+	let starts:[u64] = [0,0x7ffffffffffffffe,0x8000000000000000,0xfffffffffffffffd,0xffffffffffffffff]
+	for revision in starts {
+		for seq in 0..16807 {
+			let s = hot.staged(1)
+			s.revision = revision
+			var code = seq
+			for n in 0..5 {
+				let op = code%7
+				code = code/7
+				var ok = false
+				if op<3 {
+					ok = hot.stage_input(s,op==0 ? -1 : (op==1 ? 10 : 2+n),_parse,_good)
+				} else if op==3 {
+					hot.cancel(s)
+				} else {
+					ok = hot.commit(s,op!=4,op==5 ? s.revision^1 : s.revision)
+				}
+				digest.wide(h,ok ? 1 : 0)
+				digest.wide(h,hot.current(s))
+				digest.wide(h,unchecked(long(s.revision)))
+				digest.wide(h,s.pending ? s.waiting : 0)
+			}
+		}
+	}
+	assert digest.value_of(h)==-8699237718458375298
+}

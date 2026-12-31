@@ -6,6 +6,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Settings revision range](../agent-handoffs/fledge-sim-staged-value.md) | `staged_value.fdg` | Compare native and Fledge safe commits through the last unsigned revision, including parser and validation failures and stale observers. |
 | [Scenes without swept meshes](../agent-handoffs/fledge-sim-rigid-empty-sweep.md) | `rigid_step.fdg` | Skip per-body sweep preparation when the scene has no sweep components. Check transitions, sensor ends, motion and Release times against Scene.cpp. |
 | [Gather and return dispatch](../agent-handoffs/fledge-sim-orders-workers.md) | `game/units.fdg` | Reduce redundant component reads and temporary storage during order dispatch. Keep queue isolation, ordered target selection and path barriers. Compare fixed, float and Release Skirmish. |
 | [Order dispatch and melee slots](../agent-handoffs/fledge-sim-orders-hot.md) | `game/units.fdg` | Reuse the native direction table, skip unchanged patrol and attack-move orders, and avoid redundant copies while retaining path barriers and isolated queues |
@@ -618,6 +619,7 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/runtime/Bounded.h`: `runtime_toolkit.fdg`
+- `libraries/include/nemilib/runtime/HotReload.h`: `staged_value.fdg`
 - `libraries/include/nemilib/runtime/WorkBudget.h`: `runtime_toolkit.fdg`, `game/recurring_work.fdg`
 - `libraries/include/nemilib/runtime/StateDiff.h`: `game/library_toolkit.fdg`
 - `engine/mechanics/Melee.h`: `combat_states.fdg`
