@@ -24,6 +24,7 @@ class Distribution(unittest.TestCase):
         kit = fixture.Kit()
         self.addCleanup(kit.doCleanups)
         kit.setUp()
+        self.fixture = kit
         self.source = kit.repo
         self.kit = kit.kit
         self.work = kit.root
@@ -55,6 +56,35 @@ class Distribution(unittest.TestCase):
         self.assertEqual((root / "engine/fledge/alias.fdg").read_bytes(), b"shared.fdg")
         subprocess.run([sys.executable, "-B", root / "tools/fledge/headless_kit.py", "verify", kit,
                         "--arch", "x86_64", "--mode", "float", "--manifest-sha256", pin], check=True)
+
+    def test_community_pair(self):
+        community = self.work / "community"
+        self.fixture.kit = community
+        self.fixture.call("create", flags=["--app", "community"])
+        self.args.headless_kit = [community]
+        with self.assertRaises(SystemExit):
+            self.package()
+        self.args.headless_kit.append(self.kit)
+        with zipfile.ZipFile(self.package()) as z:
+            self.assertEqual(len(set(z.namelist())), len(z.namelist()))
+            z.extractall(self.work)
+        root = self.work / "Nemi"
+        pins = set()
+        for app, suffix in (("community", "-community"), ("headless", "")):
+            kit = root / package_headless.DEST / f"{sys.platform}-x86_64-float{suffix}"
+            pin = kit.with_suffix(".sha256").read_text().strip()
+            pins.add(pin)
+            subprocess.run([sys.executable, "-B", root / "tools/fledge/headless_kit.py",
+                            "verify", kit, "--arch", "x86_64", "--mode", "float",
+                            "--app", app, "--manifest-sha256", pin], check=True)
+        self.assertEqual(len(pins), 2)
+        self.args.headless_kit.append(community)
+        with self.assertRaises(SystemExit):
+            self.package()
+        self.args.headless_kit.pop()
+        (community / "program.c").write_text("changed")
+        with self.assertRaises(SystemExit):
+            self.package()
 
     def test_ordinary_package_preserves_links(self):
         self.args.headless_kit = []

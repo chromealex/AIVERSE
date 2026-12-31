@@ -1,4 +1,4 @@
-"""Write explicitly supplied, trusted generic headless kits into an engine ZIP."""
+"""Write explicitly supplied, trusted generic headless and paired community kits into an engine ZIP."""
 import hashlib
 import json
 from pathlib import Path
@@ -49,11 +49,14 @@ def include(z, archive, args, root, excluded, version):
             raise ValueError("source version mismatch")
         tools = Path(root) / "tools"
         used = set()
+        required = set()
         overrides = {}
         for folder in args.headless_kit:
             directory = Path(folder).absolute()
             raw = (directory / "manifest.json").read_bytes()
             manifest = json.loads(raw)
+            if not isinstance(manifest, dict):
+                raise ValueError("invalid kit manifest")
             arch, mode = manifest["arch"], manifest["mode"]
             platform = PLATFORMS[args.platform]
             if platform != manifest["platform"] or version != manifest["engine"]:
@@ -61,12 +64,18 @@ def include(z, archive, args, root, excluded, version):
             if args.platform == "macos" and args.mac_arch == "arm64" and arch != "arm64":
                 raise ValueError("incompatible architecture")
             pin = hashlib.sha256(raw).hexdigest()
-            # No project flags. The canonical verifier rejects project bindings,
-            # community hosts, wrong pins, links and unlisted payload files.
+            # No project flags. Verify each entry against its own source,
+            # even if both kits target the same platform, mode and CPU.
+            app = manifest.get("app", "headless")
+            if app not in ("headless", "community"):
+                raise ValueError("unsupported application")
             subprocess.run([sys.executable, "-B", tools / "fledge/headless_kit.py", "verify", directory,
-                            "--arch", arch, "--mode", mode, "--manifest-sha256", pin],
+                            "--arch", arch, "--mode", mode, "--app", app, "--manifest-sha256", pin],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             dest = f"{DEST}/{platform}-{arch}-{mode}"
+            if app == "community":
+                required.add(dest)
+                dest += "-community"
             if dest in used:
                 raise ValueError("duplicate kit")
             used.add(dest)
@@ -78,6 +87,8 @@ def include(z, archive, args, root, excluded, version):
                             "--root", directory.parent, "--root", tempfile.gettempdir(), directory],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             _write(z, dest, directory, manifest, raw, pin)
+        if required - used:
+            raise ValueError("community kit requires a matching generic headless kit")
         return overrides
     except (OSError, KeyError, TypeError, ValueError, RecursionError, subprocess.SubprocessError) as error:
         raise SystemExit("Cannot include headless kit. Check source revision, target, payload and path privacy.") from error

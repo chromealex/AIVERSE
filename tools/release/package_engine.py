@@ -9,7 +9,7 @@ The zip holds Nemi/ = a snapshot of the sources at HEAD (git archive: engine ass
 everything nemibuild needs to build games) + Nemi/bin/ with the executables. The editor and the
 tools find the engine next to themselves (engine/platform/EngineDir.h), so the folder works anywhere.
 Intermediates go to <out>/.temp; <out> gets only Nemi-<version>-<commit>-<platform>.zip.
-Attach trusted generic offline Fledge sources with --headless-kit DIR (repeat for additional targets).
+Attach trusted generic offline Fledge sources with --headless-kit DIR (repeat for additional targets or a matching community host).
 Prints the zip path. Publishing: tools/release/publish_builds.py.
 
 The build must be configured with -DNEMI_PORTABLE_PATHS=ON: the packager refuses binaries that contain
@@ -203,7 +203,7 @@ def main():
     ap.add_argument("--bin", required=True, help="build dir with the executables")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "dist"))
     ap.add_argument("--headless-kit", action="append", default=[], metavar="DIR",
-                    help="include a trusted generic headless source kit for this platform (repeatable)")
+                    help="include a trusted generic headless kit or its matching community kit (repeatable)")
     ap.add_argument("--allow-local-paths", action="store_true",
                     help="skip the local path check (private test packages only; never publish them)")
     ap.add_argument("--mac-arch", choices=("universal", "arm64"), default="universal",
