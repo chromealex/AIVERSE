@@ -21,7 +21,7 @@ SUITES = {
     "shared_match": {
         "shared_actor": 3, "shared_cars": 4, "shared_crowd": 6, "shared_damage": 6,
         "shared_result": 3, "shared_snapshot": 2, "shared_triggerlab": 8,
-        "actor_commander": 4, "actor_prediction": 3, "actor_wire_grid": 3,
+        "actor_authority_stress": 1, "actor_commander": 4, "actor_prediction": 3, "actor_wire_grid": 3,
     },
 }
 
@@ -30,6 +30,9 @@ def stage_cases(folder, suite):
     modules = ROOT / "tests/fledge/modules"
     if suite == "shared_match":
         stage(modules / "shared_arena_fixture.fdg", folder)
+        for name in ("rules", "map"):
+            source = ROOT / "examples/actor/last-standing" / f"{name}.json"
+            (folder / f"authority_{name}.json").write_bytes(source.read_bytes())
     imports = []
     for name, count in SUITES[suite].items():
         source = modules / (name + "_test.fdg")

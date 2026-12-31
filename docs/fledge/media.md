@@ -1,6 +1,8 @@
 # Fledge in the engine: media
 
-Serialize captured actor snapshots with the live record codec and count only published packets. Compare with Session.cpp. See [checks](../agent-handoffs/fledge-media-actor-snapshot-records.md).
+Run the native 100-client authority scenario against the same sparse world in Fledge and compare traffic and command retention. See [checks](../agent-handoffs/fledge-media-authority-stress.md).
+
+Serialize captured actor snapshots with the live record codec and count nonempty deltas before transport limits. Compare with Session.cpp. See [checks](../agent-handoffs/fledge-media-actor-snapshot-records.md).
 
 Share [desync reports](../agent-handoffs/fledge-media-desync-shared.md) across the native lockstep and Fledge runners. Compare detailed snapshots and diff exit codes.
 
@@ -502,6 +504,8 @@ The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-m
 - `engine/net/Rollback.cpp`: `match_peer.fdg`
 - `engine/net/authority/Commander.h`: `game/actor_commander.fdg`, `game/actor_authority.fdg`
 - `engine/net/authority/Commander.cpp`: `game/actor_commander.fdg`, `game/actor_authority.fdg`, `game/actor_wire.fdg`
+- `engine/net/authority/Session.h`: `game/actor_authority.fdg`, `game/actor_wire.fdg`, `game/actor_persistence.fdg`
+- `engine/net/authority/Session.cpp`: `game/actor_authority.fdg`, `game/actor_wire.fdg`, `game/actor_prediction.fdg`, `game/actor_persistence.fdg`, `game/actor_commander.fdg`. [100-client comparison](../agent-handoffs/fledge-media-authority-stress.md). Native clients still use the original.
 - `engine/net/authority/Wire.h`: `game/actor_wire.fdg` (protocol 6)
 - `engine/net/lockstep/Lockstep.h`: `lockstep_mode.fdg`, `project_multiplayer.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `game/replay.fdg`, `game/lockstep_reports.fdg` (include-only header)
 - `engine/net/lockstep/ProjectMultiplayer.h`: `project_multiplayer.fdg`

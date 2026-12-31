@@ -90,6 +90,11 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.c"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
+        if "actor_authority_stress" in names:
+            # Keep the native stress workload and Fledge on identical data.
+            for name in ("rules", "map"):
+                shutil.copyfile(ROOT / "examples/actor/last-standing" / f"{name}.json",
+                                Path(folder) / f"authority_{name}.json")
         if of_system & set(names):
             for path in [*(ROOT / "engine/system/fledge").glob("*.fdg"), *(ROOT / "engine/system/fledge").glob("*.c"), *system.glob("*.*"), ROOT / "tests/data/audio/tone.ogg"]:
                 shutil.copy(path, folder)
