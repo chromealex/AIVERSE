@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    ".github/scripts/setup-mac-runner.sh",
+    "docs/agent-handoffs/fledge-apps-mac-prereqs.md",
     ".github/workflows/ci.yml",
     ".github/scripts/check-headless-runner.py",
     ".github/scripts/test-check-headless-runner.py",
