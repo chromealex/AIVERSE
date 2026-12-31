@@ -707,12 +707,18 @@ fn _body(r: _Reader) -> Node! {
 // definition to the project loader. Native hooks never enter this mode.
 struct ProjectBody { body:Node, next:int }
 fn project_body(tokens:[str],lines:[int],start:int,parameter:str) -> ProjectBody! =
-	_project_body(tokens,lines,start,parameter,false)?
+	_project_body(tokens,lines,start,parameter=="" ? [] : [parameter],false,false)?
 
 // ScriptEngine calls a named timer with one restored value, nil when
 // omitted. A function without a parameter simply ignores that value.
 fn project_function(tokens:[str],lines:[int],start:int,parameter:str) -> ProjectBody! =
-	_project_body(tokens,lines,start,parameter,true)?
+	_project_body(tokens,lines,start,parameter=="" ? [] : [parameter],true,false)?
+
+// ScriptEngine hooks have different arities. The VM resolves each slot
+// against the supplied tuple (nil beyond its end). Keep every formal,
+// including repeated names: lexical lookup selects the last binding.
+fn project_parameters(tokens:[str],lines:[int],start:int,parameters:[str]) -> ProjectBody! =
+	_project_body(tokens,lines,start,parameters,true,true)?
 
 fn _identifier(name:str) -> bool {
 	if name==""||!_letter(name[0])||_keyword(name) { return false }
@@ -726,19 +732,24 @@ fn project_name(name:str) -> bool = _identifier(name)&&!builtin(name)&&!contains
 	"table","string","utf8","assert","error","select","tostring","print","require",
 	"on","every","on_area","on_field_threshold","nemi_sorted_pairs"],name)
 
-fn _project_body(tokens:[str],lines:[int],start:int,parameter:str,named:bool) -> ProjectBody! {
+fn _project_body(tokens:[str],lines:[int],start:int,parameters:[str],named,indexed:bool) -> ProjectBody! {
 	if start<0||start>=len(tokens)||len(lines)!=len(tokens)||tokens[len(tokens)-1]!="" { fail("invalid project body") }
 	let r=_Reader {id:"",lines,tokens,at:start,loops:0,project:true,helper:false,variadic:false,
 		extended:true,state:"",command:"",definition:""}
 	let body=_body(r)?
 	body.line=lines[start]
-	if parameter!="" {
+	if len(parameters)>200 { fail("too many project parameters") }
+	let args:[Node]=[]
+	for i in 0..len(parameters) {
+		let parameter=parameters[i]
 		if !_identifier(parameter) { fail("invalid project parameter") }
 		let p=_Reader {id:"",lines:[1,1],tokens:[parameter,""],at:0,loops:0,project:true,helper:false,variadic:false,
 			extended:true,state:"",command:"",definition:""}
 		let name=_loop_name(p)?
-		let value=Node {line:body.line,op:named ? "project_arg" : "call",text:named ? "" : "game.tick",args:[]}
-		let args=[Node {line:body.line,op:"local",text:name,args:[value]}]
+		let value=Node {line:body.line,op:named ? "project_arg" : "call",text:indexed ? str(i) : (named ? "" : "game.tick"),args:[]}
+		push(args,Node {line:body.line,op:"local",text:name,args:[value]})
+	}
+	if len(args)>0 {
 		for child in body.args { push(args,child) }
 		body.args=args
 	}
