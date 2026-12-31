@@ -127,7 +127,7 @@ def benchmark(programs, game, repeats, seconds):
         print(label, "median ms (native, Fledge)", *(round(statistics.median(r), 2) for r in rows))
 
 
-def main(scripts=SCRIPTS, verify=dispatch, description=__doc__):
+def main(scripts=SCRIPTS, verify=dispatch, description=__doc__, prepare=project):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("native", type=Path)
     parser.add_argument("fledge", type=Path)
@@ -137,7 +137,7 @@ def main(scripts=SCRIPTS, verify=dispatch, description=__doc__):
     programs = args.native.resolve(), args.fledge.resolve()
     for name, source in scripts.items():
         with tempfile.TemporaryDirectory() as work:
-            game = project(Path(work), name, source)
+            game = prepare(Path(work), name, source)
             check(programs, game, name, verify)
             if args.repeat:
                 benchmark(programs, game, args.repeat, args.seconds)
