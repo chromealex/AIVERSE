@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Keep project state and per-unit data in the match across callbacks, saves and rollback. See [checks](../agent-handoffs/fledge-apps-state-vm.md).
+
 Preserve the native save layout for standard overrides without user events. See [checks](../agent-handoffs/fledge-apps-hook-loader.md).
 
 Run project event handlers and standard trigger overrides in standalone headless with the Fledge script runtime. See [checks](../agent-handoffs/fledge-apps-hook-loader.md).
