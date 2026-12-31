@@ -37,8 +37,18 @@ fn collision_damage(g: game.Game, rules: vehicles.DriveRules, race: vehicle_race
 	return hurt
 }
 
-fn advance(type_: vehicles.VehicleType, d: vehicles.VehicleDrive, tick: long, dt: num.Num, frame: vehicles.VehicleFrame) -> vehicle_controllers.VehicleStepResult? {
-	return vehicle_controllers.step_vehicle(type_.def, d.controller, tick, dt, frame.input, frame.contacts, vehicle_controllers.new_vehicle_performance())
+// Both hosts resolve a unique type in the same immutable DriveRules
+// table. Never retain this across a tick, a restore or a rules reload.
+struct Batch { last:long, rows:vehicle_controllers.ControllerRows? }
+
+fn batch() -> Batch = Batch {last:0, rows:none}
+
+fn advance(b:Batch, type_: vehicles.VehicleType, d: vehicles.VehicleDrive, tick: long, dt: num.Num, frame: vehicles.VehicleFrame) -> vehicle_controllers.VehicleStepResult? {
+	if b.rows==none||b.last!=type_.type_ {
+		b.rows = vehicle_controllers.prepare(type_.def)
+		b.last = type_.type_
+	}
+	return vehicle_controllers.step_prepared(pairs.the(b.rows), d.controller, tick, dt, frame.input, frame.contacts, vehicle_controllers.new_vehicle_performance())
 }
 
 // A suspended body still bouncing keeps the car awake (without suspension the slots are zero: the old rule).

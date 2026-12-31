@@ -85,6 +85,7 @@ fn _apply(g: game.Game, rules: vehicles.DriveRules, race_adapter: vehicle_race.V
 }
 
 fn step_vehicles(g: game.Game, on: Binding, rules: vehicles.DriveRules, tick: long, dt: num.Num, frames: pools.Pool[vehicles.VehicleFrame], race_adapter: vehicle_race.VehicleRace?) {
+	let batch = vehicle_step.batch()
 	for e in vehicles.vehicle_entities(g) {
 		var d = vehicles.drive_of(g, e)
 		if d==none||!on.active(e, pairs.the(d)) {
@@ -121,7 +122,7 @@ fn step_vehicles(g: game.Game, on: Binding, rules: vehicles.DriveRules, tick: lo
 			continue
 		}
 		frame.contacts = on.ground(e, pairs.the(d))
-		let res = vehicle_step.advance(pairs.the(vt), pairs.the(d), tick, dt, frame)
+		let res = vehicle_step.advance(batch, pairs.the(vt), pairs.the(d), tick, dt, frame)
 		if res!=none {
 			on.sweep(e, pairs.the(d), pairs.the(res), p1 => _apply(g, rules, race_adapter, e, on, p1))
 			d = vehicles.drive_of(g, e)

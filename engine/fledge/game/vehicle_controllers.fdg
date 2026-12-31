@@ -296,7 +296,7 @@ fn vehicle_event_kind_of(n: int) -> VehicleEventKind {
 	return VehicleEventKind.None
 }
 
-struct VehicleWheelTelemetry {
+value struct VehicleWheelTelemetry {
 	load: num.Num
 	compression: num.Num
 	long_force: num.Num
@@ -568,7 +568,7 @@ fn new_vehicle_step_result() -> VehicleStepResult {
 fn new_vehicle_telemetry() -> VehicleTelemetry {
 	return VehicleTelemetry {
 		wheel_count: 0,
-		wheels: [new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry()],
+		wheels: array(16,new_vehicle_wheel_telemetry()),
 		speed: num.zero(),
 		long_accel: num.zero(),
 		lat_accel: num.zero(),
@@ -751,12 +751,28 @@ fn car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
 	return 0
 }
 
+// A read-only view of the same controller definition for one host tick.
+// The solver still checks the definition and the per-car inputs every time.
+struct ControllerRows { def: VehicleControllerDef, kind: int, numbers: [num.Num], counts: [int] }
+
+fn prepare(d: VehicleControllerDef) -> ControllerRows {
+	let numbers: [num.Num] = []
+	let counts: [int] = []
+	let kind = car_rows(d,numbers,counts)
+	return ControllerRows { def:d, kind, numbers, counts }
+}
+
 // One authoritative step per vehicle per strictly increasing tick. Invalid def/state/input/contacts, dt outside
 // (0,1] or a repeated/backwards tick return nullopt and leave the state untouched.
 fn step_vehicle(d: VehicleControllerDef, s: VehicleState, tick: long, dt: num.Num, in_: VehicleInput, k: VehicleContacts, p: VehiclePerformance) -> VehicleStepResult? {
-	let numbers: [num.Num] = []
-	let counts: [int] = []
-	let kind = car_rows(d, numbers, counts)
+	return step_prepared(prepare(d),s,tick,dt,in_,k,p)
+}
+
+fn step_prepared(rows: ControllerRows, s: VehicleState, tick: long, dt: num.Num, in_: VehicleInput, k: VehicleContacts, p: VehiclePerformance) -> VehicleStepResult? {
+	let d = rows.def
+	let kind = rows.kind
+	let numbers = rows.numbers
+	let counts = rows.counts
 	if kind<0||len(k.wheels)>16 { return none }
 	let wheels: [num.Num] = []
 	let touch: [int] = []
