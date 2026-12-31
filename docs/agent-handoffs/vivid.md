@@ -8150,3 +8150,15 @@ six cold and warm Chrome runs. New frames remain local. The native
 first view still frames the full bust, making the face small.
 Next share home framing with native Studio, keeping manual orbit and
 the explicit full view. Platform and release gates are still open.
+
+### Studio portrait framing · 9a01644949
+
+StudioScene now uses HumanPortraitCamera for the initial view of measured
+and transferred assets and for the face command. Full and torso restore
+the previous lens. The camera serial and character GUID still guard edits.
+See docs/evidence/vivid-living-face-framing-native.log.txt for the three
+signed Creator sessions, projection comparisons and nine Mac tests.
+The HTML5 lens formula moved into the shared header. Browser runs for
+2d368f0528 predate this move. No new screenshots were published.
+The closer native view reveals dotted beard and brow coverage on the
+measured head. Check native fibre sampling next. Release gates remain open.
