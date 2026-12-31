@@ -1,0 +1,11 @@
+{
+  "sha": "7df43017a16bad1f36be27c92b3b14aaf7d3a083",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-view build/output/playwright/nobody-view-check; for age in 8 24 58 90;do cmp build/nb-preview-v5/age-$age.png build/output/playwright/nobody-view-check/age-$age.png;done; echo \"matched Nobody home at four ages\"; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-view\" \"build/output/playwright/$actor-view-check\"; python3 -B tests/vivid/portrait_lids.py build/nb-flow3/live \"build/kid-$actor\" \"build/lid-$actor\" \"build/output/playwright/$actor-kid\" \"build/output/playwright/$actor-view-check\";for age in 8 24 58 90;do cmp \"build/output/playwright/$actor-lid/age-$age.png\" \"build/output/playwright/$actor-view-check/age-$age.png\";done;echo \"matched $actor home at four ages\";done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-camera.log.txt",
+  "sha256": "3f6456f3e3297f7d3997996e4b194526172ccef8697c8b58eb307e10882ce248"
+}

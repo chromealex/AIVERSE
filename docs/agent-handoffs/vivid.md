@@ -7883,3 +7883,25 @@ first blink for cold and warm visits. The local comparison still shows
 dark eye sockets, smooth skin and coarse hair highlights. Next tune
 the lighting against the source at matched framing and inspect hair.
 No new frames uploaded. Full platform and release checks remain open.
+
+### 2026-12-31 · Portrait framing · 7df43017a1
+
+demos/vivid-portrait/PortraitCamera.h retains the interactive home
+at 16 degrees. The feature landed locally in d89e1275b8. InputFlow now supplies orbit and zoom to Renderer3D.
+The eyes follow the viewer. Fledge picking uses the same home targets,
+with drag points reprojected through a plane at eye depth. This only
+approximates the skin at oblique views. The first layout grew the
+retina capture by two rows. Tightening desktop spacing restored
+1262 by 1262 screenshots at the benchmark viewport.
+
+docs/evidence/vivid-living-face-camera.json covers cold and warm
+Chrome runs on Nobody, Iris and Omar. Check both cheeks at 2x
+frontal, reject nose drags and restore the authored pose. The initial build reproduced
+its own frames but failed the prior open-eye regression. Comparing
+the GPU frame buffers isolated rounding in the directional light,
+which changed fine shadows. 7df43017a1 anchors the angle to its
+home contribution. At 8, 24, 58 and 90 all three heads now match
+their previous home frames byte for byte. The 12 degree pose helps compare landmarks but changes exposure
+unevenly. The bridge and chin still look bright at older ages.
+Next inspect skin shading and strand highlights. New renders remain
+local. Release gate and platform checks remain open.
