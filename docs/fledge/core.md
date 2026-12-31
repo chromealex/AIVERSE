@@ -14,6 +14,8 @@ Deliver named conditions, actions, ability effects and game.after arguments thro
 
 Convert project callback state and game.data between VM records and match tables with the original key order, scalar types and omission diagnostics. See [checks](../agent-handoffs/fledge-core-project-tables.md).
 
+Bind anonymous event arguments and missing Lua parameters using the same rules as named callbacks. See [checks](../agent-handoffs/fledge-core-project-arity.md).
+
 Count runtime errors across log eviction and rollback, separating command diagnostics from native refusals. See [checks](../agent-handoffs/fledge-core-script-errors.md).
 
 Route project callback print and game.log output through the match script log with native tick labels and history limits. See [checks](../agent-handoffs/fledge-core-project-log.md).
