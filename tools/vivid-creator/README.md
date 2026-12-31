@@ -1464,6 +1464,7 @@ builder. Use Node 22.23 or later and a fresh output directory under build.
 ```sh
 node --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-reference*" \
   tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-reference
 for age in 8 24 58 90; do
@@ -1493,6 +1494,15 @@ Use the optional eye export to inspect placement on the live mesh. For
 Node 22.23 add `--js-float16array` before the script and `--eyes` after
 the output folder. Use a fresh folder. On versions with native Float16Array
 support omit the V8 flag. The numbered comparison heads remain plain clay.
+
+The eye export uses the upstream neutral (58) eye profile in linear
+light. Iris cavity occlusion uses the direct-light weight in the
+offline colour map. This approximates the separate ambient term.
+The outer ring and canthus tint follow the profile. Each eye samples
+its own seeded surface, middle and deep vessels and mottling on a
+spherical arc. Fine-vessel contrast uses a mean noise factor. Pupil remapping,
+eyelid shadow and corneal reflection remain live. Pigment is fixed
+across age poses. Export new maps to update existing packages.
 
 This samples Nobody's cornea and sclera surface, eye centres and corner
 meshes. Each eye uses its own seeded polar iris map baked into a glTF
@@ -1551,6 +1561,7 @@ reading the large hair tables. The command keeps that optimisation off.
 ```sh
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
   tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion --strand-light --pores
 base=build/nb-portrait/live
@@ -1567,11 +1578,13 @@ intercepted local route. Use a fresh directory for each conversion.
 ```sh
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-flow*" \
   tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-flow --groom --groom-inputs
 node tools/vivid-creator/age-groom.cjs build/nb-flow
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-read="$PWD/build/nb-flow" \
   --allow-fs-write="$PWD/build/nb-aged*" \
   tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-aged --eyes --skin \

@@ -397,3 +397,10 @@ world. Verify native interpolation and actual HTML5 falling pixels.
 Use the shared HTML5 effect definition, portrait transform and existing
 ActorMouth surface clock. Verify a native release, pause, clearing and
 rebind through Metal and the linked Human Creator preview.
+
+### Ocular reflectance
+
+Use the upstream eye profile and iris cavity channel during offline
+export. Validate pigment and limbus in linear light, keep the same
+geometry and compare open eyes at four ages in the HTML5 portrait.
+Preserve separate recipient tint controls for Iris and Omar.

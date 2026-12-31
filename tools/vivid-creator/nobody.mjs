@@ -365,11 +365,19 @@ async function eyesForExport() {
   const { pinarAg } = await upstream('goz/kapak.ts');
   const { irisKur, IRIS } = await upstream('goz/iris.ts');
   const { ADAM } = await upstream('sozlesme/kisi.ts');
-  const { gozKisi } = await upstream('goz/kisilik.ts');
+  const { gozKisi, yasSayi } = await upstream('goz/kisilik.ts');
+  const { makeEyePigment } = await import('./eye-pigment.mjs');
+  const profile = gozKisi(ADAM);
+  const { damarKur, DAMAR } = await upstream('goz/damar.ts');
   const { OLCU, yuzeyR, yuzey, bir } = await upstream('goz/olcu.ts');
   function eyeTexture(left) {
-    const iris = irisKur(ADAM.tohum + (left ? 11 : 23), {
-      lekeli: !left, iris: gozKisi(ADAM).iris
+    const seed = ADAM.tohum + (left ? 11 : 23);
+    const side = left ? 1 : -1;
+    const pigment = makeEyePigment(yasSayi(profile, 58), {
+      side, radius: OLCU.R, halfExtent: DAMAR.yari, vessels: damarKur(seed, side)
+    });
+    const iris = irisKur(seed, {
+      lekeli: !left, iris: profile.iris
     }).renk[0];
     const w = 512, stride = w*3+1;
     const pixels = Buffer.alloc(w*stride);
@@ -384,9 +392,9 @@ async function eyesForExport() {
         const col = Math.floor((Math.atan2(y,x)/(2*Math.PI)+1)%1 * iris.w);
         const row = Math.floor((radius-IRIS.rp0)/(OLCU.iris-IRIS.rp0)*iris.h);
         const idx = (row*iris.w+col)*4;
-        pixels.set(iris.v.subarray(idx,idx+3), off);
+        pigment.iris(pixels, off, iris.v, idx, radius);
       } else {
-        pixels.set([194,186,175], off);
+        pigment.sclera(pixels, off, x, y*OLCU.dikey);
       }
     }
     return rgbPng(w,pixels);
