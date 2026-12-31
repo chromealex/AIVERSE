@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Expose the shared decimal reader to the editor, build and command tool packages. See [checks](../agent-handoffs/fledge-core-number-packages.md).
+
 Connect opt-in component change journals to world pools, preserve unsigned ordering and reject lossy drains. See [checks](../agent-handoffs/fledge-core-ecs-journal.md).
 
 Connect bounded volume queries to GridLinks and decode baked static scenes for ground meshes. See [checks](../agent-handoffs/fledge-core-nav-volume-scene.md).

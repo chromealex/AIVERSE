@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "apps/editor/fledge/number_prefix.fdg",
+    "tools/nemibuild/fledge/number_prefix.fdg",
+    "tools/programs/fledge/number_prefix.fdg",
+    "docs/agent-handoffs/fledge-core-number-packages.md",
     "engine/fledge/change_journal.fdg",
     "engine/fledge/ecs_world.fdg",
     "tests/fledge/modules/ecs_journal_test.fdg",
