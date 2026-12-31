@@ -6,6 +6,7 @@ use fs
 use game/headless_cli
 use game/twin_profile
 use time
+use terminal
 use game/actor_content
 use game/headless_build
 use game/standalone_templates
@@ -14,6 +15,13 @@ use standalone_build
 
 // The existing standard cli diagnostic writer preserves stderr without log prefixes.
 extern fn _stderr(text: str) = "fdg_cli_eprint"
+
+// The runtime uses a large block buffer for pipes. Deliver each console
+// line before the simulation can block on a checkpoint or another file.
+fn _stdout(line:str) {
+	print(line)
+	terminal.write("")
+}
 
 fn _read(file: str) -> [u8]! {
 	let info = fs.info(file)?
@@ -32,7 +40,7 @@ fn _append(path,text:str) {
 
 fn main() {
 	let profiler = twin_profile.open(key=>process.env(key),()=>time.monotonic(),()=>time.now(),_append)
-	let reply = headless_cli.run_console(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line),profiler,line => print(line))
+	let reply = headless_cli.run_console(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line),profiler,_stdout)
 	if reply.out!="" { print(reply.out) }
 	if reply.error!="" { _stderr(reply.error+"\n") }
 	exit(reply.code)
