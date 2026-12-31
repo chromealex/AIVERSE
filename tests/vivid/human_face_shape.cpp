@@ -69,6 +69,24 @@ int main(){try{
   auto bad=gpu;
   bad.indices.back()=0;
   check(!motion.bind(bad,lids)&&bad.meshes[0].primitives.size()==1,"cross-run index rejected");
+  {
+   auto oral=gpu;
+   oral.materials.emplace_back().name="VIVID_OralCavity";
+   const int teeth=int(oral.materials.size());
+   oral.materials.emplace_back().name="Teeth";
+   auto& part=oral.meshes[0].primitives.emplace_back();
+   part.material=teeth;part.firstVertex=unsigned(oral.vertices.size());
+   part.vertexCount=3;part.morphTargets=7;part.morphDeltas.resize(126);
+   for(float w:{0.f,.5f,1.f}){
+    auto& v=oral.vertices.emplace_back();
+    v.pos={0,-.07f,.015f};v.uv={w,0};v.nrm={0,0,1};
+   }
+   vivid::HumanPortraitMotion jaw;
+   check(jaw.bind(oral,lids),"oral bind");
+   const auto& d=oral.meshes[0].primitives[1].morphDeltas;
+   check(d[37]==0 && d[49]<-.014f && d[43]==d[49]*.5f && d[52]<-.18f,
+         "upper incisor fixed, partial tongue, lower incisor hinge and normal");
+  }
   check(motion.bind(gpu,lids),"muscle bind");
   const auto& face=gpu.meshes[0].primitives;
   check(face.size()==2 && gpu.meshes[1].primitives.front().vertexCount==8,"scalp split");

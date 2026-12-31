@@ -112,6 +112,15 @@ void test() {
         ActorMouth mouth;mouth.bind(m);
         std::vector<render::NodePose> pose(1);
         expect(mouth.opening(pose)==0 && !mouth.overrideFor(m,{},look),"Invalid resting aperture");
+        {
+            auto rigid=m;
+            rigid.materials.emplace_back().name="VIVID_OralCavity";
+            ActorMouth cavity;cavity.bind(rigid,0);
+            const auto* dark=cavity.overrideFor(rigid,{},look);
+            expect(dark && dark->at(1).baseColor.x<.025f,"Implicit closed jaw");
+            auto jaw=pose;jaw[0].w[2]=.25f;
+            expect(std::abs(cavity.opening(jaw)-.0045f)<1e-6f,"Rigid jaw exposure");
+        }
         const auto* shaded=mouth.overrideFor(m,pose,look);
         expect(shaded && shaded->at(1).baseColor.x<.16f && shaded->at(2).baseColor.x<.3f &&
                shaded->at(0).baseColor.x==1 && shaded->at(1).baseColor.w==.75f,"Closed mouth isolation");

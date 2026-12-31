@@ -1878,3 +1878,41 @@ python3 -B tests/vivid/portrait_lash_coverage.py "$FRAMES" "$PACKS"
 
 The comparison measures local luminance variation on changed pixels.
 Inspect the pairs for contrast loss and missing strands as well.
+
+### Oral geometry for a full portrait
+
+Use the same pinned Nobody checkout and Node version as the portrait
+export above. The first step runs the upstream CPU geometry builders
+under Node permissions. The intermediate file contains generated model
+data and belongs in the build tree. The second step needs NumPy.
+
+```sh
+node --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody_oral.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE/src" \
+  tools/vivid-creator/nobody_oral.mjs "$NOBODY_SOURCE" > build/nb-oral-source.json
+python3 tools/vivid-creator/transfer_oral.py build/nb-oral-source.json "$PORTRAIT_PACK" "$ORAL_PACK"
+```
+
+Choose a fresh output directory outside the input. Supply a complete
+self-contained pack after the eyelid and strand stages. For Nobody use
+the directory containing head.gltf and LICENSE. For Iris or Omar use
+a single-actor pack containing VividHeads and looks. For Studio, split
+the large measured buffer before this step and repeat the same conversion
+on that pack. The converter keeps the Nobody license, adds oral.bin
+and updates the glTF and look profiles in the copy. Older packs continue
+to load without these materials.
+
+The exporter selects the sparse upstream grids for 28 teeth, gingiva,
+palate, throat, mouth floor and resting tongue. The closed internal proxy
+is excluded from the skin index stream after checking the UV island and
+its triangle count. An unfamiliar topology fails the conversion.
+The upper lip anchors the arch in each identity. Four age shapes include
+width, wear, tooth emergence and gum recession from agizYas. The tongue
+and floor share the source jaw influences via TEXCOORD_0.x. COLOR_0
+holds a local visibility approximation for the opening. A dark inner
+lining extends the rear curtain to the inner cheeks to cover side views.
+The deep cavity excludes direct studio lighting. The enamel
+and wetness controls use existing VIVID material roles. Per-tooth
+microchips, speech-driven tongue motion and lip collision are still
+outside this transfer.

@@ -780,3 +780,10 @@ native tests passed. See docs/evidence/vivid-living-face-squint-{native,web,cata
 The rigid eyelid response remains bilateral. The two rims share a
 single measured blink arc, so independent lower lid lift is still
 approximate. Next fit the oral cavity behind the open central seam.
+
+### Oral geometry transfer
+
+Bake the pinned Nobody agiz mesh and tongue into the existing portrait
+age and identity channels. Carry jaw influence into HumanPortraitMotion
+and reuse ActorMouth exposure. Verify small and large ages, mouth
+visibility, rest, Studio and HTML5 on three heads. Keep old packs valid.

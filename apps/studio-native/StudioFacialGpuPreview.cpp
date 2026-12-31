@@ -361,7 +361,7 @@ bool StudioFacialGpuPreview::sync(
         if(binding.appearance() && nextHair.bind(*prepared.model,nextLids))
             nextMotion.bind(*prepared.model,nextLids);
         vivid::ActorMouth nextMouth;
-        nextMouth.bind(*prepared.model);
+        nextMouth.bind(*prepared.model,nextMotion.node());
 #if NEMI_VIVID_AGE
         vivid::FaceDrips nextJaw;
         int nextHead=-1;
@@ -460,7 +460,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
             model_->boundsMin=work.boundsMin;model_->boundsMax=work.boundsMax;
             model_->markGeometryChanged();
             renderer.invalidateModelCachesFor(model_);
-            mouth_.bind(work);
+            mouth_.bind(work,portraitMotion_.node());
 #if NEMI_VIVID_AGE
             jaw_.pose(work.vertices);
             resetDrops();

@@ -28,6 +28,27 @@ async function capture(browser, actor, variant) {
         assert.equal(initial.equals(pixels),value===0,actor+' '+age+' '+name);
       }
     }
+    if(variant==='oral'){
+      assert(await page.locator('#jaw').isVisible());
+      for(const age of [8,34,90]){
+        await set('age',age);
+        const initial=await canvas.screenshot();
+        await set('jaw',35);
+        const partial=await snap(age+'-partial');
+        await set('jaw',100);
+        const opened=await snap(age+'-open');
+        assert(!opened.equals(initial) && !partial.equals(initial) && !opened.equals(partial));
+        for(const orbit of [-25,25]){
+          await set('orbit',orbit);
+          await snap(age+'-side'+orbit);
+        }
+        await set('orbit',16);
+        assert(opened.equals(await canvas.screenshot()),'jaw changed across view reset');
+        await set('jaw',0);
+        assert(initial.equals(await canvas.screenshot()),'jaw failed to close');
+        console.log('PASS jaw travel, side views and reset',actor,age);
+      }
+    }
     if(variant!=='arcs'){
       await set('age',34);
       const neutral=await canvas.screenshot();
@@ -68,6 +89,11 @@ async function capture(browser, actor, variant) {
     args:['--enable-webgl','--use-gl=angle','--use-angle=metal']});
   try {
     for(const actor of process.argv.slice(4)){
+      if(process.env.VIVID_ORAL){
+        await capture(browser,actor,'squint');
+        await capture(browser,actor,'oral');
+        continue;
+      }
       if(process.env.VIVID_SQUINT)await capture(browser,actor,'motion');
       await capture(browser,actor,process.env.VIVID_SQUINT?'squint':process.env.VIVID_MOTION?'motion':'arcs');
     }

@@ -704,3 +704,23 @@ The capture run records both builds under `$FRAMES/<actor>/`.
 VIVID_SQUINT=1 node tests/vivid/portrait_arcs.cjs "$URL" "$FRAMES" nobody iris omar
 python3 tests/vivid/portrait_squint.py "$FRAMES" nobody iris omar
 ```
+
+### Jaw and oral cavity
+
+Use the [oral pack conversion](../../tools/vivid-creator/README.md#oral-geometry-for-a-full-portrait)
+after the full portrait export. Configure NEMI_VIVID_DEMO_ASSETS with
+the converted directory. «Открытие рта» sets a minimum JawOpen signal
+through InputFlow. Start in «Покой», open to 35% and then 100%, and
+rotate the view to ±25°. Compare the fixed upper teeth with the lower
+arch and resting tongue. Surprise contributes its own jaw movement.
+Reset restores the original pose. The control is hidden on earlier
+packs and does not change the selection of catalog actors.
+
+Serve the previous and current builds at `<actor>-squint/` and
+`<actor>-oral/`. Each pack argument below ends in its actor name,
+for example `build/occlusion-nobody`.
+
+```sh
+VIVID_ORAL=1 node tests/vivid/portrait_arcs.cjs "$URL" "$FRAMES" nobody iris omar
+python3 tests/vivid/portrait_oral.py "$FRAMES" "$NOBODY_PACK" "$IRIS_PACK" "$OMAR_PACK"
+```

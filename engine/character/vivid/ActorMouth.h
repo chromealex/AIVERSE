@@ -21,6 +21,7 @@ class ActorMouth {
     };
     std::array<Gap,3> gaps_{};
     int skin_=-1,node_=-1, count_=0, teeth_=-1, tongue_=-1;
+    bool portrait_=false;
     uint64_t revision_=0;
     std::vector<render::Material> materials_;
     FaceRunoff runoff_;
@@ -57,7 +58,7 @@ class ActorMouth {
         return true;
     }
 public:
-    void bind(const render::Model& model) {
+    void bind(const render::Model& model,int portraitNode=-1) {
         *this=ActorMouth{};
         int skin=model.findMaterial("Skin");
         if(skin<0)skin=model.findMaterial("VIVID_AGE_Skin");
@@ -65,6 +66,17 @@ public:
         if(skin>=0 && std::any_of(model.meshes.begin(),model.meshes.end(),
             [](const auto& mesh){return mesh.name=="VividHead";}))skin_=skin;
         if(skin<0 || model.findMaterial("Teeth")<0 || model.findMaterial("Tongue")<0)return;
+        // Rigid portraits use the same normalized hinge channel on
+        // skin and oral parts. Its incisor travel is about 18 mm.
+        // The channel is projected only on the private render copy.
+        if(portraitNode>=0 && size_t(portraitNode)<model.nodes.size() &&
+           model.findMaterial("VIVID_OralCavity")>=0){
+            portrait_=true;
+            node_=portraitNode;
+            count_=3;
+            for(auto& gap:gaps_)gap.delta[2]=.018f;
+            return;
+        }
         for(size_t n=0;n<model.nodes.size();++n) {
             const int index=model.nodes[n].mesh;
             if(index<0 || size_t(index)>=model.meshes.size())continue;
@@ -78,6 +90,8 @@ public:
     // Metres in the authored actor space. Use the middle and both flanks,
     // clipping intersections independently before averaging.
     float opening(std::span<const render::NodePose> pose) const {
+        // Renderer3D may omit the zero pose when all controls rest.
+        if(portrait_ && pose.empty())return 0;
         if(node_<0 || size_t(node_)>=pose.size())return -1;
         float sum=0;
         for(const auto& gap:gaps_) {
@@ -126,7 +140,7 @@ public:
             teeth_=model.findMaterial("Teeth");
             tongue_=model.findMaterial("Tongue");
         }
-        const float t=std::clamp(gap/.016f,0.f,1.f);
+        const float t=std::clamp(gap/(portrait_?.009f:.016f),0.f,1.f);
         const float exposure=t*t*(3-2*t);
         bool active=false;
         // Combine both overrides in one per-actor material vector until flush.
@@ -147,7 +161,9 @@ public:
             dst.baseColor=model.materials[slot].baseColor;
             const auto role=look.materials.find(dst.name);
             if(role==look.materials.end() || role->second!=(slot==teeth_?"teeth":"oral"))continue;
-            const float light=slot==teeth_?.36f+.64f*exposure:.24f+.51f*exposure;
+            const float light=portrait_
+                ? (slot==teeth_?.025f+.975f*exposure:.045f+.705f*exposure)
+                : (slot==teeth_?.36f+.64f*exposure:.24f+.51f*exposure);
             dst.baseColor.x*=light;
             dst.baseColor.y*=light;
             dst.baseColor.z*=light;

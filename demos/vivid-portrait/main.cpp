@@ -35,14 +35,14 @@ constexpr bool studioPortrait=false;
 #endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
-                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth","FaceShape","Orbit","Zoom","Wind"};
+                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth","FaceShape","Orbit","Zoom","Wind","JawOpen"};
 constexpr const char* expressions[]={"idle","smile","anger","surprise"};
 struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
     float gaze=0,blink=0;
     bool idle=false;
     float keyDegrees=0;
     int sculpt=0;
-    float orbit=16,zoom=1,wind=0;
+    float orbit=16,zoom=1,wind=0,jawOpen=0;
     int side=0;
     vivid::CheekTouch grip{};
 };
@@ -150,7 +150,9 @@ void refresh(render::float3 viewer){
             EM_ASM({document.getElementById("windControl").hidden=false;});
         if(contact.hair.available() && contact.motion.bind(*visible,contact.lids))
             EM_ASM({document.querySelector('label[for="expression"]').firstChild.textContent="Мимика ";});
-        overrides.bind(*visible);
+        if(contact.motion.available() && visible->findMaterial("VIVID_OralCavity")>=0)
+            EM_ASM({document.getElementById("jawControl").hidden=false;});
+        overrides.bind(*visible,contact.motion.node());
         if(contact.fitted && !contact.jaw.bind(*visible))throw std::runtime_error("Portrait jaw strip missing");
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
             throw std::runtime_error("Dedicated portrait upload failed");
@@ -288,6 +290,7 @@ int nemiMain(int,char**){
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f,120*axis(14)-60,int(std::round(2*axis(15)))};
             auto& current=scene.get<Settings>(subject);
             current.wind=std::round(70*axis(18)-35);
+            current.jawOpen=axis(19);
             const bool wide=studioPortrait || scene.get<Contact>(subject).bust;
             render::float2 start{axis(6),axis(7)},end{axis(8),axis(9)};
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
@@ -302,7 +305,9 @@ int nemiMain(int,char**){
             if(axis(10)>.5f)current.side=vivid::portraitTouch(start,end,current.grip,wide);
         }
         auto& current=scene.get<Settings>(subject);
-        const auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
+        auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
+        auto& jaw=frame.values[size_t(vivid::Channel::JawOpen)];
+        jaw=std::max(jaw,current.jawOpen);
         auto& contact=scene.get<Contact>(subject);
         contact.elapsed=current.idle?contact.elapsed+std::clamp(dt,0.,.1):0.;
         const float time=float(std::floor(contact.elapsed*120.)/120.);
@@ -366,7 +371,8 @@ int nemiMain(int,char**){
         const auto& right=contact.cheeks[1];
         const render::float2 blanch{left.remaining?left.sample.blanch:-1.f,
                                     right.remaining?right.sample.blanch:-1.f};
-        draw.materials=overrides.overrideFor(*visible,{},profile,&frame,0,&weather,
+        const std::span<const render::NodePose> posed=draw.pose?std::span<const render::NodePose>(*draw.pose):std::span<const render::NodePose>{};
+        draw.materials=overrides.overrideFor(*visible,posed,profile,&frame,0,&weather,
                                               left.remaining || right.remaining?&blanch:nullptr);
         renderer.drawModel(draw);
         gfx::PassDesc pass;

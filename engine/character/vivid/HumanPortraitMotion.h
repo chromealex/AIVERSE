@@ -21,6 +21,15 @@ class HumanPortraitMotion {
     // and orbital rim. These are endpoint shapes, not a tissue simulation.
     struct Fit {
         float mouth=-70,corner=25;
+        static V hingeTravel(V p) {
+            // ceneMat in eye-relative coordinates. The AU26 hinge opens
+            // 11 degrees and translates 14 mm per 34 degrees at 37 degrees.
+            constexpr float sn=.190809f,cs=.981627f,travel=14.f*11/34;
+            const V hinge{0,-18,-65};
+            const auto q=p-hinge;
+            return V{0,(cs-1)*q.y-sn*q.z-travel*.601815f,
+                          sn*q.y+(cs-1)*q.z+travel*.798636f};
+        }
         Fields sample(V p,float lip=-1) const {
             const float x=std::abs(p.x),s=p.x<0?-1.f:1.f,y=p.y,z=p.z;
             if(x>78 || y>77 || y< -153 || z< -42)return {};
@@ -41,17 +50,10 @@ class HumanPortraitMotion {
             const float forehead=front*ramp(6,23,y)*(1-ramp(30,77,y))*(1-ramp(43,64,x));
             const V brow=V{s*(.5f+outer)*side,8+outer,0}*forehead;
 
-            // ceneMat in eye-relative coordinates. The AU26 hinge opens
-            // 11 degrees and translates 14 mm per 34 degrees at 37 degrees.
-            constexpr float sn=.190809f,cs=.981627f,travel=14.f*11/34;
-            const V hinge{0,-18,-65};
-            const auto q=p-hinge;
-            const V jaw{0,(cs-1)*q.y-sn*q.z-travel*.601815f,
-                          sn*q.y+(cs-1)*q.z+travel*.798636f};
             float lower=ramp(-12,15,mouth-y);
             if(lip>=0)lower+=(lip-lower)*(1-ramp(12,corner,x))*(1-ramp(9,24,std::abs(y-mouth)));
             lower*=front*(1-ramp(109,153,-y));
-            return {smile,brow,jaw*lower};
+            return {smile,brow,hingeTravel(p)*lower};
         }
     };
 
@@ -162,7 +164,24 @@ public:
         for(size_t j=0;j<count;++j) {
             auto& p=parts[j];
             std::fill_n(p.morphDeltas.begin(),18ull*p.vertexCount,0.f);
-            if(j)continue;
+            if(j){
+                // The oral exporter retains Nobody's per-vertex jaw
+                // influence in TEXCOORD_0.x, including the tongue root.
+                if(p.material<0 || size_t(p.material)>=m.materials.size() ||
+                   m.findMaterial("VIVID_OralCavity")<0)continue;
+                const auto& name=m.materials[p.material].name;
+                if(name!="Teeth" && name!="Tongue" && name!="VIVID_Gums" &&
+                   name!="VIVID_OralCavity")continue;
+                // SIMD: exempt — one-time bake into the render copy.
+                for(size_t i=0;i<p.vertexCount;++i){
+                    const auto& v=m.vertices[p.firstVertex+i];
+                    const float weight=std::clamp(v.uv.x,0.f,1.f);
+                    const auto d=Fit::hingeTravel(v.pos*1000);
+                    const auto dn=Fit::hingeTravel(v.nrm)-Fit::hingeTravel({});
+                    store(p,i,2,d*weight,dn*weight);
+                }
+                continue;
+            }
             // SIMD: exempt — sparse early outs around fitted muscle supports.
             // One-time authoring projection. First-order inverse transpose
             // of the displacement gradient turns the surface normal.
