@@ -7516,6 +7516,7 @@ static void * f__at_replica_host(tn_arr * v0, int64_t v1);
 static void f__floats_replica_host(tn_arr * v0, void * v1, int64_t v2);
 static S_replica_host_Peer * f__peer(int32_t v0, int32_t v1, int32_t v2);
 static void * f_open_replica_host(S_replica_host_ReplicaHost v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, void * v8, void * v9);
+static S_replica_host_Host * f_new_host_replica_host(S_replica_host_ReplicaHost v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, void * v8, void * v9);
 static void f__tell_replica_host(S_replica_host_Host * v0);
 static inline int64_t f__call_replica_host(S_replica_host_Host * v0, uint8_t v1, int64_t v2, int64_t v3, void * v4);
 static inline uint8_t f__is_replica_host(S_replica_host_Host * v0, int32_t v1);
@@ -89736,23 +89737,36 @@ t_14->f24 = t_13;
 return t_14;
 }
 static void * f_open_replica_host(S_replica_host_ReplicaHost v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, void * v8, void * v9) {
+S_replica_host_Host * v10;
+uint8_t v11;
+int64_t v12;
+int64_t v13;
+void * v14;
+S_replica_host_Host * t_1 = f_new_host_replica_host(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9);
+v10 = t_1;
+#if __SIZEOF_POINTER__ == 8
+void * t_2 = tn_alloc(16);
+#else
+void * t_2 = tn_alloc(12);
+#endif
+*(void **)t_2 = (void *)f_open_lambda_replica_host;
+*(S_replica_host_Host * *)((char *)t_2 + 8) = v10;
+return t_2;
+}
+static S_replica_host_Host * f_new_host_replica_host(S_replica_host_ReplicaHost v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, void * v8, void * v9) {
 S_replica_host_Given * v10;
 S_replica_host_Peer * v11;
 int32_t v12;
 S_replica_host_Host * v13;
 S_replica_layout_ReplicaClass v14;
-uint8_t v15;
-int64_t v16;
-int64_t v17;
-void * v18;
-tn_arr * t_1 = tn_del_arr_new(0, 0, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115539);
+tn_arr * t_1 = tn_del_arr_new(0, 0, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115545);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_2 = tn_del_arr_new(0, 0, 8, 5161, 132607115539);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 8, 5161, 132607115539);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 8, 5161, 132607115545);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 8, 5161, 132607115545);
 S_replica_host_Given * t_4 = tn_del_new(0, 32, 1084);
 #else
-tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5161, 132607115539);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5161, 132607115539);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5161, 132607115545);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5161, 132607115545);
 S_replica_host_Given * t_4 = tn_del_new(0, 24, 1084);
 #endif
 t_4->f0 = t_1;
@@ -89770,79 +89784,79 @@ tn_arr * t_10 = f__same_f32_(v5);
 tn_arr * t_11 = f__same_f32_(v6);
 tn_arr * t_12 = f__same_int_(v7);
 S_replica_host_ReplicaCounts t_13 = (S_replica_host_ReplicaCounts){ .f0 = UINT64_C(0), .f1 = UINT64_C(0), .f2 = UINT64_C(0), .f3 = UINT64_C(0), .f4 = UINT64_C(0), .f5 = UINT64_C(0), .f6 = UINT64_C(0), .f7 = UINT64_C(0), .f8 = UINT64_C(0), .f9 = UINT64_C(0), .f10 = UINT64_C(0), .f11 = UINT64_C(0), .f12 = INT64_C(0), .f13 = INT64_C(0) };
-tn_arr * t_14 = tn_arr_new(1, sizeof(S_replica_host_ReplicaCounts), 132607115544);
+tn_arr * t_14 = tn_arr_new(1, sizeof(S_replica_host_ReplicaCounts), 132607115550);
 ((S_replica_host_ReplicaCounts *)t_14->p)[0] = t_13;
 S_0globals * t_15 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_host_ReplicaPeerCounts t_16 = t_15->f93;
-tn_arr * t_17 = tn_arr_fill(256, (S_replica_host_ReplicaPeerCounts[]){ t_16 }, sizeof(S_replica_host_ReplicaPeerCounts), 132607115548);
-tn_arr * t_18 = tn_del_arr_fill(256, &(int32_t){ 0 }, 4, 5165, 132607115548);
+tn_arr * t_17 = tn_arr_fill(256, (S_replica_host_ReplicaPeerCounts[]){ t_16 }, sizeof(S_replica_host_ReplicaPeerCounts), 132607115554);
+tn_arr * t_18 = tn_del_arr_fill(256, &(int32_t){ 0 }, 4, 5165, 132607115554);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_19 = tn_arr_fill(256, &(S_replica_host_Peer *){ v11 }, 8, 132607115548);
+tn_arr * t_19 = tn_arr_fill(256, &(S_replica_host_Peer *){ v11 }, 8, 132607115554);
 #else
-tn_arr * t_19 = tn_arr_fill(256, &(S_replica_host_Peer *){ v11 }, 4, 132607115548);
+tn_arr * t_19 = tn_arr_fill(256, &(S_replica_host_Peer *){ v11 }, 4, 132607115554);
 #endif
 S_0globals * t_20 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_server_ReplicaThing t_21 = t_20->f90;
-tn_arr * t_22 = tn_arr_new(1, sizeof(S_replica_server_ReplicaThing), 132607115548);
+tn_arr * t_22 = tn_arr_new(1, sizeof(S_replica_server_ReplicaThing), 132607115554);
 ((S_replica_server_ReplicaThing *)t_22->p)[0] = t_21;
 S_0globals * t_23 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_host_ReplicaMore t_24 = t_23->f91;
-tn_arr * t_25 = tn_arr_new(1, sizeof(S_replica_host_ReplicaMore), 132607115548);
+tn_arr * t_25 = tn_arr_new(1, sizeof(S_replica_host_ReplicaMore), 132607115554);
 ((S_replica_host_ReplicaMore *)t_25->p)[0] = t_24;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_26 = tn_arr_new(1, 8, 132607115548);
+tn_arr * t_26 = tn_arr_new(1, 8, 132607115554);
 #else
-tn_arr * t_26 = tn_arr_new(1, 4, 132607115548);
+tn_arr * t_26 = tn_arr_new(1, 4, 132607115554);
 #endif
 ((S_replica_host_Given * *)t_26->p)[0] = v10;
-tn_arr * t_27 = tn_del_arr_new(0, 0, 4, 5165, 132607115549);
+tn_arr * t_27 = tn_del_arr_new(0, 0, 4, 5165, 132607115555);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_28 = tn_arr_new(1, 8, 132607115549);
+tn_arr * t_28 = tn_arr_new(1, 8, 132607115555);
 #else
-tn_arr * t_28 = tn_arr_new(1, 4, 132607115549);
+tn_arr * t_28 = tn_arr_new(1, 4, 132607115555);
 #endif
 ((tn_arr * *)t_28->p)[0] = t_27;
-tn_arr * t_29 = tn_del_arr_new(0, 0, 8, 5166, 132607115549);
+tn_arr * t_29 = tn_del_arr_new(0, 0, 8, 5166, 132607115555);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_30 = tn_arr_new(0, 8, 132607115549);
+tn_arr * t_30 = tn_arr_new(0, 8, 132607115555);
 #else
-tn_arr * t_30 = tn_arr_new(0, 4, 132607115549);
+tn_arr * t_30 = tn_arr_new(0, 4, 132607115555);
 #endif
-tn_arr * t_31 = tn_del_arr_new(0, 0, 4, 5165, 132607115549);
-tn_arr * t_32 = tn_del_arr_new(0, 0, 4, 5165, 132607115549);
-tn_arr * t_33 = tn_arr_new(0, sizeof(S_replica_server_ReplicaSight), 132607115549);
-tn_arr * t_34 = tn_del_arr_new(0, 0, 4, 5165, 132607115550);
-tn_arr * t_35 = tn_del_arr_new(0, 1, 8, 5166, 132607115550);
+tn_arr * t_31 = tn_del_arr_new(0, 0, 4, 5165, 132607115555);
+tn_arr * t_32 = tn_del_arr_new(0, 0, 4, 5165, 132607115555);
+tn_arr * t_33 = tn_arr_new(0, sizeof(S_replica_server_ReplicaSight), 132607115555);
+tn_arr * t_34 = tn_del_arr_new(0, 0, 4, 5165, 132607115556);
+tn_arr * t_35 = tn_del_arr_new(0, 1, 8, 5166, 132607115556);
 ((uint64_t *)t_35->p)[0] = UINT64_C(0);
-tn_arr * t_36 = tn_del_arr_new(0, 0, 4, 5165, 132607115550);
-tn_arr * t_37 = tn_del_arr_new(0, 0, 4, 5165, 132607115551);
-tn_arr * t_38 = tn_arr_new(0, sizeof(S_replica_server_ReplicaSpot), 132607115552);
-tn_arr * t_39 = tn_del_arr_new(0, 0, 4, 5165, 132607115552);
-tn_arr * t_40 = tn_del_arr_new(0, 0, 4, 5165, 132607115552);
-tn_arr * t_41 = tn_del_arr_new(0, 0, 4, 5165, 132607115552);
-tn_arr * t_42 = tn_arr_new(0, sizeof(S_replica_server_ReplicaPick), 132607115552);
-tn_arr * t_43 = tn_arr_new(0, sizeof(S_replica_server_ReplicaRank), 132607115552);
-tn_arr * t_44 = tn_arr_new(0, sizeof(S_replica_server_ReplicaEvent), 132607115552);
+tn_arr * t_36 = tn_del_arr_new(0, 0, 4, 5165, 132607115556);
+tn_arr * t_37 = tn_del_arr_new(0, 0, 4, 5165, 132607115557);
+tn_arr * t_38 = tn_arr_new(0, sizeof(S_replica_server_ReplicaSpot), 132607115558);
+tn_arr * t_39 = tn_del_arr_new(0, 0, 4, 5165, 132607115558);
+tn_arr * t_40 = tn_del_arr_new(0, 0, 4, 5165, 132607115558);
+tn_arr * t_41 = tn_del_arr_new(0, 0, 4, 5165, 132607115558);
+tn_arr * t_42 = tn_arr_new(0, sizeof(S_replica_server_ReplicaPick), 132607115558);
+tn_arr * t_43 = tn_arr_new(0, sizeof(S_replica_server_ReplicaRank), 132607115558);
+tn_arr * t_44 = tn_arr_new(0, sizeof(S_replica_server_ReplicaEvent), 132607115558);
 S_replica_server_ReplicaTurn t_45 = (S_replica_server_ReplicaTurn){ .f0 = UINT64_C(0), .f1 = UINT64_C(0), .f2 = UINT64_C(0), .f3 = INT64_C(0), .f4 = INT64_C(0), .f5 = 0, .f6 = 0, .f7 = 0, .f8 = 0 };
-tn_arr * t_46 = tn_arr_new(1, sizeof(S_replica_server_ReplicaTurn), 132607115553);
+tn_arr * t_46 = tn_arr_new(1, sizeof(S_replica_server_ReplicaTurn), 132607115559);
 ((S_replica_server_ReplicaTurn *)t_46->p)[0] = t_45;
 S_replica_server_ReplicaMade t_47 = (S_replica_server_ReplicaMade){ .f0 = INT64_C(0), .f1 = INT64_C(0), .f2 = INT64_C(0), .f3 = INT64_C(0), .f4 = INT64_C(0), .f5 = 0, .f6 = 0, .f7 = 0, .f8 = 0 };
-tn_arr * t_48 = tn_arr_new(1, sizeof(S_replica_server_ReplicaMade), 132607115554);
+tn_arr * t_48 = tn_arr_new(1, sizeof(S_replica_server_ReplicaMade), 132607115560);
 ((S_replica_server_ReplicaMade *)t_48->p)[0] = t_47;
 S_0globals * t_49 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_layout_ReplicaValue t_50 = t_49->f89;
-tn_arr * t_51 = tn_del_arr_fill((1024 + 1), (S_replica_layout_ReplicaValue[]){ t_50 }, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115555);
-tn_arr * t_52 = tn_del_arr_fill(4, &(uint64_t){ UINT64_C(0) }, 8, 5166, 132607115555);
+tn_arr * t_51 = tn_del_arr_fill((1024 + 1), (S_replica_layout_ReplicaValue[]){ t_50 }, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115561);
+tn_arr * t_52 = tn_del_arr_fill(4, &(uint64_t){ UINT64_C(0) }, 8, 5166, 132607115561);
 int32_t t_53 = v0.f5;
-int32_t t_54; if (__builtin_expect(__builtin_add_overflow(t_53, 32, &t_54), 0)) tn_panic(217, 132607115555, 0, 0);
-tn_arr * t_55 = tn_del_arr_fill(t_54, &(uint8_t){ 0 }, 1, 5160, 132607115555);
+int32_t t_54; if (__builtin_expect(__builtin_add_overflow(t_53, 32, &t_54), 0)) tn_panic(217, 132607115561, 0, 0);
+tn_arr * t_55 = tn_del_arr_fill(t_54, &(uint8_t){ 0 }, 1, 5160, 132607115561);
 int32_t t_56 = v0.f5;
-int32_t t_57; if (__builtin_expect(__builtin_add_overflow(t_56, 32, &t_57), 0)) tn_panic(217, 132607115555, 0, 0);
-tn_arr * t_58 = tn_del_arr_fill(t_57, &(uint8_t){ 0 }, 1, 5160, 132607115555);
-tn_arr * t_59 = tn_del_arr_new(0, 0, 1, 5160, 132607115555);
-tn_arr * t_60 = tn_del_arr_fill(64, &(int32_t){ 0 }, 4, 5165, 132607115555);
-tn_arr * t_61 = tn_del_arr_fill(64, &(int32_t){ 0 }, 4, 5165, 132607115555);
-tn_arr * t_62 = tn_del_arr_fill(3, &(float){ (0.0f) }, 4, 5168, 132607115555);
+int32_t t_57; if (__builtin_expect(__builtin_add_overflow(t_56, 32, &t_57), 0)) tn_panic(217, 132607115561, 0, 0);
+tn_arr * t_58 = tn_del_arr_fill(t_57, &(uint8_t){ 0 }, 1, 5160, 132607115561);
+tn_arr * t_59 = tn_del_arr_new(0, 0, 1, 5160, 132607115561);
+tn_arr * t_60 = tn_del_arr_fill(64, &(int32_t){ 0 }, 4, 5165, 132607115561);
+tn_arr * t_61 = tn_del_arr_fill(64, &(int32_t){ 0 }, 4, 5165, 132607115561);
+tn_arr * t_62 = tn_del_arr_fill(3, &(float){ (0.0f) }, 4, 5168, 132607115561);
 S_replica_host_Host * t_63 = tn_alloc(sizeof(S_replica_host_Host));
 t_63->f0 = v8;
 t_63->f1 = v9;
@@ -89902,7 +89916,7 @@ tn_arr * t_64 = v1;
 for (int64_t it_64 = 0; it_64 < t_64->len; it_64++) {
 v14 = ((S_replica_layout_ReplicaClass *)t_64->p)[it_64];
 tn_arr * t_65 = v13->f22;
-tn_arr * t_66 = tn_del_arr_new(0, 0, 4, 5165, 132607115557);
+tn_arr * t_66 = tn_del_arr_new(0, 0, 4, 5165, 132607115563);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_65->len == t_65->cap, 0)) tn_grow(t_65, 8);
 #else
@@ -89913,14 +89927,7 @@ if (__builtin_expect(t_65->len == t_65->cap, 0)) tn_grow(t_65, 4);
 
 
 f__tell_replica_host(v13);
-#if __SIZEOF_POINTER__ == 8
-void * t_67 = tn_alloc(16);
-#else
-void * t_67 = tn_alloc(12);
-#endif
-*(void **)t_67 = (void *)f_open_lambda_replica_host;
-*(S_replica_host_Host * *)((char *)t_67 + 8) = v13;
-return t_67;
+return v13;
 }
 static inline void f__tell_replica_host(S_replica_host_Host * v0) {
 void * t_1 = v0->f1;
@@ -89939,7 +89946,7 @@ uint8_t t_1 = v1;
 switch (t_1) {
 case INT64_C(0):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115570, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115576, v2, 4);
 int32_t t_2 = f__create_replica_host(v0, ((int32_t)v2));
 v5 = t_2;
 f__tell_replica_host(v0);
@@ -89948,24 +89955,24 @@ break;
 }
 case INT64_C(1):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115574, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115580, v2, 4);
 f__destroy_replica_host(v0, ((int32_t)v2));
 break;
 }
 case INT64_C(2):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115575, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115581, v2, 4);
 f__change_replica_host(v0, ((int32_t)v2));
 break;
 }
 case INT64_C(3):
 {
 int64_t t_3 = (v2 >> (6 & 63));
-if (__builtin_expect((int32_t)t_3 != t_3, 0)) tn_panic(17, 132607115576, t_3, 4);
+if (__builtin_expect((int32_t)t_3 != t_3, 0)) tn_panic(17, 132607115582, t_3, 4);
 tn_arr * t_4 = v0->f45;
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115576, v3, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115582, v3, 4);
 int64_t t_5 = (int64_t)((int32_t)v3);
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115576, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115582, t_5, t_4->len);
 S_replica_layout_ReplicaValue t_6 = ((S_replica_layout_ReplicaValue *)t_4->p)[t_5];
 f__reliable_replica_host(v0, ((int32_t)t_3), ((int32_t)(v2 & INT64_C(63))), t_6);
 break;
@@ -89973,25 +89980,25 @@ break;
 case INT64_C(4):
 {
 int64_t t_7 = (v2 >> (6 & 63));
-if (__builtin_expect((int32_t)t_7 != t_7, 0)) tn_panic(17, 132607115577, t_7, 4);
+if (__builtin_expect((int32_t)t_7 != t_7, 0)) tn_panic(17, 132607115583, t_7, 4);
 int64_t t_8 = INT64_C(4096);
 int64_t t_9 = t_8 < v3 ? t_8 : v3;
-if (__builtin_expect((int32_t)t_9 != t_9, 0)) tn_panic(17, 132607115577, t_9, 4);
+if (__builtin_expect((int32_t)t_9 != t_9, 0)) tn_panic(17, 132607115583, t_9, 4);
 f__text_replica_host(v0, ((int32_t)t_7), ((int32_t)(v2 & INT64_C(63))), ((int32_t)t_9), v4);
 break;
 }
 case INT64_C(5):
 {
 int64_t t_10;
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115578, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115578, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115584, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115584, v3, 4);
 tn_arr * t_11 = v0->f45;
 int64_t t_12 = (int64_t)1024;
-if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607115578, t_12, t_11->len);
+if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607115584, t_12, t_11->len);
 float t_13 = ((S_replica_layout_ReplicaValue *)t_11->p)[t_12].f1;
 tn_arr * t_14 = v0->f45;
 int64_t t_15 = (int64_t)1024;
-if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607115578, t_15, t_14->len);
+if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607115584, t_15, t_14->len);
 float t_16 = ((S_replica_layout_ReplicaValue *)t_14->p)[t_15].f2;
 uint8_t t_17 = f__interest(v0, ((int32_t)v2), ((int32_t)v3), t_13, t_16);
 uint8_t t_18 = t_17;
@@ -90011,14 +90018,14 @@ break;
 }
 case INT64_C(6):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115579, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115579, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115585, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115585, v3, 4);
 f__owner_replica_host(v0, ((int32_t)v2), ((int32_t)v3));
 break;
 }
 case INT64_C(7):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115580, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115586, v2, 4);
 uint64_t t_19 = f__lease_replica_host(v0, ((int32_t)v2));
 return ((int64_t)t_19);
 break;
@@ -90026,9 +90033,9 @@ break;
 case INT64_C(8):
 {
 int64_t t_20;
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115581, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115587, v2, 4);
 int64_t t_21 = (v3 >> (16 & 63));
-if (__builtin_expect((int32_t)t_21 != t_21, 0)) tn_panic(17, 132607115581, t_21, 4);
+if (__builtin_expect((int32_t)t_21 != t_21, 0)) tn_panic(17, 132607115587, t_21, 4);
 uint8_t t_22 = f__private(v0, ((int32_t)v2), ((int32_t)t_21), ((int32_t)(v3 & INT64_C(65535))), v4);
 uint8_t t_23 = t_22;
 switch (t_23) {
@@ -90047,41 +90054,41 @@ break;
 }
 case INT64_C(9):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115582, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115582, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115588, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115588, v3, 4);
 f__see_replica_host(v0, ((int32_t)v2), ((int32_t)v3));
 break;
 }
 case INT64_C(10):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115583, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115583, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115589, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115589, v3, 4);
 f__see_again(v0, ((int32_t)v2), ((int32_t)v3));
 break;
 }
 case INT64_C(11):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115584, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115590, v2, 4);
 f__attach_replica_host(v0, ((int32_t)v2));
 break;
 }
 case INT64_C(12):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115585, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115591, v2, 4);
 f__drop_replica_host(v0, ((int32_t)v2));
 break;
 }
 case INT64_C(13):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115586, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115586, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115592, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115592, v3, 4);
 f__refuse_replica_host(v0, ((int32_t)v2), ((int32_t)v3));
 break;
 }
 case INT64_C(14):
 {
 int64_t t_24;
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115587, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115593, v2, 4);
 uint8_t t_25 = f__budget_replica_host(v0, ((int32_t)v2), v3);
 uint8_t t_26 = t_25;
 switch (t_26) {
@@ -90100,16 +90107,16 @@ break;
 }
 case INT64_C(15):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115588, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115588, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115594, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115594, v3, 4);
 f__viewers(v0, ((int32_t)v2), ((int32_t)v3), v4);
 break;
 }
 case INT64_C(16):
 {
 int64_t t_27 = (v2 >> (16 & 63));
-if (__builtin_expect((int32_t)t_27 != t_27, 0)) tn_panic(17, 132607115589, t_27, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115589, v3, 4);
+if (__builtin_expect((int32_t)t_27 != t_27, 0)) tn_panic(17, 132607115595, t_27, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115595, v3, 4);
 f__send_replica_host(v0, ((int32_t)t_27), ((int32_t)(v2 & INT64_C(65535))), ((int32_t)v3), v4);
 break;
 }
@@ -90120,15 +90127,15 @@ break;
 }
 case INT64_C(18):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115591, v2, 4);
-if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115591, v3, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115597, v2, 4);
+if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 132607115597, v3, 4);
 int64_t t_28 = f__got_replica_host(v0, ((int32_t)v2), ((int32_t)v3), v4);
 return t_28;
 break;
 }
 case INT64_C(19):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115592, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115598, v2, 4);
 int64_t t_29 = f__next_replica_host(v0, ((int32_t)v2));
 return t_29;
 break;
@@ -90137,7 +90144,7 @@ case INT64_C(20):
 {
 tn_arr * t_30 = v0->f10;
 int64_t t_31 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_31 >= (uint64_t)t_30->len, 0)) tn_panic(1, 132607115593, t_31, t_30->len);
+if (__builtin_expect((uint64_t)t_31 >= (uint64_t)t_30->len, 0)) tn_panic(1, 132607115599, t_31, t_30->len);
 int64_t t_32 = ((S_replica_host_ReplicaCounts *)t_30->p)[t_31].f12;
 ((S_replica_host_ReplicaCounts *)t_30->p)[t_31].f12 = (t_32 + INT64_C(1));
 break;
@@ -90150,7 +90157,7 @@ break;
 }
 case INT64_C(22):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115598, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115604, v2, 4);
 f__snapshot_replica_host(v0, ((int32_t)v2), ((uint64_t)v3));
 break;
 }
@@ -90176,7 +90183,7 @@ uint8_t t_4 = t_1;
 if (t_4) {
 tn_arr * t_5 = v0->f14;
 int64_t t_6 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115608, t_6, t_5->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115614, t_6, t_5->len);
 uint8_t t_7 = ((S_replica_server_ReplicaThing *)t_5->p)[t_6].f12;
 t_4 = t_7;
 }
@@ -90186,7 +90193,7 @@ static inline void f__log_replica_host(S_replica_host_Host * v0, int32_t v1) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f30;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115614, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115620, t_2, t_1->len);
 uint64_t t_3 = ((uint64_t *)t_1->p)[t_2];
 uint64_t t_4 = v0->f31;
 if ((t_3 == t_4)) {
@@ -90195,10 +90202,10 @@ return;
 tn_arr * t_5 = v0->f30;
 int64_t t_6 = (int64_t)v1;
 uint64_t t_7 = v0->f31;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115615, t_6, t_5->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115621, t_6, t_5->len);
 ((uint64_t *)t_5->p)[t_6] = t_7;
 tn_arr * t_8 = v0->f28;
-tn_del_alive(t_8, 0, 132607115616);
+tn_del_alive(t_8, 0, 132607115622);
 if (__builtin_expect(t_8->len == t_8->cap, 0)) tn_grow_in(t_8, 4, ks);
 ((int32_t *)t_8->p)[t_8->len++] = v1;
 }
@@ -90233,17 +90240,17 @@ if ((t_6 < t_8)) {
 tn_arr * t_9 = v0->f23;
 int32_t t_10 = v0->f24;
 int64_t t_11 = (int64_t)t_10;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115628, t_11, t_9->len);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115634, t_11, t_9->len);
 int32_t t_12 = ((int32_t *)t_9->p)[t_11];
 v2 = t_12;
 int32_t t_13 = v0->f24;
-int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_13, 1, &t_14), 0)) tn_panic(217, 132607115629, 0, 0);
+int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_13, 1, &t_14), 0)) tn_panic(217, 132607115635, 0, 0);
 v0->f24 = t_14;
 int32_t t_15 = v0->f24;
 uint8_t t_16 = (t_15 > 1024);
 if (t_16) {
 int32_t t_17 = v0->f24;
-int32_t t_18; if (__builtin_expect(__builtin_mul_overflow(t_17, 2, &t_18), 0)) tn_panic(217, 132607115630, 0, 0);
+int32_t t_18; if (__builtin_expect(__builtin_mul_overflow(t_17, 2, &t_18), 0)) tn_panic(217, 132607115636, 0, 0);
 tn_arr * t_19 = v0->f23;
 int32_t t_20 = t_19->len;
 t_16 = (t_18 > t_20);
@@ -90277,7 +90284,7 @@ if (__builtin_expect(t_29->len == t_29->cap, 0)) tn_grow_in(t_29, 4, ks);
 #endif
 ((S_replica_host_Given * *)t_29->p)[t_29->len++] = t_30;
 tn_arr * t_31 = v0->f17;
-tn_arr * t_32 = tn_del_arr_new(ks, 0, 4, 5165, 132607115639);
+tn_arr * t_32 = tn_del_arr_new(ks, 0, 4, 5165, 132607115645);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_31->len == t_31->cap, 0)) tn_grow_in(t_31, 8, ks);
 #else
@@ -90285,26 +90292,26 @@ if (__builtin_expect(t_31->len == t_31->cap, 0)) tn_grow_in(t_31, 4, ks);
 #endif
 ((tn_arr * *)t_31->p)[t_31->len++] = t_32;
 tn_arr * t_33 = v0->f30;
-tn_del_alive(t_33, 0, 132607115640);
+tn_del_alive(t_33, 0, 132607115646);
 if (__builtin_expect(t_33->len == t_33->cap, 0)) tn_grow_in(t_33, 8, ks);
 ((uint64_t *)t_33->p)[t_33->len++] = UINT64_C(0);
 }
 tn_arr * t_34 = v0->f3;
 int64_t t_35 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_35 >= (uint64_t)t_34->len, 0)) tn_panic(1, 132607115642, t_35, t_34->len);
+if (__builtin_expect((uint64_t)t_35 >= (uint64_t)t_34->len, 0)) tn_panic(1, 132607115648, t_35, t_34->len);
 S_replica_layout_ReplicaClass t_36 = ((S_replica_layout_ReplicaClass *)t_34->p)[t_35];
 v3 = t_36;
 tn_arr * t_37 = v0->f15;
 int64_t t_38 = (int64_t)v2;
 S_0globals * t_39 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_host_ReplicaMore t_40 = t_39->f91;
-if (__builtin_expect((uint64_t)t_38 >= (uint64_t)t_37->len, 0)) tn_panic(1, 132607115643, t_38, t_37->len);
+if (__builtin_expect((uint64_t)t_38 >= (uint64_t)t_37->len, 0)) tn_panic(1, 132607115649, t_38, t_37->len);
 ((S_replica_host_ReplicaMore *)t_37->p)[t_38] = t_40;
 tn_arr * t_41 = v0->f15;
 int64_t t_42 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607115644, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607115650, t_42, t_41->len);
 uint64_t t_43 = f__token_replica_host(v0);
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607115644, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607115650, t_42, t_41->len);
 ((S_replica_host_ReplicaMore *)t_41->p)[t_42].f0 = t_43;
 uint64_t t_44 = v3.f0;
 if ((t_44 != UINT64_C(0))) {
@@ -90318,7 +90325,7 @@ static const int32_t D_49[] = { 0, 3, 48, 3, 0, 11, 8, 15, 16, 15, 1084, 2, 32, 
 static const int32_t D_49[] = { 0, 3, 40, 3, 8, 11, 12, 15, 16, 15, 1084, 2, 32, 0, 5162, 2, 4, 19, 5161, 2, 1, 0, 5160 };
 #endif
 S_replica_host_Given * t_50 = tn_keep_made(t_48, ks, D_49);
-if (__builtin_expect((uint64_t)t_46 >= (uint64_t)t_45->len, 0)) tn_panic(1, 132607115645, t_46, t_45->len);
+if (__builtin_expect((uint64_t)t_46 >= (uint64_t)t_45->len, 0)) tn_panic(1, 132607115651, t_46, t_45->len);
 ((S_replica_host_Given * *)t_45->p)[t_46] = t_50;
 }
 tn_arr * t_51 = v0->f21;
@@ -90326,27 +90333,27 @@ int32_t t_52 = t_51->len;
 v4 = t_52;
 tn_arr * t_53 = v0->f22;
 int64_t t_54 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607115647, t_54, t_53->len);
+if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607115653, t_54, t_53->len);
 tn_arr * t_55 = ((tn_arr * *)t_53->p)[t_54];
 int32_t t_56 = t_55->len;
 if ((t_56 > 0)) {
 tn_arr * t_57 = v0->f22;
 int64_t t_58 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_58 >= (uint64_t)t_57->len, 0)) tn_panic(1, 132607115648, t_58, t_57->len);
+if (__builtin_expect((uint64_t)t_58 >= (uint64_t)t_57->len, 0)) tn_panic(1, 132607115654, t_58, t_57->len);
 tn_arr * t_59 = ((tn_arr * *)t_57->p)[t_58];
-if (__builtin_expect(t_59->len == 0, 0)) tn_panic(4, 132607115648, 0, 0);
+if (__builtin_expect(t_59->len == 0, 0)) tn_panic(4, 132607115654, 0, 0);
 int32_t t_60 = ((int32_t *)t_59->p)[--t_59->len];
 v4 = t_60;
 } else {
 int32_t t_61 = v3.f5;
 int32_t t_62 = v3.f4;
-int32_t t_63; if (__builtin_expect(__builtin_add_overflow(t_61, t_62, &t_63), 0)) tn_panic(217, 132607115650, 0, 0);
-int32_t t_64; if (__builtin_expect(__builtin_add_overflow(t_63, 1, &t_64), 0)) tn_panic(217, 132607115650, 0, 0);
+int32_t t_63; if (__builtin_expect(__builtin_add_overflow(t_61, t_62, &t_63), 0)) tn_panic(217, 132607115656, 0, 0);
+int32_t t_64; if (__builtin_expect(__builtin_add_overflow(t_63, 1, &t_64), 0)) tn_panic(217, 132607115656, 0, 0);
 int32_t t_65 = t_64;
 {
 for (v5 = 0; v5 < t_65; v5++) {
 tn_arr * t_66 = v0->f21;
-tn_del_alive(t_66, 0, 132607115650);
+tn_del_alive(t_66, 0, 132607115656);
 if (__builtin_expect(t_66->len == t_66->cap, 0)) tn_grow_in(t_66, 8, ks);
 ((uint64_t *)t_66->p)[t_66->len++] = UINT64_C(0);
 }
@@ -90359,22 +90366,22 @@ int64_t t_68 = (int64_t)v2;
 uint64_t t_69 = v0->f31;
 tn_arr * t_70 = v0->f7;
 int64_t t_71 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_71 >= (uint64_t)t_70->len, 0)) tn_panic(1, 132607115653, t_71, t_70->len);
+if (__builtin_expect((uint64_t)t_71 >= (uint64_t)t_70->len, 0)) tn_panic(1, 132607115659, t_71, t_70->len);
 float t_72 = ((float *)t_70->p)[t_71];
 tn_arr * t_73 = v0->f8;
 int64_t t_74 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_74 >= (uint64_t)t_73->len, 0)) tn_panic(1, 132607115653, t_74, t_73->len);
+if (__builtin_expect((uint64_t)t_74 >= (uint64_t)t_73->len, 0)) tn_panic(1, 132607115659, t_74, t_73->len);
 float t_75 = ((float *)t_73->p)[t_74];
 tn_arr * t_76 = v0->f9;
 int64_t t_77 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_77 >= (uint64_t)t_76->len, 0)) tn_panic(1, 132607115653, t_77, t_76->len);
+if (__builtin_expect((uint64_t)t_77 >= (uint64_t)t_76->len, 0)) tn_panic(1, 132607115659, t_77, t_76->len);
 int32_t t_78 = ((int32_t *)t_76->p)[t_77];
 tn_arr * t_79 = v0->f14;
 int64_t t_80 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_80 >= (uint64_t)t_79->len, 0)) tn_panic(1, 132607115654, t_80, t_79->len);
+if (__builtin_expect((uint64_t)t_80 >= (uint64_t)t_79->len, 0)) tn_panic(1, 132607115660, t_80, t_79->len);
 int32_t t_81 = ((S_replica_server_ReplicaThing *)t_79->p)[t_80].f11;
 S_replica_server_ReplicaThing t_82 = (S_replica_server_ReplicaThing){ .f0 = t_69, .f1 = (0.0f), .f2 = (0.0f), .f3 = (0.0f), .f4 = t_72, .f5 = t_75, .f6 = v4, .f7 = v1, .f8 = t_78, .f9 = (-1), .f10 = 0, .f11 = ((t_81 + 1) & 255), .f12 = 1 };
-if (__builtin_expect((uint64_t)t_68 >= (uint64_t)t_67->len, 0)) tn_panic(1, 132607115652, t_68, t_67->len);
+if (__builtin_expect((uint64_t)t_68 >= (uint64_t)t_67->len, 0)) tn_panic(1, 132607115658, t_68, t_67->len);
 ((S_replica_server_ReplicaThing *)t_67->p)[t_68] = t_82;
 tn_arr * t_83 = v0->f4;
 tn_arr * t_84 = v0->f21;
@@ -90390,14 +90397,14 @@ S_replica_host_Given * v1;
 int32_t v2;
 S_0globals * t_1 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_layout_ReplicaValue t_2 = t_1->f89;
-tn_arr * t_3 = tn_del_arr_fill(v0, (S_replica_layout_ReplicaValue[]){ t_2 }, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115662);
+tn_arr * t_3 = tn_del_arr_fill(v0, (S_replica_layout_ReplicaValue[]){ t_2 }, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115668);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_4 = tn_del_arr_new(0, 0, 8, 5161, 132607115662);
-tn_arr * t_5 = tn_del_arr_new(0, 0, 8, 5161, 132607115662);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 8, 5161, 132607115668);
+tn_arr * t_5 = tn_del_arr_new(0, 0, 8, 5161, 132607115668);
 S_replica_host_Given * t_6 = tn_del_new(0, 32, 1084);
 #else
-tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5161, 132607115662);
-tn_arr * t_5 = tn_del_arr_new(0, 0, 4, 5161, 132607115662);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5161, 132607115668);
+tn_arr * t_5 = tn_del_arr_new(0, 0, 4, 5161, 132607115668);
 S_replica_host_Given * t_6 = tn_del_new(0, 24, 1084);
 #endif
 t_6->f0 = t_3;
@@ -90409,13 +90416,13 @@ int32_t t_7 = v0;
 {
 for (v2 = 0; v2 < t_7; v2++) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v1, 32, 132607115664);
+S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v1, 32, 132607115670);
 #else
-S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v1, 24, 132607115664);
+S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v1, 24, 132607115670);
 #endif
 tn_arr * t_9 = t_8->f1;
-tn_arr * t_10 = tn_del_arr_new(0, 0, 1, 5160, 132607115664);
-tn_del_alive(t_9, 0, 132607115664);
+tn_arr * t_10 = tn_del_arr_new(0, 0, 1, 5160, 132607115670);
+tn_del_alive(t_9, 0, 132607115670);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_9->len == t_9->cap, 0)) tn_grow(t_9, 8);
 #else
@@ -90423,13 +90430,13 @@ if (__builtin_expect(t_9->len == t_9->cap, 0)) tn_grow(t_9, 4);
 #endif
 ((tn_arr * *)t_9->p)[t_9->len++] = t_10;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v1, 32, 132607115665);
+S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v1, 32, 132607115671);
 #else
-S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v1, 24, 132607115665);
+S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v1, 24, 132607115671);
 #endif
 tn_arr * t_12 = t_11->f2;
-tn_arr * t_13 = tn_del_arr_new(0, 0, 1, 5160, 132607115665);
-tn_del_alive(t_12, 0, 132607115665);
+tn_arr * t_13 = tn_del_arr_new(0, 0, 1, 5160, 132607115671);
+tn_del_alive(t_12, 0, 132607115671);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_12->len == t_12->cap, 0)) tn_grow(t_12, 8);
 #else
@@ -90448,7 +90455,7 @@ int32_t v3;
 int32_t v4;
 int32_t v5;
 int32_t t_1 = v0->len;
-int32_t t_2; if (__builtin_expect(__builtin_sub_overflow(t_1, v1, &t_2), 0)) tn_panic(217, 132607115672, 0, 0);
+int32_t t_2; if (__builtin_expect(__builtin_sub_overflow(t_1, v1, &t_2), 0)) tn_panic(217, 132607115678, 0, 0);
 v2 = t_2;
 int32_t t_3 = v2;
 int64_t l_4 = v0->len; void *d_4 = (void *)v0->p;
@@ -90463,11 +90470,11 @@ int32_t t_8 = ((int32_t *)d_4)[((int64_t)v1 + (int64_t)v3)];
 } else {
 for (v3 = 0; v3 < t_3; v3++) {
 int64_t t_9 = (int64_t)v3;
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t_10), 0)) tn_panic(217, 132607115673, 0, 0);
+int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t_10), 0)) tn_panic(217, 132607115679, 0, 0);
 int64_t t_11 = (int64_t)t_10;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_4, 0)) tn_panic(1, 132607115673, t_11, l_4);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_4, 0)) tn_panic(1, 132607115679, t_11, l_4);
 int32_t t_12 = ((int32_t *)d_4)[t_11];
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)l_4, 0)) tn_panic(1, 132607115673, t_9, l_4);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)l_4, 0)) tn_panic(1, 132607115679, t_9, l_4);
 ((int32_t *)d_4)[t_9] = t_12;
 }
 
@@ -90476,7 +90483,7 @@ if (__builtin_expect((uint64_t)t_9 >= (uint64_t)l_4, 0)) tn_panic(1, 13260711567
 int32_t t_13 = v1;
 {
 for (v4 = 0; v4 < t_13; v4++) {
-if (__builtin_expect(v0->len == 0, 0)) tn_panic(4, 132607115674, 0, 0);
+if (__builtin_expect(v0->len == 0, 0)) tn_panic(4, 132607115680, 0, 0);
 int32_t t_14 = ((int32_t *)v0->p)[--v0->len];
 v5 = t_14;
 }
@@ -90496,21 +90503,21 @@ f__revoke(v0, v1);
 tn_arr * t_2 = v0->f3;
 tn_arr * t_3 = v0->f14;
 int64_t t_4 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115681, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115687, t_4, t_3->len);
 int32_t t_5 = ((S_replica_server_ReplicaThing *)t_3->p)[t_4].f7;
 int64_t t_6 = (int64_t)t_5;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115681, t_6, t_2->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115687, t_6, t_2->len);
 uint64_t t_7 = ((S_replica_layout_ReplicaClass *)t_2->p)[t_6].f0;
 if ((t_7 != UINT64_C(0))) {
 tn_arr * t_8 = v0->f16;
 int64_t t_9 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115682, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115688, t_9, t_8->len);
 S_replica_host_Given * t_10 = ((S_replica_host_Given * *)t_8->p)[t_9];
 v2 = t_10;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v2, 32, 132607115683);
+S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v2, 32, 132607115689);
 #else
-S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v2, 24, 132607115683);
+S_replica_host_Given * t_11 = (S_replica_host_Given *)tn_live(v2, 24, 132607115689);
 #endif
 tn_arr * t_12 = t_11->f1;
 int32_t t_13 = t_12->len;
@@ -90518,118 +90525,118 @@ int32_t t_14 = t_13;
 {
 for (v3 = 0; v3 < t_14; v3++) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_15 = (S_replica_host_Given *)tn_live(v2, 32, 132607115684);
+S_replica_host_Given * t_15 = (S_replica_host_Given *)tn_live(v2, 32, 132607115690);
 #else
-S_replica_host_Given * t_15 = (S_replica_host_Given *)tn_live(v2, 24, 132607115684);
+S_replica_host_Given * t_15 = (S_replica_host_Given *)tn_live(v2, 24, 132607115690);
 #endif
 tn_arr * t_16 = t_15->f1;
 int64_t t_17 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 132607115684, t_17, t_16->len);
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 132607115690, t_17, t_16->len);
 tn_arr * t_18 = ((tn_arr * *)t_16->p)[t_17];
-tn_del_arr(t_18, 1, 5160, 132607115684);
+tn_del_arr(t_18, 1, 5160, 132607115690);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_19 = (S_replica_host_Given *)tn_live(v2, 32, 132607115685);
+S_replica_host_Given * t_19 = (S_replica_host_Given *)tn_live(v2, 32, 132607115691);
 #else
-S_replica_host_Given * t_19 = (S_replica_host_Given *)tn_live(v2, 24, 132607115685);
+S_replica_host_Given * t_19 = (S_replica_host_Given *)tn_live(v2, 24, 132607115691);
 #endif
 tn_arr * t_20 = t_19->f2;
 int64_t t_21 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115685, t_21, t_20->len);
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115691, t_21, t_20->len);
 tn_arr * t_22 = ((tn_arr * *)t_20->p)[t_21];
-tn_del_arr(t_22, 1, 5160, 132607115685);
+tn_del_arr(t_22, 1, 5160, 132607115691);
 }
 
 }
 
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_23 = (S_replica_host_Given *)tn_live(v2, 32, 132607115687);
+S_replica_host_Given * t_23 = (S_replica_host_Given *)tn_live(v2, 32, 132607115693);
 #else
-S_replica_host_Given * t_23 = (S_replica_host_Given *)tn_live(v2, 24, 132607115687);
+S_replica_host_Given * t_23 = (S_replica_host_Given *)tn_live(v2, 24, 132607115693);
 #endif
 tn_arr * t_24 = t_23->f1;
 #if __SIZEOF_POINTER__ == 8
-tn_del_arr(t_24, 8, 5161, 132607115687);
-S_replica_host_Given * t_25 = (S_replica_host_Given *)tn_live(v2, 32, 132607115688);
+tn_del_arr(t_24, 8, 5161, 132607115693);
+S_replica_host_Given * t_25 = (S_replica_host_Given *)tn_live(v2, 32, 132607115694);
 #else
-tn_del_arr(t_24, 4, 5161, 132607115687);
-S_replica_host_Given * t_25 = (S_replica_host_Given *)tn_live(v2, 24, 132607115688);
+tn_del_arr(t_24, 4, 5161, 132607115693);
+S_replica_host_Given * t_25 = (S_replica_host_Given *)tn_live(v2, 24, 132607115694);
 #endif
 tn_arr * t_26 = t_25->f2;
 #if __SIZEOF_POINTER__ == 8
-tn_del_arr(t_26, 8, 5161, 132607115688);
-S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v2, 32, 132607115689);
+tn_del_arr(t_26, 8, 5161, 132607115694);
+S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v2, 32, 132607115695);
 #else
-tn_del_arr(t_26, 4, 5161, 132607115688);
-S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v2, 24, 132607115689);
+tn_del_arr(t_26, 4, 5161, 132607115694);
+S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v2, 24, 132607115695);
 #endif
 tn_arr * t_28 = t_27->f0;
-tn_del_arr(t_28, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115689);
+tn_del_arr(t_28, sizeof(S_replica_layout_ReplicaValue), 5162, 132607115695);
 #if __SIZEOF_POINTER__ == 8
-tn_del(v2, 32, 1084, 132607115690);
+tn_del(v2, 32, 1084, 132607115696);
 #else
-tn_del(v2, 24, 1084, 132607115690);
+tn_del(v2, 24, 1084, 132607115696);
 #endif
 tn_arr * t_29 = v0->f16;
 int64_t t_30 = (int64_t)v1;
 S_replica_host_Given * t_31 = v0->f18;
-if (__builtin_expect((uint64_t)t_30 >= (uint64_t)t_29->len, 0)) tn_panic(1, 132607115691, t_30, t_29->len);
+if (__builtin_expect((uint64_t)t_30 >= (uint64_t)t_29->len, 0)) tn_panic(1, 132607115697, t_30, t_29->len);
 ((S_replica_host_Given * *)t_29->p)[t_30] = t_31;
 }
 tn_arr * t_32 = v0->f17;
 int64_t t_33 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_33 >= (uint64_t)t_32->len, 0)) tn_panic(1, 132607115693, t_33, t_32->len);
+if (__builtin_expect((uint64_t)t_33 >= (uint64_t)t_32->len, 0)) tn_panic(1, 132607115699, t_33, t_32->len);
 tn_arr * t_34 = ((tn_arr * *)t_32->p)[t_33];
 int32_t t_35 = t_34->len;
 if ((t_35 > 0)) {
 tn_arr * t_36 = v0->f17;
 int64_t t_37 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_37 >= (uint64_t)t_36->len, 0)) tn_panic(1, 132607115694, t_37, t_36->len);
+if (__builtin_expect((uint64_t)t_37 >= (uint64_t)t_36->len, 0)) tn_panic(1, 132607115700, t_37, t_36->len);
 tn_arr * t_38 = ((tn_arr * *)t_36->p)[t_37];
 f__empty_int_(t_38);
 f__unruled(v0, v1);
 }
 tn_arr * t_39 = v0->f15;
 int64_t t_40 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_40 >= (uint64_t)t_39->len, 0)) tn_panic(1, 132607115697, t_40, t_39->len);
+if (__builtin_expect((uint64_t)t_40 >= (uint64_t)t_39->len, 0)) tn_panic(1, 132607115703, t_40, t_39->len);
 int32_t t_41 = ((S_replica_host_ReplicaMore *)t_39->p)[t_40].f3;
 v4 = t_41;
 tn_arr * t_42 = v0->f15;
 int64_t t_43 = (int64_t)v1;
 S_0globals * t_44 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_host_ReplicaMore t_45 = t_44->f91;
-if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 132607115698, t_43, t_42->len);
+if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 132607115704, t_43, t_42->len);
 ((S_replica_host_ReplicaMore *)t_42->p)[t_43] = t_45;
 tn_arr * t_46 = v0->f15;
 int64_t t_47 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607115699, t_47, t_46->len);
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607115705, t_47, t_46->len);
 ((S_replica_host_ReplicaMore *)t_46->p)[t_47].f3 = v4;
 tn_arr * t_48 = v0->f14;
 int64_t t_49 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_49 >= (uint64_t)t_48->len, 0)) tn_panic(1, 132607115700, t_49, t_48->len);
+if (__builtin_expect((uint64_t)t_49 >= (uint64_t)t_48->len, 0)) tn_panic(1, 132607115706, t_49, t_48->len);
 ((S_replica_server_ReplicaThing *)t_48->p)[t_49].f12 = 0;
 tn_arr * t_50 = v0->f14;
 int64_t t_51 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_51 >= (uint64_t)t_50->len, 0)) tn_panic(1, 132607115701, t_51, t_50->len);
+if (__builtin_expect((uint64_t)t_51 >= (uint64_t)t_50->len, 0)) tn_panic(1, 132607115707, t_51, t_50->len);
 ((S_replica_server_ReplicaThing *)t_50->p)[t_51].f10 = 0;
 tn_arr * t_52 = v0->f22;
 tn_arr * t_53 = v0->f14;
 int64_t t_54 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607115702, t_54, t_53->len);
+if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607115708, t_54, t_53->len);
 int32_t t_55 = ((S_replica_server_ReplicaThing *)t_53->p)[t_54].f7;
 int64_t t_56 = (int64_t)t_55;
-if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_52->len, 0)) tn_panic(1, 132607115702, t_56, t_52->len);
+if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_52->len, 0)) tn_panic(1, 132607115708, t_56, t_52->len);
 tn_arr * t_57 = ((tn_arr * *)t_52->p)[t_56];
 tn_arr * t_58 = v0->f14;
 int64_t t_59 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_59 >= (uint64_t)t_58->len, 0)) tn_panic(1, 132607115702, t_59, t_58->len);
+if (__builtin_expect((uint64_t)t_59 >= (uint64_t)t_58->len, 0)) tn_panic(1, 132607115708, t_59, t_58->len);
 int32_t t_60 = ((S_replica_server_ReplicaThing *)t_58->p)[t_59].f6;
-tn_del_alive(t_57, 0, 132607115702);
+tn_del_alive(t_57, 0, 132607115708);
 if (__builtin_expect(t_57->len == t_57->cap, 0)) tn_grow(t_57, 4);
 ((int32_t *)t_57->p)[t_57->len++] = t_60;
 f__log_replica_host(v0, v1);
 if ((v4 == 0)) {
 tn_arr * t_61 = v0->f23;
-tn_del_alive(t_61, 0, 132607115704);
+tn_del_alive(t_61, 0, 132607115710);
 if (__builtin_expect(t_61->len == t_61->cap, 0)) tn_grow(t_61, 4);
 ((int32_t *)t_61->p)[t_61->len++] = v1;
 }
@@ -90638,31 +90645,31 @@ static inline void f__unused_replica_host(S_replica_host_Host * v0, int32_t v1) 
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f15;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115708, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115714, t_2, t_1->len);
 int32_t t_3 = ((S_replica_host_ReplicaMore *)t_1->p)[t_2].f3;
 if ((t_3 > 0)) {
 tn_arr * t_4 = v0->f15;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115708, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115714, t_5, t_4->len);
 int32_t t_6 = ((S_replica_host_ReplicaMore *)t_4->p)[t_5].f3;
-int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 132607115708, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 132607115714, 0, 0);
 ((S_replica_host_ReplicaMore *)t_4->p)[t_5].f3 = t_7;
 }
 tn_arr * t_8 = v0->f14;
 int64_t t_9 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115709, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115715, t_9, t_8->len);
 uint8_t t_10 = ((S_replica_server_ReplicaThing *)t_8->p)[t_9].f12;
 uint8_t t_11 = (!t_10);
 if (t_11) {
 tn_arr * t_12 = v0->f15;
 int64_t t_13 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115709, t_13, t_12->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115715, t_13, t_12->len);
 int32_t t_14 = ((S_replica_host_ReplicaMore *)t_12->p)[t_13].f3;
 t_11 = (t_14 == 0);
 }
 if (t_11) {
 tn_arr * t_15 = v0->f23;
-tn_del_alive(t_15, 0, 132607115709);
+tn_del_alive(t_15, 0, 132607115715);
 if (__builtin_expect(t_15->len == t_15->cap, 0)) tn_grow_in(t_15, 4, ks);
 ((int32_t *)t_15->p)[t_15->len++] = v1;
 }
@@ -90685,17 +90692,17 @@ static inline void f__mark_replica_host(S_replica_host_Host * v0, int32_t v1, in
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f15;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115717, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115723, t_2, t_1->len);
 uint64_t t_3 = ((S_replica_host_ReplicaMore *)t_1->p)[t_2].f2;
 if ((t_3 == UINT64_C(0))) {
 tn_arr * t_4 = v0->f32;
-tn_del_alive(t_4, 0, 132607115717);
+tn_del_alive(t_4, 0, 132607115723);
 if (__builtin_expect(t_4->len == t_4->cap, 0)) tn_grow_in(t_4, 4, ks);
 ((int32_t *)t_4->p)[t_4->len++] = v1;
 }
 tn_arr * t_5 = v0->f15;
 int64_t t_6 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115718, t_6, t_5->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115724, t_6, t_5->len);
 uint64_t t_7 = ((S_replica_host_ReplicaMore *)t_5->p)[t_6].f2;
 ((S_replica_host_ReplicaMore *)t_5->p)[t_6].f2 = (t_7 | ((uint64_t)((uint64_t)((uint64_t)UINT64_C(1)) << (v2 & 63))));
 }
@@ -90708,39 +90715,39 @@ tn_arr * t_1 = v0->f4;
 tn_arr * t_2 = v0->f3;
 tn_arr * t_3 = v0->f14;
 int64_t t_4 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115722, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115728, t_4, t_3->len);
 int32_t t_5 = ((S_replica_server_ReplicaThing *)t_3->p)[t_4].f7;
 int64_t t_6 = (int64_t)t_5;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115722, t_6, t_2->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115728, t_6, t_2->len);
 int32_t t_7 = ((S_replica_layout_ReplicaClass *)t_2->p)[t_6].f1;
-int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, v2, &t_8), 0)) tn_panic(217, 132607115722, 0, 0);
+int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, v2, &t_8), 0)) tn_panic(217, 132607115728, 0, 0);
 int64_t t_9 = (int64_t)t_8;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115722, t_9, t_1->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115728, t_9, t_1->len);
 S_replica_layout_ReplicaField t_10 = ((S_replica_layout_ReplicaField *)t_1->p)[t_9];
 v4 = t_10;
 tn_arr * t_11 = v0->f16;
 int64_t t_12 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607115723, t_12, t_11->len);
+if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607115729, t_12, t_11->len);
 S_replica_host_Given * t_13 = ((S_replica_host_Given * *)t_11->p)[t_12];
 v5 = t_13;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_14 = (S_replica_host_Given *)tn_live(v5, 32, 132607115724);
+S_replica_host_Given * t_14 = (S_replica_host_Given *)tn_live(v5, 32, 132607115730);
 #else
-S_replica_host_Given * t_14 = (S_replica_host_Given *)tn_live(v5, 24, 132607115724);
+S_replica_host_Given * t_14 = (S_replica_host_Given *)tn_live(v5, 24, 132607115730);
 #endif
 tn_arr * t_15 = t_14->f0;
 int64_t t_16 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115724, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115730, t_16, t_15->len);
 S_replica_layout_ReplicaValue t_17 = ((S_replica_layout_ReplicaValue *)t_15->p)[t_16];
 v6 = t_17;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 32, 132607115725);
+S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 32, 132607115731);
 #else
-S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 24, 132607115725);
+S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 24, 132607115731);
 #endif
 tn_arr * t_19 = t_18->f0;
 int64_t t_20 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_20 >= (uint64_t)t_19->len, 0)) tn_panic(1, 132607115725, t_20, t_19->len);
+if (__builtin_expect((uint64_t)t_20 >= (uint64_t)t_19->len, 0)) tn_panic(1, 132607115731, t_20, t_19->len);
 ((S_replica_layout_ReplicaValue *)t_19->p)[t_20] = v3;
 uint8_t t_21 = f__same_numbers_replica_host(v0, v4, v6, v3);
 if ((!t_21)) {
@@ -90763,7 +90770,7 @@ int64_t t_2 = (int64_t)v4;
 for (v4 = 0; v4 < 4; v4++) {
 tn_arr * t_3 = v0->f46;
 int64_t t_4 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115731, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115737, t_4, t_3->len);
 ((uint64_t *)t_3->p)[t_4] = UINT64_C(0);
 }
 
@@ -90773,30 +90780,30 @@ tn_arr * t_5 = v0->f46;
 f_press_replica_layout(v1, v2, t_5, 0);
 tn_arr * t_6 = v0->f46;
 int64_t t_7 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115733, t_7, t_6->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115739, t_7, t_6->len);
 uint64_t t_8 = ((uint64_t *)t_6->p)[t_7];
 v5 = t_8;
 tn_arr * t_9 = v0->f46;
 int64_t t_10 = (int64_t)1;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115734, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115740, t_10, t_9->len);
 uint64_t t_11 = ((uint64_t *)t_9->p)[t_10];
 v6 = t_11;
 tn_arr * t_12 = v0->f46;
 int64_t t_13 = (int64_t)2;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115735, t_13, t_12->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115741, t_13, t_12->len);
 uint64_t t_14 = ((uint64_t *)t_12->p)[t_13];
 v7 = t_14;
 tn_arr * t_15 = v0->f46;
 f_press_replica_layout(v1, v3, t_15, 0);
 tn_arr * t_16 = v0->f46;
 int64_t t_17 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 132607115737, t_17, t_16->len);
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 132607115743, t_17, t_16->len);
 uint64_t t_18 = ((uint64_t *)t_16->p)[t_17];
 uint8_t t_19 = (t_18 == v5);
 if (t_19) {
 tn_arr * t_20 = v0->f46;
 int64_t t_21 = (int64_t)1;
-if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115737, t_21, t_20->len);
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115743, t_21, t_20->len);
 uint64_t t_22 = ((uint64_t *)t_20->p)[t_21];
 t_19 = (t_22 == v6);
 }
@@ -90804,7 +90811,7 @@ uint8_t t_23 = t_19;
 if (t_23) {
 tn_arr * t_24 = v0->f46;
 int64_t t_25 = (int64_t)2;
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 132607115737, t_25, t_24->len);
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 132607115743, t_25, t_24->len);
 uint64_t t_26 = ((uint64_t *)t_24->p)[t_25];
 t_23 = (t_26 == v7);
 }
@@ -90825,17 +90832,17 @@ f__copy_replica_host(t_3, v4, ((int64_t)v3));
 }
 tn_arr * t_4 = v0->f16;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115743, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115749, t_5, t_4->len);
 S_replica_host_Given * t_6 = ((S_replica_host_Given * *)t_4->p)[t_5];
 v5 = t_6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_7 = (S_replica_host_Given *)tn_live(v5, 32, 132607115744);
+S_replica_host_Given * t_7 = (S_replica_host_Given *)tn_live(v5, 32, 132607115750);
 #else
-S_replica_host_Given * t_7 = (S_replica_host_Given *)tn_live(v5, 24, 132607115744);
+S_replica_host_Given * t_7 = (S_replica_host_Given *)tn_live(v5, 24, 132607115750);
 #endif
 tn_arr * t_8 = t_7->f1;
 int64_t t_9 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115744, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115750, t_9, t_8->len);
 tn_arr * t_10 = ((tn_arr * *)t_8->p)[t_9];
 v6 = t_10;
 int32_t t_11 = v6->len;
@@ -90845,11 +90852,11 @@ for (;;) {
 uint8_t t_12 = (v7 < v3);
 if (t_12) {
 int64_t t_13 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)v6->len, 0)) tn_panic(1, 132607115747, t_13, v6->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)v6->len, 0)) tn_panic(1, 132607115753, t_13, v6->len);
 int32_t t_14 = ((tn_u8 *)v6->p)[t_13];
 tn_arr * t_15 = v0->f47;
 int64_t t_16 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115747, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115753, t_16, t_15->len);
 int32_t t_17 = ((tn_u8 *)t_15->p)[t_16];
 t_12 = (t_14 == t_17);
 }
@@ -90862,7 +90869,7 @@ if ((v7 == v3)) {
 return;
 }
 }
-tn_arr * t_18 = tn_del_arr_fill(v3, &(uint8_t){ 0 }, 1, 5160, 132607115750);
+tn_arr * t_18 = tn_del_arr_fill(v3, &(uint8_t){ 0 }, 1, 5160, 132607115756);
 v8 = t_18;
 if ((v3 > 0)) {
 void * t_19 = f__at_replica_host(v8, INT64_C(0));
@@ -90871,18 +90878,18 @@ void * t_21 = f__at_replica_host(t_20, INT64_C(0));
 f__copy_replica_host(t_19, t_21, ((int64_t)v3));
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_22 = (S_replica_host_Given *)tn_live(v5, 32, 132607115752);
+S_replica_host_Given * t_22 = (S_replica_host_Given *)tn_live(v5, 32, 132607115758);
 #else
-S_replica_host_Given * t_22 = (S_replica_host_Given *)tn_live(v5, 24, 132607115752);
+S_replica_host_Given * t_22 = (S_replica_host_Given *)tn_live(v5, 24, 132607115758);
 #endif
 tn_arr * t_23 = t_22->f1;
 int64_t t_24 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607115752, t_24, t_23->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607115758, t_24, t_23->len);
 ((tn_arr * *)t_23->p)[t_24] = v8;
 v9 = ((uint64_t)((uint64_t)((uint64_t)UINT64_C(1)) << (v2 & 63)));
 tn_arr * t_25 = v0->f15;
 int64_t t_26 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_26 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607115754, t_26, t_25->len);
+if (__builtin_expect((uint64_t)t_26 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607115760, t_26, t_25->len);
 uint64_t t_27 = ((S_replica_host_ReplicaMore *)t_25->p)[t_26].f2;
 uint8_t t_28 = ((t_27 & v9) == UINT64_C(0));
 if (t_28) {
@@ -90895,46 +90902,46 @@ tn_arr * t_31 = v0->f6;
 tn_arr * t_32 = v0->f3;
 tn_arr * t_33 = v0->f14;
 int64_t t_34 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)t_33->len, 0)) tn_panic(1, 132607115754, t_34, t_33->len);
+if (__builtin_expect((uint64_t)t_34 >= (uint64_t)t_33->len, 0)) tn_panic(1, 132607115760, t_34, t_33->len);
 int32_t t_35 = ((S_replica_server_ReplicaThing *)t_33->p)[t_34].f7;
 int64_t t_36 = (int64_t)t_35;
-if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_32->len, 0)) tn_panic(1, 132607115754, t_36, t_32->len);
+if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_32->len, 0)) tn_panic(1, 132607115760, t_36, t_32->len);
 int32_t t_37 = ((S_replica_layout_ReplicaClass *)t_32->p)[t_36].f1;
-int32_t t_38; if (__builtin_expect(__builtin_add_overflow(t_37, v2, &t_38), 0)) tn_panic(217, 132607115754, 0, 0);
+int32_t t_38; if (__builtin_expect(__builtin_add_overflow(t_37, v2, &t_38), 0)) tn_panic(217, 132607115760, 0, 0);
 int64_t t_39 = (int64_t)t_38;
-if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_31->len, 0)) tn_panic(1, 132607115754, t_39, t_31->len);
+if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_31->len, 0)) tn_panic(1, 132607115760, t_39, t_31->len);
 uint8_t t_40 = ((tn_u8 *)t_31->p)[t_39];
 t_30 = t_40;
 }
 if (t_30) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 32, 132607115755);
+S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 32, 132607115761);
 #else
-S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 24, 132607115755);
+S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 24, 132607115761);
 #endif
 tn_arr * t_42 = t_41->f2;
 int64_t t_43 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 132607115755, t_43, t_42->len);
+if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 132607115761, t_43, t_42->len);
 tn_arr * t_44 = ((tn_arr * *)t_42->p)[t_43];
-tn_del_arr(t_44, 1, 5160, 132607115755);
+tn_del_arr(t_44, 1, 5160, 132607115761);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_45 = (S_replica_host_Given *)tn_live(v5, 32, 132607115756);
+S_replica_host_Given * t_45 = (S_replica_host_Given *)tn_live(v5, 32, 132607115762);
 #else
-S_replica_host_Given * t_45 = (S_replica_host_Given *)tn_live(v5, 24, 132607115756);
+S_replica_host_Given * t_45 = (S_replica_host_Given *)tn_live(v5, 24, 132607115762);
 #endif
 tn_arr * t_46 = t_45->f2;
 int64_t t_47 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607115756, t_47, t_46->len);
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607115762, t_47, t_46->len);
 ((tn_arr * *)t_46->p)[t_47] = v6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_48 = (S_replica_host_Given *)tn_live(v5, 32, 132607115757);
+S_replica_host_Given * t_48 = (S_replica_host_Given *)tn_live(v5, 32, 132607115763);
 #else
-S_replica_host_Given * t_48 = (S_replica_host_Given *)tn_live(v5, 24, 132607115757);
+S_replica_host_Given * t_48 = (S_replica_host_Given *)tn_live(v5, 24, 132607115763);
 #endif
 uint64_t t_49 = t_48->f3;
 t_48->f3 = (t_49 | v9);
 } else {
-tn_del_arr(v6, 1, 5160, 132607115759);
+tn_del_arr(v6, 1, 5160, 132607115765);
 }
 f__mark_replica_host(v0, v1, v2);
 }
@@ -90987,7 +90994,7 @@ return 0;
 }
 tn_arr * t_12 = v0->f14;
 int64_t t_13 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115770, t_13, t_12->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115776, t_13, t_12->len);
 S_replica_server_ReplicaThing t_14 = ((S_replica_server_ReplicaThing *)t_12->p)[t_13];
 v5 = t_14;
 int32_t t_15;
@@ -91017,7 +91024,7 @@ if ((v6 != t_19)) {
 tn_arr * t_20 = v0->f3;
 int32_t t_21 = v5.f7;
 int64_t t_22 = (int64_t)t_21;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115774, t_22, t_20->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115780, t_22, t_20->len);
 S_replica_layout_ReplicaClass t_23 = ((S_replica_layout_ReplicaClass *)t_20->p)[t_22];
 v7 = t_23;
 int32_t t_24 = v7.f2;
@@ -91026,9 +91033,9 @@ return 0;
 }
 tn_arr * t_25 = v0->f4;
 int32_t t_26 = v7.f1;
-int32_t t_27; if (__builtin_expect(__builtin_add_overflow(t_26, v6, &t_27), 0)) tn_panic(217, 132607115776, 0, 0);
+int32_t t_27; if (__builtin_expect(__builtin_add_overflow(t_26, v6, &t_27), 0)) tn_panic(217, 132607115782, 0, 0);
 int64_t t_28 = (int64_t)t_27;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607115776, t_28, t_25->len);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607115782, t_28, t_25->len);
 S_replica_layout_ReplicaField t_29 = ((S_replica_layout_ReplicaField *)t_25->p)[t_28];
 v8 = t_29;
 int32_t t_30 = v8.f5;
@@ -91042,7 +91049,7 @@ return 0;
 }
 tn_arr * t_33 = v0->f14;
 int64_t t_34 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)t_33->len, 0)) tn_panic(1, 132607115778, t_34, t_33->len);
+if (__builtin_expect((uint64_t)t_34 >= (uint64_t)t_33->len, 0)) tn_panic(1, 132607115784, t_34, t_33->len);
 ((S_replica_server_ReplicaThing *)t_33->p)[t_34].f8 = v6;
 tn_arr * t_35 = v0->f4;
 tn_arr * t_36 = v0->f21;
@@ -91061,11 +91068,11 @@ return 1;
 }
 tn_arr * t_41 = v0->f14;
 int64_t t_42 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607115783, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607115789, t_42, t_41->len);
 ((S_replica_server_ReplicaThing *)t_41->p)[t_42].f4 = v3;
 tn_arr * t_43 = v0->f14;
 int64_t t_44 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_44 >= (uint64_t)t_43->len, 0)) tn_panic(1, 132607115784, t_44, t_43->len);
+if (__builtin_expect((uint64_t)t_44 >= (uint64_t)t_43->len, 0)) tn_panic(1, 132607115790, t_44, t_43->len);
 ((S_replica_server_ReplicaThing *)t_43->p)[t_44].f5 = v4;
 tn_ks = ks; tn_ksd = 0;
 f__log_replica_host(v0, v1);
@@ -91079,7 +91086,7 @@ uint8_t t_2 = (!t_1);
 if (!t_2) {
 tn_arr * t_3 = v0->f14;
 int64_t t_4 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115790, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115796, t_4, t_3->len);
 int32_t t_5 = ((S_replica_server_ReplicaThing *)t_3->p)[t_4].f10;
 t_2 = (t_5 == v2);
 }
@@ -91089,43 +91096,43 @@ return;
 tn_arr * t_6 = v0->f3;
 tn_arr * t_7 = v0->f14;
 int64_t t_8 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607115791, t_8, t_7->len);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607115797, t_8, t_7->len);
 int32_t t_9 = ((S_replica_server_ReplicaThing *)t_7->p)[t_8].f7;
 int64_t t_10 = (int64_t)t_9;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115791, t_10, t_6->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115797, t_10, t_6->len);
 S_replica_layout_ReplicaClass t_11 = ((S_replica_layout_ReplicaClass *)t_6->p)[t_10];
 v3 = t_11;
 f__revoke(v0, v1);
 tn_arr * t_12 = v0->f14;
 int64_t t_13 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115793, t_13, t_12->len);
-if (__builtin_expect((uint8_t)v2 != v2, 0)) tn_panic(17, 132607115793, v2, 1);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607115799, t_13, t_12->len);
+if (__builtin_expect((uint8_t)v2 != v2, 0)) tn_panic(17, 132607115799, v2, 1);
 ((S_replica_server_ReplicaThing *)t_12->p)[t_13].f10 = v2;
 tn_arr * t_14 = v0->f14;
 int64_t t_15 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607115794, t_15, t_14->len);
+if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607115800, t_15, t_14->len);
 uint64_t t_16 = v0->f31;
 ((S_replica_server_ReplicaThing *)t_14->p)[t_15].f0 = t_16;
 tn_arr * t_17 = v0->f14;
 int64_t t_18 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 132607115795, t_18, t_17->len);
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 132607115801, t_18, t_17->len);
 int32_t t_19 = ((S_replica_server_ReplicaThing *)t_17->p)[t_18].f6;
 v4 = t_19;
 tn_arr * t_20 = v0->f21;
 int32_t t_21 = v3.f5;
-int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v4, t_21, &t_22), 0)) tn_panic(217, 132607115796, 0, 0);
-int32_t t_23; if (__builtin_expect(__builtin_sub_overflow(t_22, 1, &t_23), 0)) tn_panic(217, 132607115796, 0, 0);
+int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v4, t_21, &t_22), 0)) tn_panic(217, 132607115802, 0, 0);
+int32_t t_23; if (__builtin_expect(__builtin_sub_overflow(t_22, 1, &t_23), 0)) tn_panic(217, 132607115802, 0, 0);
 int64_t t_24 = (int64_t)t_23;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115796, t_24, t_20->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115802, t_24, t_20->len);
 ((uint64_t *)t_20->p)[t_24] = ((uint64_t)((int64_t)v2));
 tn_arr * t_25 = v0->f21;
 int32_t t_26 = v3.f5;
-int32_t t_27; if (__builtin_expect(__builtin_add_overflow(v4, t_26, &t_27), 0)) tn_panic(217, 132607115797, 0, 0);
+int32_t t_27; if (__builtin_expect(__builtin_add_overflow(v4, t_26, &t_27), 0)) tn_panic(217, 132607115803, 0, 0);
 int32_t t_28 = v3.f4;
-int32_t t_29; if (__builtin_expect(__builtin_add_overflow(t_27, t_28, &t_29), 0)) tn_panic(217, 132607115797, 0, 0);
+int32_t t_29; if (__builtin_expect(__builtin_add_overflow(t_27, t_28, &t_29), 0)) tn_panic(217, 132607115803, 0, 0);
 int64_t t_30 = (int64_t)t_29;
 uint64_t t_31 = v0->f31;
-if (__builtin_expect((uint64_t)t_30 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607115797, t_30, t_25->len);
+if (__builtin_expect((uint64_t)t_30 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607115803, t_30, t_25->len);
 ((uint64_t *)t_25->p)[t_30] = t_31;
 f__log_replica_host(v0, v1);
 }
@@ -91134,12 +91141,12 @@ int32_t v2;
 int32_t v3;
 tn_arr * t_1 = v0->f14;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115803, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115809, t_2, t_1->len);
 int32_t t_3 = ((S_replica_server_ReplicaThing *)t_1->p)[t_2].f10;
 v2 = t_3;
 tn_arr * t_4 = v0->f15;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115804, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115810, t_5, t_4->len);
 uint8_t t_6 = ((S_replica_host_ReplicaMore *)t_4->p)[t_5].f5;
 uint8_t t_7 = t_6;
 if (t_7) {
@@ -91150,20 +91157,20 @@ int32_t t_8 = f__private_head(v0, v1, 0);
 v3 = t_8;
 tn_arr * t_9 = v0->f15;
 int64_t t_10 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115806, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115812, t_10, t_9->len);
 int32_t t_11 = ((S_replica_host_ReplicaMore *)t_9->p)[t_10].f4;
-int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(v3, 7, &t_12), 0)) tn_panic(217, 132607115806, 0, 0);
+int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(v3, 7, &t_12), 0)) tn_panic(217, 132607115812, 0, 0);
 f__remote_replica_host(v0, v2, t_11, t_12);
 }
 tn_arr * t_13 = v0->f15;
 int64_t t_14 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607115808, t_14, t_13->len);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607115814, t_14, t_13->len);
 ((S_replica_host_ReplicaMore *)t_13->p)[t_14].f5 = 0;
 tn_arr * t_15 = v0->f15;
 int64_t t_16 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115809, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115815, t_16, t_15->len);
 uint64_t t_17 = f__token_replica_host(v0);
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115809, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115815, t_16, t_15->len);
 ((S_replica_host_ReplicaMore *)t_15->p)[t_16].f1 = t_17;
 }
 static inline int32_t f__private_head(S_replica_host_Host * v0, int32_t v1, uint8_t v2) {
@@ -91176,7 +91183,7 @@ f_put_le(t_2, 7, ((uint64_t)((int64_t)v1)), 4);
 tn_arr * t_3 = v0->f48;
 tn_arr * t_4 = v0->f15;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115815, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115821, t_5, t_4->len);
 uint64_t t_6 = ((S_replica_host_ReplicaMore *)t_4->p)[t_5].f1;
 f_put_le(t_3, (7 + 4), t_6, 8);
 tn_arr * t_7 = v0->f48;
@@ -91194,8 +91201,8 @@ t_9 = 0;
 break;
 }
 }
-if (__builtin_expect((uint8_t)t_9 != t_9, 0)) tn_panic(17, 132607115816, t_9, 1);
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607115816, t_8, t_7->len);
+if (__builtin_expect((uint8_t)t_9 != t_9, 0)) tn_panic(17, 132607115822, t_9, 1);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607115822, t_8, t_7->len);
 ((tn_u8 *)t_7->p)[t_8] = t_9;
 return (7 + 13);
 }
@@ -91207,7 +91214,7 @@ return UINT64_C(0);
 }
 tn_arr * t_2 = v0->f14;
 int64_t t_3 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115822, t_3, t_2->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115828, t_3, t_2->len);
 int32_t t_4 = ((S_replica_server_ReplicaThing *)t_2->p)[t_3].f10;
 v2 = t_4;
 uint8_t t_5 = (v2 == 0);
@@ -91225,7 +91232,7 @@ return UINT64_C(0);
 }
 tn_arr * t_9 = v0->f15;
 int64_t t_10 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115824, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115830, t_10, t_9->len);
 uint64_t t_11 = ((S_replica_host_ReplicaMore *)t_9->p)[t_10].f1;
 return t_11;
 }
@@ -91240,13 +91247,13 @@ uint8_t t_3 = t_2;
 if (!t_3) {
 tn_arr * t_4 = v0->f15;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115828, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115834, t_5, t_4->len);
 uint8_t t_6 = ((S_replica_host_ReplicaMore *)t_4->p)[t_5].f5;
 uint8_t t_7 = t_6;
 if (t_7) {
 tn_arr * t_8 = v0->f15;
 int64_t t_9 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115828, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115834, t_9, t_8->len);
 int32_t t_10 = ((S_replica_host_ReplicaMore *)t_8->p)[t_9].f4;
 t_7 = (t_10 != v2);
 }
@@ -91258,8 +91265,8 @@ return 0;
 int32_t t_11 = f__private_head(v0, v1, 1);
 v5 = t_11;
 tn_arr * t_12 = v0->f48;
-int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v5, 4, &t_13), 0)) tn_panic(217, 132607115830, 0, 0);
-int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_13, v3, &t_14), 0)) tn_panic(217, 132607115830, 0, 0);
+int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v5, 4, &t_13), 0)) tn_panic(217, 132607115836, 0, 0);
+int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_13, v3, &t_14), 0)) tn_panic(217, 132607115836, 0, 0);
 f__room_u8__replica_host(t_12, t_14, 0);
 tn_arr * t_15 = v0->f48;
 f_put_le(t_15, v5, ((uint64_t)((int64_t)v3)), 4);
@@ -91270,16 +91277,16 @@ f__copy_replica_host(t_17, v4, ((int64_t)v3));
 }
 tn_arr * t_18 = v0->f14;
 int64_t t_19 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607115833, t_19, t_18->len);
+if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607115839, t_19, t_18->len);
 int32_t t_20 = ((S_replica_server_ReplicaThing *)t_18->p)[t_19].f10;
 f__remote_replica_host(v0, t_20, v2, ((13 + 4) + v3));
 tn_arr * t_21 = v0->f15;
 int64_t t_22 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 132607115834, t_22, t_21->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 132607115840, t_22, t_21->len);
 ((S_replica_host_ReplicaMore *)t_21->p)[t_22].f5 = 1;
 tn_arr * t_23 = v0->f15;
 int64_t t_24 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607115835, t_24, t_23->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607115841, t_24, t_23->len);
 ((S_replica_host_ReplicaMore *)t_23->p)[t_24].f4 = v2;
 return 1;
 }
@@ -91287,7 +91294,7 @@ static inline int32_t f__said_replica_host(S_replica_host_Host * v0, int32_t v1,
 int32_t v3;
 tn_arr * t_1 = v0->f17;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115843, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115849, t_2, t_1->len);
 tn_arr * t_3 = ((tn_arr * *)t_1->p)[t_2];
 tn_arr * t_4 = t_3;
 int32_t t_5 = t_4->len;
@@ -91318,7 +91325,7 @@ uint8_t t_3 = ((v2 & 1) == 0);
 if (t_3) {
 tn_arr * t_4 = v0->f14;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115852, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115858, t_5, t_4->len);
 int32_t t_6 = ((S_replica_server_ReplicaThing *)t_4->p)[t_5].f10;
 t_3 = (t_6 == v3);
 }
@@ -91334,7 +91341,7 @@ f__log_replica_host(v0, v1);
 v0->f26 = 1;
 tn_arr * t_9 = v0->f17;
 int64_t t_10 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115855, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115861, t_10, t_9->len);
 tn_arr * t_11 = ((tn_arr * *)t_9->p)[t_10];
 v4 = t_11;
 int32_t t_12 = v4->len;
@@ -91352,11 +91359,11 @@ return;
 } else {
 for (v5 = 0; v5 < t_13; v5++) {
 int64_t t_17 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_17 >= (uint64_t)l_14, 0)) tn_panic(1, 132607115857, t_17, l_14);
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)l_14, 0)) tn_panic(1, 132607115863, t_17, l_14);
 int32_t t_18 = ((int32_t *)d_14)[t_17];
 if (((t_18 >> (1 & 31)) == v3)) {
 int64_t t_19 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)l_14, 0)) tn_panic(1, 132607115858, t_19, l_14);
+if (__builtin_expect((uint64_t)t_19 >= (uint64_t)l_14, 0)) tn_panic(1, 132607115864, t_19, l_14);
 ((int32_t *)d_14)[t_19] = v2;
 return;
 }
@@ -91367,11 +91374,11 @@ return;
 int32_t t_20 = v4->len;
 if ((t_20 == 0)) {
 tn_arr * t_21 = v0->f25;
-tn_del_alive(t_21, 0, 132607115862);
+tn_del_alive(t_21, 0, 132607115868);
 if (__builtin_expect(t_21->len == t_21->cap, 0)) tn_grow(t_21, 4);
 ((int32_t *)t_21->p)[t_21->len++] = v1;
 }
-tn_del_alive(v4, 0, 132607115863);
+tn_del_alive(v4, 0, 132607115869);
 if (__builtin_expect(v4->len == v4->cap, 0)) tn_grow(v4, 4);
 ((int32_t *)v4->p)[v4->len++] = v2;
 }
@@ -91391,7 +91398,7 @@ tn_ks = ks; tn_ksd = 0;
 f__log_replica_host(v0, v1);
 tn_arr * t_2 = v0->f17;
 int64_t t_3 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115869, t_3, t_2->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607115875, t_3, t_2->len);
 tn_arr * t_4 = ((tn_arr * *)t_2->p)[t_3];
 v3 = t_4;
 int32_t t_5 = v3->len;
@@ -91411,7 +91418,7 @@ continue;
 }
 int64_t t_10 = (int64_t)v5;
 int32_t t_11 = ((int32_t *)d_7)[(int64_t)v6];
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115874, t_10, l_7);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115880, t_10, l_7);
 ((int32_t *)d_7)[t_10] = t_11;
 v5 = (v5 + 1);
 }
@@ -91420,7 +91427,7 @@ for (v6 = 0; v6 < t_6; v6++) {
 uint8_t t_12 = (v2 == 0);
 if (!t_12) {
 int64_t t_13 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115873, t_13, l_7);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115879, t_13, l_7);
 int32_t t_14 = ((int32_t *)d_7)[t_13];
 t_12 = ((t_14 >> (1 & 31)) == v2);
 }
@@ -91429,11 +91436,11 @@ continue;
 }
 int64_t t_15 = (int64_t)v5;
 int64_t t_16 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115874, t_16, l_7);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115880, t_16, l_7);
 int32_t t_17 = ((int32_t *)d_7)[t_16];
-if (__builtin_expect((uint64_t)t_15 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115874, t_15, l_7);
+if (__builtin_expect((uint64_t)t_15 >= (uint64_t)l_7, 0)) tn_panic(1, 132607115880, t_15, l_7);
 ((int32_t *)d_7)[t_15] = t_17;
-int32_t t_18; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_18), 0)) tn_panic(217, 132607115875, 0, 0);
+int32_t t_18; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_18), 0)) tn_panic(217, 132607115881, 0, 0);
 v5 = t_18;
 }
 
@@ -91442,7 +91449,7 @@ v5 = t_18;
 int32_t t_19 = v4;
 {
 for (v7 = v5; v7 < t_19; v7++) {
-if (__builtin_expect(v3->len == 0, 0)) tn_panic(4, 132607115877, 0, 0);
+if (__builtin_expect(v3->len == 0, 0)) tn_panic(4, 132607115883, 0, 0);
 int32_t t_20 = ((int32_t *)v3->p)[--v3->len];
 v8 = t_20;
 }
@@ -91464,7 +91471,7 @@ int32_t v3;
 v0->f26 = 1;
 tn_arr * t_1 = v0->f14;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115884, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115890, t_2, t_1->len);
 ((S_replica_server_ReplicaThing *)t_1->p)[t_2].f9 = (-1);
 tn_arr * t_3 = v0->f25;
 int32_t t_4 = t_3->len;
@@ -91473,7 +91480,7 @@ int32_t t_5 = t_4;
 for (v2 = 0; v2 < t_5; v2++) {
 tn_arr * t_6 = v0->f25;
 int64_t t_7 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115886, t_7, t_6->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115892, t_7, t_6->len);
 int32_t t_8 = ((int32_t *)t_6->p)[t_7];
 if ((t_8 != v1)) {
 continue;
@@ -91484,12 +91491,12 @@ tn_arr * t_11 = v0->f25;
 tn_arr * t_12 = v0->f25;
 int32_t t_13 = t_12->len;
 int64_t t_14 = ((int64_t)t_13 - (int64_t)1);
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607115887, t_14, t_11->len);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607115893, t_14, t_11->len);
 int32_t t_15 = ((int32_t *)t_11->p)[t_14];
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115887, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607115893, t_10, t_9->len);
 ((int32_t *)t_9->p)[t_10] = t_15;
 tn_arr * t_16 = v0->f25;
-if (__builtin_expect(t_16->len == 0, 0)) tn_panic(4, 132607115888, 0, 0);
+if (__builtin_expect(t_16->len == 0, 0)) tn_panic(4, 132607115894, 0, 0);
 int32_t t_17 = ((int32_t *)t_16->p)[--t_16->len];
 v3 = t_17;
 return;
@@ -91517,13 +91524,13 @@ for (int64_t it_5 = 0; it_5 < t_5->len; it_5++) {
 v1 = ((int32_t *)t_5->p)[it_5];
 tn_arr * t_6 = v0->f14;
 int64_t t_7 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115899, t_7, t_6->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115905, t_7, t_6->len);
 tn_arr * t_8 = v0->f27;
 int32_t t_9 = t_8->len;
 ((S_replica_server_ReplicaThing *)t_6->p)[t_7].f9 = t_9;
 tn_arr * t_10 = v0->f17;
 int64_t t_11 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607115900, t_11, t_10->len);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607115906, t_11, t_10->len);
 tn_arr * t_12 = ((tn_arr * *)t_10->p)[t_11];
 tn_arr * t_13 = t_12;
 for (int64_t it_13 = 0; it_13 < t_13->len; it_13++) {
@@ -91541,7 +91548,7 @@ if (__builtin_expect(t_14->len == t_14->cap, 0)) tn_grow_in(t_14, sizeof(S_repli
 static inline uint8_t f__hears_replica_host(S_replica_host_Host * v0, int32_t v1) {
 tn_arr * t_1 = v0->f12;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115907, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115913, t_2, t_1->len);
 int32_t t_3 = ((int32_t *)t_1->p)[t_2];
 return ((t_3 & (2 | 4)) == 2);
 }
@@ -91551,12 +91558,12 @@ tn_arr * t_2 = v0->f48;
 ((void (*)(void *, int32_t, uint8_t, tn_arr *, int32_t))*(void **)t_1)(t_1, v1, 0, t_2, v2);
 tn_arr * t_3 = v0->f10;
 int64_t t_4 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115912, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115918, t_4, t_3->len);
 uint64_t t_5 = ((S_replica_host_ReplicaCounts *)t_3->p)[t_4].f2;
 ((S_replica_host_ReplicaCounts *)t_3->p)[t_4].f2 = (t_5 + ((uint64_t)((int64_t)v2)));
 tn_arr * t_6 = v0->f11;
 int64_t t_7 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115913, t_7, t_6->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607115919, t_7, t_6->len);
 uint64_t t_8 = ((S_replica_host_ReplicaPeerCounts *)t_6->p)[t_7].f2;
 ((S_replica_host_ReplicaPeerCounts *)t_6->p)[t_7].f2 = (t_8 + ((uint64_t)((int64_t)v2)));
 }
@@ -91568,7 +91575,7 @@ v2 = 1;
 for (;;) {
 int32_t t_1 = v0->f2.f6;
 if (!(v2 < t_1)) break;
-int32_t t_2; if (__builtin_expect(__builtin_mul_overflow(v2, 2, &t_2), 0)) tn_panic(217, 132607115918, 0, 0);
+int32_t t_2; if (__builtin_expect(__builtin_mul_overflow(v2, 2, &t_2), 0)) tn_panic(217, 132607115924, 0, 0);
 v2 = t_2;
 }
 
@@ -91584,22 +91591,22 @@ static const int32_t D_8[] = { 0, 3, 208, 13, 48, 31, 56, 35, 64, 39, 72, 39, 80
 static const int32_t D_8[] = { 0, 3, 152, 13, 72, 31, 76, 35, 80, 39, 84, 39, 88, 39, 92, 43, 96, 39, 100, 47, 104, 51, 108, 51, 120, 55, 124, 59, 128, 39, 1085, 2, 36, 0, 5163, 2, 56, 0, 5164, 2, 4, 0, 5165, 2, 8, 0, 5166, 2, 16, 0, 5167, 2, 4, 0, 5168, 2, 8, 0, 5169, 2, 4, 63, 5161, 2, 1, 0, 5160 };
 #endif
 S_replica_host_Peer * t_9 = tn_keep_made(t_7, ks, D_8);
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115919, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115925, t_4, t_3->len);
 ((S_replica_host_Peer * *)t_3->p)[t_4] = t_9;
 {
 for (v3 = 0; v3 < 64; v3++) {
 tn_arr * t_10 = v0->f13;
 int64_t t_11 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607115920, t_11, t_10->len);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607115926, t_11, t_10->len);
 S_replica_host_Peer * t_12 = ((S_replica_host_Peer * *)t_10->p)[t_11];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 192, 132607115920);
+S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 192, 132607115926);
 #else
-S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 136, 132607115920);
+S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 136, 132607115926);
 #endif
 tn_arr * t_14 = t_13->f23;
-tn_arr * t_15 = tn_del_arr_new(ks, 0, 1, 5160, 132607115920);
-tn_del_alive(t_14, 0, 132607115920);
+tn_arr * t_15 = tn_del_arr_new(ks, 0, 1, 5160, 132607115926);
+tn_del_alive(t_14, 0, 132607115926);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_14->len == t_14->cap, 0)) tn_grow_in(t_14, 8, ks);
 #else
@@ -91614,11 +91621,11 @@ tn_arr * t_16 = v0->f11;
 int64_t t_17 = (int64_t)v1;
 S_0globals * t_18 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_host_ReplicaPeerCounts t_19 = t_18->f93;
-if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 132607115921, t_17, t_16->len);
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 132607115927, t_17, t_16->len);
 ((S_replica_host_ReplicaPeerCounts *)t_16->p)[t_17] = t_19;
 tn_arr * t_20 = v0->f12;
 int64_t t_21 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115922, t_21, t_20->len);
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115928, t_21, t_20->len);
 ((int32_t *)t_20->p)[t_21] = 1;
 }
 static void f__drop_replica_host(S_replica_host_Host * v0, int32_t v1) {
@@ -91628,24 +91635,24 @@ tn_arr * v4;
 int32_t v5;
 tn_arr * t_1 = v0->f12;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115926, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115932, t_2, t_1->len);
 int32_t t_3 = ((int32_t *)t_1->p)[t_2];
 if ((t_3 == 0)) {
 return;
 }
 tn_arr * t_4 = v0->f13;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115927, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115933, t_5, t_4->len);
 S_replica_host_Peer * t_6 = ((S_replica_host_Peer * *)t_4->p)[t_5];
 v2 = t_6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115928);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115934);
 #else
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115928);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115934);
 #endif
 tn_arr * t_8 = t_7->f6;
 int64_t t_9 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115928, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115934, t_9, t_8->len);
 int32_t t_10 = ((S_replica_server_ReplicaPeer *)t_8->p)[t_9].f4;
 int32_t t_11 = t_10;
 tn_side sv0; tn_side_enter(&sv0);
@@ -91654,13 +91661,13 @@ int64_t dr_13 = tn_del_in();
 {
 for (v3 = 0; v3 < t_11; v3++) { tn_release(m_12); tn_del_round(dr_13);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115928);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115934);
 #else
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115928);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115934);
 #endif
 tn_arr * t_15 = t_14->f8;
 int64_t t_16 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115928, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607115934, t_16, t_15->len);
 int32_t t_17 = ((int32_t *)t_15->p)[t_16];
 tn_ks = &sv0; tn_ksd = 0;
 f__unused_replica_host(v0, t_17);
@@ -91670,122 +91677,122 @@ tn_release(m_12); tn_del_round(dr_13);
 tn_side_exit(&sv0); tn_del_out(dr_13);
 tn_arr * t_18 = v0->f12;
 int64_t t_19 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607115929, t_19, t_18->len);
+if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607115935, t_19, t_18->len);
 ((int32_t *)t_18->p)[t_19] = 0;
 tn_arr * t_20 = v0->f13;
 int64_t t_21 = (int64_t)v1;
 S_replica_host_Peer * t_22 = v0->f19;
-if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115930, t_21, t_20->len);
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607115936, t_21, t_20->len);
 ((S_replica_host_Peer * *)t_20->p)[t_21] = t_22;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115931);
+S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115937);
 #else
-S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115931);
+S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115937);
 #endif
 tn_arr * t_24 = t_23->f23;
 tn_arr * t_25 = t_24;
 for (int64_t it_25 = 0; it_25 < t_25->len; it_25++) {
 v4 = ((tn_arr * *)t_25->p)[it_25];
-tn_del_arr(v4, 1, 5160, 132607115931);
+tn_del_arr(v4, 1, 5160, 132607115937);
 }
 
 
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115932);
+S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115938);
 #else
-S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115932);
+S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115938);
 #endif
 tn_arr * t_27 = t_26->f6;
-tn_del_arr(t_27, sizeof(S_replica_server_ReplicaPeer), 5163, 132607115932);
+tn_del_arr(t_27, sizeof(S_replica_server_ReplicaPeer), 5163, 132607115938);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115933);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115939);
 #else
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115933);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115939);
 #endif
 tn_arr * t_29 = t_28->f7;
-tn_del_arr(t_29, sizeof(S_replica_server_ReplicaTrack), 5164, 132607115933);
+tn_del_arr(t_29, sizeof(S_replica_server_ReplicaTrack), 5164, 132607115939);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115934);
+S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115940);
 #else
-S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115934);
+S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115940);
 #endif
 tn_arr * t_31 = t_30->f8;
-tn_del_arr(t_31, 4, 5165, 132607115934);
+tn_del_arr(t_31, 4, 5165, 132607115940);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115935);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115941);
 #else
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115935);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115941);
 #endif
 tn_arr * t_33 = t_32->f9;
-tn_del_arr(t_33, 4, 5165, 132607115935);
+tn_del_arr(t_33, 4, 5165, 132607115941);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115936);
+S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115942);
 #else
-S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115936);
+S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115942);
 #endif
 tn_arr * t_35 = t_34->f10;
-tn_del_arr(t_35, 4, 5165, 132607115936);
+tn_del_arr(t_35, 4, 5165, 132607115942);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115937);
+S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115943);
 #else
-S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115937);
+S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115943);
 #endif
 tn_arr * t_37 = t_36->f11;
-tn_del_arr(t_37, 8, 5166, 132607115937);
+tn_del_arr(t_37, 8, 5166, 132607115943);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_38 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115938);
+S_replica_host_Peer * t_38 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115944);
 #else
-S_replica_host_Peer * t_38 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115938);
+S_replica_host_Peer * t_38 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115944);
 #endif
 tn_arr * t_39 = t_38->f12;
-tn_del_arr(t_39, 4, 5165, 132607115938);
+tn_del_arr(t_39, 4, 5165, 132607115944);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115939);
+S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115945);
 #else
-S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115939);
+S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115945);
 #endif
 tn_arr * t_41 = t_40->f13;
-tn_del_arr(t_41, sizeof(S_replica_server_ReplicaSent), 5167, 132607115939);
+tn_del_arr(t_41, sizeof(S_replica_server_ReplicaSent), 5167, 132607115945);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_42 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115940);
+S_replica_host_Peer * t_42 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115946);
 #else
-S_replica_host_Peer * t_42 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115940);
+S_replica_host_Peer * t_42 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115946);
 #endif
 tn_arr * t_43 = t_42->f15;
-tn_del_arr(t_43, 4, 5168, 132607115940);
+tn_del_arr(t_43, 4, 5168, 132607115946);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_44 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115941);
+S_replica_host_Peer * t_44 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115947);
 #else
-S_replica_host_Peer * t_44 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115941);
+S_replica_host_Peer * t_44 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115947);
 #endif
 tn_arr * t_45 = t_44->f16;
-tn_del_arr(t_45, 4, 5168, 132607115941);
+tn_del_arr(t_45, 4, 5168, 132607115947);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115942);
+S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115948);
 #else
-S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115942);
+S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115948);
 #endif
 tn_arr * t_47 = t_46->f22;
-tn_del_arr(t_47, 8, 5169, 132607115942);
+tn_del_arr(t_47, 8, 5169, 132607115948);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115943);
+S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115949);
 #else
-S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115943);
+S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115949);
 #endif
 tn_arr * t_49 = t_48->f23;
 #if __SIZEOF_POINTER__ == 8
-tn_del_arr(t_49, 8, 5161, 132607115943);
-S_replica_host_Peer * t_50 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115944);
+tn_del_arr(t_49, 8, 5161, 132607115949);
+S_replica_host_Peer * t_50 = (S_replica_host_Peer *)tn_live(v2, 192, 132607115950);
 #else
-tn_del_arr(t_49, 4, 5161, 132607115943);
-S_replica_host_Peer * t_50 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115944);
+tn_del_arr(t_49, 4, 5161, 132607115949);
+S_replica_host_Peer * t_50 = (S_replica_host_Peer *)tn_live(v2, 136, 132607115950);
 #endif
 tn_arr * t_51 = t_50->f24;
-tn_del_arr(t_51, 4, 5165, 132607115944);
+tn_del_arr(t_51, 4, 5165, 132607115950);
 #if __SIZEOF_POINTER__ == 8
-tn_del(v2, 192, 1085, 132607115945);
+tn_del(v2, 192, 1085, 132607115951);
 #else
-tn_del(v2, 136, 1085, 132607115945);
+tn_del(v2, 136, 1085, 132607115951);
 #endif
 tn_arr * t_52 = v0->f14;
 int32_t t_53 = t_52->len;
@@ -91794,21 +91801,21 @@ int32_t t_54 = t_53;
 for (v5 = 1; v5 < t_54; v5++) {
 tn_arr * t_55 = v0->f14;
 int64_t t_56 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_55->len, 0)) tn_panic(1, 132607115948, t_56, t_55->len);
+if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_55->len, 0)) tn_panic(1, 132607115954, t_56, t_55->len);
 uint8_t t_57 = ((S_replica_server_ReplicaThing *)t_55->p)[t_56].f12;
 if ((!t_57)) {
 continue;
 }
 tn_arr * t_58 = v0->f14;
 int64_t t_59 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_59 >= (uint64_t)t_58->len, 0)) tn_panic(1, 132607115949, t_59, t_58->len);
+if (__builtin_expect((uint64_t)t_59 >= (uint64_t)t_58->len, 0)) tn_panic(1, 132607115955, t_59, t_58->len);
 int32_t t_60 = ((S_replica_server_ReplicaThing *)t_58->p)[t_59].f10;
 if ((t_60 == v1)) {
 f__owner_replica_host(v0, v5, 0);
 }
 tn_arr * t_61 = v0->f17;
 int64_t t_62 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_62 >= (uint64_t)t_61->len, 0)) tn_panic(1, 132607115950, t_62, t_61->len);
+if (__builtin_expect((uint64_t)t_62 >= (uint64_t)t_61->len, 0)) tn_panic(1, 132607115956, t_62, t_61->len);
 tn_arr * t_63 = ((tn_arr * *)t_61->p)[t_62];
 int32_t t_64 = t_63->len;
 uint8_t t_65 = (t_64 > 0);
@@ -91827,17 +91834,17 @@ f__see_again(v0, v5, v1);
 static void f__refuse_replica_host(S_replica_host_Host * v0, int32_t v1, int32_t v2) {
 tn_arr * t_1 = v0->f48;
 int64_t t_2 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115955, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115961, t_2, t_1->len);
 ((tn_u8 *)t_1->p)[t_2] = 65;
 tn_arr * t_3 = v0->f48;
 int64_t t_4 = (int64_t)1;
-if (__builtin_expect((uint8_t)v2 != v2, 0)) tn_panic(17, 132607115956, v2, 1);
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115956, t_4, t_3->len);
+if (__builtin_expect((uint8_t)v2 != v2, 0)) tn_panic(17, 132607115962, v2, 1);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607115962, t_4, t_3->len);
 ((tn_u8 *)t_3->p)[t_4] = v2;
 f__reliably(v0, v1, 2);
 tn_arr * t_5 = v0->f12;
 int64_t t_6 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115958, t_6, t_5->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607115964, t_6, t_5->len);
 int32_t t_7 = ((int32_t *)t_5->p)[t_6];
 ((int32_t *)t_5->p)[t_6] = (t_7 | 4);
 }
@@ -91864,7 +91871,7 @@ uint8_t t_6 = (v2 != INT64_C(0));
 switch (t_6) {
 case INT64_C(1):
 {
-if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115963, v2, 4);
+if (__builtin_expect((int32_t)v2 != v2, 0)) tn_panic(17, 132607115969, v2, 4);
 t_5 = ((int32_t)v2);
 break;
 }
@@ -91877,25 +91884,25 @@ break;
 v3 = t_5;
 tn_arr * t_8 = v0->f11;
 int64_t t_9 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115964, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607115970, t_9, t_8->len);
 ((S_replica_host_ReplicaPeerCounts *)t_8->p)[t_9].f5 = v3;
 tn_arr * t_10 = v0->f13;
 int64_t t_11 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607115966, t_11, t_10->len);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607115972, t_11, t_10->len);
 S_replica_host_Peer * t_12 = ((S_replica_host_Peer * *)t_10->p)[t_11];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 192, 132607115966);
+S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 192, 132607115972);
 #else
-S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 136, 132607115966);
+S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(t_12, 136, 132607115972);
 #endif
 tn_arr * t_14 = v0->f13;
 int64_t t_15 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607115966, t_15, t_14->len);
+if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607115972, t_15, t_14->len);
 S_replica_host_Peer * t_16 = ((S_replica_host_Peer * *)t_14->p)[t_15];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(t_16, 192, 132607115966);
+S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(t_16, 192, 132607115972);
 #else
-S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(t_16, 136, 132607115966);
+S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(t_16, 136, 132607115972);
 #endif
 double t_18 = t_17->f4;
 int32_t t_19 = v0->f2.f4;
@@ -91910,19 +91917,19 @@ float v6;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f12;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115971, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115977, t_2, t_1->len);
 int32_t t_3 = ((int32_t *)t_1->p)[t_2];
 if ((t_3 == 0)) {
 return;
 }
 tn_arr * t_4 = v0->f13;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115972, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607115978, t_5, t_4->len);
 S_replica_host_Peer * t_6 = ((S_replica_host_Peer * *)t_4->p)[t_5];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(t_6, 192, 132607115972);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(t_6, 192, 132607115978);
 #else
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(t_6, 136, 132607115972);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(t_6, 136, 132607115978);
 #endif
 tn_arr * t_8 = t_7->f15;
 v4 = t_8;
@@ -91939,14 +91946,14 @@ void * t_12 = f_offset_c(v3, (INT64_C(12) * ((int64_t)v5)));
 f__floats_replica_host(t_11, t_12, INT64_C(12));
 tn_arr * t_13 = v0->f52;
 int64_t t_14 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607115977, t_14, t_13->len);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607115983, t_14, t_13->len);
 float t_15 = ((float *)t_13->p)[t_14];
 uint8_t t_16 = f__finite_replica_host(t_15);
 uint8_t t_17 = (!t_16);
 if (!t_17) {
 tn_arr * t_18 = v0->f52;
 int64_t t_19 = (int64_t)1;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607115977, t_19, t_18->len);
+if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607115983, t_19, t_18->len);
 float t_20 = ((float *)t_18->p)[t_19];
 uint8_t t_21 = f__finite_replica_host(t_20);
 t_17 = (!t_21);
@@ -91955,7 +91962,7 @@ uint8_t t_22 = t_17;
 if (!t_22) {
 tn_arr * t_23 = v0->f52;
 int64_t t_24 = (int64_t)2;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607115977, t_24, t_23->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607115983, t_24, t_23->len);
 float t_25 = ((float *)t_23->p)[t_24];
 uint8_t t_26 = f__finite_replica_host(t_25);
 t_22 = (!t_26);
@@ -91967,7 +91974,7 @@ tn_arr * t_27 = v0->f52;
 tn_arr * t_28 = t_27;
 for (int64_t it_28 = 0; it_28 < t_28->len; it_28++) {
 v6 = ((float *)t_28->p)[it_28];
-tn_del_alive(v4, 0, 132607115978);
+tn_del_alive(v4, 0, 132607115984);
 if (__builtin_expect(v4->len == v4->cap, 0)) tn_grow_in(v4, 4, ks);
 ((float *)v4->p)[v4->len++] = v6;
 }
@@ -91982,7 +91989,7 @@ static void f__remote_replica_host(S_replica_host_Host * v0, int32_t v1, int32_t
 int32_t v4;
 tn_arr * t_1 = v0->f48;
 int64_t t_2 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115984, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607115990, t_2, t_1->len);
 ((tn_u8 *)t_1->p)[t_2] = 69;
 tn_arr * t_3 = v0->f48;
 f_put_le(t_3, 1, ((uint64_t)((int64_t)v2)), 2);
@@ -92000,7 +92007,7 @@ uint8_t t_7 = f__hears_replica_host(v0, v4);
 t_6 = t_7;
 }
 if (t_6) {
-int32_t t_8; if (__builtin_expect(__builtin_add_overflow(7, v3, &t_8), 0)) tn_panic(217, 132607115988, 0, 0);
+int32_t t_8; if (__builtin_expect(__builtin_add_overflow(7, v3, &t_8), 0)) tn_panic(217, 132607115994, 0, 0);
 f__reliably(v0, v4, t_8);
 }
 }
@@ -92010,7 +92017,7 @@ f__reliably(v0, v4, t_8);
 }
 static void f__send_replica_host(S_replica_host_Host * v0, int32_t v1, int32_t v2, int32_t v3, void * v4) {
 tn_arr * t_1 = v0->f48;
-int32_t t_2; if (__builtin_expect(__builtin_add_overflow(7, v3, &t_2), 0)) tn_panic(217, 132607115993, 0, 0);
+int32_t t_2; if (__builtin_expect(__builtin_add_overflow(7, v3, &t_2), 0)) tn_panic(217, 132607115999, 0, 0);
 f__room_u8__replica_host(t_1, t_2, 0);
 if ((v3 > 0)) {
 tn_arr * t_3 = v0->f48;
@@ -92042,16 +92049,16 @@ continue;
 S_replica_host_Peer * t_6 = ((S_replica_host_Peer * *)d_2)[(int64_t)v2];
 v4 = t_6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116003);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116009);
 #else
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116003);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116009);
 #endif
 int64_t t_8 = t_7->f0;
 if ((t_8 < INT64_C(0))) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_9 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116003);
+S_replica_host_Peer * t_9 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116009);
 #else
-S_replica_host_Peer * t_9 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116003);
+S_replica_host_Peer * t_9 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116009);
 #endif
 int64_t t_10 = ((int64_t)v1);
 int64_t t_11 = INT64_C(1);
@@ -92060,9 +92067,9 @@ t_9->f0 = t_12;
 }
 uint64_t t_13;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116004);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116010);
 #else
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116004);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116010);
 #endif
 uint64_t t_15 = t_14->f1;
 uint8_t t_16 = (t_15 != UINT64_C(0));
@@ -92070,9 +92077,9 @@ switch (t_16) {
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116004);
+S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116010);
 #else
-S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116004);
+S_replica_host_Peer * t_17 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116010);
 #endif
 uint64_t t_18 = t_17->f1;
 t_13 = t_18;
@@ -92087,28 +92094,28 @@ v5 = t_13;
 int32_t t_19 = v0->f2.f10;
 v6 = ((double)t_19);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116006);
-S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116006);
+S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116012);
+S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116012);
 #else
-S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116006);
-S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116006);
+S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116012);
+S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116012);
 #endif
 double t_22 = t_21->f5;
 uint64_t t_23 = v5 < v1 ? v5 : v1;
 double t_24 = tn_min_f64((t_22 + ((((double)(v1 - t_23)) / (1000.0)) * v6)), ((2.0) * v6));
 t_20->f5 = t_24;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_25 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116007);
+S_replica_host_Peer * t_25 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116013);
 #else
-S_replica_host_Peer * t_25 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116007);
+S_replica_host_Peer * t_25 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116013);
 #endif
 t_25->f1 = v1;
 uint8_t t_26 = ((v3 & 2) == 0);
 if (t_26) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116008);
+S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116014);
 #else
-S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116008);
+S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116014);
 #endif
 int64_t t_28 = t_27->f0;
 int32_t t_29 = v0->f2.f11;
@@ -92124,7 +92131,7 @@ int32_t t_31 = ((int32_t *)d_3)[t_30];
 for (v2 = 1; v2 < 256; v2++) {
 tn_arr * t_32 = v0->f12;
 int64_t t_33 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_33 >= (uint64_t)t_32->len, 0)) tn_panic(1, 132607116000, t_33, t_32->len);
+if (__builtin_expect((uint64_t)t_33 >= (uint64_t)t_32->len, 0)) tn_panic(1, 132607116006, t_33, t_32->len);
 int32_t t_34 = ((int32_t *)t_32->p)[t_33];
 v3 = t_34;
 uint8_t t_35 = (v3 == 0);
@@ -92136,20 +92143,20 @@ continue;
 }
 tn_arr * t_36 = v0->f13;
 int64_t t_37 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_37 >= (uint64_t)t_36->len, 0)) tn_panic(1, 132607116002, t_37, t_36->len);
+if (__builtin_expect((uint64_t)t_37 >= (uint64_t)t_36->len, 0)) tn_panic(1, 132607116008, t_37, t_36->len);
 S_replica_host_Peer * t_38 = ((S_replica_host_Peer * *)t_36->p)[t_37];
 v4 = t_38;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_39 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116003);
+S_replica_host_Peer * t_39 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116009);
 #else
-S_replica_host_Peer * t_39 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116003);
+S_replica_host_Peer * t_39 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116009);
 #endif
 int64_t t_40 = t_39->f0;
 if ((t_40 < INT64_C(0))) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_41 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116003);
+S_replica_host_Peer * t_41 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116009);
 #else
-S_replica_host_Peer * t_41 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116003);
+S_replica_host_Peer * t_41 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116009);
 #endif
 int64_t t_42 = ((int64_t)v1);
 int64_t t_43 = INT64_C(1);
@@ -92158,9 +92165,9 @@ t_41->f0 = t_44;
 }
 uint64_t t_45;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116004);
+S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116010);
 #else
-S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116004);
+S_replica_host_Peer * t_46 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116010);
 #endif
 uint64_t t_47 = t_46->f1;
 uint8_t t_48 = (t_47 != UINT64_C(0));
@@ -92168,9 +92175,9 @@ switch (t_48) {
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116004);
+S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116010);
 #else
-S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116004);
+S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116010);
 #endif
 uint64_t t_50 = t_49->f1;
 t_45 = t_50;
@@ -92185,28 +92192,28 @@ v5 = t_45;
 int32_t t_51 = v0->f2.f10;
 v6 = ((double)t_51);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116006);
-S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116006);
+S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116012);
+S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116012);
 #else
-S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116006);
-S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116006);
+S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116012);
+S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116012);
 #endif
 double t_54 = t_53->f5;
 uint64_t t_55 = v5 < v1 ? v5 : v1;
 double t_56 = tn_min_f64((t_54 + ((((double)(v1 - t_55)) / (1000.0)) * v6)), ((2.0) * v6));
 t_52->f5 = t_56;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116007);
+S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116013);
 #else
-S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116007);
+S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116013);
 #endif
 t_57->f1 = v1;
 uint8_t t_58 = ((v3 & 2) == 0);
 if (t_58) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116008);
+S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116014);
 #else
-S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116008);
+S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116014);
 #endif
 int64_t t_60 = t_59->f0;
 int32_t t_61 = v0->f2.f11;
@@ -92215,7 +92222,7 @@ t_58 = ((((int64_t)v1) - t_60) > ((int64_t)t_61));
 if (t_58) {
 tn_arr * t_62 = v0->f12;
 int64_t t_63 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_63 >= (uint64_t)t_62->len, 0)) tn_panic(1, 132607116008, t_63, t_62->len);
+if (__builtin_expect((uint64_t)t_63 >= (uint64_t)t_62->len, 0)) tn_panic(1, 132607116014, t_63, t_62->len);
 int32_t t_64 = ((int32_t *)t_62->p)[t_63];
 ((int32_t *)t_62->p)[t_63] = (t_64 | 16);
 }
@@ -92227,7 +92234,7 @@ int32_t t_64 = ((int32_t *)t_62->p)[t_63];
 static inline uint8_t f__wrong_replica_host(S_replica_host_Host * v0) {
 tn_arr * t_1 = v0->f10;
 int64_t t_2 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116013, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116019, t_2, t_1->len);
 uint64_t t_3 = ((S_replica_host_ReplicaCounts *)t_1->p)[t_2].f4;
 ((S_replica_host_ReplicaCounts *)t_1->p)[t_2].f4 = (t_3 + UINT64_C(1));
 return 0;
@@ -92250,13 +92257,13 @@ int64_t t_8 = t_7 < t_6 ? t_7 : t_6;
 f__copy_replica_host(t_5, v3, t_8);
 tn_arr * t_9 = v0->f12;
 int64_t t_10 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607116021, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607116027, t_10, t_9->len);
 int32_t t_11 = ((int32_t *)t_9->p)[t_10];
 v4 = ((t_11 & 2) != 0);
 uint8_t t_12;
 tn_arr * t_13 = v0->f47;
 int64_t t_14 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607116022, t_14, t_13->len);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607116028, t_14, t_13->len);
 int32_t t_15 = ((tn_u8 *)t_13->p)[t_14];
 int32_t t_16 = t_15;
 switch (t_16) {
@@ -92406,17 +92413,17 @@ return 0;
 }
 tn_arr * t_8 = v0->f12;
 int64_t t_9 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607116065, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607116071, t_9, t_8->len);
 ((int32_t *)t_8->p)[t_9] = (1 | 2);
 tn_arr * t_10 = v0->f48;
 v3 = t_10;
 int64_t t_11 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v3->len, 0)) tn_panic(1, 132607116067, t_11, v3->len);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v3->len, 0)) tn_panic(1, 132607116073, t_11, v3->len);
 ((tn_u8 *)v3->p)[t_11] = 64;
 f_put_le(v3, 1, ((uint64_t)INT64_C(2)), 4);
 int64_t t_12 = (int64_t)5;
-if (__builtin_expect((uint8_t)v1 != v1, 0)) tn_panic(17, 132607116069, v1, 1);
-if (__builtin_expect((uint64_t)t_12 >= (uint64_t)v3->len, 0)) tn_panic(1, 132607116069, t_12, v3->len);
+if (__builtin_expect((uint8_t)v1 != v1, 0)) tn_panic(17, 132607116075, v1, 1);
+if (__builtin_expect((uint64_t)t_12 >= (uint64_t)v3->len, 0)) tn_panic(1, 132607116075, t_12, v3->len);
 ((tn_u8 *)v3->p)[t_12] = v1;
 int32_t t_13 = v0->f2.f3;
 f_put_le(v3, 6, ((uint64_t)((int64_t)t_13)), 2);
@@ -92425,60 +92432,60 @@ f_put_le(v3, 8, ((uint64_t)((int64_t)t_14)), 2);
 f__reliably(v0, v1, 10);
 tn_arr * t_15 = v0->f13;
 int64_t t_16 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607116073, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607116079, t_16, t_15->len);
 S_replica_host_Peer * t_17 = ((S_replica_host_Peer * *)t_15->p)[t_16];
 v4 = t_17;
 int32_t t_18 = v0->f2.f4;
 v5 = ((1000.0) / ((double)t_18));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116075);
-S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116075);
+S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116081);
+S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116081);
 #else
-S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116075);
-S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116075);
+S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116081);
+S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116081);
 #endif
 uint64_t t_21 = t_20->f1;
 double t_22 = f__rest_replica_host((((double)v1) * (7.0)), v5);
 t_19->f3 = (((double)t_21) + t_22);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116076);
-S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116076);
+S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116082);
+S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116082);
 #else
-S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116076);
-S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116076);
+S_replica_host_Peer * t_23 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116082);
+S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116082);
 #endif
 uint64_t t_25 = t_24->f1;
 t_23->f2 = t_25;
 tn_arr * t_26 = v0->f11;
 int64_t t_27 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_27 >= (uint64_t)t_26->len, 0)) tn_panic(1, 132607116077, t_27, t_26->len);
+if (__builtin_expect((uint64_t)t_27 >= (uint64_t)t_26->len, 0)) tn_panic(1, 132607116083, t_27, t_26->len);
 int32_t t_28 = v0->f2.f1;
 ((S_replica_host_ReplicaPeerCounts *)t_26->p)[t_27].f5 = t_28;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_29 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116078);
+S_replica_host_Peer * t_29 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116084);
 #else
-S_replica_host_Peer * t_29 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116078);
+S_replica_host_Peer * t_29 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116084);
 #endif
 int32_t t_30 = v0->f2.f1;
 int32_t t_31 = v0->f2.f4;
 t_29->f4 = (((double)t_30) / ((double)t_31));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116079);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116085);
 #else
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116079);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116085);
 #endif
 int32_t t_33 = v0->f2.f10;
 t_32->f5 = ((double)t_33);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116080);
+S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116086);
 #else
-S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116080);
+S_replica_host_Peer * t_34 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116086);
 #endif
 t_34->f14 = 1;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_35 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116081);
+S_replica_host_Peer * t_35 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116087);
 #else
-S_replica_host_Peer * t_35 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116081);
+S_replica_host_Peer * t_35 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116087);
 #endif
 int64_t t_36 = v0->f29;
 tn_arr * t_37 = v0->f28;
@@ -92495,7 +92502,7 @@ t_1 = (t_2 != (((int64_t)v2) - INT64_C(7)));
 }
 uint8_t t_3 = t_1;
 if (!t_3) {
-int32_t t_4; if (__builtin_expect(__builtin_sub_overflow(v2, 7, &t_4), 0)) tn_panic(217, 132607116086, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_sub_overflow(v2, 7, &t_4), 0)) tn_panic(217, 132607116092, 0, 0);
 int32_t t_5 = v0->f2.f9;
 t_3 = (t_4 > t_5);
 }
@@ -92505,27 +92512,27 @@ return t_6;
 }
 tn_arr * t_7 = v0->f13;
 int64_t t_8 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607116087, t_8, t_7->len);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607116093, t_8, t_7->len);
 S_replica_host_Peer * t_9 = ((S_replica_host_Peer * *)t_7->p)[t_8];
 v3 = t_9;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116088);
+S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116094);
 #else
-S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116088);
+S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116094);
 #endif
 double t_11 = t_10->f5;
 if ((t_11 < (1.0))) {
 tn_arr * t_12 = v0->f10;
 int64_t t_13 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607116089, t_13, t_12->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607116095, t_13, t_12->len);
 uint64_t t_14 = ((S_replica_host_ReplicaCounts *)t_12->p)[t_13].f4;
 ((S_replica_host_ReplicaCounts *)t_12->p)[t_13].f4 = (t_14 + UINT64_C(1));
 return 3;
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116092);
+S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116098);
 #else
-S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116092);
+S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116098);
 #endif
 double t_16 = t_15->f5;
 t_15->f5 = (t_16 - (1.0));
@@ -92552,15 +92559,15 @@ return t_1;
 }
 tn_arr * t_2 = v0->f47;
 int64_t t_3 = (int64_t)9;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116098, t_3, t_2->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116104, t_3, t_2->len);
 int32_t t_4 = ((tn_u8 *)t_2->p)[t_3];
 v4 = t_4;
 uint8_t t_5 = (v4 > 32);
 if (!t_5) {
 int32_t t_6 = v0->f2.f8;
-int32_t t_7; if (__builtin_expect(__builtin_add_overflow(2, t_6, &t_7), 0)) tn_panic(217, 132607116099, 0, 0);
-int32_t t_8; if (__builtin_expect(__builtin_mul_overflow(v4, t_7, &t_8), 0)) tn_panic(217, 132607116099, 0, 0);
-int32_t t_9; if (__builtin_expect(__builtin_add_overflow(14, t_8, &t_9), 0)) tn_panic(217, 132607116099, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_add_overflow(2, t_6, &t_7), 0)) tn_panic(217, 132607116105, 0, 0);
+int32_t t_8; if (__builtin_expect(__builtin_mul_overflow(v4, t_7, &t_8), 0)) tn_panic(217, 132607116105, 0, 0);
+int32_t t_9; if (__builtin_expect(__builtin_add_overflow(14, t_8, &t_9), 0)) tn_panic(217, 132607116105, 0, 0);
 t_5 = (v2 > t_9);
 }
 if (t_5) {
@@ -92577,21 +92584,21 @@ v5 = 14;
 int32_t t_14 = v4;
 {
 for (v6 = 0; v6 < t_14; v6++) {
-int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v5, 2, &t_15), 0)) tn_panic(217, 132607116104, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v5, 2, &t_15), 0)) tn_panic(217, 132607116110, 0, 0);
 if ((t_15 > v2)) {
 uint8_t t_16 = f__wrong_replica_host(v0);
 return t_16;
 }
 int64_t t_17 = f__number_replica_host(v0, v5, 2);
-if (__builtin_expect((int32_t)t_17 != t_17, 0)) tn_panic(17, 132607116105, t_17, 4);
+if (__builtin_expect((int32_t)t_17 != t_17, 0)) tn_panic(17, 132607116111, t_17, 4);
 v7 = ((int32_t)t_17);
 int32_t t_18 = v0->f2.f8;
 if ((v7 > t_18)) {
 uint8_t t_19 = f__wrong_replica_host(v0);
 return t_19;
 }
-int32_t t_20; if (__builtin_expect(__builtin_add_overflow(2, v7, &t_20), 0)) tn_panic(217, 132607116107, 0, 0);
-int32_t t_21; if (__builtin_expect(__builtin_add_overflow(v5, t_20, &t_21), 0)) tn_panic(217, 132607116107, 0, 0);
+int32_t t_20; if (__builtin_expect(__builtin_add_overflow(2, v7, &t_20), 0)) tn_panic(217, 132607116113, 0, 0);
+int32_t t_21; if (__builtin_expect(__builtin_add_overflow(v5, t_20, &t_21), 0)) tn_panic(217, 132607116113, 0, 0);
 v5 = t_21;
 }
 
@@ -92603,27 +92610,27 @@ return t_22;
 }
 tn_arr * t_23 = v0->f13;
 int64_t t_24 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607116110, t_24, t_23->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607116116, t_24, t_23->len);
 S_replica_host_Peer * t_25 = ((S_replica_host_Peer * *)t_23->p)[t_24];
 v8 = t_25;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116111);
+S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116117);
 #else
-S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116111);
+S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116117);
 #endif
 tn_arr * t_27 = t_26->f6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116111);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116117);
 #else
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116111);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116117);
 #endif
 tn_arr * t_29 = t_28->f13;
 int64_t t_30 = f__number_replica_host(v0, 1, 4);
 int64_t t_31 = f__number_replica_host(v0, 5, 4);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116111);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116117);
 #else
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116111);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116117);
 #endif
 uint64_t t_33 = t_32->f1;
 int64_t t_34 = f_arrived(t_27, t_29, t_30, t_31, t_33);
@@ -92631,37 +92638,37 @@ v9 = t_34;
 if ((v9 == INT64_C(-2))) {
 tn_arr * t_35 = v0->f10;
 int64_t t_36 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 132607116112, t_36, t_35->len);
+if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 132607116118, t_36, t_35->len);
 uint64_t t_37 = ((S_replica_host_ReplicaCounts *)t_35->p)[t_36].f4;
 ((S_replica_host_ReplicaCounts *)t_35->p)[t_36].f4 = (t_37 + UINT64_C(1));
 }
 if ((v9 >= INT64_C(0))) {
 tn_arr * t_38 = v0->f11;
 int64_t t_39 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_38->len, 0)) tn_panic(1, 132607116114, t_39, t_38->len);
+if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_38->len, 0)) tn_panic(1, 132607116120, t_39, t_38->len);
 int32_t t_40 = ((S_replica_host_ReplicaPeerCounts *)t_38->p)[t_39].f6;
 v10 = t_40;
 tn_arr * t_41 = v0->f11;
 int64_t t_42 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116115, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116121, t_42, t_41->len);
 int32_t t_43;
 uint8_t t_44 = (v10 != 0);
 switch (t_44) {
 case INT64_C(1):
 {
-int32_t t_45; if (__builtin_expect(__builtin_mul_overflow(v10, 7, &t_45), 0)) tn_panic(217, 132607116115, 0, 0);
-if (__builtin_expect((int32_t)v9 != v9, 0)) tn_panic(17, 132607116115, v9, 4);
-int32_t t_46; if (__builtin_expect(__builtin_add_overflow(t_45, ((int32_t)v9), &t_46), 0)) tn_panic(217, 132607116115, 0, 0);
+int32_t t_45; if (__builtin_expect(__builtin_mul_overflow(v10, 7, &t_45), 0)) tn_panic(217, 132607116121, 0, 0);
+if (__builtin_expect((int32_t)v9 != v9, 0)) tn_panic(17, 132607116121, v9, 4);
+int32_t t_46; if (__builtin_expect(__builtin_add_overflow(t_45, ((int32_t)v9), &t_46), 0)) tn_panic(217, 132607116121, 0, 0);
 t_43 = (t_46 / 8);
 break;
 }
 default: {
-if (__builtin_expect((int32_t)v9 != v9, 0)) tn_panic(17, 132607116115, v9, 4);
+if (__builtin_expect((int32_t)v9 != v9, 0)) tn_panic(17, 132607116121, v9, 4);
 t_43 = ((int32_t)v9);
 break;
 }
 }
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116115, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116121, t_42, t_41->len);
 ((S_replica_host_ReplicaPeerCounts *)t_41->p)[t_42].f6 = t_43;
 }
 int64_t t_47 = f__number_replica_host(v0, 10, 4);
@@ -92674,19 +92681,19 @@ int64_t dr_50 = tn_del_in();
 {
 for (v12 = 0; v12 < t_48; v12++) { tn_release(m_49); tn_del_round(dr_50);
 int64_t t_51 = f__number_replica_host(v0, v5, 2);
-if (__builtin_expect((int32_t)t_51 != t_51, 0)) tn_panic(17, 132607116120, t_51, 4);
+if (__builtin_expect((int32_t)t_51 != t_51, 0)) tn_panic(17, 132607116126, t_51, 4);
 v13 = ((int32_t)t_51);
-int32_t t_52; if (__builtin_expect(__builtin_add_overflow(v5, 2, &t_52), 0)) tn_panic(217, 132607116121, 0, 0);
+int32_t t_52; if (__builtin_expect(__builtin_add_overflow(v5, 2, &t_52), 0)) tn_panic(217, 132607116127, 0, 0);
 v14 = t_52;
-int32_t t_53; if (__builtin_expect(__builtin_add_overflow(v14, v13, &t_53), 0)) tn_panic(217, 132607116122, 0, 0);
+int32_t t_53; if (__builtin_expect(__builtin_add_overflow(v14, v13, &t_53), 0)) tn_panic(217, 132607116128, 0, 0);
 v5 = t_53;
 v15 = ((v11 + ((int64_t)v12)) & (INT64_C(4294967296) - INT64_C(1)));
 uint8_t t_54 = (v15 == INT64_C(0));
 if (!t_54) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116124);
+S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116130);
 #else
-S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116124);
+S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116130);
 #endif
 int64_t t_56 = t_55->f18;
 t_54 = (v15 < t_56);
@@ -92695,16 +92702,16 @@ if (t_54) {
 continue;
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116125);
+S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116131);
 #else
-S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116125);
+S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116131);
 #endif
 int64_t t_58 = t_57->f18;
 if (((v15 - t_58) >= INT64_C(64))) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116126);
+S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116132);
 #else
-S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116126);
+S_replica_host_Peer * t_59 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116132);
 #endif
 int32_t t_60 = t_59->f21;
 uint8_t t_61 = (t_60 > 0);
@@ -92714,84 +92721,84 @@ t_61 = (v12 > 0);
 if (t_61) {
 tn_arr * t_62 = v0->f10;
 int64_t t_63 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_63 >= (uint64_t)t_62->len, 0)) tn_panic(1, 132607116127, t_63, t_62->len);
+if (__builtin_expect((uint64_t)t_63 >= (uint64_t)t_62->len, 0)) tn_panic(1, 132607116133, t_63, t_62->len);
 uint64_t t_64 = ((S_replica_host_ReplicaCounts *)t_62->p)[t_63].f4;
 ((S_replica_host_ReplicaCounts *)t_62->p)[t_63].f4 = (t_64 + UINT64_C(1));
 continue;
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116130);
+S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116136);
 #else
-S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116130);
+S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116136);
 #endif
 t_65->f18 = v15;
 }
 int64_t t_66 = INT64_C(64);
 v16 = ((int32_t)(v15 % t_66));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_67 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116133);
+S_replica_host_Peer * t_67 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116139);
 #else
-S_replica_host_Peer * t_67 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116133);
+S_replica_host_Peer * t_67 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116139);
 #endif
 int32_t t_68 = t_67->f21;
 if ((t_68 >= 64)) {
 tn_arr * t_69 = v0->f10;
 int64_t t_70 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 132607116134, t_70, t_69->len);
+if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 132607116140, t_70, t_69->len);
 uint64_t t_71 = ((S_replica_host_ReplicaCounts *)t_69->p)[t_70].f4;
 ((S_replica_host_ReplicaCounts *)t_69->p)[t_70].f4 = (t_71 + UINT64_C(1));
 continue;
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_72 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116137);
+S_replica_host_Peer * t_72 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116143);
 #else
-S_replica_host_Peer * t_72 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116137);
+S_replica_host_Peer * t_72 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116143);
 #endif
 tn_arr * t_73 = t_72->f22;
 int64_t t_74 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_74 >= (uint64_t)t_73->len, 0)) tn_panic(1, 132607116137, t_74, t_73->len);
+if (__builtin_expect((uint64_t)t_74 >= (uint64_t)t_73->len, 0)) tn_panic(1, 132607116143, t_74, t_73->len);
 int64_t t_75 = ((int64_t *)t_73->p)[t_74];
 if ((t_75 == v15)) {
 continue;
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_76 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116138);
+S_replica_host_Peer * t_76 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116144);
 #else
-S_replica_host_Peer * t_76 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116138);
+S_replica_host_Peer * t_76 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116144);
 #endif
 tn_arr * t_77 = t_76->f22;
 int64_t t_78 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_78 >= (uint64_t)t_77->len, 0)) tn_panic(1, 132607116138, t_78, t_77->len);
+if (__builtin_expect((uint64_t)t_78 >= (uint64_t)t_77->len, 0)) tn_panic(1, 132607116144, t_78, t_77->len);
 ((int64_t *)t_77->p)[t_78] = v15;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_79 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116139);
+S_replica_host_Peer * t_79 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116145);
 #else
-S_replica_host_Peer * t_79 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116139);
+S_replica_host_Peer * t_79 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116145);
 #endif
 tn_arr * t_80 = t_79->f24;
 int64_t t_81 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_81 >= (uint64_t)t_80->len, 0)) tn_panic(1, 132607116139, t_81, t_80->len);
+if (__builtin_expect((uint64_t)t_81 >= (uint64_t)t_80->len, 0)) tn_panic(1, 132607116145, t_81, t_80->len);
 ((int32_t *)t_80->p)[t_81] = v13;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_82 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116140);
+S_replica_host_Peer * t_82 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116146);
 #else
-S_replica_host_Peer * t_82 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116140);
+S_replica_host_Peer * t_82 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116146);
 #endif
 tn_arr * t_83 = t_82->f23;
 int64_t t_84 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_84 >= (uint64_t)t_83->len, 0)) tn_panic(1, 132607116140, t_84, t_83->len);
+if (__builtin_expect((uint64_t)t_84 >= (uint64_t)t_83->len, 0)) tn_panic(1, 132607116146, t_84, t_83->len);
 tn_arr * t_85 = ((tn_arr * *)t_83->p)[t_84];
 tn_ks = (ks ? ks : &sv0); tn_ksd = 0;
 f__room_u8__replica_host(t_85, v13, 0);
 if ((v13 > 0)) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116141);
+S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116147);
 #else
-S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116141);
+S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116147);
 #endif
 tn_arr * t_87 = t_86->f23;
 int64_t t_88 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_88 >= (uint64_t)t_87->len, 0)) tn_panic(1, 132607116141, t_88, t_87->len);
+if (__builtin_expect((uint64_t)t_88 >= (uint64_t)t_87->len, 0)) tn_panic(1, 132607116147, t_88, t_87->len);
 tn_arr * t_89 = ((tn_arr * *)t_87->p)[t_88];
 void * t_90 = f__at_replica_host(t_89, INT64_C(0));
 tn_arr * t_91 = v0->f47;
@@ -92799,27 +92806,27 @@ void * t_92 = f__at_replica_host(t_91, ((int64_t)v14));
 f__copy_replica_host(t_90, t_92, ((int64_t)v13));
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116142);
+S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116148);
 #else
-S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116142);
+S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116148);
 #endif
 int32_t t_94 = t_93->f21;
-int32_t t_95; if (__builtin_expect(__builtin_add_overflow(t_94, 1, &t_95), 0)) tn_panic(217, 132607116142, 0, 0);
+int32_t t_95; if (__builtin_expect(__builtin_add_overflow(t_94, 1, &t_95), 0)) tn_panic(217, 132607116148, 0, 0);
 t_93->f21 = t_95;
 }
 tn_release(m_49); tn_del_round(dr_50);
 }
 tn_side_exit(&sv0); tn_del_out(dr_50);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_96 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116144);
+S_replica_host_Peer * t_96 = (S_replica_host_Peer *)tn_live(v8, 192, 132607116150);
 #else
-S_replica_host_Peer * t_96 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116144);
+S_replica_host_Peer * t_96 = (S_replica_host_Peer *)tn_live(v8, 136, 132607116150);
 #endif
 int32_t t_97 = t_96->f21;
 if ((t_97 > 0)) {
 tn_arr * t_98 = v0->f12;
 int64_t t_99 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_99 >= (uint64_t)t_98->len, 0)) tn_panic(1, 132607116144, t_99, t_98->len);
+if (__builtin_expect((uint64_t)t_99 >= (uint64_t)t_98->len, 0)) tn_panic(1, 132607116150, t_99, t_98->len);
 int32_t t_100 = ((int32_t *)t_98->p)[t_99];
 ((int32_t *)t_98->p)[t_99] = (t_100 | 8);
 }
@@ -92831,86 +92838,86 @@ int32_t v3;
 int32_t v4;
 tn_arr * t_1 = v0->f12;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116149, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116155, t_2, t_1->len);
 int32_t t_3 = ((int32_t *)t_1->p)[t_2];
 if (((t_3 & 8) == 0)) {
 return INT64_C(-1);
 }
 tn_arr * t_4 = v0->f13;
 int64_t t_5 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607116150, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607116156, t_5, t_4->len);
 S_replica_host_Peer * t_6 = ((S_replica_host_Peer * *)t_4->p)[t_5];
 v2 = t_6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116151);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116157);
 #else
-S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116151);
+S_replica_host_Peer * t_7 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116157);
 #endif
 int64_t t_8 = t_7->f18;
 int64_t t_9 = INT64_C(64);
 v3 = ((int32_t)(t_8 % t_9));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116152);
+S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116158);
 #else
-S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116152);
+S_replica_host_Peer * t_10 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116158);
 #endif
 tn_arr * t_11 = t_10->f22;
 int64_t t_12 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607116152, t_12, t_11->len);
+if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607116158, t_12, t_11->len);
 int64_t t_13 = ((int64_t *)t_11->p)[t_12];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116152);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116158);
 #else
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116152);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116158);
 #endif
 int64_t t_15 = t_14->f18;
 if ((t_13 != t_15)) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116153);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116159);
 #else
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116153);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116159);
 #endif
 int32_t t_17 = t_16->f20;
 int32_t t_18 = v0->f2.f7;
 if ((t_17 < t_18)) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116154);
+S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116160);
 #else
-S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116154);
+S_replica_host_Peer * t_19 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116160);
 #endif
 int32_t t_20 = t_19->f20;
-int32_t t_21; if (__builtin_expect(__builtin_add_overflow(t_20, 1, &t_21), 0)) tn_panic(217, 132607116154, 0, 0);
+int32_t t_21; if (__builtin_expect(__builtin_add_overflow(t_20, 1, &t_21), 0)) tn_panic(217, 132607116160, 0, 0);
 t_19->f20 = t_21;
 return INT64_C(-1);
 }
 for (;;) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_22 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116157);
+S_replica_host_Peer * t_22 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116163);
 #else
-S_replica_host_Peer * t_22 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116157);
+S_replica_host_Peer * t_22 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116163);
 #endif
 tn_arr * t_23 = t_22->f22;
 int64_t t_24 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607116157, t_24, t_23->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607116163, t_24, t_23->len);
 int64_t t_25 = ((int64_t *)t_23->p)[t_24];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116157);
+S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116163);
 #else
-S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116157);
+S_replica_host_Peer * t_26 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116163);
 #endif
 int64_t t_27 = t_26->f18;
 if (!(t_25 != t_27)) break;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116158);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116164);
 #else
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116158);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116164);
 #endif
 int64_t t_29 = t_28->f18;
 t_28->f18 = (t_29 + INT64_C(1));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116159);
+S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116165);
 #else
-S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116159);
+S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116165);
 #endif
 int64_t t_31 = t_30->f18;
 int64_t t_32 = INT64_C(64);
@@ -92920,13 +92927,13 @@ v3 = ((int32_t)(t_31 % t_32));
 
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116162);
+S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116168);
 #else
-S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116162);
+S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116168);
 #endif
 tn_arr * t_34 = t_33->f24;
 int64_t t_35 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_35 >= (uint64_t)t_34->len, 0)) tn_panic(1, 132607116162, t_35, t_34->len);
+if (__builtin_expect((uint64_t)t_35 >= (uint64_t)t_34->len, 0)) tn_panic(1, 132607116168, t_35, t_34->len);
 int32_t t_36 = ((int32_t *)t_34->p)[t_35];
 v4 = t_36;
 tn_arr * t_37 = v0->f48;
@@ -92935,82 +92942,82 @@ if ((v4 > 0)) {
 tn_arr * t_38 = v0->f48;
 void * t_39 = f__at_replica_host(t_38, INT64_C(0));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116164);
+S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116170);
 #else
-S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116164);
+S_replica_host_Peer * t_40 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116170);
 #endif
 tn_arr * t_41 = t_40->f23;
 int64_t t_42 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116164, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116170, t_42, t_41->len);
 tn_arr * t_43 = ((tn_arr * *)t_41->p)[t_42];
 void * t_44 = f__at_replica_host(t_43, INT64_C(0));
 f__copy_replica_host(t_39, t_44, ((int64_t)v4));
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_45 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116165);
+S_replica_host_Peer * t_45 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116171);
 #else
-S_replica_host_Peer * t_45 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116165);
+S_replica_host_Peer * t_45 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116171);
 #endif
 tn_arr * t_46 = t_45->f22;
 int64_t t_47 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607116165, t_47, t_46->len);
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607116171, t_47, t_46->len);
 ((int64_t *)t_46->p)[t_47] = INT64_C(0);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116166);
-S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116166);
+S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116172);
+S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116172);
 #else
-S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116166);
-S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116166);
+S_replica_host_Peer * t_48 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116172);
+S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116172);
 #endif
 int64_t t_50 = t_49->f18;
 t_48->f19 = t_50;
 tn_arr * t_51 = v0->f10;
 int64_t t_52 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_52 >= (uint64_t)t_51->len, 0)) tn_panic(1, 132607116167, t_52, t_51->len);
+if (__builtin_expect((uint64_t)t_52 >= (uint64_t)t_51->len, 0)) tn_panic(1, 132607116173, t_52, t_51->len);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116167);
+S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116173);
 #else
-S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116167);
+S_replica_host_Peer * t_53 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116173);
 #endif
 int64_t t_54 = t_53->f18;
 ((S_replica_host_ReplicaCounts *)t_51->p)[t_52].f13 = t_54;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116168);
+S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116174);
 #else
-S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116168);
+S_replica_host_Peer * t_55 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116174);
 #endif
 int64_t t_56 = t_55->f18;
 t_55->f18 = (t_56 + INT64_C(1));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116169);
+S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116175);
 #else
-S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116169);
+S_replica_host_Peer * t_57 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116175);
 #endif
 t_57->f20 = 0;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116170);
+S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116176);
 #else
-S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116170);
+S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116176);
 #endif
 int32_t t_59 = t_58->f21;
-int32_t t_60; if (__builtin_expect(__builtin_sub_overflow(t_59, 1, &t_60), 0)) tn_panic(217, 132607116170, 0, 0);
+int32_t t_60; if (__builtin_expect(__builtin_sub_overflow(t_59, 1, &t_60), 0)) tn_panic(217, 132607116176, 0, 0);
 t_58->f21 = t_60;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_61 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116171);
+S_replica_host_Peer * t_61 = (S_replica_host_Peer *)tn_live(v2, 192, 132607116177);
 #else
-S_replica_host_Peer * t_61 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116171);
+S_replica_host_Peer * t_61 = (S_replica_host_Peer *)tn_live(v2, 136, 132607116177);
 #endif
 int32_t t_62 = t_61->f21;
 if ((t_62 == 0)) {
 tn_arr * t_63 = v0->f12;
 int64_t t_64 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_64 >= (uint64_t)t_63->len, 0)) tn_panic(1, 132607116171, t_64, t_63->len);
+if (__builtin_expect((uint64_t)t_64 >= (uint64_t)t_63->len, 0)) tn_panic(1, 132607116177, t_64, t_63->len);
 int32_t t_65 = ((int32_t *)t_63->p)[t_64];
 ((int32_t *)t_63->p)[t_64] = (t_65 & (~8));
 }
 tn_arr * t_66 = v0->f10;
 int64_t t_67 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_67 >= (uint64_t)t_66->len, 0)) tn_panic(1, 132607116172, t_67, t_66->len);
+if (__builtin_expect((uint64_t)t_67 >= (uint64_t)t_66->len, 0)) tn_panic(1, 132607116178, t_67, t_66->len);
 uint64_t t_68 = ((S_replica_host_ReplicaCounts *)t_66->p)[t_67].f3;
 ((S_replica_host_ReplicaCounts *)t_66->p)[t_67].f3 = (t_68 + UINT64_C(1));
 f__tell_replica_host(v0);
@@ -93021,25 +93028,25 @@ tn_arr * v4;
 tn_arr * t_1 = v0->f48;
 v4 = t_1;
 int64_t t_2 = (int64_t)0;
-if (__builtin_expect((uint8_t)v1 != v1, 0)) tn_panic(17, 132607116181, v1, 1);
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)v4->len, 0)) tn_panic(1, 132607116181, t_2, v4->len);
+if (__builtin_expect((uint8_t)v1 != v1, 0)) tn_panic(17, 132607116187, v1, 1);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)v4->len, 0)) tn_panic(1, 132607116187, t_2, v4->len);
 ((tn_u8 *)v4->p)[t_2] = v1;
 f_put_le(v4, 1, ((uint64_t)((int64_t)v2)), 4);
 tn_arr * t_3 = v0->f14;
 int64_t t_4 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607116183, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607116189, t_4, t_3->len);
 int32_t t_5 = ((S_replica_server_ReplicaThing *)t_3->p)[t_4].f7;
 f_put_le(v4, 5, ((uint64_t)((int64_t)t_5)), 2);
 int64_t t_6 = (int64_t)7;
 tn_arr * t_7 = v0->f14;
 int64_t t_8 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607116184, t_8, t_7->len);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 132607116190, t_8, t_7->len);
 int32_t t_9 = ((S_replica_server_ReplicaThing *)t_7->p)[t_8].f11;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)v4->len, 0)) tn_panic(1, 132607116184, t_6, v4->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)v4->len, 0)) tn_panic(1, 132607116190, t_6, v4->len);
 ((tn_u8 *)v4->p)[t_6] = t_9;
 int64_t t_10 = (int64_t)8;
-if (__builtin_expect((uint8_t)v3 != v3, 0)) tn_panic(17, 132607116185, v3, 1);
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v4->len, 0)) tn_panic(1, 132607116185, t_10, v4->len);
+if (__builtin_expect((uint8_t)v3 != v3, 0)) tn_panic(17, 132607116191, v3, 1);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v4->len, 0)) tn_panic(1, 132607116191, t_10, v4->len);
 ((tn_u8 *)v4->p)[t_10] = v3;
 }
 static void f__send_field(S_replica_host_Host * v0, int32_t v1, int32_t v2, int32_t v3) {
@@ -93055,19 +93062,19 @@ tn_arr * t_2 = v0->f4;
 tn_arr * t_3 = v0->f3;
 tn_arr * t_4 = v0->f14;
 int64_t t_5 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607116191, t_5, t_4->len);
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 132607116197, t_5, t_4->len);
 int32_t t_6 = ((S_replica_server_ReplicaThing *)t_4->p)[t_5].f7;
 int64_t t_7 = (int64_t)t_6;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607116191, t_7, t_3->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607116197, t_7, t_3->len);
 int32_t t_8 = ((S_replica_layout_ReplicaClass *)t_3->p)[t_7].f1;
-int32_t t_9; if (__builtin_expect(__builtin_add_overflow(t_8, v3, &t_9), 0)) tn_panic(217, 132607116191, 0, 0);
+int32_t t_9; if (__builtin_expect(__builtin_add_overflow(t_8, v3, &t_9), 0)) tn_panic(217, 132607116197, 0, 0);
 int64_t t_10 = (int64_t)t_9;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116191, t_10, t_2->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116197, t_10, t_2->len);
 S_replica_layout_ReplicaField t_11 = ((S_replica_layout_ReplicaField *)t_2->p)[t_10];
 v4 = t_11;
 tn_arr * t_12 = v0->f16;
 int64_t t_13 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607116192, t_13, t_12->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 132607116198, t_13, t_12->len);
 S_replica_host_Given * t_14 = ((S_replica_host_Given * *)t_12->p)[t_13];
 v5 = t_14;
 v6 = 9;
@@ -93079,13 +93086,13 @@ t_16 = (t_17 == 6);
 }
 if (t_16) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 32, 132607116195);
+S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 32, 132607116201);
 #else
-S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 24, 132607116195);
+S_replica_host_Given * t_18 = (S_replica_host_Given *)tn_live(v5, 24, 132607116201);
 #endif
 tn_arr * t_19 = t_18->f1;
 int64_t t_20 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_20 >= (uint64_t)t_19->len, 0)) tn_panic(1, 132607116195, t_20, t_19->len);
+if (__builtin_expect((uint64_t)t_20 >= (uint64_t)t_19->len, 0)) tn_panic(1, 132607116201, t_20, t_19->len);
 tn_arr * t_21 = ((tn_arr * *)t_19->p)[t_20];
 int32_t t_22 = t_21->len;
 v7 = t_22;
@@ -93096,18 +93103,18 @@ if ((v7 > 0)) {
 tn_arr * t_24 = v0->f48;
 void * t_25 = f__at_replica_host(t_24, ((int64_t)v6));
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_26 = (S_replica_host_Given *)tn_live(v5, 32, 132607116198);
+S_replica_host_Given * t_26 = (S_replica_host_Given *)tn_live(v5, 32, 132607116204);
 #else
-S_replica_host_Given * t_26 = (S_replica_host_Given *)tn_live(v5, 24, 132607116198);
+S_replica_host_Given * t_26 = (S_replica_host_Given *)tn_live(v5, 24, 132607116204);
 #endif
 tn_arr * t_27 = t_26->f1;
 int64_t t_28 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_27->len, 0)) tn_panic(1, 132607116198, t_28, t_27->len);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_27->len, 0)) tn_panic(1, 132607116204, t_28, t_27->len);
 tn_arr * t_29 = ((tn_arr * *)t_27->p)[t_28];
 void * t_30 = f__at_replica_host(t_29, INT64_C(0));
 f__copy_replica_host(t_25, t_30, ((int64_t)v7));
 }
-int32_t t_31; if (__builtin_expect(__builtin_add_overflow(v6, v7, &t_31), 0)) tn_panic(217, 132607116199, 0, 0);
+int32_t t_31; if (__builtin_expect(__builtin_add_overflow(v6, v7, &t_31), 0)) tn_panic(217, 132607116205, 0, 0);
 v6 = t_31;
 } else {
 int32_t t_32 = v4.f5;
@@ -93120,25 +93127,25 @@ if (t_33) {
 tn_arr * t_35 = v0->f46;
 int64_t t_36 = (int64_t)0;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_37 = (S_replica_host_Given *)tn_live(v5, 32, 132607116201);
+S_replica_host_Given * t_37 = (S_replica_host_Given *)tn_live(v5, 32, 132607116207);
 #else
-S_replica_host_Given * t_37 = (S_replica_host_Given *)tn_live(v5, 24, 132607116201);
+S_replica_host_Given * t_37 = (S_replica_host_Given *)tn_live(v5, 24, 132607116207);
 #endif
 tn_arr * t_38 = t_37->f0;
 int64_t t_39 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_38->len, 0)) tn_panic(1, 132607116201, t_39, t_38->len);
+if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_38->len, 0)) tn_panic(1, 132607116207, t_39, t_38->len);
 int64_t t_40 = ((S_replica_layout_ReplicaValue *)t_38->p)[t_39].f0;
-if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 132607116201, t_36, t_35->len);
+if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 132607116207, t_36, t_35->len);
 ((uint64_t *)t_35->p)[t_36] = ((uint64_t)t_40);
 } else {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 32, 132607116201);
+S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 32, 132607116207);
 #else
-S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 24, 132607116201);
+S_replica_host_Given * t_41 = (S_replica_host_Given *)tn_live(v5, 24, 132607116207);
 #endif
 tn_arr * t_42 = t_41->f0;
 int64_t t_43 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 132607116201, t_43, t_42->len);
+if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 132607116207, t_43, t_42->len);
 S_replica_layout_ReplicaValue t_44 = ((S_replica_layout_ReplicaValue *)t_42->p)[t_43];
 tn_arr * t_45 = v0->f46;
 f_press_replica_layout(v4, t_44, t_45, 0);
@@ -93150,7 +93157,7 @@ for (v8 = 0; v8 < t_47; v8++) {
 tn_arr * t_48 = v0->f48;
 tn_arr * t_49 = v0->f46;
 int64_t t_50 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_50 >= (uint64_t)t_49->len, 0)) tn_panic(1, 132607116203, t_50, t_49->len);
+if (__builtin_expect((uint64_t)t_50 >= (uint64_t)t_49->len, 0)) tn_panic(1, 132607116209, t_50, t_49->len);
 uint64_t t_51 = ((uint64_t *)t_49->p)[t_50];
 f_put_le(t_48, v6, t_51, 8);
 v6 = (v6 + 8);
@@ -93160,10 +93167,10 @@ for (v8 = 0; v8 < t_47; v8++) {
 tn_arr * t_52 = v0->f48;
 tn_arr * t_53 = v0->f46;
 int64_t t_54 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607116203, t_54, t_53->len);
+if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607116209, t_54, t_53->len);
 uint64_t t_55 = ((uint64_t *)t_53->p)[t_54];
 f_put_le(t_52, v6, t_55, 8);
-int32_t t_56; if (__builtin_expect(__builtin_add_overflow(v6, 8, &t_56), 0)) tn_panic(217, 132607116204, 0, 0);
+int32_t t_56; if (__builtin_expect(__builtin_add_overflow(v6, 8, &t_56), 0)) tn_panic(217, 132607116210, 0, 0);
 v6 = t_56;
 }
 
@@ -93187,7 +93194,7 @@ for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) {
 v1 = ((int32_t *)t_2->p)[it_2];
 tn_arr * t_3 = v0->f15;
 int64_t t_4 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607116213, t_4, t_3->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 132607116219, t_4, t_3->len);
 uint64_t t_5 = ((S_replica_host_ReplicaMore *)t_3->p)[t_4].f2;
 v2 = t_5;
 uint8_t t_6 = f__is_replica_host(v0, v1);
@@ -93207,26 +93214,26 @@ continue;
 }
 tn_arr * t_9 = v0->f13;
 int64_t t_10 = (int64_t)v3;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607116218, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 132607116224, t_10, t_9->len);
 S_replica_host_Peer * t_11 = ((S_replica_host_Peer * *)t_9->p)[t_10];
 v4 = t_11;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_12 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116219);
+S_replica_host_Peer * t_12 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116225);
 #else
-S_replica_host_Peer * t_12 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116219);
+S_replica_host_Peer * t_12 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116225);
 #endif
 tn_arr * t_13 = t_12->f7;
 int32_t t_14 = t_13->len;
 uint8_t t_15 = (v1 >= t_14);
 if (!t_15) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116219);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116225);
 #else
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116219);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116225);
 #endif
 tn_arr * t_17 = t_16->f7;
 int64_t t_18 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 132607116219, t_18, t_17->len);
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 132607116225, t_18, t_17->len);
 uint8_t t_19 = ((S_replica_server_ReplicaTrack *)t_17->p)[t_18].f12;
 t_15 = (!t_19);
 }
@@ -93234,38 +93241,38 @@ if (t_15) {
 continue;
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116220);
+S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116226);
 #else
-S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116220);
+S_replica_host_Peer * t_20 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116226);
 #endif
 tn_arr * t_21 = t_20->f7;
 int64_t t_22 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 132607116220, t_22, t_21->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 132607116226, t_22, t_21->len);
 uint64_t t_23 = ((S_replica_server_ReplicaTrack *)t_21->p)[t_22].f0;
 v5 = t_23;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116221);
+S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116227);
 #else
-S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116221);
+S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116227);
 #endif
 tn_arr * t_25 = t_24->f7;
 int64_t t_26 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_26 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607116221, t_26, t_25->len);
+if (__builtin_expect((uint64_t)t_26 >= (uint64_t)t_25->len, 0)) tn_panic(1, 132607116227, t_26, t_25->len);
 uint8_t t_27 = ((S_replica_server_ReplicaTrack *)t_25->p)[t_26].f13;
 uint8_t t_28 = (!t_27);
 if (!t_28) {
 tn_arr * t_29 = v0->f14;
 tn_arr * t_30 = v0->f27;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_31 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116221);
+S_replica_host_Peer * t_31 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116227);
 #else
-S_replica_host_Peer * t_31 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116221);
+S_replica_host_Peer * t_31 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116227);
 #endif
 tn_arr * t_32 = t_31->f7;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116221);
+S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116227);
 #else
-S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116221);
+S_replica_host_Peer * t_33 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116227);
 #endif
 tn_arr * t_34 = t_33->f15;
 float t_35 = f_distance_replica_server(t_29, t_30, t_32, v1, v3, t_34);
@@ -93273,13 +93280,13 @@ t_28 = ((uint8_t)tn_lt_f32(t_35, (0.0f)));
 }
 if (t_28) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116222);
+S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116228);
 #else
-S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116222);
+S_replica_host_Peer * t_36 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116228);
 #endif
 tn_arr * t_37 = t_36->f7;
 int64_t t_38 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_38 >= (uint64_t)t_37->len, 0)) tn_panic(1, 132607116222, t_38, t_37->len);
+if (__builtin_expect((uint64_t)t_38 >= (uint64_t)t_37->len, 0)) tn_panic(1, 132607116228, t_38, t_37->len);
 ((S_replica_server_ReplicaTrack *)t_37->p)[t_38].f0 = (v5 | v2);
 continue;
 }
@@ -93295,7 +93302,7 @@ case INT64_C(1):
 {
 tn_arr * t_41 = v0->f51;
 int64_t t_42 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116228, t_42, t_41->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 132607116234, t_42, t_41->len);
 int32_t t_43 = ((int32_t *)t_41->p)[t_42];
 t_39 = t_43;
 break;
@@ -93316,24 +93323,24 @@ void * t_45 = f__at_replica_host(t_44, INT64_C(9));
 tn_arr * t_46 = v0->f49;
 tn_arr * t_47 = v0->f50;
 int64_t t_48 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_48 >= (uint64_t)t_47->len, 0)) tn_panic(1, 132607116234, t_48, t_47->len);
+if (__builtin_expect((uint64_t)t_48 >= (uint64_t)t_47->len, 0)) tn_panic(1, 132607116240, t_48, t_47->len);
 int32_t t_49 = ((int32_t *)t_47->p)[t_48];
 void * t_50 = f__at_replica_host(t_46, ((int64_t)t_49));
 f__copy_replica_host(t_45, t_50, ((int64_t)v7));
-int32_t t_51; if (__builtin_expect(__builtin_add_overflow(9, v7, &t_51), 0)) tn_panic(217, 132607116235, 0, 0);
+int32_t t_51; if (__builtin_expect(__builtin_add_overflow(9, v7, &t_51), 0)) tn_panic(217, 132607116241, 0, 0);
 f__reliably(v0, v3, t_51);
 }
 
 }
 
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116237);
+S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 192, 132607116243);
 #else
-S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116237);
+S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v4, 136, 132607116243);
 #endif
 tn_arr * t_53 = t_52->f7;
 int64_t t_54 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607116237, t_54, t_53->len);
+if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 132607116243, t_54, t_53->len);
 ((S_replica_server_ReplicaTrack *)t_53->p)[t_54].f0 = (v5 & (~v2));
 }
 
@@ -93341,17 +93348,17 @@ if (__builtin_expect((uint64_t)t_54 >= (uint64_t)t_53->len, 0)) tn_panic(1, 1326
 
 tn_arr * t_55 = v0->f16;
 int64_t t_56 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_55->len, 0)) tn_panic(1, 132607116239, t_56, t_55->len);
+if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_55->len, 0)) tn_panic(1, 132607116245, t_56, t_55->len);
 S_replica_host_Given * t_57 = ((S_replica_host_Given * *)t_55->p)[t_56];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_58 = (S_replica_host_Given *)tn_live(t_57, 32, 132607116239);
+S_replica_host_Given * t_58 = (S_replica_host_Given *)tn_live(t_57, 32, 132607116245);
 #else
-S_replica_host_Given * t_58 = (S_replica_host_Given *)tn_live(t_57, 24, 132607116239);
+S_replica_host_Given * t_58 = (S_replica_host_Given *)tn_live(t_57, 24, 132607116245);
 #endif
 t_58->f3 = UINT64_C(0);
 tn_arr * t_59 = v0->f15;
 int64_t t_60 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 132607116240, t_60, t_59->len);
+if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 132607116246, t_60, t_59->len);
 ((S_replica_host_ReplicaMore *)t_59->p)[t_60].f2 = UINT64_C(0);
 }
 
@@ -93366,7 +93373,7 @@ int32_t v5;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f16;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116246, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116252, t_2, t_1->len);
 S_replica_host_Given * t_3 = ((S_replica_host_Given * *)t_1->p)[t_2];
 v3 = t_3;
 v4 = 0;
@@ -93377,55 +93384,55 @@ int64_t dr_5 = tn_del_in();
 for (v5 = 0; v5 < 63; v5++) { tn_release(m_4); tn_del_round(dr_5);
 tn_arr * t_6 = v0->f51;
 int64_t t_7 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607116249, t_7, t_6->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607116255, t_7, t_6->len);
 ((int32_t *)t_6->p)[t_7] = 0;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v3, 32, 132607116250);
+S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v3, 32, 132607116256);
 #else
-S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v3, 24, 132607116250);
+S_replica_host_Given * t_8 = (S_replica_host_Given *)tn_live(v3, 24, 132607116256);
 #endif
 uint64_t t_9 = t_8->f3;
 if (((((v2 & t_9) >> (v5 & 63)) & UINT64_C(1)) == UINT64_C(0))) {
 continue;
 }
 tn_arr * t_10 = v0->f49;
-int32_t t_11; if (__builtin_expect(__builtin_add_overflow(v4, 14, &t_11), 0)) tn_panic(217, 132607116251, 0, 0);
-int32_t t_12; if (__builtin_expect(__builtin_add_overflow(t_11, 4096, &t_12), 0)) tn_panic(217, 132607116251, 0, 0);
+int32_t t_11; if (__builtin_expect(__builtin_add_overflow(v4, 14, &t_11), 0)) tn_panic(217, 132607116257, 0, 0);
+int32_t t_12; if (__builtin_expect(__builtin_add_overflow(t_11, 4096, &t_12), 0)) tn_panic(217, 132607116257, 0, 0);
 tn_ks = (ks ? ks : &sv0); tn_ksd = 0;
 f__room_u8__replica_host(t_10, t_12, 0);
 tn_arr * t_13 = v0->f50;
 int64_t t_14 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607116252, t_14, t_13->len);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 132607116258, t_14, t_13->len);
 ((int32_t *)t_13->p)[t_14] = v4;
 tn_arr * t_15 = v0->f51;
 int64_t t_16 = (int64_t)v5;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_17 = (S_replica_host_Given *)tn_live(v3, 32, 132607116253);
+S_replica_host_Given * t_17 = (S_replica_host_Given *)tn_live(v3, 32, 132607116259);
 #else
-S_replica_host_Given * t_17 = (S_replica_host_Given *)tn_live(v3, 24, 132607116253);
+S_replica_host_Given * t_17 = (S_replica_host_Given *)tn_live(v3, 24, 132607116259);
 #endif
 tn_arr * t_18 = t_17->f2;
 int64_t t_19 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607116253, t_19, t_18->len);
+if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 132607116259, t_19, t_18->len);
 tn_arr * t_20 = ((tn_arr * *)t_18->p)[t_19];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_21 = (S_replica_host_Given *)tn_live(v3, 32, 132607116253);
+S_replica_host_Given * t_21 = (S_replica_host_Given *)tn_live(v3, 32, 132607116259);
 #else
-S_replica_host_Given * t_21 = (S_replica_host_Given *)tn_live(v3, 24, 132607116253);
+S_replica_host_Given * t_21 = (S_replica_host_Given *)tn_live(v3, 24, 132607116259);
 #endif
 tn_arr * t_22 = t_21->f1;
 int64_t t_23 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_23 >= (uint64_t)t_22->len, 0)) tn_panic(1, 132607116253, t_23, t_22->len);
+if (__builtin_expect((uint64_t)t_23 >= (uint64_t)t_22->len, 0)) tn_panic(1, 132607116259, t_23, t_22->len);
 tn_arr * t_24 = ((tn_arr * *)t_22->p)[t_23];
 tn_arr * t_25 = v0->f49;
 int32_t t_26 = f_patch_replica_layout(t_20, t_24, t_25, v4);
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607116253, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607116259, t_16, t_15->len);
 ((int32_t *)t_15->p)[t_16] = t_26;
 tn_arr * t_27 = v0->f51;
 int64_t t_28 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_27->len, 0)) tn_panic(1, 132607116254, t_28, t_27->len);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_27->len, 0)) tn_panic(1, 132607116260, t_28, t_27->len);
 int32_t t_29 = ((int32_t *)t_27->p)[t_28];
-int32_t t_30; if (__builtin_expect(__builtin_add_overflow(v4, t_29, &t_30), 0)) tn_panic(217, 132607116254, 0, 0);
+int32_t t_30; if (__builtin_expect(__builtin_add_overflow(v4, t_29, &t_30), 0)) tn_panic(217, 132607116260, 0, 0);
 v4 = t_30;
 }
 tn_release(m_4); tn_del_round(dr_5);
@@ -93445,7 +93452,7 @@ v1 = t_2;
 v2 = 16;
 for (;;) {
 if (!(v2 < v1)) break;
-int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(v2, 2, &t_3), 0)) tn_panic(217, 132607116263, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(v2, 2, &t_3), 0)) tn_panic(217, 132607116269, 0, 0);
 v2 = t_3;
 }
 
@@ -93458,7 +93465,7 @@ int32_t t_8 = t_7;
 {
 for (v3 = 0; v3 < t_8; v3++) {
 tn_arr * t_9 = v0->f35;
-if (__builtin_expect(t_9->len == 0, 0)) tn_panic(4, 132607116264, 0, 0);
+if (__builtin_expect(t_9->len == 0, 0)) tn_panic(4, 132607116270, 0, 0);
 int32_t t_10 = ((int32_t *)t_9->p)[--t_9->len];
 v4 = t_10;
 }
@@ -93467,12 +93474,12 @@ v4 = t_10;
 
 tn_arr * t_11 = v0->f35;
 int32_t t_12 = t_11->len;
-int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_13), 0)) tn_panic(217, 132607116265, 0, 0);
+int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_13), 0)) tn_panic(217, 132607116271, 0, 0);
 int32_t t_14 = t_13;
 {
 for (v5 = t_12; v5 < t_14; v5++) {
 tn_arr * t_15 = v0->f35;
-tn_del_alive(t_15, 0, 132607116265);
+tn_del_alive(t_15, 0, 132607116271);
 if (__builtin_expect(t_15->len == t_15->cap, 0)) tn_grow_in(t_15, 4, ks);
 ((int32_t *)t_15->p)[t_15->len++] = 0;
 }
@@ -93485,15 +93492,15 @@ S_replica_server_ReplicaSpot t_18 = t_17->f94;
 tn_ks = ks; tn_ksd = 0;
 f__room_replica_server_ReplicaSpot_(t_16, v1, t_18);
 tn_arr * t_19 = v0->f37;
-int32_t t_20; if (__builtin_expect(__builtin_mul_overflow(2, v1, &t_20), 0)) tn_panic(217, 132607116267, 0, 0);
+int32_t t_20; if (__builtin_expect(__builtin_mul_overflow(2, v1, &t_20), 0)) tn_panic(217, 132607116273, 0, 0);
 tn_ks = ks; tn_ksd = 0;
 f__room_int__replica_host(t_19, t_20, 0);
 tn_arr * t_21 = v0->f38;
-int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v1, 256, &t_22), 0)) tn_panic(217, 132607116268, 0, 0);
+int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v1, 256, &t_22), 0)) tn_panic(217, 132607116274, 0, 0);
 tn_ks = ks; tn_ksd = 0;
 f__room_int__replica_host(t_21, t_22, 0);
 tn_arr * t_23 = v0->f39;
-int32_t t_24; if (__builtin_expect(__builtin_add_overflow(v1, 2, &t_24), 0)) tn_panic(217, 132607116269, 0, 0);
+int32_t t_24; if (__builtin_expect(__builtin_add_overflow(v1, 2, &t_24), 0)) tn_panic(217, 132607116275, 0, 0);
 tn_ks = ks; tn_ksd = 0;
 f__room_int__replica_host(t_23, t_24, 0);
 tn_ks = ks; tn_ksd = 0;
@@ -93529,16 +93536,16 @@ S_replica_server_ReplicaMade v16;
 int32_t v17;
 tn_arr * t_1 = v0->f13;
 int64_t t_2 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116276, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 132607116282, t_2, t_1->len);
 S_replica_host_Peer * t_3 = ((S_replica_host_Peer * *)t_1->p)[t_2];
 v3 = t_3;
 uint8_t t_4 = f__hears_replica_host(v0, v1);
 uint8_t t_5 = (!t_4);
 if (!t_5) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_6 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116277);
+S_replica_host_Peer * t_6 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116283);
 #else
-S_replica_host_Peer * t_6 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116277);
+S_replica_host_Peer * t_6 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116283);
 #endif
 double t_7 = t_6->f3;
 t_5 = ((uint8_t)tn_lt_f64(((double)v2), t_7));
@@ -93554,21 +93561,21 @@ int32_t t_9 = v0->f2.f4;
 v4 = ((1000.0) / ((double)t_9));
 tn_arr * t_10 = v0->f11;
 int64_t t_11 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607116280, t_11, t_10->len);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)t_10->len, 0)) tn_panic(1, 132607116286, t_11, t_10->len);
 int32_t t_12 = ((S_replica_host_ReplicaPeerCounts *)t_10->p)[t_11].f5;
 v5 = ((double)t_12);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116281);
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116281);
+S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116287);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116287);
 #else
-S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116281);
-S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116281);
+S_replica_host_Peer * t_13 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116287);
+S_replica_host_Peer * t_14 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116287);
 #endif
 double t_15 = t_14->f4;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116281);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116287);
 #else
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116281);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116287);
 #endif
 uint64_t t_17 = t_16->f2;
 uint64_t t_18 = t_17 < v2 ? t_17 : v2;
@@ -93576,56 +93583,56 @@ int32_t t_19 = v0->f2.f4;
 double t_20 = tn_min_f64((t_15 + ((v5 * ((double)(v2 - t_18))) / (1000.0))), ((2.0) * (v5 / ((double)t_19))));
 t_13->f4 = t_20;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116282);
+S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116288);
 #else
-S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116282);
+S_replica_host_Peer * t_21 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116288);
 #endif
 t_21->f2 = v2;
 tn_arr * t_22 = v0->f14;
 int32_t t_23 = t_22->len;
 v6 = t_23;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116284);
+S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116290);
 #else
-S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116284);
+S_replica_host_Peer * t_24 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116290);
 #endif
 tn_arr * t_25 = t_24->f7;
 S_0globals * t_26 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_server_ReplicaTrack t_27 = t_26->f92;
 f__room_replica_server_ReplicaTrack_(t_25, v6, t_27);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116285);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116291);
 #else
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116285);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116291);
 #endif
 tn_arr * t_29 = t_28->f8;
 f__room_int__replica_host(t_29, v6, 0);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116286);
+S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116292);
 #else
-S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116286);
+S_replica_host_Peer * t_30 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116292);
 #endif
 tn_arr * t_31 = t_30->f9;
 f__room_int__replica_host(t_31, v6, 0);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116287);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116293);
 #else
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116287);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116293);
 #endif
 tn_arr * t_33 = t_32->f10;
 f__room_int__replica_host(t_33, v6, 0);
 tn_arr * t_34 = v0->f40;
-int32_t t_35; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_35), 0)) tn_panic(217, 132607116288, 0, 0);
+int32_t t_35; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_35), 0)) tn_panic(217, 132607116294, 0, 0);
 S_0globals * t_36 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_server_ReplicaPick t_37 = t_36->f95;
 f__room_replica_server_ReplicaPick_(t_34, t_35, t_37);
 tn_arr * t_38 = v0->f41;
-int32_t t_39; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_39), 0)) tn_panic(217, 132607116289, 0, 0);
+int32_t t_39; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_39), 0)) tn_panic(217, 132607116295, 0, 0);
 S_0globals * t_40 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_server_ReplicaRank t_41 = t_40->f96;
 f__room_replica_server_ReplicaRank_(t_38, t_39, t_41);
 tn_arr * t_42 = v0->f42;
-int32_t t_43; if (__builtin_expect(__builtin_mul_overflow(2, v6, &t_43), 0)) tn_panic(217, 132607116290, 0, 0);
+int32_t t_43; if (__builtin_expect(__builtin_mul_overflow(2, v6, &t_43), 0)) tn_panic(217, 132607116296, 0, 0);
 S_0globals * t_44 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 S_replica_server_ReplicaEvent t_45 = t_44->f97;
 f__room_replica_server_ReplicaEvent_(t_42, t_43, t_45);
@@ -93636,17 +93643,17 @@ v7 = (t_46 + ((int64_t)t_48));
 v8 = 0;
 v9 = 0;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116294);
+S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
 #else
-S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116294);
+S_replica_host_Peer * t_49 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
 #endif
 uint8_t t_50 = t_49->f14;
 uint8_t t_51 = t_50;
 if (!t_51) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116294);
+S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
 #else
-S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116294);
+S_replica_host_Peer * t_52 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
 #endif
 int64_t t_53 = t_52->f17;
 int64_t t_54 = v0->f29;
@@ -93655,34 +93662,34 @@ t_51 = (t_53 < t_54);
 uint8_t t_55 = t_51;
 if (!t_55) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_56 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116294);
+S_replica_host_Peer * t_56 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
 #else
-S_replica_host_Peer * t_56 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116294);
+S_replica_host_Peer * t_56 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
 #endif
 int64_t t_57 = t_56->f17;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116294);
+S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
 #else
-S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116294);
+S_replica_host_Peer * t_58 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
 #endif
 tn_arr * t_59 = t_58->f6;
 int64_t t_60 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 132607116294, t_60, t_59->len);
+if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 132607116300, t_60, t_59->len);
 int32_t t_61 = ((S_replica_server_ReplicaPeer *)t_59->p)[t_60].f4;
 t_55 = ((v7 - t_57) > (((int64_t)t_61) + INT64_C(64)));
 }
 uint8_t t_62 = t_55;
 if (!t_62) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_63 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116294);
+S_replica_host_Peer * t_63 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
 #else
-S_replica_host_Peer * t_63 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116294);
+S_replica_host_Peer * t_63 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
 #endif
 tn_arr * t_64 = t_63->f15;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116294);
+S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
 #else
-S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116294);
+S_replica_host_Peer * t_65 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
 #endif
 tn_arr * t_66 = t_65->f16;
 float t_67 = v0->f33.f1;
@@ -93693,21 +93700,21 @@ v10 = t_62;
 if (v10) {
 tn_arr * t_69 = v0->f10;
 int64_t t_70 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 132607116296, t_70, t_69->len);
+if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 132607116302, t_70, t_69->len);
 uint64_t t_71 = ((S_replica_host_ReplicaCounts *)t_69->p)[t_70].f11;
 tn_arr * t_72 = v0->f14;
 tn_arr * t_73 = v0->f27;
 tn_arr * t_74 = v0->f3;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_75 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116296);
+S_replica_host_Peer * t_75 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116302);
 #else
-S_replica_host_Peer * t_75 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116296);
+S_replica_host_Peer * t_75 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116302);
 #endif
 tn_arr * t_76 = t_75->f7;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_77 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116296);
+S_replica_host_Peer * t_77 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116302);
 #else
-S_replica_host_Peer * t_77 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116296);
+S_replica_host_Peer * t_77 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116302);
 #endif
 tn_arr * t_78 = t_77->f6;
 S_replica_server_ReplicaCells t_79 = v0->f33;
@@ -93718,64 +93725,64 @@ tn_arr * t_83 = v0->f36;
 tn_arr * t_84 = v0->f37;
 tn_arr * t_85 = v0->f38;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116296);
+S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116302);
 #else
-S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116296);
+S_replica_host_Peer * t_86 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116302);
 #endif
 tn_arr * t_87 = t_86->f15;
 tn_arr * t_88 = v0->f39;
 int64_t t_89 = f_look_replica_server(t_72, t_73, t_74, t_76, t_78, t_79, t_80, t_81, t_82, t_83, t_84, t_85, t_87, t_88);
-if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 132607116296, t_70, t_69->len);
+if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 132607116302, t_70, t_69->len);
 ((S_replica_host_ReplicaCounts *)t_69->p)[t_70].f11 = (t_71 + ((uint64_t)t_89));
 tn_arr * t_90 = v0->f39;
 int64_t t_91 = (int64_t)1;
-if (__builtin_expect((uint64_t)t_91 >= (uint64_t)t_90->len, 0)) tn_panic(1, 132607116297, t_91, t_90->len);
+if (__builtin_expect((uint64_t)t_91 >= (uint64_t)t_90->len, 0)) tn_panic(1, 132607116303, t_91, t_90->len);
 int32_t t_92 = ((int32_t *)t_90->p)[t_91];
 v8 = t_92;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116298);
+S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116304);
 #else
-S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116298);
+S_replica_host_Peer * t_93 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116304);
 #endif
 tn_arr * t_94 = t_93->f16;
 f__empty_f32_(t_94);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_95 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116299);
+S_replica_host_Peer * t_95 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116305);
 #else
-S_replica_host_Peer * t_95 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116299);
+S_replica_host_Peer * t_95 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116305);
 #endif
 tn_arr * t_96 = t_95->f15;
 tn_arr * t_97 = t_96;
 for (int64_t it_97 = 0; it_97 < t_97->len; it_97++) {
 v11 = ((float *)t_97->p)[it_97];
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_98 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116299);
+S_replica_host_Peer * t_98 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116305);
 #else
-S_replica_host_Peer * t_98 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116299);
+S_replica_host_Peer * t_98 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116305);
 #endif
 tn_arr * t_99 = t_98->f16;
-tn_del_alive(t_99, 0, 132607116299);
+tn_del_alive(t_99, 0, 132607116305);
 if (__builtin_expect(t_99->len == t_99->cap, 0)) tn_grow(t_99, 4);
 ((float *)t_99->p)[t_99->len++] = v11;
 }
 
 
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_100 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116300);
+S_replica_host_Peer * t_100 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116306);
 #else
-S_replica_host_Peer * t_100 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116300);
+S_replica_host_Peer * t_100 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116306);
 #endif
 t_100->f14 = 0;
 } else {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_101 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116302);
+S_replica_host_Peer * t_101 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116308);
 #else
-S_replica_host_Peer * t_101 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116302);
+S_replica_host_Peer * t_101 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116308);
 #endif
 int64_t t_102 = t_101->f17;
 int64_t t_103 = v0->f29;
 int64_t t_104 = (t_102 - t_103);
-if (__builtin_expect((int32_t)t_104 != t_104, 0)) tn_panic(17, 132607116302, t_104, 4);
+if (__builtin_expect((int32_t)t_104 != t_104, 0)) tn_panic(17, 132607116308, t_104, 4);
 v9 = ((int32_t)t_104);
 tn_arr * t_105 = v0->f28;
 int32_t t_106 = t_105->len;
@@ -93787,18 +93794,18 @@ int32_t t_109 = ((int32_t *)d_108)[(int64_t)v12];
 v13 = t_109;
 tn_arr * t_110 = v0->f14;
 int64_t t_111 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_111 >= (uint64_t)t_110->len, 0)) tn_panic(1, 132607116305, t_111, t_110->len);
+if (__builtin_expect((uint64_t)t_111 >= (uint64_t)t_110->len, 0)) tn_panic(1, 132607116311, t_111, t_110->len);
 uint8_t t_112 = ((S_replica_server_ReplicaThing *)t_110->p)[t_111].f12;
 uint8_t t_113 = (!t_112);
 if (!t_113) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_114 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116305);
+S_replica_host_Peer * t_114 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116311);
 #else
-S_replica_host_Peer * t_114 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116305);
+S_replica_host_Peer * t_114 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116311);
 #endif
 tn_arr * t_115 = t_114->f7;
 int64_t t_116 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_116 >= (uint64_t)t_115->len, 0)) tn_panic(1, 132607116305, t_116, t_115->len);
+if (__builtin_expect((uint64_t)t_116 >= (uint64_t)t_115->len, 0)) tn_panic(1, 132607116311, t_116, t_115->len);
 uint8_t t_117 = ((S_replica_server_ReplicaTrack *)t_115->p)[t_116].f12;
 t_113 = t_117;
 }
@@ -93808,40 +93815,40 @@ continue;
 tn_arr * t_118 = v0->f3;
 tn_arr * t_119 = v0->f14;
 int64_t t_120 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_120 >= (uint64_t)t_119->len, 0)) tn_panic(1, 132607116306, t_120, t_119->len);
+if (__builtin_expect((uint64_t)t_120 >= (uint64_t)t_119->len, 0)) tn_panic(1, 132607116312, t_120, t_119->len);
 int32_t t_121 = ((S_replica_server_ReplicaThing *)t_119->p)[t_120].f7;
 int64_t t_122 = (int64_t)t_121;
-if (__builtin_expect((uint64_t)t_122 >= (uint64_t)t_118->len, 0)) tn_panic(1, 132607116306, t_122, t_118->len);
+if (__builtin_expect((uint64_t)t_122 >= (uint64_t)t_118->len, 0)) tn_panic(1, 132607116312, t_122, t_118->len);
 S_replica_layout_ReplicaClass t_123 = ((S_replica_layout_ReplicaClass *)t_118->p)[t_122];
 v14 = t_123;
 int32_t t_124 = v14.f5;
 int32_t t_125 = v14.f4;
-int32_t t_126; if (__builtin_expect(__builtin_add_overflow(t_124, t_125, &t_126), 0)) tn_panic(217, 132607116307, 0, 0);
-int32_t t_127; if (__builtin_expect(__builtin_add_overflow(t_126, 1, &t_127), 0)) tn_panic(217, 132607116307, 0, 0);
-int32_t t_128; if (__builtin_expect(__builtin_add_overflow(v8, t_127, &t_128), 0)) tn_panic(217, 132607116307, 0, 0);
+int32_t t_126; if (__builtin_expect(__builtin_add_overflow(t_124, t_125, &t_126), 0)) tn_panic(217, 132607116313, 0, 0);
+int32_t t_127; if (__builtin_expect(__builtin_add_overflow(t_126, 1, &t_127), 0)) tn_panic(217, 132607116313, 0, 0);
+int32_t t_128; if (__builtin_expect(__builtin_add_overflow(v8, t_127, &t_128), 0)) tn_panic(217, 132607116313, 0, 0);
 v8 = t_128;
 }
 } else {
 for (v12 = v9; v12 < t_107; v12++) {
 tn_arr * t_129 = v0->f28;
 int64_t t_130 = (int64_t)v12;
-if (__builtin_expect((uint64_t)t_130 >= (uint64_t)t_129->len, 0)) tn_panic(1, 132607116304, t_130, t_129->len);
+if (__builtin_expect((uint64_t)t_130 >= (uint64_t)t_129->len, 0)) tn_panic(1, 132607116310, t_130, t_129->len);
 int32_t t_131 = ((int32_t *)t_129->p)[t_130];
 v13 = t_131;
 tn_arr * t_132 = v0->f14;
 int64_t t_133 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_133 >= (uint64_t)t_132->len, 0)) tn_panic(1, 132607116305, t_133, t_132->len);
+if (__builtin_expect((uint64_t)t_133 >= (uint64_t)t_132->len, 0)) tn_panic(1, 132607116311, t_133, t_132->len);
 uint8_t t_134 = ((S_replica_server_ReplicaThing *)t_132->p)[t_133].f12;
 uint8_t t_135 = (!t_134);
 if (!t_135) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_136 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116305);
+S_replica_host_Peer * t_136 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116311);
 #else
-S_replica_host_Peer * t_136 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116305);
+S_replica_host_Peer * t_136 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116311);
 #endif
 tn_arr * t_137 = t_136->f7;
 int64_t t_138 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_138 >= (uint64_t)t_137->len, 0)) tn_panic(1, 132607116305, t_138, t_137->len);
+if (__builtin_expect((uint64_t)t_138 >= (uint64_t)t_137->len, 0)) tn_panic(1, 132607116311, t_138, t_137->len);
 uint8_t t_139 = ((S_replica_server_ReplicaTrack *)t_137->p)[t_138].f12;
 t_135 = t_139;
 }
@@ -93851,17 +93858,17 @@ continue;
 tn_arr * t_140 = v0->f3;
 tn_arr * t_141 = v0->f14;
 int64_t t_142 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_142 >= (uint64_t)t_141->len, 0)) tn_panic(1, 132607116306, t_142, t_141->len);
+if (__builtin_expect((uint64_t)t_142 >= (uint64_t)t_141->len, 0)) tn_panic(1, 132607116312, t_142, t_141->len);
 int32_t t_143 = ((S_replica_server_ReplicaThing *)t_141->p)[t_142].f7;
 int64_t t_144 = (int64_t)t_143;
-if (__builtin_expect((uint64_t)t_144 >= (uint64_t)t_140->len, 0)) tn_panic(1, 132607116306, t_144, t_140->len);
+if (__builtin_expect((uint64_t)t_144 >= (uint64_t)t_140->len, 0)) tn_panic(1, 132607116312, t_144, t_140->len);
 S_replica_layout_ReplicaClass t_145 = ((S_replica_layout_ReplicaClass *)t_140->p)[t_144];
 v14 = t_145;
 int32_t t_146 = v14.f5;
 int32_t t_147 = v14.f4;
-int32_t t_148; if (__builtin_expect(__builtin_add_overflow(t_146, t_147, &t_148), 0)) tn_panic(217, 132607116307, 0, 0);
-int32_t t_149; if (__builtin_expect(__builtin_add_overflow(t_148, 1, &t_149), 0)) tn_panic(217, 132607116307, 0, 0);
-int32_t t_150; if (__builtin_expect(__builtin_add_overflow(v8, t_149, &t_150), 0)) tn_panic(217, 132607116307, 0, 0);
+int32_t t_148; if (__builtin_expect(__builtin_add_overflow(t_146, t_147, &t_148), 0)) tn_panic(217, 132607116313, 0, 0);
+int32_t t_149; if (__builtin_expect(__builtin_add_overflow(t_148, 1, &t_149), 0)) tn_panic(217, 132607116313, 0, 0);
+int32_t t_150; if (__builtin_expect(__builtin_add_overflow(v8, t_149, &t_150), 0)) tn_panic(217, 132607116313, 0, 0);
 v8 = t_150;
 }
 
@@ -93869,54 +93876,54 @@ v8 = t_150;
 
 }
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_151 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116310);
+S_replica_host_Peer * t_151 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116316);
 #else
-S_replica_host_Peer * t_151 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116310);
+S_replica_host_Peer * t_151 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116316);
 #endif
 t_151->f17 = v7;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_152 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116311);
+S_replica_host_Peer * t_152 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
 #else
-S_replica_host_Peer * t_152 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116311);
+S_replica_host_Peer * t_152 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
 #endif
 tn_arr * t_153 = t_152->f11;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_154 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116311);
+S_replica_host_Peer * t_154 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
 #else
-S_replica_host_Peer * t_154 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116311);
+S_replica_host_Peer * t_154 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
 #endif
 tn_arr * t_155 = t_154->f6;
 int64_t t_156 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_156 >= (uint64_t)t_155->len, 0)) tn_panic(1, 132607116311, t_156, t_155->len);
+if (__builtin_expect((uint64_t)t_156 >= (uint64_t)t_155->len, 0)) tn_panic(1, 132607116317, t_156, t_155->len);
 int32_t t_157 = ((S_replica_server_ReplicaPeer *)t_155->p)[t_156].f8;
-int32_t t_158; if (__builtin_expect(__builtin_add_overflow(t_157, v8, &t_158), 0)) tn_panic(217, 132607116311, 0, 0);
+int32_t t_158; if (__builtin_expect(__builtin_add_overflow(t_157, v8, &t_158), 0)) tn_panic(217, 132607116317, 0, 0);
 f__room_u64__replica_host(t_153, t_158, UINT64_C(0));
 tn_arr * t_159 = v0->f43;
 int64_t t_160 = (int64_t)0;
 uint64_t t_161 = v0->f31;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_162 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116313);
+S_replica_host_Peer * t_162 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116319);
 #else
-S_replica_host_Peer * t_162 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116313);
+S_replica_host_Peer * t_162 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116319);
 #endif
 double t_163 = t_162->f4;
 double t_164 = tn_max_f64((0.0), t_163);
 uint64_t t_165 = tn_f2u((t_164 * (8.0)));
 tn_arr * t_166 = v0->f10;
 int64_t t_167 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_167 >= (uint64_t)t_166->len, 0)) tn_panic(1, 132607116313, t_167, t_166->len);
+if (__builtin_expect((uint64_t)t_167 >= (uint64_t)t_166->len, 0)) tn_panic(1, 132607116319, t_167, t_166->len);
 int64_t t_168 = ((S_replica_host_ReplicaCounts *)t_166->p)[t_167].f12;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_169 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116313);
+S_replica_host_Peer * t_169 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116319);
 #else
-S_replica_host_Peer * t_169 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116313);
+S_replica_host_Peer * t_169 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116319);
 #endif
 int64_t t_170 = t_169->f19;
 int32_t t_171 = v0->f2.f6;
 int32_t t_172 = v0->f2.f5;
 int32_t t_173 = v0->f2.f2;
 S_replica_server_ReplicaTurn t_174 = (S_replica_server_ReplicaTurn){ .f0 = v2, .f1 = t_161, .f2 = t_165, .f3 = t_168, .f4 = t_170, .f5 = t_171, .f6 = t_172, .f7 = t_173, .f8 = v10 };
-if (__builtin_expect((uint64_t)t_160 >= (uint64_t)t_159->len, 0)) tn_panic(1, 132607116312, t_160, t_159->len);
+if (__builtin_expect((uint64_t)t_160 >= (uint64_t)t_159->len, 0)) tn_panic(1, 132607116318, t_160, t_159->len);
 ((S_replica_server_ReplicaTurn *)t_159->p)[t_160] = t_174;
 tn_side sv0; tn_side_enter(&sv0);
 char *m_175 = tn_mark();
@@ -93929,59 +93936,59 @@ tn_arr * t_179 = v0->f3;
 tn_arr * t_180 = v0->f5;
 tn_arr * t_181 = v0->f21;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_182 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_182 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_182 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_182 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_183 = t_182->f7;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_184 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_184 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_184 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_184 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_185 = t_184->f6;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_186 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_186 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_186 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_186 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_187 = t_186->f8;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_188 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_188 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_188 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_188 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_189 = t_188->f9;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_190 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_190 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_190 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_190 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_191 = t_190->f10;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_192 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_192 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_192 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_192 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_193 = t_192->f11;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_194 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_194 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_194 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_194 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_195 = t_194->f12;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_196 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_196 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_196 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_196 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_197 = t_196->f13;
 tn_arr * t_198 = v0->f39;
 tn_arr * t_199 = v0->f28;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_200 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116317);
+S_replica_host_Peer * t_200 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116323);
 #else
-S_replica_host_Peer * t_200 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116317);
+S_replica_host_Peer * t_200 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116323);
 #endif
 tn_arr * t_201 = t_200->f15;
 tn_arr * t_202 = v0->f43;
@@ -93998,7 +94005,7 @@ tn_release(m_175); tn_del_round(dr_176);
 tn_side_exit(&sv0); tn_del_out(dr_176);
 tn_arr * t_208 = v0->f44;
 int64_t t_209 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_209 >= (uint64_t)t_208->len, 0)) tn_panic(1, 132607116319, t_209, t_208->len);
+if (__builtin_expect((uint64_t)t_209 >= (uint64_t)t_208->len, 0)) tn_panic(1, 132607116325, t_209, t_208->len);
 S_replica_server_ReplicaMade t_210 = ((S_replica_server_ReplicaMade *)t_208->p)[t_209];
 v16 = t_210;
 int32_t t_211 = v16.f7;
@@ -94007,7 +94014,7 @@ int32_t t_212 = t_211;
 for (v17 = 0; v17 < t_212; v17++) {
 tn_arr * t_213 = v0->f42;
 int64_t t_214 = (int64_t)v17;
-if (__builtin_expect((uint64_t)t_214 >= (uint64_t)t_213->len, 0)) tn_panic(1, 132607116320, t_214, t_213->len);
+if (__builtin_expect((uint64_t)t_214 >= (uint64_t)t_213->len, 0)) tn_panic(1, 132607116326, t_214, t_213->len);
 S_replica_server_ReplicaEvent t_215 = ((S_replica_server_ReplicaEvent *)t_213->p)[t_214];
 f__event_replica_host(v0, v1, t_215);
 }
@@ -94015,9 +94022,9 @@ f__event_replica_host(v0, v1, t_215);
 }
 
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_216 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116321);
+S_replica_host_Peer * t_216 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116327);
 #else
-S_replica_host_Peer * t_216 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116321);
+S_replica_host_Peer * t_216 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116327);
 #endif
 double t_217 = t_216->f4;
 int32_t t_218 = v16.f8;
@@ -94028,23 +94035,23 @@ int32_t t_221 = v16.f8;
 ((void (*)(void *, int32_t, uint8_t, tn_arr *, int32_t))*(void **)t_219)(t_219, v1, 1, t_220, t_221);
 f__count_replica_host(v0, v1, v16);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_222 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116324);
+S_replica_host_Peer * t_222 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116330);
 #else
-S_replica_host_Peer * t_222 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116324);
+S_replica_host_Peer * t_222 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116330);
 #endif
 double t_223 = t_222->f3;
 t_222->f3 = (t_223 + v4);
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_224 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116325);
+S_replica_host_Peer * t_224 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116331);
 #else
-S_replica_host_Peer * t_224 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116325);
+S_replica_host_Peer * t_224 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116331);
 #endif
 double t_225 = t_224->f3;
 if ((t_225 <= ((double)v2))) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_226 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116325);
+S_replica_host_Peer * t_226 = (S_replica_host_Peer *)tn_live(v3, 192, 132607116331);
 #else
-S_replica_host_Peer * t_226 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116325);
+S_replica_host_Peer * t_226 = (S_replica_host_Peer *)tn_live(v3, 136, 132607116331);
 #endif
 t_226->f3 = (((double)v2) + v4);
 }
@@ -94056,7 +94063,7 @@ int32_t t_1 = v2.f2;
 if ((t_1 == 2)) {
 tn_arr * t_2 = v0->f48;
 int64_t t_3 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116330, t_3, t_2->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116336, t_3, t_2->len);
 ((tn_u8 *)t_2->p)[t_3] = 68;
 tn_arr * t_4 = v0->f48;
 int32_t t_5 = v2.f1;
@@ -94066,9 +94073,9 @@ int64_t t_7 = (int64_t)5;
 tn_arr * t_8 = v0->f14;
 int32_t t_9 = v2.f1;
 int64_t t_10 = (int64_t)t_9;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607116332, t_10, t_8->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607116338, t_10, t_8->len);
 int32_t t_11 = ((S_replica_server_ReplicaThing *)t_8->p)[t_10].f11;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607116332, t_7, t_6->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 132607116338, t_7, t_6->len);
 ((tn_u8 *)t_6->p)[t_7] = t_11;
 f__reliably(v0, v1, 6);
 int32_t t_12 = v2.f1;
@@ -94080,9 +94087,9 @@ if ((t_13 == 0)) {
 tn_arr * t_14 = v0->f15;
 int32_t t_15 = v2.f1;
 int64_t t_16 = (int64_t)t_15;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607116337, t_16, t_14->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_14->len, 0)) tn_panic(1, 132607116343, t_16, t_14->len);
 int32_t t_17 = ((S_replica_host_ReplicaMore *)t_14->p)[t_16].f3;
-int32_t t_18; if (__builtin_expect(__builtin_add_overflow(t_17, 1, &t_18), 0)) tn_panic(217, 132607116337, 0, 0);
+int32_t t_18; if (__builtin_expect(__builtin_add_overflow(t_17, 1, &t_18), 0)) tn_panic(217, 132607116343, 0, 0);
 ((S_replica_host_ReplicaMore *)t_14->p)[t_16].f3 = t_18;
 }
 uint64_t t_19 = v2.f0;
@@ -94092,7 +94099,7 @@ return;
 tn_arr * t_20 = v0->f16;
 int32_t t_21 = v2.f1;
 int64_t t_22 = (int64_t)t_21;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607116339, t_22, t_20->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 132607116345, t_22, t_20->len);
 S_replica_host_Given * t_23 = ((S_replica_host_Given * *)t_20->p)[t_22];
 v3 = t_23;
 {
@@ -94105,13 +94112,13 @@ int32_t t_25 = v2.f2;
 uint8_t t_26 = (t_25 == 1);
 if (!t_26) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v3, 32, 132607116342);
+S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v3, 32, 132607116348);
 #else
-S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v3, 24, 132607116342);
+S_replica_host_Given * t_27 = (S_replica_host_Given *)tn_live(v3, 24, 132607116348);
 #endif
 tn_arr * t_28 = t_27->f1;
 int64_t t_29 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_28->len, 0)) tn_panic(1, 132607116342, t_29, t_28->len);
+if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_28->len, 0)) tn_panic(1, 132607116348, t_29, t_28->len);
 tn_arr * t_30 = ((tn_arr * *)t_28->p)[t_29];
 int32_t t_31 = t_30->len;
 t_26 = (t_31 > 0);
@@ -94119,13 +94126,13 @@ t_26 = (t_31 > 0);
 uint8_t t_32 = t_26;
 if (!t_32) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Given * t_33 = (S_replica_host_Given *)tn_live(v3, 32, 132607116342);
+S_replica_host_Given * t_33 = (S_replica_host_Given *)tn_live(v3, 32, 132607116348);
 #else
-S_replica_host_Given * t_33 = (S_replica_host_Given *)tn_live(v3, 24, 132607116342);
+S_replica_host_Given * t_33 = (S_replica_host_Given *)tn_live(v3, 24, 132607116348);
 #endif
 tn_arr * t_34 = t_33->f0;
 int64_t t_35 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_35 >= (uint64_t)t_34->len, 0)) tn_panic(1, 132607116342, t_35, t_34->len);
+if (__builtin_expect((uint64_t)t_35 >= (uint64_t)t_34->len, 0)) tn_panic(1, 132607116348, t_35, t_34->len);
 S_replica_layout_ReplicaValue t_36 = ((S_replica_layout_ReplicaValue *)t_34->p)[t_35];
 uint8_t t_37 = f__is_something(t_36);
 t_32 = t_37;
@@ -94169,75 +94176,75 @@ int32_t t_1 = v2.f8;
 v3 = ((uint64_t)((int64_t)t_1));
 tn_arr * t_2 = v0->f11;
 int64_t t_3 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116352, t_3, t_2->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 132607116358, t_3, t_2->len);
 int32_t t_4 = v2.f5;
 ((S_replica_host_ReplicaPeerCounts *)t_2->p)[t_3].f4 = ((uint64_t)((int64_t)t_4));
 tn_arr * t_5 = v0->f11;
 int64_t t_6 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607116353, t_6, t_5->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 132607116359, t_6, t_5->len);
 uint64_t t_7 = ((S_replica_host_ReplicaPeerCounts *)t_5->p)[t_6].f0;
 ((S_replica_host_ReplicaPeerCounts *)t_5->p)[t_6].f0 = (t_7 + UINT64_C(1));
 tn_arr * t_8 = v0->f11;
 int64_t t_9 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607116354, t_9, t_8->len);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 132607116360, t_9, t_8->len);
 uint64_t t_10 = ((S_replica_host_ReplicaPeerCounts *)t_8->p)[t_9].f1;
 ((S_replica_host_ReplicaPeerCounts *)t_8->p)[t_9].f1 = (t_10 + v3);
 tn_arr * t_11 = v0->f11;
 int64_t t_12 = (int64_t)v1;
-if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607116355, t_12, t_11->len);
+if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 132607116361, t_12, t_11->len);
 uint64_t t_13 = ((S_replica_host_ReplicaPeerCounts *)t_11->p)[t_12].f3;
 int64_t t_14 = v2.f0;
 ((S_replica_host_ReplicaPeerCounts *)t_11->p)[t_12].f3 = (t_13 + ((uint64_t)t_14));
 tn_arr * t_15 = v0->f10;
 int64_t t_16 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607116356, t_16, t_15->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 132607116362, t_16, t_15->len);
 uint64_t t_17 = ((S_replica_host_ReplicaCounts *)t_15->p)[t_16].f10;
 int32_t t_18 = v2.f5;
 ((S_replica_host_ReplicaCounts *)t_15->p)[t_16].f10 = (t_17 + ((uint64_t)((int64_t)t_18)));
 tn_arr * t_19 = v0->f10;
 int64_t t_20 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_20 >= (uint64_t)t_19->len, 0)) tn_panic(1, 132607116357, t_20, t_19->len);
+if (__builtin_expect((uint64_t)t_20 >= (uint64_t)t_19->len, 0)) tn_panic(1, 132607116363, t_20, t_19->len);
 uint64_t t_21 = ((S_replica_host_ReplicaCounts *)t_19->p)[t_20].f5;
 int64_t t_22 = v2.f0;
 ((S_replica_host_ReplicaCounts *)t_19->p)[t_20].f5 = (t_21 + ((uint64_t)t_22));
 tn_arr * t_23 = v0->f10;
 int64_t t_24 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607116358, t_24, t_23->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 132607116364, t_24, t_23->len);
 uint64_t t_25 = ((S_replica_host_ReplicaCounts *)t_23->p)[t_24].f9;
 int64_t t_26 = v2.f1;
 ((S_replica_host_ReplicaCounts *)t_23->p)[t_24].f9 = (t_25 + ((uint64_t)t_26));
 tn_arr * t_27 = v0->f10;
 int64_t t_28 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_27->len, 0)) tn_panic(1, 132607116359, t_28, t_27->len);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)t_27->len, 0)) tn_panic(1, 132607116365, t_28, t_27->len);
 uint64_t t_29 = ((S_replica_host_ReplicaCounts *)t_27->p)[t_28].f11;
 int64_t t_30 = v2.f2;
 ((S_replica_host_ReplicaCounts *)t_27->p)[t_28].f11 = (t_29 + ((uint64_t)t_30));
 tn_arr * t_31 = v0->f10;
 int64_t t_32 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_32 >= (uint64_t)t_31->len, 0)) tn_panic(1, 132607116360, t_32, t_31->len);
+if (__builtin_expect((uint64_t)t_32 >= (uint64_t)t_31->len, 0)) tn_panic(1, 132607116366, t_32, t_31->len);
 uint64_t t_33 = ((S_replica_host_ReplicaCounts *)t_31->p)[t_32].f8;
 int64_t t_34 = v2.f3;
 ((S_replica_host_ReplicaCounts *)t_31->p)[t_32].f8 = (t_33 + ((uint64_t)t_34));
 tn_arr * t_35 = v0->f10;
 int64_t t_36 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 132607116361, t_36, t_35->len);
+if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 132607116367, t_36, t_35->len);
 uint64_t t_37 = ((S_replica_host_ReplicaCounts *)t_35->p)[t_36].f7;
 int64_t t_38 = v2.f4;
 ((S_replica_host_ReplicaCounts *)t_35->p)[t_36].f7 = (t_37 + ((uint64_t)t_38));
 tn_arr * t_39 = v0->f10;
 int64_t t_40 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_40 >= (uint64_t)t_39->len, 0)) tn_panic(1, 132607116362, t_40, t_39->len);
+if (__builtin_expect((uint64_t)t_40 >= (uint64_t)t_39->len, 0)) tn_panic(1, 132607116368, t_40, t_39->len);
 uint64_t t_41 = ((S_replica_host_ReplicaCounts *)t_39->p)[t_40].f6;
 int32_t t_42 = v2.f6;
 ((S_replica_host_ReplicaCounts *)t_39->p)[t_40].f6 = (t_41 + ((uint64_t)((int64_t)t_42)));
 tn_arr * t_43 = v0->f10;
 int64_t t_44 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_44 >= (uint64_t)t_43->len, 0)) tn_panic(1, 132607116363, t_44, t_43->len);
+if (__builtin_expect((uint64_t)t_44 >= (uint64_t)t_43->len, 0)) tn_panic(1, 132607116369, t_44, t_43->len);
 uint64_t t_45 = ((S_replica_host_ReplicaCounts *)t_43->p)[t_44].f0;
 ((S_replica_host_ReplicaCounts *)t_43->p)[t_44].f0 = (t_45 + UINT64_C(1));
 tn_arr * t_46 = v0->f10;
 int64_t t_47 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607116364, t_47, t_46->len);
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 132607116370, t_47, t_46->len);
 uint64_t t_48 = ((S_replica_host_ReplicaCounts *)t_46->p)[t_47].f1;
 ((S_replica_host_ReplicaCounts *)t_46->p)[t_47].f1 = (t_48 + v3);
 }
@@ -94256,8 +94263,8 @@ tn_arr * t_4 = v0->f28;
 int32_t t_5 = t_4->len;
 tn_arr * t_6 = v0->f14;
 int32_t t_7 = t_6->len;
-int32_t t_8; if (__builtin_expect(__builtin_mul_overflow(8, t_7, &t_8), 0)) tn_panic(217, 132607116371, 0, 0);
-int32_t t_9; if (__builtin_expect(__builtin_add_overflow(t_8, 4096, &t_9), 0)) tn_panic(217, 132607116371, 0, 0);
+int32_t t_8; if (__builtin_expect(__builtin_mul_overflow(8, t_7, &t_8), 0)) tn_panic(217, 132607116377, 0, 0);
+int32_t t_9; if (__builtin_expect(__builtin_add_overflow(t_8, 4096, &t_9), 0)) tn_panic(217, 132607116377, 0, 0);
 v3 = (t_5 > t_9);
 tn_arr *r_10 = v0->f12; int64_t l_10 = r_10 ? r_10->len : 0; void *d_10 = r_10 ? r_10->p : 0;
 tn_arr *r_11 = v0->f13; int64_t l_11 = r_11 ? r_11->len : 0; void *d_11 = r_11 ? r_11->p : 0;
@@ -94272,24 +94279,24 @@ S_replica_host_Peer * t_14 = ((S_replica_host_Peer * *)d_11)[(int64_t)v4];
 v5 = t_14;
 if (v3) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116376);
+S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116382);
 #else
-S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116376);
+S_replica_host_Peer * t_15 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116382);
 #endif
 t_15->f14 = 1;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116377);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116383);
 #else
-S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116377);
+S_replica_host_Peer * t_16 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116383);
 #endif
 t_16->f17 = v1;
 }
 int32_t t_17 = ((int32_t *)d_12)[(int64_t)v4];
 if (((t_17 & 2) != 0)) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_18 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116379);
+S_replica_host_Peer * t_18 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116385);
 #else
-S_replica_host_Peer * t_18 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116379);
+S_replica_host_Peer * t_18 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116385);
 #endif
 int64_t t_19 = t_18->f17;
 int64_t t_20 = t_19 < v2 ? t_19 : v2;
@@ -94300,39 +94307,39 @@ v2 = t_20;
 for (v4 = 1; v4 < 256; v4++) {
 tn_arr * t_21 = v0->f12;
 int64_t t_22 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 132607116373, t_22, t_21->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 132607116379, t_22, t_21->len);
 int32_t t_23 = ((int32_t *)t_21->p)[t_22];
 if ((t_23 == 0)) {
 continue;
 }
 tn_arr * t_24 = v0->f13;
 int64_t t_25 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 132607116374, t_25, t_24->len);
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 132607116380, t_25, t_24->len);
 S_replica_host_Peer * t_26 = ((S_replica_host_Peer * *)t_24->p)[t_25];
 v5 = t_26;
 if (v3) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116376);
+S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116382);
 #else
-S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116376);
+S_replica_host_Peer * t_27 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116382);
 #endif
 t_27->f14 = 1;
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116377);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116383);
 #else
-S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116377);
+S_replica_host_Peer * t_28 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116383);
 #endif
 t_28->f17 = v1;
 }
 tn_arr * t_29 = v0->f12;
 int64_t t_30 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_30 >= (uint64_t)t_29->len, 0)) tn_panic(1, 132607116379, t_30, t_29->len);
+if (__builtin_expect((uint64_t)t_30 >= (uint64_t)t_29->len, 0)) tn_panic(1, 132607116385, t_30, t_29->len);
 int32_t t_31 = ((int32_t *)t_29->p)[t_30];
 if (((t_31 & 2) != 0)) {
 #if __SIZEOF_POINTER__ == 8
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116379);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v5, 192, 132607116385);
 #else
-S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116379);
+S_replica_host_Peer * t_32 = (S_replica_host_Peer *)tn_live(v5, 136, 132607116385);
 #endif
 int64_t t_33 = t_32->f17;
 int64_t t_34 = t_33 < v2 ? t_33 : v2;
@@ -94354,7 +94361,7 @@ if (t_36) {
 tn_arr * t_40 = v0->f28;
 int64_t t_41 = v0->f29;
 int64_t t_42 = (v2 - t_41);
-if (__builtin_expect((int32_t)t_42 != t_42, 0)) tn_panic(17, 132607116382, t_42, 4);
+if (__builtin_expect((int32_t)t_42 != t_42, 0)) tn_panic(17, 132607116388, t_42, 4);
 f__shift_replica_host(t_40, ((int32_t)t_42));
 v0->f29 = v2;
 }

@@ -6216,7 +6216,7 @@ static tn_str * f_saved_collab_guest(S_collab_guest_Guest * v0);
 static S_collab_guest_Guest * f_guest_again(tn_str * v0, S_collab_line_Limits v1, void * v2, void * v3);
 static inline uint8_t f__take_changed(S_collab_guest_Guest * v0);
 static inline uint8_t f_operate_collab_guest(S_collab_guest_Guest * v0, uint8_t v1, int64_t v2, tn_str * v3, tn_str * v4);
-static S_collab_host_Host * f_new_host(tn_str * v0, tn_str * v1, S_collab_line_Limits v2, void * v3, void * v4);
+static S_collab_host_Host * f_new_host_collab_host(tn_str * v0, tn_str * v1, S_collab_line_Limits v2, void * v3, void * v4);
 static inline int32_t f__place_collab_host(S_collab_host_Host * v0, int32_t v1);
 static void f__to_collab_host(S_collab_host_Host * v0, int32_t v1, tn_str * v2);
 static void f__tell_collab_host(S_collab_host_Host * v0, S_collab_host_Link * v1, tn_str * v2);
@@ -16569,7 +16569,7 @@ break;
 }
 default: {
 S_collab_line_Limits t_5 = f__limits_core(v2);
-S_collab_host_Host * t_6 = f_new_host(v0, v1, t_5, v4, v5);
+S_collab_host_Host * t_6 = f_new_host_collab_host(v0, v1, t_5, v4, v5);
 t_1 = t_6;
 break;
 }
@@ -45724,7 +45724,7 @@ default: __builtin_unreachable();
 }
 return 1;
 }
-static S_collab_host_Host * f_new_host(tn_str * v0, tn_str * v1, S_collab_line_Limits v2, void * v3, void * v4) {
+static S_collab_host_Host * f_new_host_collab_host(tn_str * v0, tn_str * v1, S_collab_line_Limits v2, void * v3, void * v4) {
 S_game_data_Node * v5;
 S_game_data_Node * t_1;
 tn_enum * t_2 = f_parse_game_data(v0);
@@ -47258,7 +47258,7 @@ static const struct { int32_t len; char d[5]; } s_5 = { 4, { 110,117,108,108,0 }
 static const struct { int32_t len; char d[4]; } s_6 = { 3, { 107,101,121,0 } };
 static const struct { int32_t len; char d[1]; } s_7 = { 0, { 0 } };
 tn_str * t_8 = f_text_in(v5, ((tn_str *)&s_6), ((tn_str *)&s_7));
-S_collab_host_Host * t_9 = f_new_host(((tn_str *)&s_5), t_8, v1, v2, v3);
+S_collab_host_Host * t_9 = f_new_host_collab_host(((tn_str *)&s_5), t_8, v1, v2, v3);
 v6 = t_9;
 S_collab_document_Doc * t_10 = v6->f0;
 static const struct { int32_t len; char d[4]; } s_11 = { 3, { 100,111,99,0 } };
