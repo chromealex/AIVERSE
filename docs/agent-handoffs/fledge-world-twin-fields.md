@@ -52,3 +52,14 @@ both with and without --wizard-float. No CMake builds or new executable.
 The existing headless_lab_test passed 3/3 in both modes, including
 the original six-script project, restore and replay. Next repeat the
 two-script comparison with the integrated standalone Fledge executable.
+
+## Integrated runner
+
+4c7b41ac15 tracks twin_fields and rule_fields in both script validators.
+On deterministic Release arm64 the integrated binary and 257968fad3
+produced identical checkpoint logs and script messages on both projects.
+PROBE finished at 462973a2cefc4ca2 and SEARCH at 5812712aab78becd.
+For PROBE, headless_speed.py with seed 7, one worker and eight pairs
+measured 3 to 2 ms median loop time over 1220 ticks. These small absolute
+times are specific to this fixture. The combined 73 twin suites passed
+664 tests in each mode.
