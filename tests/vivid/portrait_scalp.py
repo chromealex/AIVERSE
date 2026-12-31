@@ -30,12 +30,15 @@ def delta(name):
     change = rgb(baseline)-rgb(current)
     h, w = change.shape[:2]
     top = change[:int(.35*h)]
-    low = change[int(.58*h):]
+    # The temple continues down the sideburn in the measured head.
+    # Check the whole jaw and neck, plus the centre through both eyes.
+    low = np.concatenate((change[int(.65*h):].ravel(),
+                          change[int(.4*h):int(.65*h), int(.39*w):int(.61*w)].ravel()))
     print(name, 'changed', np.count_nonzero(top > 1), 'peak', top.max(),
           'lighter', np.count_nonzero(top < -1), 'lower face', np.count_nonzero(abs(low) > 1))
     assert top.max() >= 2 and np.count_nonzero(top > 1) > 30, name
     assert np.count_nonzero(top < -1) < 10, name
-    assert np.count_nonzero(abs(low) > 1) < 10, name
+    assert np.count_nonzero(abs(low) > 1) == 0, name
     return top
 
 
