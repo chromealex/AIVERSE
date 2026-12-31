@@ -75,6 +75,7 @@ endforeach()
 add_custom_target(nemi_headless_distribution ${_dist_commands}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
 get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
+get_property(_catalog_pin DIRECTORY PROPERTY NEMI_HEADLESS_CATALOG)
 if(_data_only)
     # A same-timestamp edit can escape CMake's reconfigure check on
     # coarse filesystems. Do not silently build with the wrong runner.
@@ -97,11 +98,16 @@ endif()
 if(NEMI_BUILD_TESTS)
     if(_nemi_headless_kit)
         add_test(NAME fledge_headless_kit_verify COMMAND ${_nemi_kit_verify})
+        if(_catalog_pin)
+            add_test(NAME fledge_headless_catalog_kit_data
+                COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" --check ${_installer_arg}
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        endif()
     endif()
     if(_nemi_headless_kit AND _headless_arch STREQUAL "universal")
         add_test(NAME fledge_headless_universal_kit COMMAND "${Python3_EXECUTABLE}" -B
-            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_universal_distribution)
-    elseif(_nemi_headless_kit AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_universal_distribution Kit.test_universal_catalog)
+    elseif(_nemi_headless_kit AND NOT _catalog_pin AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
         add_test(NAME fledge_headless_kit COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
             --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}")

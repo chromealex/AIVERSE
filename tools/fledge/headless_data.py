@@ -255,6 +255,7 @@ if __name__ == "__main__":
     parser.add_argument("--wizard-compiler", type=Path)
     parser.add_argument("--wizard-work", type=Path)
     parser.add_argument("--wizard-digest")
+    parser.add_argument("--kit-catalog-digest")
     parser.add_argument("--wizard-float", action="store_true")
     for flag in ("bound", "check", "installer", "ai", "view-only", "lab", "catalog"):
         parser.add_argument("--" + flag, action="store_true")
@@ -265,9 +266,17 @@ if __name__ == "__main__":
             raise ValueError("unexpected wizard digest")
         if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
             raise ValueError("rule index changed")
+        wizard = args if args.wizard_compiler else None
+        if args.kit_catalog_digest is not None:
+            # Data-only comparison. CMake separately requires successful
+            # kit verification against the exact manifest before selection.
+            if (not args.catalog or not args.bound or wizard or args.wizard_digest
+                    or not re.fullmatch("[0-9a-f]{64}", args.kit_catalog_digest)):
+                raise ValueError("invalid kit script binding")
+            wizard = argparse.Namespace(check=True, wizard_digest=args.kit_catalog_digest)
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
                        view_only=args.view_only, lab=args.lab, catalog=args.catalog,
-                       wizard=args if args.wizard_compiler else None, sample=args.sample)
+                       wizard=wizard, sample=args.sample)
         if args.check:
             for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:
