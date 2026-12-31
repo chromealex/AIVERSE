@@ -346,32 +346,71 @@ fn _read(r: _Reader, depth: int) -> Value! {
 	return Group(t)
 }
 
-// blobHasKey tests the key before reading its value. Never allocate
-// a table or descend into a matching value just to answer this query.
-fn _skip(r:_Reader,depth:int) -> ! {
-	if depth>40||r.at>=len(r.from) { fail("missing value") }
-	let tag = r.from[r.at]
-	r.at++
-	if tag=='f'||tag=='t' { return }
-	if tag=='i'||tag=='x' { _read_wide(r)?; return }
-	if tag!='s'&&tag!='{' { fail("invalid tag") }
-	let n = _read_wide(r)?
-	if n>u64(len(r.from)-r.at) { fail("invalid length") }
-	if tag=='s' { r.at += int(n); return }
-	for _ in 0..int(n) { _skip(r,depth+1)?; _skip(r,depth+1)? }
+// Scan both Fledge strings and borrowed C arrays without materializing keys,
+// allocating a reader or decoding the value of a matching key.
+fn _text_byte(s:str,i:int) -> int = s[i]
+fn _array_byte(s:[u8],i:int) -> int = s[i]
+fn _wide_at[T](s:T,pos:int,at:fn(T,int)->int) -> u64 {
+	var n:u64 = 0
+	for i in 0..8 { n = n | u64(at(s,pos+i)) << 8*i }
+	return n
 }
-fn _probe(r:_Reader,key:str) -> bool! {
-	let n = _read_wide(r)?
-	for _ in 0..int(min(n,u64(len(r.from)))) {
-		if r.at>=len(r.from) { return false }
-		if r.from[r.at]=='s' {
-			r.at++
-			if _read_text(r)?==key { return true }
-		} else { _skip(r,1)? }
-		_skip(r,1)?
+
+// Zero is the failure sentinel. Root keys and values start at depth 1.
+fn _skip[T](s:T,end,pos,depth:int,at:fn(T,int)->int) -> int {
+	if depth>40||pos>=end { return 0 }
+	let tag = at(s,pos)
+	if tag=='f'||tag=='t' { return pos+1 }
+	if end-pos<9 { return 0 }
+	if tag=='i'||tag=='x' { return pos+9 }
+	if tag!='s'&&tag!='{' { return 0 }
+	let n = _wide_at(s,pos+1,at)
+	var next = pos+9
+	if tag=='s' {
+		if n>u64(end-next) { return 0 }
+		return next+int(n)
+	}
+	// The native nested loop used unsigned 2*n, including wraparound
+	// for malformed counts. Every remaining pair needs at least two tags.
+	let nested = n&0x7fffffffffffffff
+	if nested>u64((end-next)/2) { return 0 }
+	for _ in 0..int(nested)*2 {
+		next = _skip(s,end,next,depth+1,at)
+		if next==0 { return 0 }
+	}
+	return next
+}
+
+fn _probe[T](s,key:T,end,size:int,at:fn(T,int)->int) -> bool {
+	if end<9||at(s,0)!='{' { return false }
+	let count = _wide_at(s,1,at)
+	var pos = 9
+	for _ in 0..int(min(count,u64(end))) {
+		if pos>=end { return false }
+		if at(s,pos)=='s' {
+			if end-pos<9 { return false }
+			let n = _wide_at(s,pos+1,at)
+			pos += 9
+			if n>u64(end-pos) { return false }
+			if n==u64(size) {
+				var i = 0
+				while i<size&&at(s,pos+i)==at(key,i) { i++ }
+				if i==size { return true }
+			}
+			pos += int(n)
+		} else {
+			pos = _skip(s,end,pos,1,at)
+			if pos==0 { return false }
+		}
+		pos = _skip(s,end,pos,1,at)
+		if pos==0 { return false }
 	}
 	return false
 }
+
+// The native caller already measured the zero-terminated key.
+fn blob_has_key_bytes(blob,key:[u8]) -> bool = _probe(blob,key,len(blob),len(key),_array_byte)
+
 // The public C++ lookup accepts a zero-terminated key. The stored
 // strings themselves are length-prefixed and may contain zero bytes.
 fn lookup_name(key:str) -> str {
@@ -379,9 +418,9 @@ fn lookup_name(key:str) -> str {
 	return key
 }
 fn blob_has_key(blob,key:str) -> bool {
-	if len(blob)<9||blob[0]!='{' { return false }
-	if let found = _probe(_Reader {from:blob,at:1},lookup_name(key)) { return found }
-	return false
+	var size = 0
+	while size<len(key)&&key[size]!=0 { size++ }
+	return _probe(blob,key,len(blob),size,_text_byte)
 }
 
 fn read(from: str) -> Value! = _read(_Reader { from, at: 0 }, 0)?

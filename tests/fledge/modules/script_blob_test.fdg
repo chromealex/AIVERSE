@@ -94,3 +94,42 @@ test "script blob rollback and disk load preserve referenced groups and entity r
 	t.set_whole(group,"count",9)
 	assert run.checksum(r)!=before
 }
+
+// A nested value before an incomplete "x" entry. The key is enough for
+// script::blobHasKey to succeed, even when its value is missing.
+fn _preceding(levels:int, count:u64) -> [u8] {
+	let b:[u8] = ['{']
+	t._wide(b,2)
+	push(b,'f')
+	for i in 0..levels {
+		push(b,'{')
+		t._wide(b,i==0 ? count : u64(1))
+		push(b,'t')
+	}
+	push(b,'f')
+	t._put_text(b,"x")
+	return b
+}
+
+fn _expect(b:[u8], expected:bool) {
+	let k:[u8] = ['x']
+	assert t.blob_has_key_bytes(b,k)==expected
+	assert t.blob_has_key(str(b),"x")==expected
+}
+
+test "script blob borrowed arrays preserve native depth and malformed boundaries" {
+	for depth in 0..43 {
+		let b = _preceding(depth,1)
+		_expect(b,depth<40)
+		for cut in 0..len(b) { _expect(b[0..cut],false) }
+	}
+	_expect(_preceding(1,0x8000000000000001),true)
+	_expect(_preceding(1,0xffffffffffffffff),false)
+	let key:[u8] = []
+	let b:[u8] = ['{']
+	t._wide(b,0xffffffffffffffff)
+	t._put_text(b,"")
+	assert t.blob_has_key_bytes(b,key)&&t.blob_has_key(str(b),"")
+	b[9] = '!'
+	assert !t.blob_has_key_bytes(b,key)
+}
