@@ -283,15 +283,20 @@ fn _group(w:World,by:{u64:int},key:u64,id:long,owner,from,to:int,d:num.Num) -> i
 fn _groups(g:game.Game,r:rules.Rules,w:World,rt:Routes) {
 	let b = w.b
 	let by:{u64:int} = {}
-	for e in g.unit.owner {
-		if !pools.has(g.orders,e)||!pools.has(g.owner,e)||!pools.has(g.transform,e) { continue }
-		let q = pools.get(g.orders,e).queue
+	for row in 0..len(g.unit.owner) {
+		let e = g.unit.owner[row]
+		let orders = pools.row(g.orders,e)
+		if orders<0 { continue }
+		let q = pools.at(g.orders,orders).queue
 		if len(q)==0||q[0].type_!=unit.OrderType.Enter { continue }
-		let u = pools.get(g.unit,e)
+		let side = pools.row(g.owner,e)
+		let transform = pools.row(g.transform,e)
+		if side<0||transform<0 { continue }
+		let u = pools.at(g.unit,row)
 		if u.hp<=num.zero()||!r.types[u.type_].enters_garrison { continue }
 		let to = point_of(w,q[0].target_)
 		if to<0 { continue }
-		let owner = int(pools.get(g.owner,e).player)
+		let owner = int(pools.at(g.owner,side).player)
 		var key = _key(owner,to)
 		var id:long = 0
 		var from = -1
@@ -302,7 +307,7 @@ fn _groups(g:game.Game,r:rules.Rules,w:World,rt:Routes) {
 		}
 		let i = _group(w,by,key,id,owner,from,to,num.zero())
 		if r.advanced_effects&&pools.has(g.statuses,e)&&(effects.status_flags(g,e)&ability_data.ST_FAKE)!=0 { b.marches[i].fake = 1 }
-		let pos = pools.get(g.transform,e).pos
+		let pos = pools.at(g.transform,transform).pos
 		var d = _length(pos,pools.get(g.transform,w.points[to]).pos)
 		if let walker = pools.find(g.lane_walker,e) {
 			if walker.lane>=0&&walker.lane<len(rt.cum) {
@@ -382,10 +387,11 @@ fn build(g:game.Game,c:config.Config,ai:state.State,rt:Routes) -> World {
 	}
 	_stats(g,r,b)
 	_groups(g,r,w,rt)
+	let unrestricted = roads.all_sends_open(g)
 	for i in 0..n {
 		for k in 0..n {
 			let at = i*n+k
-			b.ways.open[at] = i!=k&&b.ways.length[at]>=num.zero()&&roads.can_send(g,w.points[i],w.points[k]) ? 1 : 0
+			b.ways.open[at] = i!=k&&b.ways.length[at]>=num.zero()&&(unrestricted||roads.can_send(g,w.points[i],w.points[k])) ? 1 : 0
 		}
 	}
 	return w

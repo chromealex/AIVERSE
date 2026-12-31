@@ -57,7 +57,7 @@ def replay_body(path):
     return data[:start - 4]
 
 
-def compare(root, case, programs, seconds):
+def compare(root, case, programs, seconds, *, legacy_bishop=False):
     def run(key, *options):
         proc = subprocess.run([programs[key], "--project", "game", "--seed", "3", "--quiet",
                                "--max-seconds", str(seconds), *options], cwd=root,
@@ -103,13 +103,27 @@ def compare(root, case, programs, seconds):
                         assert a == b, (case, field, a, b)
                 assert reference[field] == value, (case, field)
 
+    expected = rows[SAVE_AT:]
+    if case == "bishop" and legacy_bishop:
+        # Legacy archiveBwAI omits the scan arrays. Measure the old reader
+        # on its own bytes first. Both cross-loads must match that exact
+        # trajectory. Only Fledge can consume the additional continuation.
+        run("native", "--load", "native.sav", "--checksum-log", "legacy.log")
+        expected = log("legacy")
+        assert expected[-1] == "1411 5e036aa71645b496", expected[-1]
+        assert rows[-1] == "1481 bef721816859f942", rows[-1]
+        restored = run("fledge", "--load", "fledge.sav", "--checksum-log", "complete.log")
+        assert "Checksum: " + checksum in restored
+        assert log("complete") == rows[SAVE_AT:]
+        print("Bishop legacy resume", expected[-1], "complete resume", rows[-1], flush=True)
+
     for key, other in (("native", "fledge"), ("fledge", "native")):
         playback = run(key, "--replay", other + ".rpl")
         assert playback[-1].startswith(f"Replay OK: {end} ticks,"), (case, key, playback[-1])
         suffix = key + "-continued"
         resumed = run(key, "--load", other + ".sav", "--checksum-log", suffix + ".log")
-        assert "Checksum: " + checksum in resumed, (case, key, "resumed final checksum")
-        assert log(suffix) == rows[SAVE_AT:], (case, key, "resumed checkpoints")
+        assert "Checksum: " + expected[-1].split()[1] in resumed, (case, key, "resumed final checksum")
+        assert log(suffix) == expected, (case, key, "resumed checkpoints")
     print(case, winner, end, checksum, "OK", flush=True)
 
 
@@ -122,7 +136,11 @@ def main():
     parser.add_argument("--self-test", action="store_true", help="prepare and read back projects only")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--case", choices=CASES)
+    parser.add_argument("--legacy-bishop", action="store_true",
+                        help="also verify the original incomplete Bishop archive against its own reader")
     args = parser.parse_args()
+    if args.legacy_bishop and args.seconds < 75:
+        parser.error("legacy Bishop comparison requires the full match (at least 75 seconds)")
     if args.self_test:
         if args.native or args.fledge:
             parser.error("--self-test does not take binaries")
@@ -139,7 +157,7 @@ def main():
             if args.self_test:
                 print(case, "project OK")
             else:
-                compare(root, case, programs, args.seconds)
+                compare(root, case, programs, args.seconds, legacy_bishop=args.legacy_bishop)
 
 
 if __name__ == "__main__":

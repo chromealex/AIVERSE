@@ -153,3 +153,28 @@ test "BW world restarts screen age on return and retains a pending-only march" {
 	g.tick++
 	assert _build(x).b.spots[0].screen_time==num.zero()&&len(x.ai.screen_since)==1
 }
+
+test "BW route table rechecks one-way gates on a map without route definitions" {
+	let x = _scene()?
+	let g = x.m.g
+	let a = x.m.placed[0]
+	let b = x.m.placed[1]
+	assert roads.all_sends_open(g)
+	let expected0:[u8] = [0,1,1,0]
+	let got0 = _build(x).b.ways.open
+	assert len(got0)==4
+	for i in 0..4 { assert got0[i]==expected0[i] }
+	pools.put(g.send_gate,a,unit.SendGate {refuse_incoming:0,refuse_outgoing:1})
+	assert !roads.all_sends_open(g)&&!roads.can_send(g,a,b)&&roads.can_send(g,b,a)
+	let expected1:[u8] = [0,0,1,0]
+	let got1 = _build(x).b.ways.open
+	assert len(got1)==4
+	for i in 0..4 { assert got1[i]==expected1[i] }
+	pools.put(g.send_gate,a,unit.SendGate {refuse_incoming:1,refuse_outgoing:0})
+	let expected2:[u8] = [0,1,0,0]
+	let got2 = _build(x).b.ways.open
+	assert len(got2)==4
+	for i in 0..4 { assert got2[i]==expected2[i] }
+	g.routes_config = roads.RoutesConfig {data:roads.new_routes_data()}
+	assert !roads.can_send(g,b,a)&&roads.can_send(g,a,b)
+}
