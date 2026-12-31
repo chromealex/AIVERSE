@@ -7,8 +7,22 @@ use rules_doc as rules
 fn keys(b:rules.Book[num.Num],allowed:[str]) -> ! {
 	let root = doc.At {row:0}
 	if !rules.is_object(b,root) { fail("bots: expected object") }
-	for item in rules.members(b,root) {
-		if !any(allowed,k=>k==item.name) { fail("bots: unknown setting '"+item.name+"'") }
+	// The schema reader observes the walk. On the match path compare
+	// names in the document and only materialize an offending key.
+	if b.hears {
+		for item in rules.members(b,root) {
+			if !any(allowed,k=>k==item.name) { fail("bots: unknown setting '"+item.name+"'") }
+		}
+		return
+	}
+	var row = 1
+	for _ in 0..rules.size(b,root) {
+		var known = false
+		for k in allowed {
+			if doc.says(b.doc,row,k) { known = true; break }
+		}
+		if !known { fail("bots: unknown setting '"+doc.text_of(b.doc,row)+"'") }
+		row = doc.after(b.doc,row+1)
 	}
 }
 
