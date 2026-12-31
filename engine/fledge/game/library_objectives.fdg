@@ -1,0 +1,96 @@
+// Startup tick of ActionBotsConsumer.cpp::libraryMatchObjectivesConsumerExample.
+// GPU-TWIN: exempt. Two bodies in one capture zone and one pusher.
+use archive
+use game/digest
+use game/library_settings as settings
+use game/native_fields as saved
+use game/num
+use match_rounds as rounds
+use objectives as obj
+use state_saves as records
+
+fn _m(v:long) -> num.Num = num.ratio(v,1000)
+
+fn _valid(o,r:{str:long}) -> bool {
+	if o["hillCount"]>1&&o["hillRotateTicks"]==0||o["clockMaxTicks"]<r["roundTicks"]||
+		o["eliminationLives"]==1&&o["respawnWaveTicks"]!=0||o["bombKitDefuseTicks"]>=o["bombFuseTicks"]||
+		o["overtimeEnabled"]!=0&&o["overtimeMaxTicks"]!=0&&o["overtimeGraceTicks"]>o["overtimeMaxTicks"] { return false }
+	return o["spectatorKillCamTicks"]<=obj.MOST_TICKS&&obj.sound_bomb_rules([o["bombPlantTicks"],o["bombDefuseTicks"],o["bombKitDefuseTicks"],o["bombFuseTicks"],o["bombPlantResets"],o["bombDefuseResets"]])
+}
+
+fn _track() -> obj.Track[num.Num]! {
+	let z = num.zero()
+	let span = num.of(20)
+	let points = [z,z,z,span,z,z,span,z,span]
+	let ways = obj.track(points,[span],z)
+	if len(ways)!=3 { fail("objectives: invalid track") }
+	return obj.Track {points,ways:ways[..2],marks:[span],long_way:ways[2]}
+}
+
+fn _members() -> long {
+	var count:long = 0
+	let radius = num.of(4)
+	for x in [num.zero(),num.one()] { if x*x<=radius*radius { count += 1 } }
+	return count
+}
+
+struct Cart { state:[long], at:[num.Num] }
+fn _cart(a:archive.Archive,c:Cart) {
+	records.row(a,c.state,0,[8])
+	c.at[0] = archive.number(a,c.at[0])
+	records.row(a,c.state,1,[4,4,4,0,0,0])
+}
+
+struct Match { state,teams:[long] }
+fn _match(a:archive.Archive,m:Match) {
+	records.rows(a,m.teams,[8,8,4,8],true)
+	records.row(a,m.state,0,[1,4,4,4,8,0])
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	let g = settings.sections(document,["objectives","matchRules"])?
+	let o = g["objectives"]
+	let r = g["matchRules"]
+	if !_valid(o,r) { fail("objectives: invalid settings") }
+	let zone = array(7,long(0))
+	let cart = Cart {state:[1,0,0,0,0,0,0],at:[num.zero()]}
+	let clock = array(8,long(0))
+	let timer = [r["roundTicks"],o["overtimeGraceTicks"],o["overtimeMaxTicks"],o["clockMaxTicks"],o["overtimeEnabled"]]
+	if !obj.start_clock(timer,clock,0) { fail("objectives: invalid clock") }
+	let rules = [o["zoneCaptureTicks"],o["zoneDecayPerTick"],o["zoneMaxCapturers"],o["zoneContestRule"],o["zoneNeutralizeFirst"],o["holdScoreInterval"],o["holdRequiresPresence"]]
+	let events = obj.step_zone(rules,zone,1,[1,_members()],0)
+	let speeds = [_m(o["payloadPushSpeedMilli"]),_m(o["payloadExtraPusherMilli"]),_m(o["payloadReverseSpeedMilli"])]
+	let push = [o["payloadMaxPushers"],o["payloadReverseDelayTicks"],o["payloadCheckpointBonusTicks"],o["payloadContestBlocks"],o["payloadCheckpointLock"]]
+	let pushed = obj.step_cart(speeds,push,_track()?,cart.at,cart.state,1,0,0)
+	let elapsed = obj.step_clock(timer,clock,0,zone[obj.Z_CONTESTED]!=0||cart.state[obj.C_CONTESTED]!=0)
+	if len(events)==1||len(pushed)==1||len(elapsed)==1 { fail("objectives: invalid tick") }
+	for v in pushed { push(events,v) }
+
+	let m = Match {state:[rounds.WARMUP,0,0,1,0,0],teams:[1,0,0,0,2,0,0,0]}
+	let match_rules = [r["warmupTicks"],r["roundTicks"],r["overtimeTicks"],r["intermissionTicks"],r["roundsToWin"],r["maxRounds"],r["scoreToWin"]]
+	if !rounds.step(match_rules,m.state,m.teams,0) { fail("objectives: invalid match") }
+	let scoring:[long] = [obj.ZONE_CAPTURED,5,obj.ZONE_HELD,1,obj.CART_CHECKPOINT,3,obj.CART_DELIVERED,10]
+	let scored = rounds.award_all(m.state[rounds.PHASE],m.teams,scoring,events,0)
+	if scored<0 { fail("objectives: cannot award score") }
+
+	let bomb:[long] = [1,2,0,0,0,obj.DROPPED,0,0,0,0,0]
+	let viewer:[long] = [1,1,0,0,obj.ALIVE,0,0,0]
+	let data = [
+		records.save(40,zone,obj.sound_zone,(a,s)=>records.row(a,s,0,[8,8,4,4,4,0,0])),
+		records.save(41,cart,v=>obj.sound_cart(v.at[0],v.state),_cart),
+		records.save(46,clock,obj.sound_clock,(a,s)=>records.row(a,s,0,[4,4,4,4,4,0,0,0])),
+		records.save(44,bomb,obj.sound_bomb,(a,s)=>records.row(a,s,0,[8,8,8,8,8,1,4,4,4,4,0])),
+		records.save(47,viewer,obj.sound_watcher,(a,s)=>records.row(a,s,0,[8,8,8,8,1,4,4,0])),
+		records.save(5,m,v=>v.state[rounds.BEGUN]!=0,_match)
+	]
+	let names = ["zone","payload","clock","bomb","spectator","match"]
+	let h = digest.new_hasher()
+	let stored:[[long]] = []
+	for i in 0..len(data) {
+		push(stored,settings.stored(data[i])?)
+		if i<3 { digest.written(h,data[i][4..]) }
+	}
+	x.fields["mechanics.objective.hash"] = digest.value_of(h)&0x7fffffffffffffff
+	x.fields["mechanics.objective.score_event"] = scored
+	for i in 0..len(data) { x.arrays["mechanics.objective."+names[i]] = stored[i] }
+}
