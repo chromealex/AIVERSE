@@ -24,6 +24,8 @@ Bind anonymous event arguments and missing Lua parameters using the same rules a
 
 Preserve signed 64-bit Lua limits, native trigger periods and generic handler diagnostics. See [checks](../agent-handoffs/fledge-core-project-wide-limits.md).
 
+Verify standalone Strategy from a relocated project with a complete copy of the native factory. See [checks](../agent-handoffs/fledge-core-strategy-copy.md).
+
 Complete ordered JSON editing, typed reads, explicit tool access logs and numeric mode checks on the shared game document. See [checks](../agent-handoffs/fledge-core-game-document.md).
 
 Bind scalar captures from checked local NativeLua callback factories at load time. See [checks](../agent-handoffs/fledge-core-twin-hook-factory.md).
