@@ -1,0 +1,114 @@
+use archive
+use game/fnv_sum
+use game/num
+use game/pairs
+use game/race_bot as bot
+use game/race_course as course
+use game/race_files
+use game/race_session as session
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_files as files
+
+struct Fixture {
+	c: course.RaceCourse
+	cfg: session.RaceSessionConfig
+	line: bot.RaceLine
+	s: session.RaceSessionState
+}
+
+fn _fixture() -> Fixture! {
+	let track = files.read_track(@"{""checkpoints"":[{""x"":9,""z"":8,""width"":6},{""x"":9,""z"":12,""width"":6}],
+	""grid"":[{""x"":8,""z"":6},{""x"":10,""z"":6},{""x"":12,""z"":6}],""line"":[[9,6],[9,12],[3,12],[3,6]]}","track",num.one())?
+	let cfg = files.read_race(@"{""countdownTicks"":2,""timeoutTicks"":8}","race",20)?.session
+	let racers = map([long(1),2,3], i => session.RaceSessionRacer { id:i,bot:i!=2 })
+	let line = pairs.the(bot.make_race_line(track.line))
+	let s = pairs.the(session.make_race_session(track.course,cfg,racers,line,0))
+	return Fixture { c:track.course,cfg,line,s }
+}
+
+fn _driver(id:long) -> session.RaceDriver {
+	let position = vec.V3 { x:num.of(id+7),y:num.zero(),z:num.of(6) }
+	let input = cars.new_vehicle_input()
+	input.throttle = num.ratio(1,2)
+	return session.RaceDriver { racer:id,position,velocity:vec.new_v3(),yaw:num.zero(),input }
+}
+
+fn _bytes(s:session.RaceSessionState) -> [u8] {
+	let a = archive.writer()
+	race_files.session_bytes(a,session.clone_race_session_state(s))
+	assert a.ok
+	return a.data
+}
+
+fn _inputs(f:Fixture,tick:long,drivers:[session.RaceDriver]) -> [session.RaceSessionInput]? =
+	session.race_session_inputs(f.cfg,f.line,f.s,tick,drivers)
+
+fn _step(f:Fixture,tick:long,samples:[course.RaceSample],respawns:[long]) -> session.RaceSessionReport? =
+	session.step_race_session(f.c,f.cfg,f.s,tick,samples,respawns)
+
+test "race session sorted and shuffled drivers give identical controls and state" {
+	let a = _fixture()?
+	let b = _fixture()?
+	let drivers = [_driver(1),_driver(2),_driver(3)]
+	let mixed = [drivers[2],drivers[0],drivers[1]]
+	let samples = map(drivers,d => course.RaceSample { racer:d.racer,position:d.position,velocity:d.velocity })
+	let digest = fnv_sum.sum()
+	for tick in 0..12 {
+		let x = pairs.the(_inputs(a,tick,drivers))
+		let y = pairs.the(_inputs(b,tick,mixed))
+		assert len(x)==3&&len(y)==3&&mixed[0].racer==3&&mixed[1].racer==1&&mixed[2].racer==2
+		for i in 0..3 {
+			assert x[i].racer==i+1&&y[i].racer==i+1&&x[i].bot==y[i].bot
+			let p = x[i].input
+			let q = y[i].input
+			assert p.throttle==q.throttle&&p.brake==q.brake&&p.steer==q.steer&&p.handbrake==q.handbrake
+			if tick>=2&&tick<10&&i==1 { assert p.throttle==num.ratio(1,2) }
+		}
+		assert _step(a,tick,samples,[])!=none&&_step(b,tick,samples,[])!=none
+		let bytes = _bytes(a.s)
+		assert str(bytes)==str(_bytes(b.s))
+		fnv_sum.mask(digest,fnv_sum.of_bytes(bytes))
+	}
+	assert a.s.phase==session.RacePhase.Finished
+	// Exact session byte digests at ab51321c5f, including countdown and finish.
+	assert digest.at==(num.FLOAT ? u64(6739152856527983929) : u64(4626471060587600557))
+}
+
+test "race session rejects a bad bot after a valid bot without committing inputs" {
+	let f = _fixture()?
+	let a = _driver(1)
+	let b = _driver(2)
+	let c = _driver(3)
+	let before = _bytes(f.s)
+	assert _inputs(f,2,[a,a])==none
+	assert _inputs(f,2,[c,a,c])==none
+	assert _inputs(f,2,[a,_driver(9)])==none
+	assert str(before)==str(_bytes(f.s))
+	f.s.bots[3].initialized = true
+	f.s.bots[3].last_tick = 2
+	let broken = _bytes(f.s)
+	assert _inputs(f,2,[a,b,c])==none
+	assert str(broken)==str(_bytes(f.s))
+	assert _inputs(f,3,[c,a])!=none&&_inputs(f,3,[a,b])==none
+}
+
+test "race session validates before committing a countdown transition or finished tick" {
+	let f = _fixture()?
+	f.s.race.racers[1].slow_for = 8
+	f.s.race.racers[2].wrong_way_for = 3
+	let before = _bytes(f.s)
+	assert _step(f,2,[],[99])==none&&str(before)==str(_bytes(f.s))
+	let report = pairs.the(_step(f,2,[],[]))
+	assert report.session[0]==session.RaceSessionEventKind.Started
+	assert f.s.race.racers[1].slow_for==0&&f.s.race.racers[2].wrong_way_for==0
+	f.s.race.racers[1].finish_tick = 3
+	let invalid = _bytes(f.s)
+	assert _step(f,3,[],[])==none&&str(invalid)==str(_bytes(f.s))
+	f.s.phase = session.RacePhase.Finished
+	assert _step(f,3,[],[])==none&&f.s.last_tick==2
+	f.s.race.racers[1].finish_tick = 0
+	remove(f.s.race.route.racers,2)
+	assert _step(f,3,[],[])==none&&f.s.last_tick==2
+	assert _inputs(f,3,[])==none
+}

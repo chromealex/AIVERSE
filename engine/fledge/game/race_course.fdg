@@ -350,11 +350,23 @@ fn rows(s: RaceState) -> objectives.RaceRows? {
 }
 
 fn step_race(c: RaceCourse, cfg: RaceConfig, s: RaceState, tick: long, samples: [RaceSample], respawn_requests: [long]) -> RaceReport? {
+	return step_with_start(c,cfg,s,tick,samples,respawn_requests,false)
+}
+
+// The session uses the same validated rows as the course step. A refused
+// start must leave both counters alone, even if the driver rejected a sample.
+fn step_with_start(c: RaceCourse, cfg: RaceConfig, s: RaceState, tick: long, samples: [RaceSample], respawn_requests: [long], starting: bool) -> RaceReport? {
 	if !vehicle_controllers.tick_ok(s.initialized, s.last_tick, tick) { return none }
 	let found = rows(s)
 	if found==none { return none }
 	let r = pairs.the(found)
-	if !engine_race.sound_state(r.route, r.racers, r.states, r.last, s.last_tick) { return none }
+	if !_sound(r,s.last_tick) { return none }
+	if starting {
+		for i in 0..len(s.racers) {
+			r.states[engine_race.STATE*i+engine_race.STILL_FOR] = 0
+			r.states[engine_race.STATE*i+engine_race.WRONG_FOR] = 0
+		}
+	}
 	let ids = array(7*len(samples), long(0))
 	let seen = array(7*len(samples), num.zero())
 	for i in 0..len(samples) {
