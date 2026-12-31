@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Route project callback print and game.log output through the match script log with native tick labels and history limits. See [checks](../agent-handoffs/fledge-core-project-log.md).
+
 Record reversible relaunch traces on the paused Fledge match, compare the restored build and sample native fields by module ID. See [checks](../agent-handoffs/fledge-core-match-relaunch.md).
 
 Connect paused object and logic transactions to the Fledge match, including component inspection, rules reload and guarded rollback. See [checks](../agent-handoffs/fledge-core-live-patches.md).
