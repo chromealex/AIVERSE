@@ -1,0 +1,136 @@
+// Compare the typed match step with the state, input and report spans in
+// VehicleControllers.h. The flat entry is also used by the two C exports.
+use game/vehicle_controllers as cars
+use game/vehicle_files as files
+use game/vehicle_step as step
+use game/vehicles
+use game/vehicle_seats as seats
+use game/num
+use game/pairs
+use game/vec
+use vehicle
+
+fn _numbers(s:cars.VehicleState) -> [num.Num] = [
+	s.position.x,s.position.y,s.position.z,s.velocity.x,s.velocity.y,s.velocity.z,
+	s.yaw,s.yaw_rate,s.pitch,s.roll,s.steer,s.rpm,s.airspeed,s.sink,s.long_accel,s.track_left,s.track_right
+]
+
+fn _words(s:cars.VehicleState) -> [long] = [
+	s.gear,s.shift_until,s.slip_mask,s.last_tick,s.grounded ? 1 : 0,s.drifting ? 1 : 0,s.stalled ? 1 : 0,s.initialized ? 1 : 0
+]
+
+fn _drive(kind:cars.VehicleKind) {
+	let d = cars.usual_vehicle()
+	d.kind = kind
+	let r = cars.prepare(d)
+	let z = num.zero()
+	let one = num.one()
+	let dt = num.ratio(1,60)
+	let s = cars.make_vehicle_state(d,vec.new_v3(),num.ratio(1,20))
+	let n = map(_numbers(s),num._in)
+	let w = _words(s)
+	let input = cars.new_vehicle_input()
+	let k = cars.new_vehicle_contacts()
+	let p = cars.new_vehicle_performance()
+	p.engine = num.ratio(9,10)
+	p.steering = num.ratio(7,8)
+	let x:[num.Num] = []
+	let on:[int] = []
+	if kind==cars.VehicleKind.Wheeled {
+		for j in 0..4 {
+			let c = cars.new_vehicle_wheel_contact()
+			c.grounded = j!=0
+			c.grip = num.ratio(5+j,8)
+			c.surface = j+2
+			push(k.wheels,c)
+			push(x,c.grip)
+			push(x,c.rolling)
+			push(x,c.height)
+			push(on,c.grounded ? 1 : 0)
+		}
+	}
+	for i in 0..120 {
+		input.throttle = i<90 ? one : z
+		input.brake = i<90 ? z : one
+		input.steer = num.ratio(i%29-14,50)
+		input.pitch = num.ratio(1,5)
+		input.roll = num.ratio(-1,3)
+		input.yaw = num.ratio(1,10)
+		input.handbrake = i>=110
+		input.shift_up = i==12
+		input.shift_down = i==83
+		let raw = array(25,num._in(z))
+		let marks = array(5,0)
+		let events:[long] = array(32,0)
+		let count = vehicle.step(r.kind,map(r.numbers,num._in),r.counts,n,w,i,num._in(dt),
+			map([input.throttle,input.brake,input.steer,input.pitch,input.roll,input.yaw],num._in),
+			(i>=110 ? 1 : 0)|(i==12 ? 2 : 0)|(i==83 ? 4 : 0),true,map([z,z,one,z,one,one],num._in),map(x,num._in),on,
+			map([p.engine,p.grip,p.steering,p.brakes,p.lift],num._in),raw,marks,events)
+		let told = map(raw,num._out)
+		let from = s.position
+		let out = pairs.the(cars.step_prepared(r,s,i,dt,input,k,p))
+		assert count==len(out.events)&&out.from==from&&out.to==s.position
+		let now = _numbers(s)
+		let flags = _words(s)
+		for j in 0..17 { assert now[j]==num._out(n[j]) }
+		for j in 0..8 { assert flags[j]==w[j] }
+		for j in 0..count {
+			assert cars.ordinal_vehicle_event_kind(out.events[j].kind)==events[2*j]
+			assert out.events[j].value_==events[2*j+1]
+		}
+		let tel = out.telemetry
+		assert tel.speed==told[0]&&tel.long_accel==told[2]
+		if kind!=cars.VehicleKind.Wheeled { continue }
+		assert out.slip_angle==told[1]&&tel.lat_accel==told[3]&&tel.brake_force==told[4]
+		assert tel.skidding==(marks[4]!=0)&&tel.wheel_count==4
+		for j in 0..4 {
+			let wheel = tel.wheels[j]
+			let at = 5+5*j
+			assert wheel.load==told[at]&&wheel.compression==told[at+1]&&wheel.long_force==told[at+2]
+			assert wheel.lat_force==told[at+3]&&wheel.slip==told[at+4]&&wheel.surface==j+2
+			assert wheel.grounded==((marks[j]&1)!=0)&&wheel.braking==((marks[j]&2)!=0)
+			assert wheel.locked==((marks[j]&4)!=0)&&wheel.slipping==((marks[j]&8)!=0)
+		}
+	}
+}
+
+test "vehicle batch typed inputs match the native spans in every controller" {
+	for kind in [cars.VehicleKind.Wheeled,cars.VehicleKind.Tracked,cars.VehicleKind.Hover,cars.VehicleKind.Flight] { _drive(kind) }
+}
+
+fn _valid(d:cars.VehicleControllerDef,expected:bool) {
+	let n:[num.Num] = []
+	let w:[int] = []
+	let kind = cars.car_rows(d,n,w)
+	assert (kind>=0&&vehicle.sound(kind,n,w))==expected
+	assert files.sound(d)==expected&&cars.sound(d)==expected
+}
+
+test "vehicle batch rereads definitions on a new tick and after restoring an earlier tick" {
+	let d = cars.usual_vehicle()
+	let empty = seats.VehicleSeatsDef {seats:[],max_enter_speed:num.one(),max_exit_speed:num.one()}
+	let t = vehicles.VehicleType {type_:1,length:num.of(4),width:num.of(2),def:d,seats:empty}
+	let car = vehicles.new_vehicle_drive()
+	let f = vehicles.new_vehicle_frame()
+	f.input.throttle = num.one()
+	let initial = cars.clone_vehicle_state(car.controller)
+	let b = step.batch()
+	let dt = num.ratio(1,60)
+	_valid(d,true)
+	let out = pairs.the(step.advance(b,t,car,5,dt,f))
+	let velocity = car.controller.velocity
+	assert velocity!=vec.new_v3()
+	d.wheeled.mass = num.zero()
+	_valid(d,false)
+	assert step.advance(b,t,car,6,dt,f)==none&&car.controller.last_tick==5
+	assert car.controller.velocity==velocity
+	car.controller = initial
+	d.wheeled.mass = num.of(1700)
+	_valid(d,true)
+	let again = pairs.the(step.advance(step.batch(),t,car,5,dt,f))
+	assert car.controller.velocity!=velocity&&out.telemetry.wheels[0].load!=again.telemetry.wheels[0].load
+	for _ in 0..13 { push(d.wheeled.wheels,d.wheeled.wheels[0]) }
+	_valid(d,false)
+	assert step.advance(step.batch(),t,car,6,dt,f)==none
+	assert car.controller.last_tick==5
+}

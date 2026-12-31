@@ -827,17 +827,25 @@ fn _fly[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: H
 // One step of a vehicle for a tick later than its last. Writes the state, what happened and what is told; the answer is how many things
 // happened, or -1, and nothing written, if something given is not sound.
 fn step[T: real.Real](kind: int, numbers: [T], counts: [int], state: [T], words: [long], tick: long, dt: T, pedals: [T], buttons: int, on_ground: bool, under, wheels: [T], touch: [int], health, told: [T], marks: [int], events: [long]) -> int {
-	let zero = real.whole(dt, 0)
 	let r = _ride(state, words)
 	let p = _pedals(pedals, buttons)
 	let k = Under { grounded: on_ground, height: under[0], nx: under[1], ny: under[2], nz: under[3], grip: under[4], rolling: under[5], wheels, touch }
 	let h = Health { engine: health[0], grip: health[1], steering: health[2], brakes: health[3], lift: health[4] }
+	let many = step_ride(kind,numbers,counts,r,tick,dt,p,k,h,told,marks,events)
+	if many>=0 { _store(r,state,words) }
+	return many
+}
+
+// Both the flat host ABI and the typed match adapter operate on a private
+// Ride. A rejected step publishes nothing to the authoritative state.
+fn step_ride[T: real.Real](kind: int, numbers: [T], counts: [int], r: Ride[T], tick: long, dt: T, p: Pedals[T], k: Under[T], h: Health[T], told: [T], marks: [int], events: [long]) -> int {
+	let zero = real.whole(dt, 0)
 	if !sound(kind, numbers, counts)||!_sound_ride(r)||!_sound_pedals(p)||!_sound_under(k)||!_sound_health(h) { return -1 }
 	if !_above(dt, 1)||r.begun&&tick<=r.last { return -1 }
 	let log = Log { list: events, many: 0 }
 	if kind==WHEELS {
 		let c = _car(numbers, counts)
-		if len(touch)!=0&&len(touch)!=counts[4]||r.gear>long(counts[0]) { return -1 }
+		if len(k.touch)!=0&&len(k.touch)!=counts[4]||r.gear>long(counts[0]) { return -1 }
 		let falling = r.vy
 		let flew = !r.grounded
 		_fall(r, k, numbers[GRAVITY], dt, log)
@@ -865,7 +873,6 @@ fn step[T: real.Real](kind: int, numbers: [T], counts: [int], state: [T], words:
 	r.begun = true
 	let latest = (tick+601)&0xffffffff
 	if r.until>latest { r.until = latest }
-	_store(r, state, words)
 	told[FORWARD] = r.vx*real.sine(r.yaw)+r.vz*real.cosine(r.yaw)
 	if kind!=WHEELS { told[ALONG] = r.pull }
 	return log.many

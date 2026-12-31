@@ -708,58 +708,103 @@ fn valid(in_: VehicleInput) -> bool {
 	return outside.vehicle_sound_pedals([in_.throttle, in_.brake, in_.steer, in_.pitch, in_.roll, in_.yaw])
 }
 
-fn _curves(numbers: [num.Num], c: [VehicleCurvePoint]) {
-	for p in c {
-		push(numbers, p.x)
-		push(numbers, p.y)
+fn _curve_rows(n: [num.Num], at: int, curve: [VehicleCurvePoint]) -> int {
+	var i = at
+	for p in curve {
+		n[i] = p.x
+		n[i+1] = p.y
+		i += 2
 	}
-}
-// A vehicle as the rows of engine/fledge/vehicle.fdg: its kind, or -1 for lists that are too long.
-fn car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
-	if d.kind==VehicleKind.Tracked {
-		let c = d.tracked
-		for v in [c.mass, c.gravity, c.max_speed, c.reverse_speed, c.acceleration, c.braking, c.track_width, c.lateral_grip, c.drag, c.pivot_speed] { push(numbers, v) }
-		return 1
-	}
-	if d.kind==VehicleKind.Hover {
-		let c = d.hover
-		for v in [c.mass, c.gravity, c.height, c.stiffness, c.damping, c.thrust, c.reverse_thrust, c.drag, c.lateral_damping, c.turn_rate, c.yaw_response] { push(numbers, v) }
-		return 2
-	}
-	if d.kind==VehicleKind.Flight {
-		let c = d.flight
-		for v in [c.mass, c.gravity, c.thrust, c.drag, c.stall_speed, c.recover_speed, c.pitch_rate, c.roll_rate, c.yaw_rate, c.max_pitch, c.max_roll, c.bank_turn_rate, c.level_rate, c.stall_authority, c.stall_pitch_drop, c.sink_recovery, c.ground_friction] {
-			push(numbers, v)
-		}
-		return 3
-	}
-	let c = d.wheeled
-	if len(c.gears)>16||len(c.torque)>64||len(c.longitudinal_grip)>64||len(c.lateral_grip)>64||len(c.wheels)>16 { return -1 }
-	let sp = c.suspension
-	for v in [
-		c.mass, c.gravity, c.cg_height, c.idle_rpm, c.redline_rpm, c.shift_up_rpm, c.shift_down_rpm, c.reverse_gear, c.final_drive, c.efficiency, c.brake_force, c.handbrake_force,
-		c.handbrake_grip, c.max_steer, c.steer_rate, c.steer_falloff_speed, c.friction, c.drag, c.rolling, c.drift_enter, c.drift_exit, c.drift_min_speed, sp.stiffness, sp.damping,
-		sp.travel, sp.bump_stop, sp.anti_roll
-	] { push(numbers, v) }
-	for v in c.gears { push(numbers, v) }
-	_curves(numbers, c.torque)
-	_curves(numbers, c.longitudinal_grip)
-	_curves(numbers, c.lateral_grip)
-	for w in c.wheels { for v in [w.offset.x, w.offset.y, w.offset.z, w.radius] { push(numbers, v) } }
-	for v in [len(c.gears), len(c.torque), len(c.longitudinal_grip), len(c.lateral_grip), len(c.wheels), int(min(c.shift_ticks, 100000)), c.automatic ? 1 : 0] { push(counts, v) }
-	for w in c.wheels { push(counts, (w.driven ? 1 : 0)|(w.steered ? 2 : 0)|(w.braked ? 4 : 0)|(w.handbrake ? 8 : 0)) }
-	return 0
+	return i
 }
 
 // A read-only view of the same controller definition for one host tick.
 // The solver still checks the definition and the per-car inputs every time.
 struct ControllerRows { def: VehicleControllerDef, kind: int, numbers: [num.Num], counts: [int] }
 
+// VehicleControllers.h::Rows. Allocate the exact two spans consumed by the
+// solver. The variable lists follow the fixed header in the same order.
 fn prepare(d: VehicleControllerDef) -> ControllerRows {
-	let numbers: [num.Num] = []
-	let counts: [int] = []
-	let kind = car_rows(d,numbers,counts)
-	return ControllerRows { def:d, kind, numbers, counts }
+	if d.kind==VehicleKind.Tracked {
+		let c = d.tracked
+		return ControllerRows { def:d, kind:engine_vehicle.TRACKS, numbers:[c.mass, c.gravity, c.max_speed, c.reverse_speed, c.acceleration, c.braking, c.track_width, c.lateral_grip, c.drag, c.pivot_speed], counts:[] }
+	}
+	if d.kind==VehicleKind.Hover {
+		let c = d.hover
+		return ControllerRows { def:d, kind:engine_vehicle.HOVER, numbers:[c.mass, c.gravity, c.height, c.stiffness, c.damping, c.thrust, c.reverse_thrust, c.drag, c.lateral_damping, c.turn_rate, c.yaw_response], counts:[] }
+	}
+	if d.kind==VehicleKind.Flight {
+		let c = d.flight
+		return ControllerRows { def:d, kind:engine_vehicle.FLIGHT, numbers:[c.mass, c.gravity, c.thrust, c.drag, c.stall_speed, c.recover_speed, c.pitch_rate, c.roll_rate, c.yaw_rate, c.max_pitch, c.max_roll, c.bank_turn_rate, c.level_rate, c.stall_authority, c.stall_pitch_drop, c.sink_recovery, c.ground_friction], counts:[] }
+	}
+	let c = d.wheeled
+	let gears = len(c.gears)
+	let torque = len(c.torque)
+	let along = len(c.longitudinal_grip)
+	let across = len(c.lateral_grip)
+	let wheels = len(c.wheels)
+	if gears>engine_vehicle.MOST_GEARS||torque>engine_vehicle.MOST_POINTS||along>engine_vehicle.MOST_POINTS||across>engine_vehicle.MOST_POINTS||wheels>engine_vehicle.MOST_WHEELS {
+		return ControllerRows { def:d, kind:-1, numbers:[], counts:[] }
+	}
+	let n = array(engine_vehicle.LISTS+gears+2*(torque+along+across)+4*wheels,num.zero())
+	let sp = c.suspension
+	n[engine_vehicle.MASS] = c.mass
+	n[engine_vehicle.GRAVITY] = c.gravity
+	n[engine_vehicle.CENTRE] = c.cg_height
+	n[engine_vehicle.IDLE] = c.idle_rpm
+	n[engine_vehicle.REDLINE] = c.redline_rpm
+	n[engine_vehicle.SHIFT_UP] = c.shift_up_rpm
+	n[engine_vehicle.SHIFT_DOWN] = c.shift_down_rpm
+	n[engine_vehicle.REVERSE] = c.reverse_gear
+	n[engine_vehicle.FINAL] = c.final_drive
+	n[engine_vehicle.EFFICIENCY] = c.efficiency
+	n[engine_vehicle.BRAKES] = c.brake_force
+	n[engine_vehicle.HANDBRAKE] = c.handbrake_force
+	n[engine_vehicle.HAND_GRIP] = c.handbrake_grip
+	n[engine_vehicle.MOST_STEER] = c.max_steer
+	n[engine_vehicle.STEER_RATE] = c.steer_rate
+	n[engine_vehicle.STEER_FALLOFF] = c.steer_falloff_speed
+	n[engine_vehicle.FRICTION] = c.friction
+	n[engine_vehicle.DRAG] = c.drag
+	n[engine_vehicle.ROLLING] = c.rolling
+	n[engine_vehicle.DRIFT_FROM] = c.drift_enter
+	n[engine_vehicle.DRIFT_TO] = c.drift_exit
+	n[engine_vehicle.DRIFT_SPEED] = c.drift_min_speed
+	n[engine_vehicle.STIFFNESS] = sp.stiffness
+	n[engine_vehicle.DAMPING] = sp.damping
+	n[engine_vehicle.TRAVEL] = sp.travel
+	n[engine_vehicle.BUMP] = sp.bump_stop
+	n[engine_vehicle.ANTI_ROLL] = sp.anti_roll
+	for i in 0..gears { n[engine_vehicle.LISTS+i] = c.gears[i] }
+	let first = _curve_rows(n,engine_vehicle.LISTS+gears,c.torque)
+	let second = _curve_rows(n,first,c.longitudinal_grip)
+	let base = _curve_rows(n,second,c.lateral_grip)
+	let counts = array(engine_vehicle.COUNTS+wheels,0)
+	counts[0] = gears
+	counts[1] = torque
+	counts[2] = along
+	counts[3] = across
+	counts[4] = wheels
+	counts[5] = int(min(c.shift_ticks,100000))
+	counts[6] = c.automatic ? 1 : 0
+	for i in 0..wheels {
+		let w = c.wheels[i]
+		let at = base+4*i
+		n[at] = w.offset.x
+		n[at+1] = w.offset.y
+		n[at+2] = w.offset.z
+		n[at+3] = w.radius
+		counts[engine_vehicle.COUNTS+i] = (w.driven ? engine_vehicle.DRIVEN : 0)|(w.steered ? engine_vehicle.STEERED : 0)|
+			(w.braked ? engine_vehicle.BRAKED : 0)|(w.handbrake ? engine_vehicle.HAND : 0)
+	}
+	return ControllerRows { def:d, kind:engine_vehicle.WHEELS, numbers:n, counts }
+}
+
+fn car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
+	let rows = prepare(d)
+	for n in rows.numbers { push(numbers,n) }
+	for c in rows.counts { push(counts,c) }
+	return rows.kind
 }
 
 // One authoritative step per vehicle per strictly increasing tick. Invalid def/state/input/contacts, dt outside
@@ -768,58 +813,74 @@ fn step_vehicle(d: VehicleControllerDef, s: VehicleState, tick: long, dt: num.Nu
 	return step_prepared(prepare(d),s,tick,dt,in_,k,p)
 }
 
+fn ride(s: VehicleState) -> engine_vehicle.Ride[num.Num] = engine_vehicle.Ride {
+	x:s.position.x,y:s.position.y,z:s.position.z,vx:s.velocity.x,vy:s.velocity.y,vz:s.velocity.z,
+	yaw:s.yaw,turning:s.yaw_rate,pitch:s.pitch,roll:s.roll,steer:s.steer,rpm:s.rpm,air:s.airspeed,
+	sink:s.sink,pull:s.long_accel,left:s.track_left,right:s.track_right,gear:s.gear,until:s.shift_until,
+	slips:s.slip_mask,last:s.last_tick,grounded:s.grounded,drifting:s.drifting,stalled:s.stalled,begun:s.initialized
+}
+
+fn performance(p: VehiclePerformance) -> engine_vehicle.Health[num.Num] = engine_vehicle.Health {
+	engine:p.engine, grip:p.grip, steering:p.steering, brakes:p.brakes, lift:p.lift
+}
+
 fn step_prepared(rows: ControllerRows, s: VehicleState, tick: long, dt: num.Num, in_: VehicleInput, k: VehicleContacts, p: VehiclePerformance) -> VehicleStepResult? {
+	return step_with_health(rows,s,tick,dt,in_,k,performance(p))
+}
+
+fn step_with_health(rows: ControllerRows, s: VehicleState, tick: long, dt: num.Num, in_: VehicleInput, k: VehicleContacts, health: engine_vehicle.Health[num.Num]) -> VehicleStepResult? {
 	let d = rows.def
 	let kind = rows.kind
 	let numbers = rows.numbers
 	let counts = rows.counts
 	if kind<0||len(k.wheels)>16 { return none }
-	let wheels: [num.Num] = []
-	let touch: [int] = []
-	for w in k.wheels {
-		push(wheels, w.grip)
-		push(wheels, w.rolling)
-		push(wheels, w.height)
-		push(touch, w.grounded ? 1 : 0)
+	let wheels = array(3*len(k.wheels),num.zero())
+	let touch = array(len(k.wheels),0)
+	for i in 0..len(k.wheels) {
+		let w = k.wheels[i]
+		wheels[3*i] = w.grip
+		wheels[3*i+1] = w.rolling
+		wheels[3*i+2] = w.height
+		touch[i] = w.grounded ? 1 : 0
 	}
 	let turning = kind==0 ? len(d.wheeled.wheels) : 0
 	let told = array(5+5*turning, num.zero())
 	let marks = array(turning+1, 0)
 	let events: [long] = array(32, 0)
-	let state_ = [
-		s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel,
-		s.track_left, s.track_right
-	]
-	let words: [long] = [s.gear, s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0]
-	let many = engine_vehicle.step(
-		kind, numbers, counts, state_, words, tick, dt, [in_.throttle, in_.brake, in_.steer, in_.pitch, in_.roll, in_.yaw],
-		(in_.handbrake ? 1 : 0)|(in_.shift_up ? 2 : 0)|(in_.shift_down ? 4 : 0), k.grounded, [k.ground_height, k.ground_normal.x, k.ground_normal.y, k.ground_normal.z, k.grip, k.rolling],
-		wheels, touch, [p.engine, p.grip, p.steering, p.brakes, p.lift], told, marks, events
-	)
+	let next = ride(s)
+	let input = engine_vehicle.Pedals {
+		throttle:in_.throttle, brake:in_.brake, steer:in_.steer, pitch:in_.pitch, roll:in_.roll, yaw:in_.yaw,
+		hand:in_.handbrake, up:in_.shift_up, down:in_.shift_down
+	}
+	let under = engine_vehicle.Under {
+		grounded:k.grounded, height:k.ground_height, nx:k.ground_normal.x, ny:k.ground_normal.y, nz:k.ground_normal.z,
+		grip:k.grip, rolling:k.rolling, wheels, touch
+	}
+	let many = engine_vehicle.step_ride(kind,numbers,counts,next,tick,dt,input,under,health,told,marks,events)
 	if many<0 { return none }
 	let out = new_vehicle_step_result()
 	out.from = s.position
-	s.position = vec.V3 { x: state_[0], y: state_[1], z: state_[2] }
-	s.velocity = vec.V3 { x: state_[3], y: state_[4], z: state_[5] }
-	s.yaw = state_[6]
-	s.yaw_rate = state_[7]
-	s.pitch = state_[8]
-	s.roll = state_[9]
-	s.steer = state_[10]
-	s.rpm = state_[11]
-	s.airspeed = state_[12]
-	s.sink = state_[13]
-	s.long_accel = state_[14]
-	s.track_left = state_[15]
-	s.track_right = state_[16]
-	s.gear = int(words[0])
-	s.shift_until = words[1]
-	s.slip_mask = words[2]
-	s.last_tick = words[3]
-	s.grounded = words[4]!=0
-	s.drifting = words[5]!=0
-	s.stalled = words[6]!=0
-	s.initialized = words[7]!=0
+	s.position = vec.V3 { x:next.x, y:next.y, z:next.z }
+	s.velocity = vec.V3 { x:next.vx, y:next.vy, z:next.vz }
+	s.yaw = next.yaw
+	s.yaw_rate = next.turning
+	s.pitch = next.pitch
+	s.roll = next.roll
+	s.steer = next.steer
+	s.rpm = next.rpm
+	s.airspeed = next.air
+	s.sink = next.sink
+	s.long_accel = next.pull
+	s.track_left = next.left
+	s.track_right = next.right
+	s.gear = int(next.gear)
+	s.shift_until = next.until
+	s.slip_mask = next.slips
+	s.last_tick = next.last
+	s.grounded = next.grounded
+	s.drifting = next.drifting
+	s.stalled = next.stalled
+	s.initialized = next.begun
 	out.to = s.position
 	out.forward_speed = told[0]
 	for i in 0..many { push(out.events, VehicleEvent { kind: vehicle_event_kind_of(int(events[2*i])), subject: 0, actor: 0, value_: events[2*i+1] }) }
@@ -847,10 +908,8 @@ fn step_prepared(rows: ControllerRows, s: VehicleState, tick: long, dt: num.Num,
 
 // Whether the numbers of a vehicle can be driven at all.
 fn sound(d: VehicleControllerDef) -> bool {
-	let numbers: [num.Num] = []
-	let counts: [int] = []
-	let kind = car_rows(d, numbers, counts)
-	return kind>=0&&engine_vehicle.sound(kind, numbers, counts)
+	let rows = prepare(d)
+	return rows.kind>=0&&engine_vehicle.sound(rows.kind, rows.numbers, rows.counts)
 }
 
 fn usual_vehicle() -> VehicleControllerDef = VehicleControllerDef {

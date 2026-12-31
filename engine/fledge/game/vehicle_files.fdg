@@ -15,7 +15,6 @@ use road_grip
 use rule_rows
 use rules_doc as rules
 use game_rows as doc
-use vehicle as engine_vehicle
 use vehicle_seats as engine_seats
 
 const MOST_SURFACES = 256
@@ -119,12 +118,7 @@ fn usual_def() -> cars.VehicleControllerDef {
 
 // ---- vehicles ----
 
-fn sound(d: cars.VehicleControllerDef) -> bool {
-	let numbers: [num.Num] = []
-	let counts: [int] = []
-	let kind = cars.car_rows(d, numbers, counts)
-	return kind>=0&&engine_vehicle.sound(kind, numbers, counts)
-}
+fn sound(d: cars.VehicleControllerDef) -> bool = cars.sound(d)
 
 fn _wheeled(r: rule_rows.Row, c: cars.VehicleWheeledConfig) {
 	c.mass = _milli(r, c.mass)

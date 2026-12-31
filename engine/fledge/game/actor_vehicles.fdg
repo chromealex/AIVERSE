@@ -386,14 +386,7 @@ fn interact(h: host.Host, k: int) -> bool {
 	return true
 }
 
-fn sound_state(s: cars.VehicleState) -> bool {
-	return engine_vehicle._sound_ride(engine_vehicle.Ride {
-		x:s.position.x,y:s.position.y,z:s.position.z,vx:s.velocity.x,vy:s.velocity.y,vz:s.velocity.z,
-		yaw:s.yaw,turning:s.yaw_rate,pitch:s.pitch,roll:s.roll,steer:s.steer,rpm:s.rpm,air:s.airspeed,
-		sink:s.sink,pull:s.long_accel,left:s.track_left,right:s.track_right,gear:s.gear,until:s.shift_until,
-		slips:s.slip_mask,last:s.last_tick,grounded:s.grounded,drifting:s.drifting,stalled:s.stalled,begun:s.initialized
-	})
-}
+fn sound_state(s: cars.VehicleState) -> bool = engine_vehicle._sound_ride(cars.ride(s))
 
 fn _free(h: host.Host, point: [num.Num]) -> bool {
 	let at = actor_people.three(point, 0)
