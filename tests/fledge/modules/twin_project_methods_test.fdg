@@ -1,0 +1,74 @@
+use game/lua_tokens as lex
+use game/match_setup as setup
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+
+// Exercise the parser and VM independently of project file admission.
+fn _methods(grid,util:str) -> vm.Hook! {
+	let lines:[int]=[]
+	let tokens=lex.located(@"
+		local grid={}
+		local util={}
+		local n=0
+		local function once() n=n+1; return 'key' end
+		grid.key(3,5)
+		local group={grid}
+		group[1]['key'](2,3)
+		local x,z=grid.unkey(group[1][once()](3,5))
+		assert(x==3 and z==5 and n==1)
+		return util.count_units(1),grid.key(x,z)
+		end",true,lines)?
+	let body=syntax.project_body(tokens,lines,0,"")?.body
+	let args=[body.args[0],body.args[1]]
+	for source in [grid,util] {
+		let l:[int]=[]
+		let t=lex.located(source,true,l)?
+		var i=0
+		while t[i]=="function" {
+			let declaration=syntax.project_table_function(t,l,i)?
+			let method=declaration.body
+			assert method.op=="anonymous"&&method.text==t[i+3]
+			let owner=syntax.Node {line:1,op:"var",text:t[i+1],args:[]}
+			let key=syntax.Node {line:1,op:"string",text:method.text,args:[]}
+			push(args,syntax.Node {line:1,op:"edit",text:"",args:[owner,key,method]})
+			i=declaration.next
+		}
+		assert t[i]=="return"
+	}
+	for i in 2..len(body.args) { push(args,body.args[i]) }
+	body.args=args
+	return vm.prepare_project(body)?
+}
+
+test "project table methods call the indexed closure once without implicit self" {
+	let h=_methods(@"
+		function grid.key(cx,cz) return cx*4096+cz end
+		function grid.unkey(k) return k//4096,k%4096 end
+		return grid",@"
+		function util.count_units(player) return game.count{owner=player,kind='unit'} end
+		return util")?
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""pos"":[2,2],""owner"":1},{""type"":""scout"",""pos"":[9,9],""owner"":2}]}")
+	let g=setup.begin(w)?.g
+	let out=vm.project_results(h,g,[])
+	if h.errors!=0 { fail(h.last) }
+	assert len(out)==2&&out[0].n==1&&out[1].n==12293
+}
+
+test "project value parses one expression and table function needs one dotted key" {
+	let lines:[int]=[]
+	let tokens=lex.located("grid.HALF=fx(1,2) function grid.f() return 7 end return {x=1},nil",true,lines)?
+	let value=syntax.project_value(tokens,lines,4)?
+	assert value.body.text=="fx.new"&&tokens[value.next]=="function"
+	let f=syntax.project_table_function(tokens,lines,value.next)?
+	assert f.body.text=="f"&&f.body.args[0].op=="block"&&tokens[f.next]=="return"
+	let result=syntax.project_value(tokens,lines,f.next+1)?
+	assert result.body.op=="record"&&tokens[result.next]==","
+	for source in ["function grid() end","function grid:f() end","function game.a() end",
+		"function grid.a.b() end","function grid.f() return grid.key(1, end"] {
+		let l:[int]=[]
+		let t=lex.located(source,true,l)?
+		if let _=syntax.project_table_function(t,l,0) { fail(source) }
+	}
+	if let _=syntax.module_chunk("function tick(s) local n=game.count{owner=1} end","income") { assert false }
+}
