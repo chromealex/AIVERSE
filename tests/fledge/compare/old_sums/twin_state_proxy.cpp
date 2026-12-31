@@ -55,5 +55,10 @@ int main() {
     run("s['a']['']={}",true);
     run("s.v.x=twin.resource_name('0')",true);
     run("s.v.x=twin.type_name(false)",true);
+    // Lua validates each destination at its write, from right to left.
+    const std::string tooLong = "k" + std::string(128,'x');
+    auto left = run("s.v."+tooLong+",s.v.other=1,2",true);
+    auto right = run("s.v.other,s.v."+tooLong+"=1,2",true);
+    if (left.values.size()!=1 || left.values.at("other")!=2 || !right.values.empty()) return 5;
     return 0;
 }

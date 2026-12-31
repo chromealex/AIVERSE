@@ -90,10 +90,30 @@ test "twin multiple writes stop at failed proxy or RHS" {
 	assert h.errors==2&&len(h.fields)==1&&h.fields["good"]==7
 }
 
+// NativeLua::valuesNewIndex checks the key at write time. Lua assigns
+// from right to left, so the valid destination may already have changed.
+// Compare tests/fledge/compare/old_sums/twin_state_proxy.cpp.
+test "twin multiple assignments stop at an oversized state key in write order" {
+	let key="k"+join(array(128,"x"),"")
+	let g=game.new_game()
+	for left in [true,false] {
+		let targets=left ? "s.v."+key+",s.v.other" : "s.v.other,s.v."+key
+		let source="function tick(s) "+targets+"=1,2 end"
+		for h in [_hook(source)?,twin.prepare_module(source,"meter",{})?] {
+			twin.tick(h,g)
+			assert h.errors==1
+			let prefix=h.module_id=="" ? "tick: " : "tick: meter.twin.lua:1: "
+			assert h.last==prefix+"s.v: key must have 1..128 characters"
+			if left { assert len(h.fields)==1&&h.fields["other"]==2 }
+			else { assert len(h.fields)==0 }
+		}
+	}
+	// The separate single-tick parser still enforces the lexical bound.
+	if let _=syntax.parse("function tick(s) s.v."+key+"=1 end") { assert false }
+}
+
 test "twin multiple declarations check scope and preserve strict syntax" {
-	var key="k"
-	for _ in 0..128 { key=key+"x" }
-	for source in ["function tick(s) s.v."+key+",s.v.other=1,2 end","function tick(s) local x,y=1,y end","function tick(s) s.v[missing],s.v.y=2,3 end",
+	for source in ["function tick(s) local x,y=1,y end","function tick(s) s.v[missing],s.v.y=2,3 end",
 		"local X=1 function tick(s) X,s.v.y=2,3 end","function tick(s) local x,=2 end"] {
 		if let _=_hook(source) { assert false } else _ {}
 	}
