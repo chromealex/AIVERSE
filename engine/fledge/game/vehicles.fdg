@@ -231,15 +231,29 @@ fn add_vehicle(g: game.Game, e: pools.Entity, t: VehicleType, position: vec.V3, 
 	return pools.place(g.vehicle_drive, e, d)
 }
 
-fn vehicle_entities(g: game.Game) -> [pools.Entity] {
-	let out: [pools.Entity] = []
-	for i in 0..len(g.vehicle_drive.owner) {
-		if i>=len(g.vehicle_drive.owner) { break }
-		let e = g.vehicle_drive.owner[i]
-		push(out, e)
-	}
+// The owner column is usually already ordered. A swap removal or
+// restore may break that order. Never reorder the ECS column itself.
+fn _ordered(owner:[pools.Entity]) -> bool {
+	for i in 1..len(owner) { if owner[i].index<owner[i-1].index { return false } }
+	return true
+}
+
+fn _sorted_copy(owner:[pools.Entity]) -> [pools.Entity] {
+	let out = owner[..]
 	pairs.sort_with(out, (a, b) => a.index<b.index)
 	return out
+}
+
+// Only for read-only traversals without a structural change or callback.
+fn borrowed_entities(g:game.Game) -> [pools.Entity] {
+	let owner = g.vehicle_drive.owner
+	return _ordered(owner) ? owner : _sorted_copy(owner)
+}
+
+// A step may remove another vehicle. Keep the original iteration snapshot.
+fn vehicle_entities(g: game.Game) -> [pools.Entity] {
+	let owner = g.vehicle_drive.owner
+	return _ordered(owner) ? owner[..] : _sorted_copy(owner)
 }
 
 fn speed_of(g: game.Game, e: pools.Entity) -> num.Num {

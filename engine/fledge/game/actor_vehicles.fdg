@@ -26,6 +26,7 @@ use game/vehicle_surfaces as surfaces
 use game/vehicles
 use archive
 use game_rows as doc
+use people_places
 use match_map
 use match_people as m
 use race as engine_race
@@ -291,34 +292,24 @@ fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicl
 	let r = num.part(t.width, 2)
 	let half = num.most(num.part(t.length, 2)-r, num.zero())
 	let out = vehicles.new_vehicle_sweep()
-	for o in vehicles.vehicle_entities(h.g) {
+	let contact = array(3,num.zero())
+	// Movement only marks regions. Damage callbacks run after this loop.
+	for o in vehicles.borrowed_entities(h.g) {
 		if o==e { continue }
 		let row = _row(h, o)
+		if row==len(h.cars.owner)||host.car_health(h.cars, row)<=0 { continue }
 		let od = pairs.the(vehicles.drive_of(h.g, o))
-		if host.car_health(h.cars, row)<=0 { continue }
-		let ot = _of(h, od)
+		let other = vehicle_rules.type_(h.rides.rules, od.type_)
+		if other==none { continue }
+		let ot = pairs.the(other)
 		let or = num.part(ot.width, 2)
 		let ohalf = num.most(num.part(ot.length, 2)-or, num.zero())
 		let a = d.controller
 		let b = od.controller
-		if num.size(a.position.y-b.position.y)>num.of(2) { continue }
-		let way = vec.ground(a.position)-vec.ground(b.position)
-		let reach = half+r+ohalf+or
-		if num.size(way.x)>reach||num.size(way.y)>reach||vec.square2(way)>=reach*reach { continue }
-		let fa = cars.forward(a.yaw)
-		let fb = cars.forward(b.yaw)
-		var deepest = num.zero()
-		var normal = vec.new_v3()
-		for oa in [-half, num.zero(), half] {
-			for ob in [-ohalf, num.zero(), ohalf] {
-				let v = way+fa*oa-fb*ob
-				let far = vec.length2(v)
-				if far>=r+or||r+or-far<=deepest { continue }
-				deepest = r+or-far
-				normal = num.zero()<far ? vec.V3 { x: v.x/far, y: num.zero(), z: v.y/far } : vec.V3 { x: -fa.x, y: num.zero(), z: -fa.y }
-			}
-		}
-		if deepest<=num.zero() { continue }
+		if !people_places.car_contact(contact,a.position.x,a.position.y,a.position.z,a.yaw,r,half,
+				b.position.x,b.position.y,b.position.z,b.yaw,or,ohalf) { continue }
+		let deepest = contact[2]
+		let normal = vec.V3 {x:contact[0],y:num.zero(),z:contact[1]}
 		let shift = normal*num.part(deepest, 2)
 		a.position = a.position+shift
 		b.position = b.position-shift
