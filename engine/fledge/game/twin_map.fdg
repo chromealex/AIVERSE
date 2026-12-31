@@ -45,8 +45,14 @@ fn _copy(h:vm.Hook,v:tables.Value,depth:int) -> vm.Value! {
 			vm._slots(h,1+tables.size(t))?
 			let result = vm._record(h,{})
 			let record = h.records[int(result.n)]
-			for k in tables.names(t) { record.fields[k] = _copy(h,tables.at(t,k),depth+1)? }
+			if len(t.by_flag)>0 {
+				for key in [false,true] {
+					let item = tables.of_flag(t,key)
+					if !tables.is_nothing(item) { vm._put(h,result,vm._bool(key),_copy(h,item,depth+1)?)? }
+				}
+			}
 			for k in tables.numbers(t) { record.sequence[k] = _copy(h,tables.of(t,k),depth+1)? }
+			for k in tables.names(t) { record.fields[k] = _copy(h,tables.at(t,k),depth+1)? }
 			return result
 		}
 	}

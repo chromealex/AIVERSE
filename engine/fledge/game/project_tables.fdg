@@ -1,0 +1,123 @@
+// Script.cpp serialize/deserialize at a project callback boundary. The
+// record arena belongs to one invocation. Match tables keep no VM references.
+// Serial ordered keys and first-error paths are SIMD and GPU-TWIN exempt.
+use game/num
+use game/pairs
+use game/tables
+use game/twin_base as base
+use game/twin_map
+use game/twin_tick as vm
+
+// Bound repeated expansion of a small graph with many paths to one row.
+// Use the VM sequence limit, independently of the callback's instructions.
+const MOST = 1048576
+
+fn value(h: vm.Hook, v: tables.Value) -> vm.Value! {
+	let budget = h.budget
+	let previous = len(h.records)
+	h.budget = MOST
+	match twin_map._copy(h,v,0) {
+		ok(x) => { h.budget = budget; return x }
+		err(why) => {
+			h.budget = budget
+			while len(h.records)>previous { pop(h.records) }
+			fail(why=="tick instruction limit exceeded" ? "more than 1048576 values" : why)
+		}
+	}
+}
+
+fn load(h: vm.Hook, t: tables.Table) -> vm.Value! = value(h,tables.Group(t))?
+
+struct Pass { h: vm.Hook, strict: bool, why: str, left: int }
+fn _pass(h: vm.Hook, strict: bool) -> Pass = Pass { h, strict, why: "", left: MOST }
+
+fn _failed(c: Pass, why: str) -> tables.Value {
+	if c.why=="" { c.why=why }
+	return tables.Nothing
+}
+
+fn _path(c: Pass, key: str) {
+	c.why = key+(starts_with(c.why,"[") ? "" : ": ")+c.why
+}
+
+fn _record(c: Pass, index: long) -> vm.Record! {
+	if index<0||index>=len(c.h.records) { fail("invalid project table") }
+	return c.h.records[int(index)]
+}
+
+// Lua stores an alias once per key. A cycle is therefore followed until
+// the same depth limit as any other branch, then only that child is lost.
+fn _read(c: Pass, v: vm.Value, depth: int) -> tables.Value! {
+	if v.kind==vm.BOOLEAN { return tables.Flag(v.n!=0) }
+	if v.kind==vm.INTEGER { return tables.Whole(v.n) }
+	if v.kind==vm.STRING { return tables.Text(v.text) }
+	if v.kind==vm.FIXED { return tables.Number(num.of_bits(unchecked(u64(v.n)))) }
+	if v.kind!=vm.LIST&&v.kind!=vm.RECORD { return _failed(c,base.kind(v)) }
+	if depth>32 { return _failed(c,"a table nested deeper than 32 levels (cycle?)") }
+	if c.left<1 { fail("more than 1048576 values") }
+	c.left--
+	let out = tables.table()
+	var index = v.n
+	if v.kind==vm.LIST {
+		let row = vm._row(v)?
+		if len(row.items)>c.left { fail("more than 1048576 values") }
+		c.left -= len(row.items)
+		for i in 0..len(row.items) { tables.put_at(out,long(i)+1,tables.Whole(row.items[i])) }
+		if row.named<0 { return tables.Group(out) }
+		index = row.named
+	}
+	let record = _record(c,index)?
+	if let flags = record.flags {
+		c.left -= len(flags)
+		if c.left<0 { fail("more than 1048576 values") }
+		for i in 0..2 {
+			if !has(flags,i) { continue }
+			let clean = c.why==""
+			tables.put_flag(out,i!=0,_read(c,flags[i],depth+1)?)
+			if clean&&c.why!="" {
+				_path(c,i==0 ? "[false]" : "[true]")
+				if c.strict { return tables.Nothing }
+			}
+		}
+	}
+	c.left -= len(record.sequence)+len(record.fields)
+	if c.left<0 { fail("more than 1048576 values") }
+	for i in pairs.in_order_of_keys(record.sequence) {
+		let clean = c.why==""
+		tables.put_at(out,i,_read(c,record.sequence[i],depth+1)?)
+		if clean&&c.why!="" {
+			_path(c,"["+str(i)+"]")
+			if c.strict { return tables.Nothing }
+		}
+	}
+	for name in pairs.in_order_of_keys(record.fields) {
+		let clean = c.why==""
+		tables.put(out,name,_read(c,record.fields[name],depth+1)?)
+		if clean&&c.why!="" {
+			_path(c,"[\""+name+"\"]")
+			if c.strict { return tables.Nothing }
+		}
+	}
+	return tables.Group(out)
+}
+
+// Timers require an entirely serializable value. A nil timer argument
+// uses the caller's no-argument branch, as in ScriptEngine::lAfter.
+fn strict(h: vm.Hook, v: vm.Value) -> tables.Value! {
+	let c = _pass(h,true)
+	let result = _read(c,v,0)?
+	if c.why!="" { fail(c.why) }
+	return result
+}
+
+// State and per-entity data retain the valid siblings. Return the first
+// omission for ScriptEngine diagnostics. Hard failures leave t untouched.
+fn store(h: vm.Hook, v: vm.Value, t: tables.Table) -> str! {
+	if v.kind!=vm.RECORD&&v.kind!=vm.LIST { fail("table expected") }
+	let c = _pass(h,false)
+	match _read(c,v,0)? {
+		Group(fresh) => tables.restore(t,fresh)
+		_ => fail("table expected")
+	}
+	return c.why
+}
