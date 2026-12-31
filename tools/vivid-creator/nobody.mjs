@@ -493,6 +493,8 @@ async function groomForExport() {
   // The extra table begins with the young scalp but also contains
   // separate stubble and late-life curls after the brow/lash records.
   const youngScalp=gencSac(roots.genc);
+  const [leftEye,rightEye]=yasGozler(58);
+  const eyeDepth=(leftEye[2]+rightEye[2])*.5;
   // Estimate the shadow of the complete young hairline before reducing
   // the mesh. The 128px age mask deliberately softens this transition.
   // Accumulate projected area in the 400mm atlas, smoothing over 1.6mm.
@@ -550,7 +552,14 @@ async function groomForExport() {
       // Select by the packed seed, independent of the source sort order.
       const seed=tel[o+7]>>>16;
       const stride=elder ? 1 : hair ? (z>0 ? 5 : 12) : 1;
-      if (seed%stride) continue;
+      // Split each ordinary scalp sampling bucket into two disjoint
+      // seed classes. The extra class is another measured follicle,
+      // with its own colour, curvature and attachment at each age.
+      // Leave the posterior cap at its original budget. A transferred
+      // bust also carries seven identity and four blink channels.
+      // Measure depth relative to the eyes, like the exported head.
+      const fine=fineGroom && hair && stride>1 && z>eyeDepth-.14;
+      if (seed%stride && !(fine && seed%stride===Math.floor(stride/2))) continue;
       const grey=elder ? (brow || beard || half[f+12]<0.16) :
         !extra && !lash && Boolean(roots.kok.ak[i]);
       // One ribbon represents several subpixel hairs. Preserve projected
@@ -585,7 +594,7 @@ async function groomForExport() {
         // Decimation affects width only, never the source centreline.
         const coverage=hair ? (elder ? 1.65 : Math.min(stride,age===90 ? 3.2 : 8)) :
           elder ? 1.65 : age===58 ? 2.4 : 1.35;
-        const ribbon=measured ? h[at+9]*1e-6*coverage : radius;
+        const ribbon=measured ? h[at+9]*1e-6*coverage*(fine ? .5 : 1) : radius;
         // kil.wgsl integrates a constant curvature vector in the plane
         // through the initial tangent and the direction of bending.
         const area=measured ? Math.sqrt(Math.hypot(...vek(ab,ac)))*1000 : 0;
@@ -832,6 +841,8 @@ const flowIndex=process.argv.indexOf('--age-groom');
 const ageGroom=flowIndex<0 ? null : process.argv[flowIndex+1];
 assert(flowIndex<0 || (strandLight && includeGroom && ageGroom && !ageGroom.startsWith('--')),
   '--age-groom needs --strand-light and the computed table directory');
+const fineGroom=process.argv.includes('--fine-groom');
+assert(!fineGroom || ageGroom,'--fine-groom requires --age-groom');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const groom = includeGroom ? await groomForExport() : null;
 if(process.argv.includes('--groom-inputs')) {

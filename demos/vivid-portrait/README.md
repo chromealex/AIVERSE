@@ -485,3 +485,16 @@ python3 -B tests/vivid/portrait_surface.py "$ANCHORS/live" "$LID_PACK" "$SURFACE
 The test compares tangent directions, oil distribution, protected areas
 and local contrast at 2×. The contrast measurement includes fine shadows
 and does not establish perceptual similarity to the age montage.
+
+### Fine scalp preview
+
+Append `--fine-groom` to the measured age export for denser scalp
+sampling. Reconfigure the HTML5 build against the new live directory.
+For catalog previews, repeat the scalp pass and downstream fits from
+the same bust with the fine source. Keep the two versions in separate
+directories for comparison. Compare the same camera and light at the
+four age anchors. Use the standard density for smaller downloads.
+
+```sh
+python3 -B tests/vivid/portrait_fine_groom.py "$ANCHORS/live" "$FINE/live" "$ORIGINAL_FRAMES" "$FINE_FRAMES"
+```

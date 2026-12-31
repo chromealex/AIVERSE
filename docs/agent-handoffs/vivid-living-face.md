@@ -287,3 +287,10 @@ Reproject the measured pore slopes and oil response into each signed
 catalog face. Preserve the underlying authored normals and other islands.
 Compare the same home and close-up poses, wet response, eyelid motion
 and Studio persistence using the existing GLTF material channels.
+
+### Finer scalp coverage
+
+Sample more of the actual Nobody follicles and narrow the ribbons
+that represent them. Preserve existing centres, independent brow and
+lash paths, four age rows and signed catalog transfers. Compare the
+temples and crown at the same light and camera in Renderer3D.

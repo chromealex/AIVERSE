@@ -1590,6 +1590,25 @@ retains the lower strand budget and uses a green-band approximation
 to source pigment. Beard coverage and lash closure use the previous
 portable paths. Keep the upstream license with generated assets.
 
+For close-ups, append `--fine-groom` to the `--age-groom` export
+above and choose a fresh destination. The ordinary preview selects
+one seed class out of five or twelve on the scalp. The fine setting
+selects a second class from the same measured table and halves the
+width per ribbon in front of the plane 140 mm behind the eyes.
+The back retains the original density to keep all seven catalog
+identity channels and four blink targets inside the GPU morph budget. Each added root retains its own trajectory and
+four transmission samples. Full-density elder curls, lashes, beard
+and brows keep their existing budgets. This option needs more memory
+and vertex bandwidth. The standard preview keeps its previous size.
+
+Use the fine export as the live source for transfer_strands.py and
+continue the catalog pipeline in the same order. Check older and
+finer packs with tests/vivid/portrait_fine_groom.py. Its arguments
+are the original and fine live directories followed by the matching
+Chrome capture directories. Use DPR 2 for Nobody and DPR 1 for the
+catalog packs. Run the same command with the two catalog pack roots
+in place of the live directories for each transferred identity.
+
 The optional `--blink` exports four sparse, relative eyelid targets
 for the live head. The source solver supplies closed positions and
 0.7 mm globe retraction. Lashes follow their roots on the closed surface.

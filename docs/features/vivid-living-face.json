@@ -96,7 +96,8 @@
     "tests/vivid/portrait_studio.py",
     "tests/vivid/portrait_bench.cjs",
     "tests/vivid/portrait_surface.py",
-    "tools/vivid-creator/transfer_surface.py"
+    "tools/vivid-creator/transfer_surface.py",
+    "tests/vivid/portrait_fine_groom.py"
   ],
   "traits": {
     "editable": true,
