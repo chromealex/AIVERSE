@@ -69,3 +69,29 @@ test "project invalid handles do not allocate data and failed callbacks keep pri
 	assert tables.flag(s.state,"done")&&len(s.data.owner)==0
 	assert len(s.said)==1&&s.said[0].wrong&&contains(s.said[0].text,"after write")
 }
+
+test "project table references share live edits and split after disk load" {
+	let m=_match(@"
+	on('start',function()
+		local t={n=2}
+		local a={4,9}
+		state.left,state.right=t,t
+		state.first,state.second=a,a
+	end)
+	on('tick',function(tick)
+		state.left.n=state.left.n+1
+		state.first[1]=state.first[1]+1
+		state.result=state.right.n*10+state.second[1]
+	end)")?
+	let r=m.run
+	let s=scripts._of(m.g)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(s.state,"result")==35
+	let disk=run.write(r)
+	run.step(r)
+	assert tables.whole(s.state,"result")==46
+	assert run.read(r,disk)==""
+	run.step(r)
+	assert tables.whole(s.state,"result")==35
+}

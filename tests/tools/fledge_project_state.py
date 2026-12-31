@@ -2,6 +2,20 @@
 import fledge_project_hooks as hooks
 
 SCRIPTS = {
+    "scripts/alias.lua": """on("start", function()
+  local t = {n=2}
+  local list = {4,9}
+  state.left, state.right = t, t
+  state.first, state.second = list, list
+end)
+on("tick", function(tick)
+  if tick == 0 then
+    state.left.n = state.left.n + 1
+    state.first[1] = 7
+    game.log("dispatch=", state.right.n, state.second[1])
+  end
+end)
+""",
     "scripts/state.lua": """on("start", function()
   state.row = {n=-3, label="alpha", active=true, ratio=fx(3,4), list={2,4}}
 end)
@@ -48,6 +62,7 @@ end)
 # Native ScriptEngine dispatches due timers before tick handlers. A save at
 # tick 20 already contains the nested writes through tick 19, but no timer.
 EXPECTED = {
+    "scripts/alias.lua": ["[script t=0] dispatch= 3 7"],
     "scripts/state.lua": [
         "[script t=0] dispatch= 0 alpha -2 6 0.75",
         "[script t=20] dispatch=active 20 17",

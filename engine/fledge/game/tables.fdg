@@ -18,6 +18,8 @@ enum FlagKey { Off, On }
 struct DepthCheck { valid:bool }
 
 struct Table {
+	// Local to one project root and absent from the archive format.
+	project_row:int
 	may_nest:bool
 	checked:DepthCheck?
 	by_flag: {FlagKey: Value}
@@ -25,7 +27,7 @@ struct Table {
 	by_name: {str: Value}
 }
 
-fn table() -> Table = Table { may_nest:false, checked:none, by_flag: {}, by_number: {}, by_name: {} }
+fn table() -> Table = Table { project_row:-1, may_nest:false, checked:none, by_flag: {}, by_number: {}, by_name: {} }
 
 // `m.k` is Nothing where there is none.
 fn at(t: Table, k: str) -> Value = get(t.by_name, k, Nothing)
@@ -163,6 +165,7 @@ fn push_json(j: json_tree.Tree) -> Value! {
 // Existing handlers can retain a table or one of its children. Refresh
 // surviving groups at the same path and discard keys added after capture.
 fn restore(t,from:Table) {
+	t.project_row = from.project_row
 	t.may_nest = from.may_nest
 	if let check = t.checked { check.valid = false }
 	_restore_keys(t.by_flag,from.by_flag)

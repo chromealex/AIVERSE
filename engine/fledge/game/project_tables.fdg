@@ -16,7 +16,7 @@ fn value(h: vm.Hook, v: tables.Value) -> vm.Value! {
 	let budget = h.budget
 	let previous = len(h.records)
 	h.budget = MOST
-	match twin_map._copy(h,v,0) {
+	match twin_map.copy_project(h,v,0,{}) {
 		ok(x) => { h.budget = budget; return x }
 		err(why) => {
 			h.budget = budget
@@ -63,10 +63,16 @@ fn _read(c: Pass, v: vm.Value, depth: int) -> tables.Value! {
 		if len(row.items)>c.left { fail("more than 1048576 values") }
 		c.left -= len(row.items)
 		for i in 0..len(row.items) { tables.put_at(out,long(i)+1,tables.Whole(row.items[i])) }
-		if row.named<0 { return tables.Group(out) }
+		// Dense lists carry a row object, but no record number until
+		// the first named edit. Reserve one to recognize another alias.
+		if row.named<0 {
+			if c.strict { return tables.Group(out) }
+			row.named=int(vm._record(c.h,{}).n)
+		}
 		index = row.named
 	}
 	let record = _record(c,index)?
+	if !c.strict&&depth>0 { out.project_row=int(index) }
 	if let flags = record.flags {
 		c.left -= len(flags)
 		if c.left<0 { fail("more than 1048576 values") }

@@ -33,7 +33,11 @@ fn _info(h:vm.Hook,r:defs.Rules,id:str) -> vm.Value! {
 
 // NativeLua leaves pushData unset, so even simulation twins receive a
 // detached copy. Do not call scripts.data, which creates a component.
-fn _copy(h:vm.Hook,v:tables.Value,depth:int) -> vm.Value! {
+fn _copy(h:vm.Hook,v:tables.Value,depth:int) -> vm.Value! = copy_project(h,v,depth,none)?
+
+// Only the live project VM retains aliases. Native twins receive a copy
+// of the serialized value, as they do through ScriptApi.cpp.
+fn copy_project(h:vm.Hook,v:tables.Value,depth:int,rows:{int:vm.Value}?) -> vm.Value! {
 	if depth>40 { fail("entity data nested too deeply") }
 	match v {
 		Nothing => return vm._nil()
@@ -42,17 +46,23 @@ fn _copy(h:vm.Hook,v:tables.Value,depth:int) -> vm.Value! {
 		Number(x) => return vm._fx(x)
 		Text(s) => return vm._text(s)
 		Group(t) => {
+			if let seen=rows {
+				if t.project_row>=0&&has(seen,t.project_row) { return seen[t.project_row] }
+			}
 			vm._slots(h,1+tables.size(t))?
 			let result = vm._record(h,{})
 			let record = h.records[int(result.n)]
 			if len(t.by_flag)>0 {
 				for key in [false,true] {
 					let item = tables.of_flag(t,key)
-					if !tables.is_nothing(item) { vm._put(h,result,vm._bool(key),_copy(h,item,depth+1)?)? }
+					if !tables.is_nothing(item) { vm._put(h,result,vm._bool(key),copy_project(h,item,depth+1,rows)?)? }
 				}
 			}
-			for k in tables.numbers(t) { record.sequence[k] = _copy(h,tables.of(t,k),depth+1)? }
-			for k in tables.names(t) { record.fields[k] = _copy(h,tables.at(t,k),depth+1)? }
+			for k in tables.numbers(t) { record.sequence[k] = copy_project(h,tables.of(t,k),depth+1,rows)? }
+			for k in tables.names(t) { record.fields[k] = copy_project(h,tables.at(t,k),depth+1,rows)? }
+			if let seen=rows {
+				if t.project_row>=0 { seen[t.project_row]=result }
+			}
 			return result
 		}
 	}
