@@ -587,7 +587,17 @@ A second sample 0.7875 m down the panel represents the centre of
 the bottom row of its outer four-by-four grid. It moves with the
 key control. The side and rim boxes follow the camera independently.
 The raster approximation uses three local lights and one shadow
-map. It does not integrate a continuous rectangular emitter.
+map. Continuous rectangular integration and the rim flag remain open.
+The light target uses the measured adult eye midpoint as its origin.
+All ages share that rig. Only VIVID_AGE_Skin receives a colour correction
+interpolated in exposure stops with the Fledge phase of the pigment atlas.
+Live and baked materials share the same gains. Catalog skin keeps its
+own authored colours.
+
+To compare the four age anchors against the upstream reference, run
+`python3 -B tests/vivid/portrait_colour.py "$NOBODY_AGES_JPG" "$BEFORE" "$AFTER"`
+with DPR2 HTML5 portrait_bench frames. The grid informed the calibration.
+Read each age alongside the mean and inspect the portraits in motion.
 
 Compare two matching portrait_bench.cjs runs with
 `python3 -B tests/vivid/portrait_key.py nobody "$BEFORE" "$AFTER"`.

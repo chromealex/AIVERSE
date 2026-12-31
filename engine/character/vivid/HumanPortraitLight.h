@@ -8,10 +8,13 @@ namespace nemi::vivid {
 // the eye anchor. Angles on the camera are radians, key swing is degrees.
 struct HumanPortraitLight {
     render::float3 key, fill, rim, lower;
-    static constexpr render::float3 target{0,-.01f,.05f};
-    static constexpr render::float3 sky{.195f,.18f,.186f}, ground{.084f,.067f,.062f};
+    // The exported head is centred between the eyes. HEDEF in studyo.ts
+    // uses the original head coordinates, before subtracting yasGozler(58).
+    static constexpr render::float3 eyeCentre{.0005055f,.015859f,.074584f};
+    static constexpr render::float3 target{-eyeCentre.x,-.01f-eyeCentre.y,.05f-eyeCentre.z};
+    static constexpr render::float3 sky{.195f,.18f,.186f}, ground{.062f,.048f,.044f};
     static constexpr render::float3 white{1.f,.95f,.95f};
-    static constexpr float keyGain=1.31f, lowerGain=.82f;
+    static constexpr float keyGain=1.54f, lowerGain=.58f;
 };
 
 inline HumanPortraitLight portraitLight(const render::Camera& camera,float keyDegrees=0) {

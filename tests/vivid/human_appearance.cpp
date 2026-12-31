@@ -453,7 +453,7 @@ void test() {
         const auto original=pixels(skin);
 #if NEMI_VIVID_AGE
         for(const auto* name:{"VIVID_AGE_Skin","VIVID_TRANSFER_Skin"}) {
-            auto sample=[name](float age) {
+            auto sample=[name](float age,bool grey=false) {
                 render::Model model;
                 model.meshes.resize(1);
                 model.meshes[0].name="VividHead";
@@ -464,12 +464,23 @@ void test() {
                 auto& tex=model.images[0];
                 tex.width=tex.height=2;
                 tex.rgba={190,20,20,255,20,190,20,255,20,20,190,255,190,190,20,255};
+                if(grey)for(size_t i=0;i<tex.rgba.size();++i)if(i%4!=3)tex.rgba[i]=128;
                 HumanAppearance look;
                 look.materials[name]="skin";
                 look.values["portrait.age"]=age;
                 bakeHumanAppearance(model,look,64);
                 return model.images.back().rgba;
             };
+            // Hold the pigment constant across tiles to isolate the
+            // measured colour response from the age atlas selection.
+            const auto young=sample(8,true),middle=sample(42,true),mature=sample(58,true);
+            if(std::string_view(name)=="VIVID_AGE_Skin"){
+                expect(young[0]>middle[0] && middle[0]>mature[0] &&
+                       young[0]>mature[0]+8,"missing measured exposure blend");
+            }else{
+                expect(std::abs(int(young[0])-int(mature[0]))<=2,
+                       "measured colour correction leaked to catalog");
+            }
             const auto a=sample(8),b=sample(24),c=sample(58),d=sample(90),e=sample(42);
             for(size_t i=0;i<a.size();i+=4) {
                 expect(a[i]>150 && b[i+1]>150 && c[i+2]>150 && d[i]>150 && d[i+1]>150,

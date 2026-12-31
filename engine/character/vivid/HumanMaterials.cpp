@@ -571,7 +571,17 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
 #endif
             auto luminance=g.binary("dot3",color,g.color({.2126f,.7152f,.0722f}));
             color=mix(luminance,color,c(look.get(group+"saturation")));
-            color=mul(color,c(std::exp2(look.get(group+"exposure"))));
+            const auto exposure=std::exp2(look.get(group+"exposure"));
+            if(ageAtlas) {
+                // Display calibration of the four measured pigment fields.
+                // Interpolate in stops using the same Fledge phase as the
+                // atlas. Reuse the exposure multiply on GPU and in the baker.
+                constexpr render::float3 stops[]={{.19f,.04f,.01f},{.13f,.01f,0.f},
+                                                {-.24f,-.20f,-.15f},{0.f,-.04f,-.04f}};
+                const auto ev=stops[lo]+(stops[lo+1]-stops[lo])*fraction;
+                color=mul(color,g.color({exposure*std::exp2(ev.x),exposure*std::exp2(ev.y),
+                                         exposure*std::exp2(ev.z)}));
+            } else color=mul(color,c(exposure));
             if(!skin) {
                 color=mul(color,rgb("cloth.tintR","cloth.tintG","cloth.tintB"));
                 // Fabric: sheen lobe (Charlie) + damped GGX instead of a plastic highlight.

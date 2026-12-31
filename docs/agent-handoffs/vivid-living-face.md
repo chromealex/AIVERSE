@@ -426,3 +426,10 @@ Replace covered skin triangles on the measured portrait, retaining
 the existing morph channels, identity bindings and separate lashes.
 Compare real open, partially closed and shut eyes. Catalog topology
 requires a separate fit. Verify Studio packing and the Chrome host.
+
+### Portrait light calibration
+
+Compare the four reference portraits with the dense measured head at
+DPR2. Check colour and brightness across lit and shaded facial regions,
+including separate probes outside the calibration points. Keep Studio
+and HTML5 on one rig. Check the same preset on catalog heads.

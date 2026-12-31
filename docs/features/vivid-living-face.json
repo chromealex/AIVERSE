@@ -38,6 +38,7 @@
     "tests/vivid/nobody_complexion.mjs",
     "tests/vivid/portrait_light.py",
     "tests/vivid/portrait_balance.py",
+    "tests/vivid/portrait_colour.py",
     "tests/vivid/portrait_cornea.py",
     "tests/vivid/portrait_pores.py",
     "tests/vivid/portrait_groom.py",

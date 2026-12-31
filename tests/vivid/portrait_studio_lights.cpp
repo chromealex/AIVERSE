@@ -25,15 +25,18 @@ int main() {
         }
     }
     std::puts("PASS Studio and HTML5 portrait camera projections");
-    // HEYKEL centres relative to its target at camera pitch +3 degrees.
+    // Compare in Nobody coordinates, before the head export subtracts
+    // the 58-year eye midpoint. HEYKEL centres use a +3 degree pitch.
+    constexpr render::float3 eyes{.0005055f,.015859f,.074584f};
+    near(vivid::HumanPortraitLight::target+eyes,{0,-.01f,.05f});
     for(float zoom:{1.f,2.f,3.f}){
         auto rig=vivid::portraitLight(view(true,16,zoom),0);
         near(rig.key,{-.380450f,.687470f,.618581f});
-        near(rig.fill,{1.611337f,.432091f,-.263285f});
-        near(rig.rim,{.889263f,.583631f,-.853778f});
-        near(vivid::portraitLight(view(false,-40,zoom),0).rim,{1.258107f,.583631f,-.107385f});
-        near(vivid::portraitLight(view(false,30,zoom),0).rim,{.812785f,.583631f,-.923131f});
-        near(vivid::portraitLight(view(false,40,zoom),0).rim,{.631454f,.583631f,-1.049485f});
+        near(rig.fill+eyes,{1.611337f,.432091f,-.263285f});
+        near(rig.rim+eyes,{.889263f,.583631f,-.853778f});
+        near(vivid::portraitLight(view(false,-40,zoom),0).rim+eyes,{1.258107f,.583631f,-.107385f});
+        near(vivid::portraitLight(view(false,30,zoom),0).rim+eyes,{.812785f,.583631f,-.923131f});
+        near(vivid::portraitLight(view(false,40,zoom),0).rim+eyes,{.631454f,.583631f,-1.049485f});
         const auto offset=rig.lower-vivid::HumanPortraitLight::target-rig.key*1.3f;
         assert(std::abs(render::dot(offset,rig.key))<1e-6f);
         assert(std::abs(render::dot(offset,offset)-.7875f*.7875f)<1e-6f);
