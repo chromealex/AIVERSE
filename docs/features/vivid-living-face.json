@@ -193,7 +193,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "The measured and catalog packs use 14280420 and 16255512 morph texels respectively. All six runs linked two programs on age changes and zero on first blink. Full platform timing remains open.",
+      "note": "The measured pack uses 16682904 of 16777216 morph texels. Cold and warm Chrome linked two programs on age changes and zero on first blink. Full platform timing remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -245,7 +245,8 @@
         "docs/evidence/vivid-living-face-lashes-nobody.json",
         "docs/evidence/vivid-living-face-lashes-iris.json",
         "docs/evidence/vivid-living-face-lashes-omar.json",
-        "docs/evidence/vivid-living-face-lashes-native.json"
+        "docs/evidence/vivid-living-face-lashes-native.json",
+        "docs/evidence/vivid-living-face-beard-nobody.json"
       ]
     },
     "platforms": {
@@ -270,7 +271,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "See the individual lash pass in the Creator and portrait demo READMEs. Compare both packs at the same viewport and device scale.",
+      "note": "The measured facial hair example in the portrait README uses the age-groom pack with scalp and lash passes. No changes to the Iris or Omar packs.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -329,12 +330,13 @@
         "docs/evidence/vivid-living-face-lashes-nobody.json",
         "docs/evidence/vivid-living-face-lashes-iris.json",
         "docs/evidence/vivid-living-face-lashes-omar.json",
-        "docs/evidence/vivid-living-face-lashes-native.json"
+        "docs/evidence/vivid-living-face-lashes-native.json",
+        "docs/evidence/vivid-living-face-beard-nobody.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "4074627a06 checked lash radii, centre lines, surface distance and blink travel, 45 paired frames, two Studio sessions and nine Mac tests.",
+      "note": "071e48e87d verified the GPU table, 104503 unique roots, radius, tip and pigment at four ages and eleven paired Chrome captures. Earlier catalog and native lash reports cover the preceding packs.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -385,7 +387,8 @@
         "docs/evidence/vivid-living-face-lashes-nobody.json",
         "docs/evidence/vivid-living-face-lashes-iris.json",
         "docs/evidence/vivid-living-face-lashes-omar.json",
-        "docs/evidence/vivid-living-face-lashes-native.json"
+        "docs/evidence/vivid-living-face-lashes-native.json",
+        "docs/evidence/vivid-living-face-beard-nobody.json"
       ]
     },
     "handoff": {
@@ -428,9 +431,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-lashes-nobody.json",
-    "docs/evidence/vivid-living-face-lashes-iris.json",
-    "docs/evidence/vivid-living-face-lashes-omar.json",
-    "docs/evidence/vivid-living-face-lashes-native.json"
+    "docs/evidence/vivid-living-face-beard-nobody.json"
   ]
 }

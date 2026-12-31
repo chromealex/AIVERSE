@@ -1,0 +1,11 @@
+{
+  "sha": "071e48e87dcfa4a3592d05d72a406c8b521f5e4a",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_age_groom.mjs build/nb-pores2 build/nb-whisker build/nb-flow-in; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-beard build/output/playwright/nobody-beard-check; python3 -B tests/vivid/portrait_beard.py build/nb-flow-in build/nb-whisker build/nb-beard/live build/output/playwright/nobody-lash-check build/output/playwright/nobody-beard-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-beard-nobody.log.txt",
+  "sha256": "92dd2e49e739419af5f6a1f5959f832e49da0c493bcb58a521816164fc64ff80"
+}

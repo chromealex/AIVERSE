@@ -8057,3 +8057,27 @@ Wet clumping and individual lash shadows remain open. The original
 age series still differs in light, skin relief, brows and beard density.
 Next compare matched lighting and facial hair at portrait scale.
 Platform, performance and release checks remain open.
+
+### 2026-12-31 · Measured beard · 071e48e87d
+
+tools/vivid-creator/nobody.mjs now uses the age-groom tables for beard
+rows. All 104503 follicles active at any of the four sampled poses share
+topology across ages. The measured portrait with scalp and lash passes
+uses 16682904 morph texels, leaving 94312. Catalog scalp and brow
+selectors exclude the beard segment counts. Neither catalog identity
+acquired a beard. The plain export retains its previous approximation.
+
+tests/vivid/portrait_beard.py matches seed and triangle attachment,
+reconstructs the curved tip from the local frame and checks radius and
+pigment. The first frame isolation estimate excluded the forehead.
+The source has 6342 live type 1 rows above eye height plus 20 mm at
+age 8 and 6992 at age 24 by triangle centroid. Keep that region in
+the young frame test. See docs/evidence/vivid-living-face-beard-nobody.json
+for four age anchors, eleven paired frames and cold and warm Chrome.
+This step did not rerun Studio or Metal on the new measured head.
+
+Short stubble uses a chord. The opaque ribbon approximation makes
+some young cheek fuzz look like bright points. Upstream kil.wgsl
+samples the underlying skin for vellus shading and varies grey beard
+glints by direction. Address this and the brow lighting next. Platform,
+performance and release checks remain open. New frames remain local.
