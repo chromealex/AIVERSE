@@ -105,7 +105,14 @@ def exercise_installer_copies(work, source):
             configure("ON")
             extra = native / "unregistered.cpp"
             extra.write_text("// extra")
-            check("factory", b"Sample factory changed")
+            # A new filename triggers CONFIGURE_DEPENDS. A generator may
+            # reconfigure and remove the factory target before running it.
+            # Exercise the configured guard itself, then check AUTO again.
+            guard = ROOT / "apps/headless/fledge/Default.cmake"
+            refused = subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}",
+                                      "-DEXPECT_FACTORY=copy_world_processes", "-P", guard],
+                                     capture_output=True, timeout=90)
+            assert refused.returncode and b"Sample factory changed" in refused.stderr
             configure("OFF")
             extra.rename(project / extra.name)
         installer = native / (cpp if ordinary else "project_native.fdg")
