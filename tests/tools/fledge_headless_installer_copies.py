@@ -32,6 +32,13 @@ def exercise_installer_copies(work, source):
             if example == "planet-demo":
                 installer = (native / "project_native.fdg").as_posix()
                 binding = f"--native;{installer};{installer};{mode}"
+            if example == "bw_ai":
+                owner = ROOT / "games/bunker-wars"
+                entry = owner / "native/project_native.fdg"
+                policy = owner / "native/project_ai.fdg"
+                decisions = sorted((owner / "native/../fledge").glob("*.fdg"))
+                binding = ";".join(map(str, ["--native", entry, "--ai", policy,
+                                             entry, policy, *decisions, mode]))
             assert keys[0].read_text().strip() == hashlib.sha256(binding.encode()).hexdigest()
 
     def check(target, expected=None):
@@ -153,6 +160,38 @@ def exercise_installer_copies(work, source):
     configure("ON")
     configure("OFF", mode, True, "-DNEMI_NATIVE_HOT_RELOAD=ON")
     print("Planet copy with dedicated installer OK", flush=True)
+
+    example = "bw_ai"
+    project = work / "BW registration"
+    native = project / "native"
+    native.mkdir(parents=True)
+    entry = native / "CMakeLists.txt"
+    declaration = b'add_subdirectory("${NEMI_NATIVE_ENGINE_ROOT}/games/bunker-wars/native/bw-ai" bw-ai)\r\n'
+    entry.write_bytes(declaration)
+    (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
+    (project / "a.json").write_text('{"size":[8,8],"players":[{"team":1}]}')
+    rules = project / "rules.json"
+    rules.write_text('{"ai":{"controller":"bw"}}')
+    for mode in ("deterministic", "float"):
+        for explicit in (False, True):
+            configure("ON", mode, explicit)
+            check("factory")
+            check("data")
+    replace_preserving_stamp(rules, b'{"nativeModules":[{"id":"bw_ai","config":{}}]}')
+    check("data")
+    replace_preserving_stamp(rules, b'{"nativeModules":[{"id":"income"}]}')
+    check("data", b"Project inputs changed")
+    configure("OFF")
+    rules.write_text('{}')
+    configure("ON")
+    replace_preserving_stamp(entry, declaration + b'add_subdirectory(other)\n')
+    check("factory", b"Sample factory changed")
+    configure("OFF")
+    entry.write_bytes(declaration)
+    configure("OFF", mode, True, "-DNEMI_NATIVE_HOT_RELOAD=ON")
+    (native / "project_ai.fdg").write_text("// custom")
+    configure("OFF")
+    print("BW registration, optional archive and policy guards OK", flush=True)
 
 
 if __name__ == "__main__":

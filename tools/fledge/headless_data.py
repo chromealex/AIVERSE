@@ -72,6 +72,9 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     ai = native / "project_ai.fdg"
     if native.is_symlink():
         raise ValueError("linked native directory")
+    # The BW policy registers at link time. Rules can also request its
+    # empty versioned module for save compatibility (BwAIModule.cpp).
+    bw = sample == "bw_ai"
     planet = sample == "planet_demo"
     if planet:
         sample = "world_processes"
@@ -213,7 +216,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     base = [name for doc in docs for name in doc.get("scripts") or []]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
-    if sample and (not game_map or sum("nativeModules" in doc for doc in docs) != 1):
+    if sample and (not game_map or sum("nativeModules" in doc for doc in docs) not in ((0, 1) if bw else (1,))):
         raise ValueError("missing or ambiguous sample registration")
     for entry in maps:
         if not isinstance(entry, dict):

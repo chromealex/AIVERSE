@@ -55,6 +55,7 @@ function(nemi_headless_sample_factory result directory)
     get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../.." ABSOLUTE)
     set(expected "")
     set(samples
+        "games/bunker-wars:da3d0791c452a50588c74f1e857da6281dfda17a9e35b68e00b62506d33cbe67:14"
         "games/voxel-sandbox:d2be6e7a4065fc1ff7007ab6516e3906367b16c222a4aafacec37941c9efe941:11"
         "demos/campaign-encounter:ca532e2380fc33d2101f2cada1548658da5caae1582919675ba1654c97a83f9b"
         "demos/fog-memory:527347b5d6537a4d3f135ce2f12ca681f519c61ce95f8d543fd8b6d79b7e701a"
@@ -120,7 +121,27 @@ function(nemi_headless_sample_factory result directory)
         return()
     endif()
     file(GLOB files RELATIVE "${directory}" "${directory}/*")
-    if(directory STREQUAL "${root}/examples/native/world_processes")
+    if(directory STREQUAL "${root}/games/bunker-wars/native")
+        if(IS_SYMLINK "${directory}/bw-ai" OR NOT IS_DIRECTORY "${directory}/bw-ai")
+            return()
+        endif()
+        file(GLOB controller RELATIVE "${directory}" "${directory}/bw-ai/*")
+        list(REMOVE_ITEM files bw-ai)
+        list(APPEND files ${controller})
+        list(SORT files)
+    elseif(files STREQUAL "CMakeLists.txt")
+        # Documented project registration in bw-ai/CMakeLists.txt. Never
+        # execute a project CMake file to discover the chosen controller.
+        nemi_headless_factory_input(entry "${directory}/CMakeLists.txt")
+        string(STRIP "${entry}" entry)
+        if(entry STREQUAL [=[add_subdirectory("${NEMI_NATIVE_ENGINE_ROOT}/games/bunker-wars/native/bw-ai" bw-ai)]=])
+            nemi_headless_sample_factory(bw "${root}/games/bunker-wars/native")
+            if(bw STREQUAL "ON")
+                set(${result} copy_bw_ai PARENT_SCOPE)
+            endif()
+        endif()
+        return()
+    elseif(directory STREQUAL "${root}/examples/native/world_processes")
         # A separate project lives under planet-demo. Neither its factory
         # nor the authoring examples are inputs to the flat module.
         list(REMOVE_ITEM files README.md authoring-examples.json evolve-forest-demo.json planet-demo)
@@ -265,6 +286,9 @@ endif()
 
 function(nemi_headless_factory_guard factory)
     set(options)
+    if(factory STREQUAL "copy_bw_ai")
+        set_property(DIRECTORY PROPERTY NEMI_HEADLESS_BW_REGISTRATION TRUE)
+    endif()
     if(factory STREQUAL "copy_planet_demo")
         set_property(DIRECTORY PROPERTY NEMI_HEADLESS_PLANET_COPY TRUE)
     endif()
@@ -342,6 +366,10 @@ function(nemi_headless_default result)
                 OR _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes")
            AND NEMI_NATIVE_DIR STREQUAL _native_dir)
         nemi_headless_sample_factory(sample "${_native_dir}")
+    endif()
+    # A generic source kit has no project policy or BW installer.
+    if(sample STREQUAL "copy_bw_ai" AND (_kit_candidate OR NEMI_FLEDGE_RULES))
+        return()
     endif()
     if(sample STREQUAL "changed")
         message(WARNING "Sample factory inputs changed. AUTO requires native headless.")
