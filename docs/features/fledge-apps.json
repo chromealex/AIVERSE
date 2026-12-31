@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-project-locals.md",
     "docs/agent-handoffs/fledge-apps-income-literals.md",
     "tests/tools/fledge_headless_installer_copies.py",
     "docs/agent-handoffs/fledge-apps-installer-copies.md",

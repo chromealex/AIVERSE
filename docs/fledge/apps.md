@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Accept read-only project settings and simultaneous file locals in standalone script registration. See [checks](../agent-handoffs/fledge-apps-project-locals.md).
+
 Extend standalone Income selection to module literals while keeping executable initializers out of configuration. See [checks](../agent-handoffs/fledge-apps-income-literals.md).
 Select the built-in library and strategy installers for exact project copies. Verify all source and data inputs again at build time and keep the generic runner free of project overrides. See [checks](../agent-handoffs/fledge-apps-installer-copies.md).
 Verify an independently named project with the complete library_demo v8 native tree, its settings and cross-runner artifacts. See [checks](../agent-handoffs/fledge-apps-library-copies.md).
