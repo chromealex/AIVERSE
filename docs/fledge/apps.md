@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select the Fledge Income owner for exact project-local copies of the reference factory, with and without its standard Lua twin. Compare saves and guard replacements. See [checks](../agent-handoffs/fledge-apps-income-copy.md).
+
 Check the compiler prerequisites of the headless job when installing a Mac runner. See [checks](../agent-handoffs/fledge-apps-mac-prereqs.md).
 
 Require the standalone runner in desktop Clang jobs and keep native jobs for cross-platform checksum comparison. See [checks](../agent-handoffs/fledge-apps-desktop-ci.md).

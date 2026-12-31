@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-income-copy.md",
     ".github/scripts/setup-mac-runner.sh",
     "docs/agent-handoffs/fledge-apps-mac-prereqs.md",
     ".github/workflows/ci.yml",
