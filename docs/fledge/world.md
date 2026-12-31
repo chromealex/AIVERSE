@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Check the puzzle solver projection for library startup against PuzzlesConsumer. See [checks](../agent-handoffs/fledge-world-library-puzzles.md).
+
 Exercise action bot startup against the original library examples. See [checks](../agent-handoffs/fledge-world-library-action-bots.md).
 
 Check the library encounter startup projection against its native consumer. See [checks](../agent-handoffs/fledge-world-library-encounter.md).

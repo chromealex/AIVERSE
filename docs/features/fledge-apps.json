@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/hash_sections_test.fdg",
     "engine/fledge/game/offline_reports.fdg",
     "engine/fledge/game/lockstep_capture.fdg",
     "engine/fledge/game/lockstep_reports.fdg",

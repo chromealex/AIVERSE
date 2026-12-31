@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/library_puzzles.fdg",
+    "tests/fledge/modules/library_puzzles_test.fdg",
+    "docs/agent-handoffs/fledge-world-library-puzzles.md",
     "engine/fledge/game/library_action_bots.fdg",
     "tests/fledge/modules/library_action_bots_test.fdg",
     "docs/agent-handoffs/fledge-world-library-action-bots.md",

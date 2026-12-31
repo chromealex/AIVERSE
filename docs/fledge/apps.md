@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Keep hash section and map diagnostics tests on the shared report codec. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
+
 Separate match capture from the offline codecs to avoid pulling simulation state into the report library. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
 
 Use one Fledge implementation of offline report commands for the native and standalone runners. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
