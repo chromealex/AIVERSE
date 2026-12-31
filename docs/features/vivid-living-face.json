@@ -129,7 +129,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Per-actor contact and wet colour, moving cheek paths and freeze checked. Youthful chin, cheek and lower lid controls and local skin filtering compared on Iris and Omar. Perceived age remains approximate. Free droplets and wider review pending. The optional Nobody import now carries measured age shapes, pigments and surface detail for one identity. Source lighting, hair dynamics and visual parity remain open. Check adhesion, slide hysteresis and age limits on three paths against Nobody su/deri.wgsl.",
+      "note": "Three presentation tracks now use cap adhesion and velocity relaxation. Wet, pinned, frozen and restored Chrome frames checked for Nobody, Iris and Omar. Free flight, arbitrary head motion, full hair dynamics and visual parity remain open.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -365,12 +365,13 @@
         "docs/evidence/vivid-living-face-boxkey-native.json",
         "docs/evidence/vivid-living-face-framing-native.json",
         "docs/evidence/vivid-living-face-fibress-native.json",
-        "docs/evidence/vivid-living-face-fibress-metal.json"
+        "docs/evidence/vivid-living-face-fibress-metal.json",
+        "docs/evidence/vivid-living-face-caps-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "0fe0484102 checked three signed Studio portraits, HDR-off fallback, brow and beard residuals and ten Mac tests, including PRISMA Metal.",
+      "note": "6ee3a2f7dc checked 18 Fledge cases, three Chrome runoff comparisons, three signed Studio sessions and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -434,7 +435,8 @@
         "docs/evidence/vivid-living-face-boxkey-native.json",
         "docs/evidence/vivid-living-face-framing-native.json",
         "docs/evidence/vivid-living-face-fibress-native.json",
-        "docs/evidence/vivid-living-face-fibress-metal.json"
+        "docs/evidence/vivid-living-face-fibress-metal.json",
+        "docs/evidence/vivid-living-face-caps-native.json"
       ]
     },
     "handoff": {
@@ -477,7 +479,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-fibress-native.json",
-    "docs/evidence/vivid-living-face-fibress-metal.json"
+    "docs/evidence/vivid-living-face-caps-native.json"
   ]
 }

@@ -1,0 +1,66 @@
+{"ok":true,"passed":18,"failed":0}
+nobody
+damp frames differing from initial 0 left/right pixels 0 0
+adult frames differing from initial 4 left/right pixels 76 231
+child frames differing from initial 0 left/right pixels 0 0
+frozen frames differing from initial 0 left/right pixels 0 0
+PASS wet adhesion, slide, freeze and dry reset
+iris
+damp frames differing from initial 0 left/right pixels 0 0
+adult frames differing from initial 4 left/right pixels 57 92
+child frames differing from initial 0 left/right pixels 0 0
+frozen frames differing from initial 0 left/right pixels 0 0
+PASS wet adhesion, slide, freeze and dry reset
+omar
+damp frames differing from initial 0 left/right pixels 0 0
+adult frames differing from initial 4 left/right pixels 55 111
+child frames differing from initial 0 left/right pixels 0 0
+frozen frames differing from initial 0 left/right pixels 0 0
+PASS wet adhesion, slide, freeze and dry reset
+PASS Studio pack 151 views and 147 accessors largest resource 130734380
+PASS Studio and HTML5 portrait camera projections
+PASS HEYKEL light centres, orbits, zoom and key independence
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS linked full, torso and face camera commands
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.13 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.24 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.12 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    2.57 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.08 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.47 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed    9.56 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    1.26 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed    9.98 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  44.46 sec

@@ -8178,3 +8178,20 @@ head the GPU median rose from 3.61 to 7.06 ms at 392 × 414. Skin
 brightened slightly with the HDR path. This tests
 still views, not temporal stability or non-Metal GPU cost. New frames stay
 local. Check motion and wet film / free water interactions next.
+
+### Cheek cap motion · 6ee3a2f7dc
+
+engine/fledge/vivid_face.fdg adapts the adhesion law from Nobody su/deri.wgsl.
+FaceWeather keeps per-actor speed, HumanMaterials projects the cap footprint
+and Studio and HTML5 supply portrait age. This is a fixed three-track proxy,
+not a full surface field. Dry and frozen paths clear, wind moves sliding
+beads laterally. The first file write failed with ENOSPC. Restored the
+affected source from HEAD and reapplied edits with atomic replacement.
+One early Chrome visit timed out during staging and an Iris frame write
+hit ENOSPC. Verified staged files and reran. See
+docs/evidence/vivid-living-face-caps-native.log.txt for 18 Fledge cases,
+three browser comparisons, three signed Studio runs and nine Mac tests.
+Local comparisons under compare.html#capspair show small moving glints.
+Next address detachment using the existing presentation FX owner without
+writing simulated fluid mass from cosmetic floats. Cross-platform, full
+visual parity, dependency and release gates remain open.
