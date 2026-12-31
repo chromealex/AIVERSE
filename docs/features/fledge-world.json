@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/vehicles.fdg",
+    "tests/fledge/modules/vehicle_order_test.fdg",
+    "docs/agent-handoffs/fledge-world-vehicle-order.md",
     "engine/fledge/vehicle.fdg",
     "tests/fledge/modules/vehicle_forces_test.fdg",
     "docs/agent-handoffs/fledge-world-vehicle-forces.md",

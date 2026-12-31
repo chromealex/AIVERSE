@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Preserve entity-index order across vehicle collisions and share the actor contact kernel with the native adapter. See [checks](../agent-handoffs/fledge-world-vehicle-order.md).
+
 Measure wheel forces and check equivalence against the previous drive step. See [checks](../agent-handoffs/fledge-world-vehicle-forces.md).
 
 Compare racing ticks with the old session and measure repeated work. See [checks](../agent-handoffs/fledge-world-race-jit.md).

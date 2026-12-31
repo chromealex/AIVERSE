@@ -510,6 +510,7 @@ The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-m
 - `engine/net/Rollback.cpp`: `match_peer.fdg`
 - `engine/net/authority/Commander.h`: `game/actor_commander.fdg`, `game/actor_authority.fdg`
 - `engine/net/authority/Commander.cpp`: `game/actor_commander.fdg`, `game/actor_authority.fdg`, `game/actor_wire.fdg`
+- `engine/net/replica/Replica.h`: `replica_schema.fdg`, `replica_authority.fdg`, `replica_guest.fdg`, `replica_predictor.fdg`. The [prediction checks](../agent-handoffs/fledge-media-replica-predictor.md) cover the remaining template.
 - `engine/net/replica/ReplicaClient.cpp`: `replica_guest.fdg`, `replica_viewer.fdg`, `replica_client.fdg`. See [client checks](../agent-handoffs/fledge-media-replica-guest.md).
 - `engine/net/replica/ReplicaServer.cpp`: `replica_authority.fdg`, `replica_host.fdg`, `replica_server.fdg`. The [standalone server](../agent-handoffs/fledge-media-replica-authority.md) shares the host with the native adapter.
 - `engine/net/replica/ReplicaSchema.cpp`: `replica_schema.fdg`, `replica_layout.fdg`
