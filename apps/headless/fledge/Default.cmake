@@ -67,16 +67,24 @@ function(nemi_headless_sample_factory result directory)
         "examples/genres/rts/survival:bec141efbdd940fc1c6d0fb18dd4839aad3eabaa4a18b51b4f1b2d8b5708fe1b"
         "examples/genres/rts/survivors:6f81484885138fd6822c75708ec756d5a3ba32352666e020b472b3d79dcfd958"
         "examples/genres/rts/tower-defense:3214380cd0e32810ac61318e14b6e61f8244d2d7e0565ca5a581cca3c985807d"
+        "examples/native/mechanics520:055e236dc9a97bd46692d94569b6226e97f7ab5dd40b82a47ac3bd6dbf1df1c9:2"
+        "examples/native/universal_ai:818928b8c513657fb8edab4d36c1147474367807b5ebf602d164209efff0c0fd:7"
+        "examples/native/universal_ai_director:81e09de17e9436890dbba3a99093b2de5868a0bb0174cea2a13c295657b85d68:3"
+        "examples/native/universal_ai_gather:c9b8763874d440d06c650ce7ba502af0ec97a909e7134c68f0ad6e39824ff618:13"
     )
+    set(expected_count 2)
     foreach(entry IN LISTS samples)
         string(REPLACE ":" ";" pair "${entry}")
         list(GET pair 0 project)
         if(directory STREQUAL "${root}/${project}/native")
             list(GET pair 1 expected)
+            list(LENGTH pair fields)
+            if(fields EQUAL 3)
+                list(GET pair 2 expected_count)
+            endif()
             break()
         endif()
     endforeach()
-    set(expected_count 2)
     if(directory STREQUAL "${root}/examples/native/world_processes")
         set(expected "41c3ad6c3f900e00166655eaba4a26e2197206296ca3e1df3bcc7372ac7d0795")
     elseif(directory STREQUAL "${root}/examples/native/libraries")
@@ -181,7 +189,6 @@ function(nemi_headless_default result)
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
     # Match the exact checked-in source and content pairs. A same-named
     # project elsewhere may supply unrelated native factories.
-    set(labs universal_ai universal_ai_director universal_ai_gather mechanics520)
     set(data_projects)
     foreach(example genres/rts/turn-based projectiles world/picture-stones world/streamed meta/forwardtest)
         list(APPEND data_projects "${PROJECT_SOURCE_DIR}/examples/${example}")
@@ -205,12 +212,6 @@ function(nemi_headless_default result)
         if(ARGC GREATER 1)
             set(${ARGV1} sample PARENT_SCOPE)
         endif()
-    elseif(name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"
-       AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
-       AND EXISTS "${_native_dir}/CMakeLists.txt"
-       AND NOT EXISTS "${_native_dir}/project_ai.fdg"
-       AND NOT EXISTS "${_native_dir}/project_native.fdg")
-        set(supported ON)
     elseif(NEMI_CONTENT_DIR IN_LIST data_projects
            AND NOT NEMI_NATIVE_DIR
            AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native" AND NOT EXISTS "${_native_dir}")

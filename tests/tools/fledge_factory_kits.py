@@ -9,14 +9,18 @@ def exercise(source, repo, kit, configure, check, checkout):
         "campaign-encounter", "fog-memory", "order-upgrade", "selection-targeting")]
     projects += [Path("examples/genres/rts") / name for name in (
         "action-rpg", "city-builder", "colony", "idle", "moba", "survival", "survivors", "tower-defense")]
-    for project in projects:
+    labs = [Path("examples/native") / name for name in (
+        "mechanics520", "universal_ai", "universal_ai_director", "universal_ai_gather")]
+    for project in projects + labs:
         shutil.copytree(source / project / "native", repo / project / "native")
     for candidate in ("", kit):
-        for project in projects:
+        for project in projects + labs:
             content = repo / project
             configure("ON", f"-DNEMI_CONTENT_DIR:PATH={content}", f"-DNEMI_NATIVE_DIR:PATH={content / 'native'}",
                       f"-DNEMI_FLEDGE_HEADLESS_KIT={candidate}")
             check(True)
+            if project in labs:
+                configure("ON", "-DNEMI_NATIVE_DIR=")
 
     # Reuse the cache. Nothing outside the expected source pair qualifies.
     for index, project in enumerate((projects[1], projects[-1])):
@@ -63,9 +67,28 @@ def exercise(source, repo, kit, configure, check, checkout):
         outside.rename(native)
         configure("ON")
 
+    # A private Gather header is just as much an input as its factory.
+    content = repo / labs[-1]
+    native = content / "native"
+    configure("ON", f"-DNEMI_CONTENT_DIR={content}", f"-DNEMI_NATIVE_DIR={native}")
+    header = native / "CommunityStory.h"
+    saved, original = header.stat(), header.read_bytes()
+    header.write_bytes(original + b" ")
+    os.utime(header, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+    check(False, "Sample factory changed")
+    configure("OFF")
+    configure("OFF", "-DNEMI_NATIVE_DIR=")
+    header.write_bytes(original)
+    configure("ON")
+
     # Compiler AUTO and kit AUTO must agree. Only build the guard target.
     configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=", f"-DNEMI_FLEDGE_SOURCE:PATH={checkout}")
-    check(True, target="nemi_headless_factory_check")
+    for project in labs:
+        content = repo / project
+        native = content / "native"
+        configure("ON", f"-DNEMI_CONTENT_DIR={content}", "-DNEMI_NATIVE_DIR=")
+        configure("ON", f"-DNEMI_NATIVE_DIR={native}")
+        check(True, target="nemi_headless_factory_check")
     with (native / "CMakeLists.txt").open("a") as declaration:
         declaration.write("\n# replaced\n")
     check(False, "Sample factory changed", target="nemi_headless_factory_check")
