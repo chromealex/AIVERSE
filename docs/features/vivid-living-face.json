@@ -196,7 +196,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "The measured pack uses 16682904 of 16777216 morph texels. Cold and warm Chrome linked two programs on age changes and zero on first blink. Full platform timing remains open.",
+      "note": "See the paired sequential Chrome timing report. The initial cold run overlapped another build. Geometric coverage uses no additional shader or morph storage. Full platform timing remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -249,7 +249,12 @@
         "docs/evidence/vivid-living-face-lashes-iris.json",
         "docs/evidence/vivid-living-face-lashes-omar.json",
         "docs/evidence/vivid-living-face-lashes-native.json",
-        "docs/evidence/vivid-living-face-beard-nobody.json"
+        "docs/evidence/vivid-living-face-beard-nobody.json",
+        "docs/evidence/vivid-living-face-coverage-nobody.json",
+        "docs/evidence/vivid-living-face-coverage-iris.json",
+        "docs/evidence/vivid-living-face-coverage-omar.json",
+        "docs/evidence/vivid-living-face-coverage-native.json",
+        "docs/evidence/vivid-living-face-coverage-timing.json"
       ]
     },
     "platforms": {
@@ -274,7 +279,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "The measured facial hair example in the portrait README uses the age-groom pack with scalp and lash passes. No changes to the Iris or Omar packs.",
+      "note": "See the portrait-fibres option in the Creator README and the matching 385 mm comparison in the portrait demo README.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -334,12 +339,17 @@
         "docs/evidence/vivid-living-face-lashes-iris.json",
         "docs/evidence/vivid-living-face-lashes-omar.json",
         "docs/evidence/vivid-living-face-lashes-native.json",
-        "docs/evidence/vivid-living-face-beard-nobody.json"
+        "docs/evidence/vivid-living-face-beard-nobody.json",
+        "docs/evidence/vivid-living-face-coverage-nobody.json",
+        "docs/evidence/vivid-living-face-coverage-iris.json",
+        "docs/evidence/vivid-living-face-coverage-omar.json",
+        "docs/evidence/vivid-living-face-coverage-native.json",
+        "docs/evidence/vivid-living-face-coverage-timing.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "071e48e87d verified the GPU table, 104503 unique roots, radius, tip and pigment at four ages and eleven paired Chrome captures. Earlier catalog and native lash reports cover the preceding packs.",
+      "note": "e59e5c675b verified 151 Studio buffer views and four sets of source radii on each head, vellus attachment and pigment, 27 paired Chrome captures, three linked Studio sessions and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -391,7 +401,12 @@
         "docs/evidence/vivid-living-face-lashes-iris.json",
         "docs/evidence/vivid-living-face-lashes-omar.json",
         "docs/evidence/vivid-living-face-lashes-native.json",
-        "docs/evidence/vivid-living-face-beard-nobody.json"
+        "docs/evidence/vivid-living-face-beard-nobody.json",
+        "docs/evidence/vivid-living-face-coverage-nobody.json",
+        "docs/evidence/vivid-living-face-coverage-iris.json",
+        "docs/evidence/vivid-living-face-coverage-omar.json",
+        "docs/evidence/vivid-living-face-coverage-native.json",
+        "docs/evidence/vivid-living-face-coverage-timing.json"
       ]
     },
     "handoff": {
@@ -434,6 +449,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-beard-nobody.json"
+    "docs/evidence/vivid-living-face-coverage-nobody.json",
+    "docs/evidence/vivid-living-face-coverage-iris.json",
+    "docs/evidence/vivid-living-face-coverage-omar.json",
+    "docs/evidence/vivid-living-face-coverage-native.json",
+    "docs/evidence/vivid-living-face-coverage-timing.json"
   ]
 }

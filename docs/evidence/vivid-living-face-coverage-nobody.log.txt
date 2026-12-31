@@ -1,0 +1,79 @@
+cold ready ms 1746
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 4.399999976158142
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 66.8 to submit 111.8 to next RAF 112.5 first age edit 118.7 pressure n=2 to submit 23.4
+cold pressure age 34 n=9 median ms to upload 19.5 in GL upload calls 14.4 to submit 36.5
+cold pressure age 8 n=9 median ms to upload 19.1 in GL upload calls 18.3 to submit 37.6
+cold pressure age 90 n=9 median ms to upload 19.6 in GL upload calls 2.3 to submit 25.3
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 4.399999976158142
+cold blink 24 100 links 0 submit 17.100000023841858
+cold blink 58 100 links 0 submit 12.299999952316284
+cold blink 90 100 links 0 submit 17.399999976158142
+cold blink 34 50 links 0 submit 13.200000047683716
+cold blink 34 100 links 0 submit 9.200000047683716
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1086
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 5.800000071525574
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 70.7 to submit 110.3 to next RAF 110.9 first age edit 110.3 pressure n=2 to submit 38.4
+warm pressure age 34 n=9 median ms to upload 20.6 in GL upload calls 2.4 to submit 26.5
+warm pressure age 8 n=9 median ms to upload 16.3 in GL upload calls 19.0 to submit 38.1
+warm pressure age 90 n=9 median ms to upload 19.1 in GL upload calls 2.4 to submit 25.0
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 14.800000071525574
+warm blink 24 100 links 0 submit 8.700000047683716
+warm blink 58 100 links 0 submit 12.699999928474426
+warm blink 90 100 links 0 submit 14.899999976158142
+warm blink 34 50 links 0 submit 15.400000095367432
+warm blink 34 100 links 0 submit 13.599999904632568
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+Youth fringe shadow changed channels 2322909
+GPU age 8 scalp 178605 brows 2707 direction changes 178599 2707
+GPU age 24 scalp 206568 brows 2149 direction changes 206564 2149
+GPU age 90 scalp 67500 brows 2473 direction changes 65340 2429
+VIVID_AGE_Chestnut visible edge pairs [ 164812, 211220, 132963, 75741 ] transmission [ '0.142', '0.044', '0.153', '0.639' ]
+VIVID_AGE_Ash visible edge pairs [ 27172, 35508, 82519, 35731 ] transmission [ '0.105', '0.025', '0.787', '0.788' ]
+Morph texels 16682904
+8 max tip error um 0.0048
+8 live 34193 max root error um 0.0047 mean transmission 0.5739
+24 max tip error um 0.0074
+24 live 60666 max root error um 0.0086 mean transmission 0.4436
+58 max tip error um 0.0095
+58 live 46300 max root error um 0.01 mean transmission 0.5812
+90 max tip error um 0.0079
+90 live 24497 max root error um 0.0089 mean transmission 0.9021
+PASS beard union 104503
+8 brow radii 2707 max distribution error um 0.00128
+24 brow radii 2149 max distribution error um 0.00133
+58 brow radii 1118 max distribution error um 0.00143
+90 brow radii 2473 max distribution error um 0.00178
+PASS portrait coverage nobody ordinary brow roots [2704 2143 1118 2421] vellus narrowed 21099
+age-8 12238 extent [0.334 0.686 0.338 0.637]
+age-24 7492 extent [0.327 0.634 0.328 0.391]
+age-34 7303 extent [0.326 0.632 0.33  0.42 ]
+age-58 12695 extent [0.316 0.649 0.323 0.422]
+age-90 6555 extent [0.311 0.613 0.316 0.391]
+key-active 7834 extent [0.326 0.632 0.33  0.42 ]
+key-left-active 6219 extent [0.326 0.632 0.33  0.398]
+blink-34 5296 extent [0.326 0.632 0.33  0.398]
+zoom-200 25397 extent [0.143 0.866 0.158 0.475]
+PASS portrait coverage frames

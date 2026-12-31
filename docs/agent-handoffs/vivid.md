@@ -8081,3 +8081,47 @@ some young cheek fuzz look like bright points. Upstream kil.wgsl
 samples the underlying skin for vellus shading and varies grey beard
 glints by direction. Address this and the brow lighting next. Platform,
 performance and release checks remain open. New frames remain local.
+
+### 2026-12-31 · Facial hair coverage · e59e5c675b
+
+The coverage implementation at f197f753b5 passed the measured web
+test. Its first Studio session timed out before the first frame.
+The glTF reader reported a missing head.bin. The file existed but
+exceeded the 128 MiB read limit in StudioFacialGpuPreview.cpp.
+tools/vivid-creator/pack_studio.py splits the final measured export
+into separate buffers at view boundaries. The first implementation
+revisited remapped views while handling the second source buffer.
+Grouping original views before mutation fixed this. The measured pack
+passed tests/vivid/portrait_pack.py for all 151 views and 147 accessors.
+Studio reads the packed copy. Browser and conversion checks still
+use the original. No Studio read limit changed.
+
+Use tools/vivid-creator/nobody.mjs --portrait-fibres with --age-groom
+for the 385 mm framing. The home-view formula from kil.wgsl reduces
+the visible width of lifted vellus fibres. Packed brow radii replace
+the previous 1.35, 1.65 and 2.4 multipliers. Catalog transfer_strands.py
+reads the mesh flag and skips a second 0.48 child width adjustment.
+It also recomputes the brow shadow. No runtime buffer was added.
+
+tests/vivid/portrait_coverage.py initially required byte-identical
+transported directions. Rounding the two new float32 edges changed
+the midpoint and the Iris normal by up to 1.79e-7. The test allows
+5e-7 on catalog ribbon normals and tangents and checks centre lines
+and width independently. All twelve radius distributions matched
+within 0.003 micrometres. At age 8, 21099 hairs on the measured head
+lost more than 0.1 micrometres in apparent diameter. The new pack
+retains all 104503 beard and vellus rows.
+
+The five docs/evidence/vivid-living-face-coverage-*.json reports cover
+27 paired frames, three linked Studio sessions, nine Mac tests and
+sequential Chrome timings. The first cold run overlapped a web build.
+The Omar report write failed with ENOSPC. Deduplicating identical
+local generated files and rerunning Omar produced a complete report.
+The separate sequential run observed cold and warm age submission
+medians of 111.9 and 101.4 ms before, 102.6 and 105.3 ms after.
+One local pair is insufficient to establish a performance improvement.
+Frames remain local. The radius is baked for a home view. Zoom does
+not resample coverage. Vellus and brow lighting remain opaque and
+the skin underneath is not sampled. Eye socket shadows remain deep.
+Next compare direct and indirect diffuse lighting with the reference.
+Platform, performance and release checks remain open.

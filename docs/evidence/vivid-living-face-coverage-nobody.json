@@ -1,0 +1,11 @@
+{
+  "sha": "e59e5c675b284921a2ce65bed855ff59ce7d2102",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-width build/output/playwright/nobody-width-check; node tests/vivid/nobody_age_groom.mjs build/nb-pores2 build/nb-portraitwidth build/nb-flow-in; python3 -B tests/vivid/portrait_beard.py build/nb-flow-in build/nb-portraitwidth build/width-nobody; python3 -B tests/vivid/portrait_coverage.py build/nb-beard/live build/width-nobody --table build/nb-flow-in --frames build/output/playwright/nobody-beard-check build/output/playwright/nobody-width-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-coverage-nobody.log.txt",
+  "sha256": "6e2f15a4cc49ba35d602a986479d3168d95b7247b26a29004176ca3c177dbf43"
+}

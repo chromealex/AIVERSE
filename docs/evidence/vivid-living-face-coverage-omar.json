@@ -1,0 +1,11 @@
+{
+  "sha": "e59e5c675b284921a2ce65bed855ff59ce7d2102",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; actor=omar; echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-width\" \"build/output/playwright/$actor-width-check\"; python3 -B tests/vivid/portrait_coverage.py build/lash-omar build/width-omar --table build/nb-flow-in --frames build/output/playwright/omar-lash-check build/output/playwright/omar-width-check;  "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-coverage-omar.log.txt",
+  "sha256": "e573bb8c3655b1575fb247b40722039e07face85c4a389e0f839c3173a9b70c5"
+}
