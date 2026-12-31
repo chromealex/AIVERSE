@@ -69,6 +69,16 @@ public:
         return false;
     }
     bool available() const { return !pose.empty(); }
+    // Nobody goz/portre.ts PORTRE_BAKIS minus the eye midpoint from
+    // yasGozler, in metres. Ages 24 and 58 have the same midpoint.
+    // Measured and transferred lids share the 8 and 90 slots.
+    render::float3 fixation(render::float3 viewer,bool trackViewer) const {
+        if(trackViewer || !available())return viewer;
+        constexpr render::float3 adult{.1111945f,-.000159f,1.496416f};
+        constexpr render::float3 child{.11193275f,.0015061f,1.5002199f};
+        constexpr render::float3 elder{.1108645f,-.000844f,1.493851f};
+        return adult+(child-adult)*factors[0]+(elder-adult)*factors[2];
+    }
     // Mirror authored blink weights on the fibre child. Wet targets are
     // relative to their matching dry pose, including at full closure.
     bool hasWetLashes() const { return lashes<pose.size(); }
@@ -254,5 +264,14 @@ inline bool aimHumanPortraitEyes(render::Model& head, render::float3 target,
         }
     }
     return true;
+}
+// Static Studio previews use the calibrated target on fresh geometry.
+inline bool fitHumanPortraitEyes(render::Model& head,const HumanPortraitBlink& lids) {
+    if(!lids.available())return false;
+    const bool rigid=std::none_of(head.nodes.begin(),head.nodes.end(),[](const auto& n){return n.skin>=0;});
+    if(rigid && (head.findMaterial("VIVID_AGE_Skin")>=0 || head.findMaterial("VIVID_TRANSFER_Skin")>=0)
+       && head.findMaterial("LeftEye")>=0 && head.findMaterial("RightEye")>=0
+       && !aimHumanPortraitEyes(head,lids.fixation({},false)))return false;
+    return lids.fitEyeMargins(head);
 }
 } // namespace nemi::vivid

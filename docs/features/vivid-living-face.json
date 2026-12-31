@@ -90,6 +90,7 @@
     "engine/render/Renderer3DModelBatches.cpp",
     "tests/vivid/portrait_lash_coverage.py",
     "tests/vivid/portrait_iris_light.py",
+    "tests/vivid/portrait_fixation.py",
     "tests/vivid/portrait_lash_coverage.cjs",
     "tests/vivid/human_import.cpp",
     "engine/render/Renderer3DModelDetails.h",

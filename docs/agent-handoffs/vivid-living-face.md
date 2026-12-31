@@ -494,3 +494,10 @@ Local comparison iris-light.html still shows higher contrast and
 a lateral gaze offset. In lookprobe.html a -12 degree horizontal
 offset moves the irises closer to the reference. Next use the actual
 Nobody PORTRE_BAKIS target relative to the exported eye midpoint.
+
+### Portrait fixation
+
+Use the Nobody portrait fixation point relative to the eye midpoint
+on unrigged measured and fitted heads in Studio and HTML5. Retain
+viewer tracking during idle motion and manual angular adjustment.
+Compare the original and updated eye positions across ages.

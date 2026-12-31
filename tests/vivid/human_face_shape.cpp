@@ -48,6 +48,17 @@ int main(){try{
    m.meshes.back().morphTargetNames.pop_back();
    check(!coupled.bind(m,{}) && !coupled.hasWetLashes(),"partial wet channel set");
   }
+  const render::float3 camera{.4f,.02f,1.4f};
+  check(length(lids.fixation(camera,false)-render::float3{.1111945f,-.000159f,1.496416f})<1e-6f,"adult fixation");
+  check(length(lids.fixation(camera,true)-camera)==0,"live tracking");
+  {
+   vivid::HumanPortraitBlink test;
+   check(length(test.fixation(camera,false)-camera)==0,"unbound default");
+   check(test.bind(head,{{"VIVID_AGE_90",1}}) &&
+         length(test.fixation(camera,false)-render::float3{.1108645f,-.000844f,1.493851f})<1e-6f,"elder fixation");
+   check(test.bind(head,{{"VIVID_AGE_8",.5f}}) &&
+         length(test.fixation(camera,false)-render::float3{.111563625f,.00067355f,1.49831795f})<1e-6f,"interpolated fixation");
+  }
   render::Pose animated(1);
   animated[0].w[1]=.9f;
   animated[0].t.x=.5f;
@@ -74,6 +85,25 @@ int main(){try{
     parts[i].material=i;
     for(float x:{.02f,.032f,.044f})
      m.vertices.emplace_back().pos={i==1?x:-x,0,.012f};
+   }
+   {
+    auto preview=m;
+    // The test eye's lateral equator lies at z=12 mm.
+    for(int i:{13,16})preview.vertices[i].pos.z+=.013f;
+    auto rigged=preview;
+    rigged.nodes[0].skin=0;
+    check(vivid::fitHumanPortraitEyes(rigged,lids) &&
+          rigged.vertices[13].pos.x==preview.vertices[13].pos.x,"posed a rigged eye");
+    check(vivid::fitHumanPortraitEyes(preview,lids),"static Studio fixation");
+    const auto target=lids.fixation({},false);
+    for(int i:{13,16}){
+     float sign=i==13?1.f:-1.f;
+     const render::float3 pivot{sign*.032f,0,.012f};
+     const auto ray=preview.vertices[i].pos-pivot;
+     const float visual=std::atan2(ray.x,ray.z)-sign*5.5f*.01745329252f;
+     check(std::abs(pivot.x+std::tan(visual)*(target.z-pivot.z)-target.x)<1e-5f,
+           "eyes do not converge on the portrait target");
+    }
    }
    check(lids.fitEyeMargins(m),"missing posed margins");
    const auto before=m.vertices[13].color;

@@ -95,7 +95,7 @@ void refresh(render::float3 viewer){
         moved|=bool(stream.remaining)!=contact.present[i] ||
                length(stream.sample.offset-contact.uploaded[i])>.00001f;
     }
-    if(visible && settings.sculpt==applied.sculpt && !moved && settings.orbit==applied.orbit && settings.gaze==applied.gaze && settings.age==applied.age && settings.pressure==applied.pressure &&
+    if(visible && settings.sculpt==applied.sculpt && !moved && settings.orbit==applied.orbit && settings.idle==applied.idle && settings.gaze==applied.gaze && settings.age==applied.age && settings.pressure==applied.pressure &&
        settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
         dirty=false;
         return;
@@ -138,7 +138,7 @@ void refresh(render::float3 viewer){
         }else{
             vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
         }
-        if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing portrait sockets");
+        if(!vivid::aimHumanPortraitEyes(*visible,contact.lids.fixation(viewer,settings.idle),settings.gaze))throw std::runtime_error("Missing portrait sockets");
         contact.lids.fitEyeMargins(*visible);
         vivid::applyHumanAppearance(*visible,look);
         overrides.bind(*visible);
@@ -147,7 +147,7 @@ void refresh(render::float3 viewer){
             throw std::runtime_error("Dedicated portrait upload failed");
     }else{
         // Use the Studio preview contract. Keep the texture and index handles.
-        if(settings.sculpt!=applied.sculpt || moved || settings.orbit!=applied.orbit || settings.gaze!=applied.gaze || settings.age!=applied.age || settings.pressure!=applied.pressure){
+        if(settings.sculpt!=applied.sculpt || moved || settings.orbit!=applied.orbit || settings.idle!=applied.idle || settings.gaze!=applied.gaze || settings.age!=applied.age || settings.pressure!=applied.pressure){
             auto geometry=look;
             if(contact.cheeks[0].remaining)geometry.values["portrait.pressLeft"]=0;
             auto shape=vivid::resolveHumanAge(selection,&geometry,original.get());
@@ -171,7 +171,7 @@ void refresh(render::float3 viewer){
                 visible->boundsMin=work->boundsMin;
                 visible->boundsMax=work->boundsMax;
             }
-            if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
+            if(!vivid::aimHumanPortraitEyes(*visible,contact.lids.fixation(viewer,settings.idle),settings.gaze))throw std::runtime_error("Missing shaped sockets");
             contact.lids.fitEyeMargins(*visible);
             contact.jaw.pose(visible->vertices);
             if(!device->waitForResourceIdle())device->waitIdle();

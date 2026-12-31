@@ -1521,6 +1521,17 @@ also samples aggregate lash coverage and two bands of variation in
 the studio window, filtered by the projected normal footprint. This
 approximates fine reflected lashes without tracing individual fibres.
 Untagged eyes keep the previous symmetric edge shading.
+Tagged eyes use the posed rim midpoint to approximate the vertical
+socket coordinate for the iris shadow. This affects the diffuse pigment
+independently of the tear reflection.
+
+On unrigged measured and fitted portraits the static preview uses
+Nobody's PORTRE_BAKIS from goz/portre.ts in eye-centred coordinates.
+At each anchor subtract the mean of the two yasGozler centres, then
+blend with the same weights used for the lids. Studio aims the fresh
+model on initial load and after shape changes. In HTML5 the gaze
+slider adds a yaw offset. Turn on «Живой взгляд» for viewer tracking
+and idle movement. Turning it off restores the portrait target.
 
 The runtime projects the reflected view ray onto an approximation of
 the Nobody studio key. It uses the original half-width and range,
