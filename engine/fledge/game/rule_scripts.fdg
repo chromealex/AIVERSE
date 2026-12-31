@@ -143,6 +143,8 @@ struct Scripts {
 	inside_hook: bool
 	effects: [_Pending]
 	said: [Said]
+	errors: long // lifetime of ScriptEngine, outside snapshots and checksums
+	missing_command_logged: bool
 	listen: (fn(Said))? // a log on the screen
 	// ScriptEngine::enter and pushData track work until the next flush.
 	state_dirty:bool
@@ -163,7 +165,7 @@ struct Scripts {
 fn scripts() -> Scripts {
 	return Scripts {
 		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
-		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(),
+		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], errors: 0, missing_command_logged: false, listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(),
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
 }
@@ -287,12 +289,13 @@ fn after(g: game.Game, seconds: num.Num, name: str, arg: tables.Value) {
 }
 
 fn say(g: game.Game, text: str) { _say(_of(g), false, g.tick, text) }
-fn mistake(g: game.Game, text: str) { if let s = of(g) { wrong(s, g.tick, text) } }
-// Said once: the same mistake comes every tick.
+fn mistake(g: game.Game, text: str) { if let s = of(g) { _say(s, true, g.tick, text) } }
+// Explicit one-off diagnostics. Runtime errors reach logLine even with identical text.
 fn wrong(s: Scripts, tick: long, text: str) {
 	if all(s.said, x => !x.wrong||x.text!=text) { _say(s, true, tick, text) }
 }
 fn _say(s: Scripts, wrong: bool, tick: long, text: str) {
+	if wrong { s.errors += 1 }
 	let x = Said { wrong, tick, text }
 	// ScriptEngine::Impl::logLine evicts before insertion at size > 500.
 	if len(s.said)>500 { remove(s.said,0) }
@@ -437,7 +440,6 @@ fn begin(g: game.Game, s: Scripts) {
 			if e.kind==ability_data.EffectKind.Script&&!has(s.actions, e.script_fn) { wrong(s, g.tick, "effect 'script': no action '"+e.script_fn+"'") }
 		}
 	}
-	for c in s.commands { if !has(s.orders, _function(c))&&(c.native==""||!has(s.native_orders,c.native)) { wrong(s, g.tick, "command '"+c.id+"': no function "+_function(c)) } }
 	s.state_dirty = true
 	flush(g)
 }
@@ -614,7 +616,7 @@ fn _unknown(s: Scripts, name: str, tick: long) {
 	if has_value(s.unknown, name) { return }
 	push(s.unknown, name)
 	sort(s.unknown)
-	wrong(s, tick, "no function '"+name+"' in the rules of the game")
+	_say(s, true, tick, "script function '"+name+"' is not defined")
 }
 fn has_value(list: [str], name: str) -> bool = any(list, x => x==name)
 
@@ -807,7 +809,12 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 		if !dispatch(d,c) { return }
 	} else {
 		if !has(s.orders, name) {
-			wrong(s, g.tick, "command '"+d.id+"': no function "+name)
+			// ScriptEngine::runCommand checks for the handler only after
+			// validation. One warning per engine, none for native refusals.
+			if d.native==""&&!s.missing_command_logged {
+				s.missing_command_logged = true
+				_say(s,true,g.tick,"script command '"+d.id+"': no function "+name)
+			}
 			return
 		}
 		s.state_dirty = true
