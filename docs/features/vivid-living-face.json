@@ -382,12 +382,13 @@
         "docs/evidence/vivid-living-face-vessel-native.json",
         "docs/evidence/vivid-living-face-vessel-web.json",
         "docs/evidence/vivid-living-face-ageiris-native.json",
-        "docs/evidence/vivid-living-face-ageiris-web.json"
+        "docs/evidence/vivid-living-face-ageiris-web.json",
+        "docs/evidence/vivid-living-face-ageiris-web-recheck.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "a04e01b086 checked eye atlas transfer to two catalog heads, four Chrome ages. 6e31c6000a checked three signed Studio previews and nine Mac tests.",
+      "note": "97edec9a43 verified four Chrome ages and two catalog transfers. 6e31c6000a verified 12 linked applications on three heads and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -460,7 +461,8 @@
         "docs/evidence/vivid-living-face-vessel-native.json",
         "docs/evidence/vivid-living-face-vessel-web.json",
         "docs/evidence/vivid-living-face-ageiris-native.json",
-        "docs/evidence/vivid-living-face-ageiris-web.json"
+        "docs/evidence/vivid-living-face-ageiris-web.json",
+        "docs/evidence/vivid-living-face-ageiris-web-recheck.json"
       ]
     },
     "handoff": {
@@ -504,6 +506,6 @@
   },
   "test_reports": [
     "docs/evidence/vivid-living-face-ageiris-native.json",
-    "docs/evidence/vivid-living-face-ageiris-web.json"
+    "docs/evidence/vivid-living-face-ageiris-web-recheck.json"
   ]
 }

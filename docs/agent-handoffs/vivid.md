@@ -8279,3 +8279,11 @@ The local eye-age.html gallery shows the comparison. Bright sclera
 at 24 and a broad key reflection remain visible. Next compare the
 age-varying upper lid contact response and reflection with gzUst and
 gzYansiL, with separate blink and gaze checks.
+
+### Eye atlas evidence refresh · 97edec9a43
+
+The initial ready check rejected the older Web report because the
+linked Studio test changed. Repeated the full Chrome and two catalog
+transfer checks with the updated test in the tree. See
+docs/evidence/vivid-living-face-ageiris-web-recheck.log.txt.
+Original results remain available. Release checks are still open.
