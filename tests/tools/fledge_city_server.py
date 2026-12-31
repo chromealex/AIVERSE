@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import statistics
 import subprocess
 import tempfile
 
@@ -73,7 +74,7 @@ void bench() {
 }
 
 int main() {
-    bench();
+    for (int repeat=0;repeat<7;++repeat) bench();
     auto rules = Json::parseFile("rules.json"), map = Json::parseFile("map.json");
     for (bool empty : {false,true}) {
         city::Options options;
@@ -180,7 +181,7 @@ fn tap(c:net.Conn,id:str) {
     c.show=(p,n)=>trace(id+"L ",latest,p,n)
 }
 fn main() {
-    bench()
+    for repeat in 0..7 { bench() }
     let rules=data.parse(fs.read("rules.json",0,65536)?)?
     let map_=data.parse(fs.read("map.json",0,65536)?)?
     for empty in [false,true] {
@@ -218,6 +219,35 @@ fn main() {
 '''
 
 
+def pair(build, cache, floating, d, env, extra=()):
+    arch = subprocess.check_output(["lipo", "-archs", build / "libnemi_engine.a"], text=True).split()
+    for p in (ROOT / "engine/fledge").iterdir():
+        if p.suffix == ".fdg" or p.name in ("game", "fledge.toml", "fledge.lock", "gpu.c"):
+            (d / p.name).symlink_to(p)
+    native = Path(next(line.partition("=")[2] for line in cache.splitlines()
+                       if line.startswith("CMAKE_HOME_DIRECTORY:INTERNAL=")))
+    sources = [Path("engine/net/city/CityNet.cpp"), *extra]
+    for src in [*sources, *(src.with_suffix(".h") for src in sources)]:
+        if (native / src).read_text() != (ROOT / src).read_text():
+            raise SystemExit(f"reference uses another {src}")
+    link = shlex.split((build / "CMakeFiles/nemi_headless.dir/link.txt").read_text())
+    libraries = list(dict.fromkeys(build / arg for arg in link if arg.endswith(".a")))
+    subprocess.run(["clang++", "-arch", arch[0], "-std=c++20", "-O2", "-DNDEBUG",
+                    f"-DNEMI_NUMERIC_FLOAT={int(floating)}", "-iquote", native, "run.cpp",
+                    *(native / src for src in sources), "-Wl,-dead_strip",
+                    *libraries,
+                    "-framework", "Foundation", "-o", "native"], cwd=d, env=env, check=True)
+    reference = subprocess.check_output(["./native"], cwd=d, env=env)
+    cmd = [os.environ.get("FLEDGE", "fledge"), "run"]
+    if floating:
+        cmd.extend(["--feature", "float"])
+    result = subprocess.run([*cmd, "probe.fdg"], cwd=d, env=env, stdout=subprocess.PIPE)
+    current = result.stdout
+    if result.returncode:
+        raise SystemExit(current.decode())
+    return reference, current, cmd
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
@@ -228,7 +258,6 @@ def main():
     cache = (build / "CMakeCache.txt").read_text()
     floating = "NEMI_NUMERIC_MODE:STRING=float" in cache
     mode = "float" if floating else "deterministic"
-    arch = subprocess.check_output(["lipo", "-archs", build / "libnemi_engine.a"], text=True).split()
     with tempfile.TemporaryDirectory(dir=build, prefix="city-server-") as work:
         d = Path(work)
         env = dict(os.environ, TMPDIR=work, CLANG_MODULE_CACHE_PATH=str(d / "modules"))
@@ -249,44 +278,26 @@ def main():
                               {"type": "pilot", "pos": [9, 3], "owner": 2}]}
         (d / "rules.json").write_text(json.dumps(rules))
         (d / "map.json").write_text(json.dumps(world))
-        for p in (ROOT / "engine/fledge").iterdir():
-            if p.suffix == ".fdg" or p.name in ("game", "fledge.toml", "fledge.lock", "gpu.c"):
-                (d / p.name).symlink_to(p)
-        native = Path(next(line.partition("=")[2] for line in cache.splitlines()
-                           if line.startswith("CMAKE_HOME_DIRECTORY:INTERNAL=")))
-        for file in ("CityNet.cpp", "CityNet.h"):
-            src = Path("engine/net/city") / file
-            if (native / src).read_text() != (ROOT / src).read_text():
-                raise SystemExit(f"reference uses another {file}")
-        link = shlex.split((build / "CMakeFiles/nemi_headless.dir/link.txt").read_text())
-        libraries = list(dict.fromkeys(build / arg for arg in link if arg.endswith(".a")))
-        subprocess.run(["clang++", "-arch", arch[0], "-std=c++20", "-O2", "-DNDEBUG",
-                        f"-DNEMI_NUMERIC_FLOAT={int(floating)}", "-iquote", native, "run.cpp",
-                        native / "engine/net/city/CityNet.cpp", "-Wl,-dead_strip",
-                        *libraries,
-                        "-framework", "Foundation", "-o", "native"], cwd=d, env=env, check=True)
-        reference = subprocess.check_output(["./native"], cwd=d, env=env)
-        cmd = [os.environ.get("FLEDGE", "fledge"), "run"]
-        if floating:
-            cmd.extend(["--feature", "float"])
-        result = subprocess.run([*cmd, "probe.fdg"], cwd=d, env=env, stdout=subprocess.PIPE)
-        current = result.stdout
-        if result.returncode:
-            raise SystemExit(current.decode())
+        reference, current, cmd = pair(build, cache, floating, d, env)
+
         def bench(result, runtime):
-            line, _, body = result.partition(b"\n")
-            tag, count, units, size, ns = line.split()
-            if (tag, count, units, size) != (b"bench", b"2048", b"250", b"7192576"):
-                raise SystemExit(f"unexpected benchmark result {line!r}")
-            print(f"{mode} {runtime}: {int(ns)/2048/1000:.2f} us per 250-entity loopback snapshot")
-            return body
+            samples = []
+            for _ in range(7):
+                line, _, result = result.partition(b"\n")
+                tag, count, units, size, ns = line.split()
+                if (tag, count, units, size) != (b"bench", b"2048", b"250", b"7192576"):
+                    raise SystemExit(f"unexpected benchmark result {line!r}")
+                samples.append(int(ns) / 2048 / 1000)
+            print(f"{mode} {runtime}: median {statistics.median(samples):.2f} us per 250-entity "
+                  f"loopback snapshot, range {min(samples):.2f}..{max(samples):.2f}, 7 repeats")
+            return result
 
         reference = bench(reference, "C++")
         current = bench(current, "Fledge JIT")
         if opt.release_bench:
             entry = "use game/city_client as client\nuse net_conn as net\nuse time\n"
             loop = FLEDGE[FLEDGE.index("fn bench()"):FLEDGE.index("fn submit(")]
-            (d / "timing.fdg").write_text(entry + loop.replace("fn bench()", "fn main()"))
+            (d / "timing.fdg").write_text(entry + loop + "fn main() { for repeat in 0..7 { bench() } }\n")
             subprocess.run([cmd[0], "build", "--release", *cmd[2:], "timing.fdg", "-o", "timing"],
                            cwd=d, env=env, check=True)
             bench(subprocess.check_output(["./timing"], cwd=d, env=env), "Fledge Release")

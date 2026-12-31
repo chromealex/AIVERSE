@@ -92,6 +92,22 @@ fn prepare(rules,world:data.Node,seats:int) -> ! {
 struct FileAccounts { path:str, clock:fn()->long, records:data.Node }
 struct Account { player:str, value:data.Node }
 
+// CityNet.h AccountStore. City host maintenance (e.g. absent) belongs
+// to the selected backend, outside the authoritative match loop.
+struct Accounts {
+	enter:fn(str)->data.Node!
+	save:fn(str,data.Node,bool)->!
+	known:fn()->[Account]!
+}
+
+fn _known_file(a:FileAccounts) -> [Account]! = known(a)
+
+fn files(a:FileAccounts) -> Accounts = Accounts {
+	enter:player=>enter(a,player),
+	save:(player,value,leaving)=>save(a,player,value,leaving),
+	known:()=>_known_file(a)
+}
+
 fn open_at(path:str,clock:fn()->long) -> FileAccounts! {
 	var records=data.new_object()
 	if path!=""&&fs.exists(path) {

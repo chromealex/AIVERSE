@@ -1,0 +1,69 @@
+// CityMeta.cpp. The trusted caller is local to the city's meta service.
+// GPU-TWIN and SIMD exempt for serialized account service calls and JSON.
+use game/city_project as project
+use game_data as data
+use json
+use meta_data as base
+use meta_service as service
+use time
+
+struct MetaAccounts {
+	backend:service.Service
+	clock:fn()->long
+	next:u64
+	failed:long
+}
+
+fn open_at(backend:service.Service,clock:fn()->long) -> MetaAccounts =
+	MetaAccounts {backend,clock,next:u64(base.whole(backend.state,"revision")),failed:0}
+
+fn open(backend:service.Service) -> MetaAccounts = open_at(backend,()=>time.now()/1000)
+
+fn _call(a:MetaAccounts,player,part,action:str,args:json.Value) -> base.Answer {
+	let stamp=a.clock()
+	a.next+=1
+	let q=base.Request {service:part,action,operation:$"city-{stamp}-{a.next}",arguments:args}
+	return service.execute(a.backend,base.Caller {player,trusted:true},q,a.clock())
+}
+
+fn enter(a:MetaAccounts,player:str) -> data.Node! {
+	let _=_call(a,player,"profile","create",base.nothing())
+	let reply=_call(a,player,"world","enter",base.nothing())
+	if !base.good(reply.code) { a.failed+=1; return data.nothing() }
+	if !base.has_field(reply.data,"account") { return data.nothing() }
+	return data.parse(json.write(reply.data["account"]))
+}
+
+fn save(a:MetaAccounts,player:str,account:data.Node,leaving:bool) -> ! {
+	let args=json.Obj({"account":base.read(data.write(account))?})
+	let reply=_call(a,player,"world",leaving ? "leave" : "save",args)
+	if !base.good(reply.code) { a.failed+=1 }
+}
+
+fn known(a:MetaAccounts) -> [project.Account]! {
+	let extras=a.backend.state["extras"]
+	let out:[project.Account]=[]
+	for player in keys(base.fields(extras)) {
+		let world=extras[player]["world"]
+		if base.is_object(world)&&base.has_field(world,"account") {
+			push(out,project.Account {player,value:data.parse(json.write(world["account"]))?})
+		}
+	}
+	return out
+}
+
+fn absent(a:MetaAccounts,seconds:long) -> [str] {
+	let _=_call(a,"city-server","profile","create",base.nothing())
+	let reply=_call(a,"city-server","world","absent",json.Obj({"seconds":base.number(seconds)}))
+	if !base.good(reply.code) { a.failed+=1; return [] }
+	match reply.data["players"] {
+		Arr(players) => return map(players,p=>json.str_of(p))
+		_ => return []
+	}
+}
+
+fn store(a:MetaAccounts) -> project.Accounts = project.Accounts {
+	enter:player=>enter(a,player),
+	save:(player,value,leaving)=>save(a,player,value,leaving),
+	known:()=>known(a)
+}

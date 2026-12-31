@@ -64,7 +64,7 @@ struct Peer {
 struct Server {
 	r:run.Run
 	opt:Options
-	accounts:project.FileAccounts?
+	accounts:project.Accounts?
 	content:u64
 	seats:[int]
 	peers,waiting:[Peer]
@@ -102,13 +102,18 @@ fn _import(g:game.Game,id:u64,saved:data.Node) -> ! {
 }
 
 fn start(rules,world:data.Node,seed:u64,o:Options,accounts:project.FileAccounts?) -> Server! {
+	if let a=accounts { return start_with(rules,world,seed,o,project.files(a)) }
+	return start_with(rules,world,seed,o,none)
+}
+
+fn start_with(rules,world:data.Node,seed:u64,o:Options,accounts:project.Accounts?) -> Server! {
 	let wish=setup.Wish {rules:"",map_:"",seed,rate:20,ways:-1,host:none,script:none,delay:0,record:false,role:run.Role.Authority}
 	let match_=setup.begin_loaded(wish,rules,world)?
 	let g=match_.g
 	if direct.direct_control_rules(g)==none { fail("city server: the rules have no \"directControl\" heroes") }
 	if let store=accounts {
 		if commerce.commerce_rules(g)!=none {
-			for entry in project.known(store) {
+			for entry in store.known()? {
 				if entry.value.kind==data.OBJECT { _import(g,project.account_id(entry.player),entry.value)? }
 			}
 		}
@@ -147,7 +152,7 @@ fn _seat(s:Server,p:Peer,slot:int,player:str) -> bool! {
 	var saved=data.nothing()
 	if player!=""&&commerce.commerce_rules(g)!=none {
 		p.account=project.account_id(player)
-		if let store=s.accounts { saved=project.enter(store,player)? }
+		if let store=s.accounts { saved=store.enter(player)? }
 		if saved.kind==data.OBJECT&&commerce.commerce_account_by_id(g,p.account)==none {
 			_import(g,p.account,saved)?
 		}
@@ -244,7 +249,7 @@ fn _store(s:Server,p:Peer,leaving:bool) -> ! {
 			for n in [at.x,at.z] { push(pos.items,data._plain(data.NUMBER,str(num.steps(n)))) }
 			data.put(doc,"pos",pos)
 		}
-		project.save(store,p.player,doc,leaving)?
+		store.save(p.player,doc,leaving)?
 	}
 }
 
@@ -257,11 +262,11 @@ fn sell_out(s:Server,player:str) -> bool! {
 		let id=project.account_id(player)
 		if commerce.commerce_account_by_id(g,id)==none||!commerce.commerce_sell_out(g,id) { return false }
 		var doc=data.new_object()
-		for entry in project.known(store) {
+		for entry in store.known()? {
 			if entry.player==player&&entry.value.kind==data.OBJECT { doc=entry.value }
 		}
 		data.put(doc,"commerce",data.parse(tree.write(carry.save_account(g,id)))?)
-		project.save(store,player,doc,true)?
+		store.save(player,doc,true)?
 		return true
 	}
 	return false

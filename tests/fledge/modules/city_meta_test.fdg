@@ -1,0 +1,86 @@
+use game/city_broadcast as relay
+use game/city_client as client
+use game/city_meta as meta
+use game/city_server as srv
+use game_data as data
+use json
+use meta_data as base
+use meta_service as service
+use net_conn as net
+
+fn _service(parts:[str]) -> service.Service! {
+	let defs=base.read(@"{""version"":1,""economy"":{""version"":1}}")?
+	if let s=service.plain(defs,parts,n=>1) { return s } else e { fail(base.why_of(e)) }
+}
+
+fn _account() -> data.Node! = data.parse(@"{""commerce"":{""wallet"":42,""premises"":[]},""career"":{}}")
+
+test "city meta server takes the same account through entry, absence, client and leave" {
+	let backend=_service(service.parts())?
+	let clock=[long(5000)]
+	let store=meta.open_at(backend,()=>clock[0])
+	assert meta.enter(store,"ann")?.kind==data.NOTHING&&len(meta.known(store)?)==0
+	let doc=_account()?
+	meta.save(store,"ann",doc,false)?
+	clock[0]=5100
+	meta.save(store,"ann",doc,true)?
+	let records=meta.known(store)?
+	assert store.failed==0&&len(records)==1&&records[0].player=="ann"
+	assert data.member(data.member(records[0].value,"commerce"),"wallet").text=="42"
+	assert len(meta.absent(store,50))==0
+	clock[0]=5200
+	let away=meta.absent(store,50)
+	assert len(away)==1&&away[0]=="ann"&&len(meta.absent(store,500))==0
+	assert meta.enter(store,"ann")?.kind==data.OBJECT&&len(meta.absent(store,50))==0
+	let rules=data.parse(@"{""types"":{""pilot"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""pilot""]},""resources"":{""cash"":{""start"":1000}},
+		""commerce"":{""currency"":""cash"",""dayMinutes"":5,""accounts"":""external""}}")?
+	let world=data.parse(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pilot"",""pos"":[3,3],""owner"":1},{""type"":""pilot"",""pos"":[9,3],""owner"":2}]}")?
+	let opt=srv.defaults()
+	opt.empty_seats=false
+	let s=srv.start_with(rules,world,1,opt,meta.store(store))?
+	let pair=net.pair(net.usual_pair())
+	assert srv.attach(s,1,pair[0],"ann")?
+	let c=client.open(pair[1],s.content,"",[])
+	for i in 0..25 {
+		client.poll(c,50*i)
+		srv.poll(s,50*i)?
+		relay.step(s)?
+		client.poll(c,50*i)
+	}
+	assert client.ready(c)&&c.account.cash==42
+	client.close(c)
+	for i in 25..28 { srv.poll(s,50*i)?; relay.step(s)? }
+	let w=backend.state["extras"]["ann"]["world"]
+	assert store.failed==0&&!base.flag(w,"online")&&base.whole(w["account"]["commerce"],"wallet")==42
+}
+
+test "city meta preserves backend ordering and restarts the operation sequence from revision" {
+	let backend=_service(service.parts())?
+	let store=meta.open_at(backend,()=>100)
+	for player in ["zoe","ann"] {
+		let _=meta.enter(store,player)?
+		meta.save(store,player,_account()?,true)?
+	}
+	let records=meta.known(store)?
+	assert len(records)==2&&records[0].player=="zoe"&&records[1].player=="ann"
+	let revision=base.whole(backend.state,"revision")
+	let again=meta.open_at(backend,()=>101)
+	assert again.next==u64(revision)
+	let _=meta.enter(again,"zoe")?
+	assert again.failed==0&&again.next==u64(revision+2)
+	assert base.text(backend.state["extras"]["zoe"]["world"],"op")==$"city-101-{revision+2}"
+}
+
+test "city meta counts failures without recording failed writes or masking duplicate profiles" {
+	let backend=_service(["economy"])?
+	let store=meta.open_at(backend,()=>100)
+	assert meta.enter(store,"guest")?.kind==data.NOTHING&&store.failed==1
+	meta.save(store,"guest",_account()?,false)?
+	assert len(meta.absent(store,0))==0&&store.failed==3&&len(meta.known(store)?)==0
+	let denied=meta.open_at(_service(service.parts())?,()=>100)
+	denied.backend.commit=(rev,changes)=>false
+	let _=meta.enter(denied,"guest")?
+	assert denied.failed==1&&base.whole(denied.backend.state,"revision")==0
+}
