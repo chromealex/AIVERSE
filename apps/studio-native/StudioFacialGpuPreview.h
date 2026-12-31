@@ -6,6 +6,7 @@
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/HumanPortraitHair.h"
+#include "engine/character/vivid/HumanPortraitMotion.h"
 #include "engine/character/vivid/ActorMouth.h"
 #if NEMI_VIVID_AGE
 #include "engine/character/vivid/FaceDrips.h"
@@ -107,6 +108,7 @@ private:
     render::Pose pose_;
     vivid::ActorHair actorHair_;
     vivid::HumanPortraitHair portraitHair_;
+    vivid::HumanPortraitMotion portraitMotion_;
     vivid::ActorMouth mouth_;
 #if NEMI_VIVID_AGE
     vivid::FaceDrips jaw_;

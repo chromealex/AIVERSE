@@ -31,6 +31,12 @@ export function activate(studio) {
     document.querySelector('.tour__close')?.click();
     const invoke=(m,p={})=>studio.invoke("studio."+m,p);
     if(["face","full","torso"].includes(action))return invoke("humanCamera",{view:action});
+    if(["smile","surprise","idle"].includes(action)){
+      const settings=await invoke("humanPreviewAnimation");
+      settings.expression=action;
+      settings.playing=action==="idle";
+      return invoke("humanPreviewAnimation",{settings});
+    }
     if(action==="lighting"){
       const settings={preset:"nobody",rotation:0,gain:1,backdrop:true};
       const response=await invoke("humanStudioLighting",{settings});
@@ -153,7 +159,7 @@ def fixture(project, head, look, shared=None):
     return measured
 
 
-def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None, wind=False):
+def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None, wind=False, motion=False):
     call = mcp.call
     mcp.request('tools/list')
 
@@ -250,6 +256,18 @@ def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None, wind=Fal
             assert probe(view)['view'] == view
             frame(view)
         print('PASS linked full, torso and face camera commands', flush=True)
+    if motion:
+        assert drip_log is not None
+        for action in ('smile','surprise','idle'):
+            cursor = drip_log.stat().st_size
+            assert probe(action)['expression'] == action
+            def responded():
+                with drip_log.open('rb') as log:
+                    log.seek(cursor)
+                    return ('[vivid-motion] ' + action + ' ready').encode() in log.read()
+            until(responded, 'portrait expression ' + action, 45)
+            frame(action)
+        print('PASS linked smile, brow, jaw and rest weights', flush=True)
     if drip_log:
         probe('adult')
         probe('wet')
@@ -300,6 +318,8 @@ def run(args, root, stack):
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])
     stderr = subprocess.DEVNULL
+    if args.motion:
+        env['NEMI_VIVID_MOTION_TRACE'] = '1'
     if args.raster or args.drips:
         env['NEMI_VIVID_TIMINGS'] = '1'
         stderr = stack.enter_context((root / 'raster.log').open('wb'))
@@ -320,7 +340,7 @@ def run(args, root, stack):
         assert args.look.stem in ('iris', 'omar') and not sculpt
         sculpt = dict(version=1, meshes=['VividHead'], identities={args.look.stem: 1}, values={}, landmarks=[])
     exercise(mcp, args.frames, measured, sculpt, transferred,
-             root / 'raster.log' if args.drips else None, args.wind)
+             root / 'raster.log' if args.drips else None, args.wind, args.motion)
     if args.raster:
         log = (root / 'raster.log').read_text(errors='replace')
         samples = re.findall(r'output=(\d+)x(\d+) scene=(\d+)x(\d+) axis=(\d+) resolved=(\d+)', log)
@@ -341,6 +361,7 @@ if __name__ == '__main__':
     for key in ('studio', 'mcp', 'head', 'look', 'archive'):
         parser.add_argument('--' + key, type=Path, required=True)
     parser.add_argument('--frames', type=Path)
+    parser.add_argument('--motion', action='store_true', help='Trace portrait poses with --drips')
     parser.add_argument('--wind', action='store_true')
     parser.add_argument('--drips', action='store_true')
     parser.add_argument('--link-buffers', action='store_true',

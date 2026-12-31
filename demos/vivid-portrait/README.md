@@ -664,3 +664,13 @@ is Crosswind (m/s) with playback running. A single 120 Hz VIVID guide
 drives four age-dependent scalp fields. Roots, brows and facial hair stay
 fixed. Wetness and frost attenuate motion. This approximation omits
 individual lock collisions and wind-dependent shading normals.
+
+### Rigid portrait expressions
+
+The full blink and wind packs expose Мимика. Compare rest, smile, anger
+and surprise on the same actor. The Studio expression control drives
+the same FaceFrame channels. On these rigid previews the GPU copy uses
+three signed shapes for the mouth corners and cheeks, brows and sliding
+jaw. Facial ribbon roots follow the head pose. The CPU source keeps the
+identity and age shapes. Channel pairing is bilateral. The projection
+does not include a full muscle solve, teeth, tongue or lip contact.

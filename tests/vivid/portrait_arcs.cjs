@@ -9,7 +9,8 @@ async function capture(browser, actor, variant) {
   page.on('pageerror', e => errors.push(e.message));
   try {
     await page.goto(new URL(actor+'-'+variant+'/',url).href);
-    await page.waitForSelector('fieldset:not([disabled])',{timeout:45000});
+    await page.waitForSelector('fieldset:not([disabled])',{timeout:60000});
+    if(variant==='motion')assert.match(await page.locator('label[for="expression"]').innerText(),/^Мимика/);
     const canvas=page.locator('canvas');
     const set = (id, value) => page.evaluate(async ([id,v])=>{
       const field=document.getElementById(id);
@@ -27,6 +28,24 @@ async function capture(browser, actor, variant) {
         assert.equal(initial.equals(pixels),value===0,actor+' '+age+' '+name);
       }
     }
+    if(variant==='motion'){
+      await set('age',34);
+      const neutral=await canvas.screenshot();
+      await set('expression',1);
+      const smile=await canvas.screenshot();
+      await set('wind',35);
+      await set('blink',100);
+      const combined=await snap('combined');
+      await set('expression',0);
+      assert(!combined.equals(await canvas.screenshot()),'wind or blink suppressed expression');
+      await set('expression',1);
+      await set('wind',0);
+      await set('blink',0);
+      assert(smile.equals(await canvas.screenshot()),'stale blink or wind');
+      await set('expression',0);
+      assert(neutral.equals(await canvas.screenshot()),'stale expression');
+      console.log('PASS blink, wind and expression reset',actor);
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS expression frames and exact reset',actor,variant);
   } finally {await page.close();}
@@ -36,7 +55,7 @@ async function capture(browser, actor, variant) {
     args:['--enable-webgl','--use-gl=angle','--use-angle=metal']});
   try {
     for(const actor of process.argv.slice(4)){
-      await capture(browser,actor,'arcs');
+      await capture(browser,actor,process.env.VIVID_MOTION?'motion':'arcs');
     }
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

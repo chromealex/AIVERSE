@@ -4,6 +4,7 @@
 #include "engine/core/ECS.h"
 #include "engine/character/vivid/HumanPortraitGaze.h"
 #include "engine/character/vivid/HumanPortraitHair.h"
+#include "engine/character/vivid/HumanPortraitMotion.h"
 #include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/character/vivid/FaceWeather.h"
 #include "engine/character/vivid/FaceContact.h"
@@ -48,6 +49,7 @@ struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expr
 struct Contact {
     vivid::HumanPortraitBlink lids;
     vivid::HumanPortraitHair hair;
+    vivid::HumanPortraitMotion motion;
     vivid::FaceDrips jaw;
     std::vector<vivid::FaceDeparture> releases;
     bool bust=false, fitted=studioPortrait;
@@ -146,6 +148,8 @@ void refresh(render::float3 viewer){
         vivid::applyHumanAppearance(*visible,look);
         if(contact.hair.bind(*visible,contact.lids))
             EM_ASM({document.getElementById("windControl").hidden=false;});
+        if(contact.hair.available() && contact.motion.bind(*visible,contact.lids))
+            EM_ASM({document.querySelector('label[for="expression"]').firstChild.textContent="Мимика ";});
         overrides.bind(*visible);
         if(contact.fitted && !contact.jaw.bind(*visible))throw std::runtime_error("Portrait jaw strip missing");
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
@@ -337,6 +341,7 @@ int nemiMain(int,char**){
         if(!contact.hair.step(weather.wind.x,weather.film*(1.f-weather.frost),weather.frost,dt))
             throw std::runtime_error("Invalid portrait wind");
         draw.pose=contact.hair.overlay(draw.pose,contact.lids);
+        draw.pose=contact.motion.overlay(draw.pose,frame,contact.lids);
         draw.world=render::mat4::identity();
         const auto elapsed=std::clamp(dt,0.,.1);
         contact.releases.clear();

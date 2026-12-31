@@ -684,3 +684,11 @@ payloads before retrying. Local arcs.html compares with the sclera
 build. All 30 paired Iris and Omar images were identical. Only the
 nine non-neutral Nobody expression frames differed. Next check measured
 expression displacement, lid contacts and age-dependent skin relief.
+
+### Portrait expression displacement
+
+Project Nobody AU12 and AU6 targets, AU1/2 and AU4 opposing movements
+and sliding jaw hinge onto rigid VIVID heads. Reuse FaceFrame, GPU
+morph channels and posed age weights. Preserve imported rig ownership,
+lash closure and scalp wind. Cover Studio and HTML5 at 8, 34 and 90
+with smile, anger and surprise. Check neutral reset and facial fibre roots.

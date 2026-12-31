@@ -2,6 +2,7 @@
 #include <nemilib/modeling/Modeling.h>
 #include <iostream>
 #include "engine/character/vivid/HumanPortraitHair.h"
+#include "engine/character/vivid/HumanPortraitMotion.h"
 #if NEMI_VIVID_CONTACT
 #include "engine/character/vivid/FaceContact.h"
 #endif
@@ -49,6 +50,42 @@ int main(){try{
   for(int i=0;i<120;++i)check(hair.step(-35,0,0,1./120),"reverse step");
   check(hair.bend()<0 && hair.step(-35,0,1,0) && hair.bend()==0,"reverse and frost");
   check(!hair.step(NAN,0,0,0)&&hair.step(0,0,0,0)&&!hair.overlay(nullptr,lids),"dry reset");
+  auto& skin=gpu.meshes.front().primitives.front();
+  auto& fibers=gpu.meshes[1].primitives.front();
+  auto& names=gpu.meshes.front().morphTargetNames;
+  for(int i=0;i<3;i++)names[i]="VIVID_ID_"+std::to_string(i);
+  for(unsigned j=8;j<18;++j)gpu.vertices[j].pos={.03f,.024f,.02f};
+  for(unsigned j:{0,2,4,8,10,12,14})
+   gpu.indices.insert(gpu.indices.end(),{j,j+1,j+2,j+1,j+3,j+2});
+  fibers.indexCount=unsigned(gpu.indices.size());
+  skin.firstVertex=18;skin.vertexCount=4;skin.morphTargets=7;
+  skin.morphDeltas.resize(4*6*7);
+  for(render::float3 point: {render::float3{0,-.07f,.02f},{.026f,-.068f,.02f},
+                            {.03f,.024f,.02f},{0,-.095f,.023f}}){
+   auto& v=gpu.vertices.emplace_back();v.pos=point;v.nrm={0,0,1};
+   v.uv={point.y<-.08f?.93f:.909f,.51684f+point.x};
+  }
+  vivid::HumanPortraitMotion motion;
+  auto bad=gpu;
+  bad.indices.back()=0;
+  check(!motion.bind(bad,lids)&&bad.meshes[0].primitives.size()==1,"cross-run index rejected");
+  check(motion.bind(gpu,lids),"muscle bind");
+  const auto& face=gpu.meshes[0].primitives;
+  check(face.size()==2 && gpu.meshes[1].primitives.front().vertexCount==8,"scalp split");
+  const auto& move=face[0].morphDeltas;
+  check(move[6]>.009f && move[7]>.01f && move[8]<0,"zygomatic pull");
+  check(move[37]>.007f && move[67]<-.016f,"forehead and jaw");
+  const auto& brow=face[1].morphDeltas;
+  check(brow[61]==move[37] && brow[61]==brow[115],"brow follows skin");
+  vivid::FaceFrame f;
+  using C=vivid::Channel;
+  f.values[size_t(C::JawOpen)]=.35f;
+  f.values[size_t(C::BrowInnerUp)]=1;
+  auto blink=lids.sample(.75f);
+  auto raised=motion.overlay(blink,f,lids);
+  check(raised && raised->front().w[2]>.2f && raised->front().w[1]>.2f &&
+        raised->front().w[4]==blink->front().w[4],"expression and blink");
+  check(!motion.overlay(nullptr,{},lids),"motion reset");
  }
  {
   render::Model head;

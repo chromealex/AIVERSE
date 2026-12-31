@@ -109,6 +109,7 @@ bool StudioFacialGpuPreview::clear(
     facial_.clear();
     animator_.setModel(nullptr);
     pose_.clear();
+    portraitMotion_={};
     portraitHair_={};
     lids_={};
     expressionTransition_={};
@@ -219,6 +220,7 @@ bool StudioFacialGpuPreview::sync(
 #if NEMI_VIVID_AGE
             resetDrops();jaw_={};headNode_=-1;
 #endif
+            portraitMotion_={};
             portraitHair_={};
             lids_={};
             model_=head;hair_=hair;
@@ -355,7 +357,9 @@ bool StudioFacialGpuPreview::sync(
             }
         }
         vivid::HumanPortraitHair nextHair;
-        if(binding.appearance())nextHair.bind(*prepared.model,nextLids);
+        vivid::HumanPortraitMotion nextMotion;
+        if(binding.appearance() && nextHair.bind(*prepared.model,nextLids))
+            nextMotion.bind(*prepared.model,nextLids);
         vivid::ActorMouth nextMouth;
         nextMouth.bind(*prepared.model);
 #if NEMI_VIVID_AGE
@@ -399,6 +403,7 @@ bool StudioFacialGpuPreview::sync(
 #if NEMI_VIVID_AGE
         resetDrops();jaw_=std::move(nextJaw);headNode_=nextHead;
 #endif
+        portraitMotion_=std::move(nextMotion);
         portraitHair_=std::move(nextHair);
         lids_=std::move(nextLids);
         model_=published;
@@ -606,6 +611,16 @@ bool StudioFacialGpuPreview::submit(
             return false;
         }
         portraitHair_.apply(pose_,lids_);
+        portraitMotion_.apply(pose_,expression,lids_);
+        static const bool traceMotion=std::getenv("NEMI_VIVID_MOTION_TRACE")!=nullptr;
+        if(traceMotion && portraitMotion_.available()) {
+            const auto* w=pose_[portraitMotion_.node()].w;
+            const auto& id=animation.expression;
+            if((id=="smile" && w[0]>.3f) ||
+               (id=="surprise" && w[1]>.3f && w[2]>.17f) ||
+               (id=="idle" && w[0]==0 && w[1]==0 && w[2]==0))
+                std::fprintf(stderr,"[vivid-motion] %s ready\n",id.c_str());
+        }
         if(overlay || portraitHair_.available())draw.flags|=render::kDrawKeepMorphPipeline;
     }
     draw.pose=&pose_;
