@@ -1,14 +1,11 @@
-use game/encounters
-use game/in_place
 use game/num
-use game/outside
-use game/pairs
 use game/race_driver
 use race_driver as engine_driver
 use game/vec
 use game/vehicle_controllers
 
 const RACE_BOT_MAX_POINTS: int = 4096
+const RACE_BOT_MAX_OPPONENTS: int = engine_driver.MOST_OTHERS
 
 struct RaceBotState {
 	segment: long
@@ -106,8 +103,30 @@ fn valid(s: RaceBotState) -> bool {
 	return vehicle_controllers.vehicle_nonneg(num.size(s.lane), num.of(100))&&num.size(s.lane_target)<=num.of(100)&&s.overtaking>=0
 }
 
+fn usual() -> RaceBotConfig = RaceBotConfig {
+	lookahead: num.of(6), lookahead_time: num.ratio(35, 100), max_speed: num.of(60), corner_accel: num.of(9), brake_decel: num.of(8), brake_horizon: num.of(90),
+	speed_margin: num.one(), steer_gain: num.ratio(15, 10), max_steer: num.ratio(1, 10), lane_offset: num.ratio(25, 10), lane_step: num.ratio(5, 100),
+	overtake_distance: num.of(14), lane_width: num.of(3), car_length: num.of(5), car_width: num.of(2), follow_distance: num.of(10), handbrake_angle: num.zero(),
+	handbrake_speed: num.of(15), skill_milli: 1000, rubber_band_milli: 0
+}
+
+// VehicleConfigured.h consumes the validated vehicles section, in thousandths.
+fn configure(b: RaceBotConfig, n: {str: long}) {
+	b.lookahead = num.ratio(n["botLookaheadMilli"], 1000)
+	b.lookahead_time = num.ratio(n["botLookaheadTimeMilli"], 1000)
+	b.max_speed = num.ratio(n["botMaxSpeedMilli"], 1000)
+	b.corner_accel = num.ratio(n["botCornerAccelMilli"], 1000)
+	b.brake_decel = num.ratio(n["botBrakeDecelMilli"], 1000)
+	b.brake_horizon = num.ratio(n["botBrakeHorizonMilli"], 1000)
+	b.steer_gain = num.ratio(n["botSteerGainMilli"], 1000)
+	b.lane_offset = num.ratio(n["botLaneOffsetMilli"], 1000)
+	b.overtake_distance = num.ratio(n["botOvertakeDistanceMilli"], 1000)
+	b.skill_milli = n["botSkillMilli"]
+	b.rubber_band_milli = n["botRubberBandMilli"]
+}
+
 fn rules(c: RaceBotConfig) -> race_driver.RaceDriverRules {
-	return race_driver.RaceDriverRules { numbers: outside.in_place_in_place6(c.lookahead), skill: c.skill_milli, band: c.rubber_band_milli }
+	return race_driver.RaceDriverRules { numbers: _settings(c), skill: c.skill_milli, band: c.rubber_band_milli }
 }
 
 fn track(l: RaceLine) -> race_driver.RaceTrack {
@@ -119,15 +138,73 @@ fn valid3(l: RaceLine) -> bool {
 }
 
 fn numbers(points: [vec.V3]) -> [num.Num] {
-	let out: [num.Num] = []
-	for p in points { pairs.append(out, [p.x, p.y, p.z]) }
+	let out = array(3*len(points), num.zero())
+	for i in 0..len(points) {
+		let p = points[i]
+		out[3*i] = p.x
+		out[3*i+1] = p.y
+		out[3*i+2] = p.z
+	}
 	return out
 }
+
 fn _settings(c: RaceBotConfig) -> [num.Num] = [c.lookahead, c.lookahead_time, c.max_speed, c.corner_accel, c.brake_decel, c.brake_horizon, c.speed_margin, c.steer_gain, c.max_steer, c.lane_offset, c.lane_step, c.overtake_distance, c.lane_width, c.car_length, c.car_width, c.follow_distance, c.handbrake_angle, c.handbrake_speed]
 fn valid2(c: RaceBotConfig) -> bool = engine_driver.sound(_settings(c), c.skill_milli, c.rubber_band_milli)
 
+fn make_race_line(points: [vec.V3]) -> RaceLine? {
+	if len(points)<3||len(points)>RACE_BOT_MAX_POINTS { return none }
+	let distance = array(len(points), num.zero())
+	let curvature = array(len(points), num.zero())
+	let long_ = [num.zero()]
+	if !engine_driver.measure(numbers(points), distance, curvature, long_) { return none }
+	return RaceLine { points: map(points, p => p), distance, curvature, length: long_[0] }
+}
+
+fn _line(l: RaceLine) -> engine_driver.Line[num.Num] =
+	engine_driver.Line { points: numbers(l.points), far: l.distance, bends: l.curvature, long: l.length }
+
+fn race_line_progress(l: RaceLine, p: vec.V3, hint: [long], window: long) -> num.Num {
+	return progress(_line(l), p, hint, window)
+}
+
+// Preserve the same unsigned hint bits as the RaceBot.h boundary.
+fn progress(line: engine_driver.Line[num.Num], p: vec.V3, hint: [long], window: long) -> num.Num {
+	let n = long(len(line.far))
+	let part = [unchecked(int(hint[0]))]
+	let far = engine_driver.along(line, p.x, p.z, part, int(min(n, window)))
+	hint[0] = part[0]
+	return far
+}
+
+struct Placement { point: vec.V3, side: vec.V2 }
+fn race_line_point(l: RaceLine, far: num.Num) -> Placement {
+	return point(_line(l), far)
+}
+
+fn point(line: engine_driver.Line[num.Num], far: num.Num) -> Placement {
+	let at = array(5, num.zero())
+	engine_driver.place(line, far, at)
+	return Placement { point: vec.V3 { x: at[0], y: at[1], z: at[2] }, side: vec.V2 { x: at[3], y: at[4] } }
+}
+
+// Share these inputs between drivers of the same session step. The session owns
+// distances and curvature, so a prepared view never crosses a tick or a restore.
+struct Prepared {
+	line: engine_driver.Line[num.Num]
+	settings: [num.Num]
+	skill, band: long
+}
+
+fn prepare(c: RaceBotConfig, line: RaceLine) -> Prepared =
+	Prepared { line: _line(line), settings: _settings(c), skill: c.skill_milli, band: c.rubber_band_milli }
+
 fn step_race_bot(c: RaceBotConfig, line: RaceLine, s: RaceBotState, tick: long, view: RaceBotView) -> RaceBotOutput? {
-	if s.initialized&&tick<=s.last_tick { return none }
+	if (s.initialized&&tick<=s.last_tick)||len(view.opponents)>RACE_BOT_MAX_OPPONENTS { return none }
+	return step_prepared(prepare(c, line), s, tick, view)
+}
+
+fn step_prepared(p: Prepared, s: RaceBotState, tick: long, view: RaceBotView) -> RaceBotOutput? {
+	if (s.initialized&&tick<=s.last_tick)||len(view.opponents)>RACE_BOT_MAX_OPPONENTS { return none }
 	let words: [long] = [s.segment, s.overtaking, s.initialized ? 1 : 0]
 	let lane = [s.lane, s.lane_target]
 	let car = [view.position.x, view.position.y, view.position.z, view.velocity.x, view.velocity.y, view.velocity.z, view.yaw]
@@ -144,10 +221,14 @@ fn step_race_bot(c: RaceBotConfig, line: RaceLine, s: RaceBotState, tick: long, 
 		others[7*i+6] = x.velocity.z
 	}
 	let told = array(7, num.zero())
-	let on = engine_driver.Line { points: numbers(line.points), far: line.distance, bends: line.curvature, long: line.length }
-	let did = engine_driver.drive(_settings(c), c.skill_milli, c.rubber_band_milli, on, words, lane, car, view.place, view.racers, ids, others, told)
+	let did = engine_driver.drive(p.settings, p.skill, p.band, p.line, words, lane, car, view.place, view.racers, ids, others, told)
 	if did==0 { return none }
-	become_race_bot_state(s, RaceBotState { segment: words[0], last_tick: tick, lane: lane[0], lane_target: lane[1], overtaking: words[1], initialized: true })
+	s.segment = words[0]
+	s.last_tick = tick
+	s.lane = lane[0]
+	s.lane_target = lane[1]
+	s.overtaking = words[1]
+	s.initialized = true
 	let out = new_race_bot_output()
 	out.input.throttle = told[0]
 	out.input.brake = told[1]
@@ -158,4 +239,3 @@ fn step_race_bot(c: RaceBotConfig, line: RaceLine, s: RaceBotState, tick: long, 
 	out.overtaking = s.overtaking
 	return out
 }
-// deep

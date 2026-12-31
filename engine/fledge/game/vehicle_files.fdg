@@ -11,7 +11,6 @@ use game/vehicle_seats as seats
 use game/vehicle_surfaces as surfaces
 use game/match_objectives
 use gameplay_settings
-use race_driver
 use road_grip
 use rule_rows
 use rules_doc as rules
@@ -358,23 +357,9 @@ struct RaceSettings {
 	crash_damage: bool
 }
 
-fn race_line(points: [vec.V3]) -> race_bot.RaceLine? {
-	if len(points)<3||len(points)>4096 { return none }
-	let l = race_bot.RaceLine { points, distance: array(len(points), num.zero()), curvature: array(len(points), num.zero()), length: num.zero() }
-	let long_ = [num.zero()]
-	if !race_driver.measure(race_bot.numbers(points), l.distance, l.curvature, long_) { return none }
-	l.length = long_[0]
-	return l
-}
+fn race_line(points: [vec.V3]) -> race_bot.RaceLine? = race_bot.make_race_line(points)
 
-fn usual_bot() -> race_bot.RaceBotConfig {
-	return race_bot.RaceBotConfig {
-		lookahead: num.of(6), lookahead_time: num.ratio(35, 100), max_speed: num.of(60), corner_accel: num.of(9), brake_decel: num.of(8), brake_horizon: num.of(90),
-		speed_margin: num.of(1), steer_gain: num.ratio(15, 10), max_steer: num.ratio(1, 10), lane_offset: num.ratio(25, 10), lane_step: num.ratio(5, 100),
-		overtake_distance: num.of(14), lane_width: num.of(3), car_length: num.of(5), car_width: num.of(2), follow_distance: num.of(10), handbrake_angle: num.zero(),
-		handbrake_speed: num.of(15), skill_milli: 1000, rubber_band_milli: 0
-	}
-}
+fn usual_bot() -> race_bot.RaceBotConfig = race_bot.usual()
 
 // Rules "race"; `text` may be "null". `rate`: ticks of a second.
 fn read_race(text, path: str, rate: long) -> RaceSettings! {
@@ -397,32 +382,20 @@ fn read_race(text, path: str, rate: long) -> RaceSettings! {
 
 // The section `vehicles` of the settings of the mechanics.
 fn _race_settings(s: RaceSettings, text, path: str) -> ! {
-	let row: [long] = array(gameplay_settings.how_many(), 0)
-	let wrong = gameplay_settings.read("{\"schemaVersion\":1,\"vehicles\":"+text+"}", row)
+	let wrong: [str] = []
+	let n = gameplay_settings.section("{\"schemaVersion\":1,\"vehicles\":"+text+"}", "vehicles", wrong)?
 	if len(wrong)>0 { fail(path+"."+wrong[0]) }
-	let at = gameplay_settings.place("vehicles", "raceLaps")
 	let race = s.session.race
-	race.wrong_way_ticks = row[at+1]
-	race.wrong_way_speed = num.ratio(row[at+2], 1000)
-	race.respawn_wrong_way_ticks = row[at+3]
-	race.stuck_speed = num.ratio(row[at+4], 1000)
-	race.stuck_ticks = row[at+5]
+	race.wrong_way_ticks = n["wrongWayTicks"]
+	race.wrong_way_speed = num.ratio(n["wrongWaySpeedMilli"], 1000)
+	race.respawn_wrong_way_ticks = n["respawnWrongWayTicks"]
+	race.stuck_speed = num.ratio(n["stuckSpeedMilli"], 1000)
+	race.stuck_ticks = n["stuckTicks"]
 	if race.respawn_wrong_way_ticks!=0&&race.respawn_wrong_way_ticks<race.wrong_way_ticks { fail(path+".vehicles.respawnWrongWayTicks: must be 0 or at least wrongWayTicks") }
-	if race.stuck_ticks!=0&&row[at+4]==0 { fail(path+".vehicles.stuckSpeedMilli: must be positive when stuckTicks is set") }
-	let bot = s.session.bot
-	bot.lookahead = num.ratio(row[at+6], 1000)
-	bot.lookahead_time = num.ratio(row[at+7], 1000)
-	bot.max_speed = num.ratio(row[at+8], 1000)
-	bot.corner_accel = num.ratio(row[at+9], 1000)
-	bot.brake_decel = num.ratio(row[at+10], 1000)
-	bot.brake_horizon = num.ratio(row[at+11], 1000)
-	bot.steer_gain = num.ratio(row[at+12], 1000)
-	bot.lane_offset = num.ratio(row[at+13], 1000)
-	bot.overtake_distance = num.ratio(row[at+14], 1000)
-	bot.skill_milli = row[at+15]
-	bot.rubber_band_milli = row[at+16]
+	if race.stuck_ticks!=0&&n["stuckSpeedMilli"]==0 { fail(path+".vehicles.stuckSpeedMilli: must be positive when stuckTicks is set") }
+	race_bot.configure(s.session.bot, n)
 	let b = actor_rules.book(text)?
-	if s.laps==0&&rules.has(b, doc.At { row: 0 }, "raceLaps") { s.laps = row[at] }
+	if s.laps==0&&rules.has(b, doc.At { row: 0 }, "raceLaps") { s.laps = n["raceLaps"] }
 }
 
 // Map "race" in units of the map, `metres` of which make one of them.

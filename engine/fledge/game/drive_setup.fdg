@@ -19,7 +19,6 @@ use game/vehicles
 use game_rows as doc
 use gameplay_settings
 use game/match_objectives
-use race_driver
 use road_grip
 use rule_rows as rows
 use rules_doc
@@ -289,7 +288,7 @@ fn _race_rules(s: start.Start) -> _Race! {
 	let rate = s.g.tick_rate
 	let c = race_session.RaceSessionConfig {
 		countdown_ticks: row.whole(r, 3*rate), finish_grace_ticks: row.whole(r, 10*rate), timeout_ticks: row.whole(r, 0),
-		race: race_course.RaceConfig { wrong_way_ticks: 45, wrong_way_speed: num.of(2), respawn_wrong_way_ticks: 240, stuck_speed: num.ratio(1, 2), stuck_ticks: 0 }, bot: _usual_bot()
+		race: race_course.RaceConfig { wrong_way_ticks: 45, wrong_way_speed: num.of(2), respawn_wrong_way_ticks: 240, stuck_speed: num.ratio(1, 2), stuck_ticks: 0 }, bot: race_bot.usual()
 	}
 	var laps = row.whole(r, 0)
 	let crash_damage = row.yes(r, false)
@@ -304,18 +303,7 @@ fn _race_rules(s: start.Start) -> _Race! {
 			wrong_way_ticks: n["wrongWayTicks"], wrong_way_speed: _milli(n, "wrongWaySpeedMilli"), respawn_wrong_way_ticks: n["respawnWrongWayTicks"],
 			stuck_speed: _milli(n, "stuckSpeedMilli"), stuck_ticks: n["stuckTicks"]
 		}
-		let b = c.bot
-		b.lookahead = _milli(n, "botLookaheadMilli")
-		b.lookahead_time = _milli(n, "botLookaheadTimeMilli")
-		b.max_speed = _milli(n, "botMaxSpeedMilli")
-		b.corner_accel = _milli(n, "botCornerAccelMilli")
-		b.brake_decel = _milli(n, "botBrakeDecelMilli")
-		b.brake_horizon = _milli(n, "botBrakeHorizonMilli")
-		b.steer_gain = _milli(n, "botSteerGainMilli")
-		b.lane_offset = _milli(n, "botLaneOffsetMilli")
-		b.overtake_distance = _milli(n, "botOvertakeDistanceMilli")
-		b.skill_milli = n["botSkillMilli"]
-		b.rubber_band_milli = n["botRubberBandMilli"]
+		race_bot.configure(c.bot, n)
 		if laps==0&&book.has_key(s.r, own, "raceLaps") { laps = n["raceLaps"] }
 	}
 	if !race_session.valid(c) { fail("race: invalid race settings") }
@@ -323,13 +311,6 @@ fn _race_rules(s: start.Start) -> _Race! {
 }
 
 fn _milli(n: {str: long}, key: str) -> num.Num = num.ratio(n[key], 1000)
-
-fn _usual_bot() -> race_bot.RaceBotConfig = race_bot.RaceBotConfig {
-	lookahead: num.of(6), lookahead_time: num.ratio(35, 100), max_speed: num.of(60), corner_accel: num.of(9), brake_decel: num.of(8), brake_horizon: num.of(90),
-	speed_margin: num.one(), steer_gain: num.ratio(15, 10), max_steer: num.ratio(1, 10), lane_offset: num.ratio(25, 10), lane_step: num.ratio(5, 100),
-	overtake_distance: num.of(14), lane_width: num.of(3), car_length: num.of(5), car_width: num.of(2), follow_distance: num.of(10), handbrake_angle: num.zero(),
-	handbrake_speed: num.of(15), skill_milli: 1000, rubber_band_milli: 0
-}
 
 struct _Track { course: race_course.RaceCourse, line: race_bot.RaceLine?, own_grid: bool }
 
@@ -371,14 +352,7 @@ fn _track(s: start.Start, metres: num.Num) -> _Track! {
 }
 
 // A closed line that bots follow; none if it has too few points, too many or the same twice.
-fn race_line(points: [vec.V3]) -> race_bot.RaceLine? {
-	if len(points)<3||len(points)>race_bot.RACE_BOT_MAX_POINTS { return none }
-	let distance = array(len(points), num.zero())
-	let curvature = array(len(points), num.zero())
-	let long_ = [num.zero()]
-	if !race_driver.measure(race_bot.numbers(points), distance, curvature, long_) { return none }
-	return race_bot.RaceLine { points, distance, curvature, length: long_[0] }
-}
+fn race_line(points: [vec.V3]) -> race_bot.RaceLine? = race_bot.make_race_line(points)
 
 fn race_of(s: start.Start) -> ! {
 	let g = s.g

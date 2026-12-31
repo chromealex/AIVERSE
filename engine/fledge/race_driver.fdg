@@ -96,7 +96,8 @@ fn along[T: real.Real](l: Line[T], x, z: T, hint: [int], window: int) -> T {
 	let p = l.points
 	let zero = real.whole(x, 0)
 	let one = real.whole(x, 1)
-	var best = int(long(hint[0])&4294967295)%n
+	// The native hint carries uint32 bits. Narrow only after the unsigned modulo.
+	var best = int((long(hint[0])&4294967295)%long(n))
 	var least = zero
 	var square = zero
 	var share = zero
