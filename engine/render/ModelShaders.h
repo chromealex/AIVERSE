@@ -533,6 +533,7 @@ void main() {
 #if NEMI_Q >= 2
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
+    float skinOil = -1.0;
     float fiberTransmittance = 1.0;
     // SG_SURFACE
 )" R"(#if defined(LUMAWEAVE_SURFACE)
@@ -651,6 +652,29 @@ void main() {
     float vis = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
     vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     vec3 spec = D * vis * F * ndl * 3.14159265;   // lights use the "no 1/pi" convention of the lit shader
+    if (vividSkin && skinOil >= 0.0) {
+        // Nobody lobu / ikiLob. The oil map stores 1 - 0.32 * sebum.
+        // Include normal variance already folded into perceptual roughness.
+        float oil = clamp((1.0 - mr.g) / 0.32, 0.0, 1.0);
+        float film = clamp(m_uv1.w, 0.0, 1.0);
+        float filling = skinOil * smoothstep(0.1, 0.9, oil);
+        float share = mix(mix(0.34 + 0.3 * oil, 0.8, filling), 0.95, film);
+        float width = 0.92 * rough * rough;
+        vec2 alpha = vec2(max(0.045, width * (0.92 - 0.27 * filling)), min(width + 0.16, 0.7));
+        // Broad reflection follows the smoother surface. Keep pore detail
+        // in the narrow lobe. Evaluate correlated Smith visibility per lobe.
+        vec3 broad = normalize(mix(n, shadowNormal, 0.36));
+        vec2 nl = vec2(ndl, max(dot(broad, L), 0.0));
+        vec2 nv = vec2(ndv, max(dot(broad, V), 0.0001));
+        vec2 nh = clamp(vec2(ndh, dot(broad, H)), 0.0, 1.0);
+        vec2 aa = alpha * alpha;
+        vec2 den = nh * nh * (aa - 1.0) + 1.0;
+        vec2 smith = nl * sqrt(aa + (1.0-aa)*nv*nv) + nv * sqrt(aa + (1.0-aa)*nl*nl);
+        vec2 lobes = 0.5 * nl * aa / (den * den * max(smith, vec2(0.000001)));
+        float f0 = 0.028 * (0.8 + 0.4 * oil);
+        float q = 1.0 - clamp(dot(V, H), 0.0, 1.0);
+        spec = vec3((f0 + (1.0-f0)*q*q*q*q*q) * mix(lobes.y, lobes.x, share));
+    }
     vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022), c1 = vec4(1.0, 0.0425, 1.04, -0.04);
     // VIVID skin: pores and the oily film scatter the environment; reflected rooms (probes, sky) read
     // as a blurred sheen, never a mirror image on the face (owner 2026-12-01). Direct lobes keep rough.
@@ -768,7 +792,7 @@ void main() {
 #if NEMI_Q >= 1
         // Dual-lobe specular (a sharper oily lobe, 15 %, more with wetness), as production skin shaders.
         float aS = max(rough * 0.55, 0.03); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0) + 1.0;
-        col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
+        if (skinOil < 0.0) col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
 #else
         col += sun * spec * sh * clamp(m_uv1.w, 0.0, 1.0) * 0.12;
 #endif
@@ -1613,6 +1637,7 @@ fragment float4 fs_main(
 #if NEMI_Q >= 2
     ao = mix(1.0, tex4.sample(s4, in.uv).r, m.pbr.w);
 #endif
+    float skinOil = -1.0;
     float fiberTransmittance = 1.0;
     // SG_SURFACE
 #if defined(LUMAWEAVE_SURFACE)
@@ -1722,6 +1747,29 @@ inline const char* kModelMSLPart2 =
     float vis = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
     float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     float3 spec = D * vis * F * ndl * 3.14159265;
+    if (vividSkin && skinOil >= 0.0) {
+        // Nobody lobu / ikiLob. The oil map stores 1 - 0.32 * sebum.
+        // Include normal variance already folded into perceptual roughness.
+        float oil = clamp((1.0 - mr.g) / 0.32, 0.0, 1.0);
+        float film = clamp(m.uv1.w, 0.0, 1.0);
+        float filling = skinOil * smoothstep(0.1, 0.9, oil);
+        float share = mix(mix(0.34 + 0.3 * oil, 0.8, filling), 0.95, film);
+        float width = 0.92 * rough * rough;
+        float2 alpha = float2(max(0.045, width * (0.92 - 0.27 * filling)), min(width + 0.16, 0.7));
+        // Broad reflection follows the smoother surface. Keep pore detail
+        // in the narrow lobe. Evaluate correlated Smith visibility per lobe.
+        float3 broad = normalize(mix(n, shadowNormal, 0.36));
+        float2 nl = float2(ndl, max(dot(broad, L), 0.0));
+        float2 nv = float2(ndv, max(dot(broad, V), 0.0001));
+        float2 nh = clamp(float2(ndh, dot(broad, H)), 0.0, 1.0);
+        float2 aa = alpha * alpha;
+        float2 den = nh * nh * (aa - 1.0) + 1.0;
+        float2 smith = nl * sqrt(aa + (1.0-aa)*nv*nv) + nv * sqrt(aa + (1.0-aa)*nl*nl);
+        float2 lobes = 0.5 * nl * aa / (den * den * max(smith, float2(0.000001)));
+        float f0 = 0.028 * (0.8 + 0.4 * oil);
+        float q = 1.0 - clamp(dot(V, H), 0.0, 1.0);
+        spec = float3((f0 + (1.0-f0)*q*q*q*q*q) * mix(lobes.y, lobes.x, share));
+    }
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022), c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float envRough = vividSkin ? max(rough, 0.65) : rough;   // VIVID skin: blurred sheen (GLSL note)
     float4 r = envRough * c0 + c1;
@@ -1812,7 +1860,7 @@ inline const char* kModelMSLPart2 =
 #endif
     if (m.uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // not on VIVID humans (GLSL note)
     { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds * (vividHairModel ? 0.35 : 1.0); }
-    // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
+)" R"(    // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
     if (vividSkin) {   // human skin (GLSL notes: legacy wrap or the SUBSURFACE permutation)
         float scatter = clamp(m.uv1.z, 0.0, 1.0);
         float wrapN = clamp((dot(n, L) + 0.45 * scatter) / (1.0 + 0.45 * scatter), 0.0, 1.0);
@@ -1821,7 +1869,7 @@ inline const char* kModelMSLPart2 =
                          + base.rgb * float3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
 #if NEMI_Q >= 1
         float aS = max(rough * 0.55f, 0.03f); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0f) + 1.0f;
-        col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
+        if (skinOil < 0.0) col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
 #else
         col += sun * spec * sh * clamp(m.uv1.w, 0.0, 1.0) * 0.12;
 #endif

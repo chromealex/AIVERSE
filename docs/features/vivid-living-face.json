@@ -100,7 +100,9 @@
     "tests/vivid/portrait_fine_groom.py",
     "tools/vivid-creator/transfer_scalp.py",
     "tests/vivid/portrait_scalp.py",
-    "engine/render/Renderer3DPipelines.cpp"
+    "engine/render/Renderer3DPipelines.cpp",
+    "tests/vivid/portrait_specular.py",
+    "tests/vivid/portrait_studio_lights.cpp"
   ],
   "traits": {
     "editable": true,

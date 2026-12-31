@@ -553,6 +553,8 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
                         else if(key=="occlusion") surface+="ao=clamp("+it->second+".r,0.0,1.0);\n";
                         else surface+=(key=="roughness"?"rough":key=="emission"?"emis":"metallic")+std::string(" = ")+it->second+(key=="emission"?".rgb;\n":".r;\n");
                     }
+                    if(auto it=graph->outputs.find("skinOil");it!=graph->outputs.end())
+                        surface+="skinOil=clamp("+it->second+".r,0.0,1.0);\n";
                     // Scalar normal-incidence transmission through an overlying
                     // fibre layer. Absent graphs retain unit transmission.
                     if(auto it=graph->outputs.find("fiberTransmittance");it!=graph->outputs.end())

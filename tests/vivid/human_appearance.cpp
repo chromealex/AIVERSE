@@ -243,6 +243,8 @@ void test() {
                        skin.normalScale>base.normalScale && skin.fixedLight.w<0 && base.fixedLight.w==0 &&
                        skin.normalScale<=2.f && skin.shaderGraph &&
                        skin.shaderGraph->outputs.count("fiberTransmittance")==1 &&
+                       skin.shaderGraph->outputs.count("skinOil")==1 &&
+                       base.shaderGraph->outputs.count("skinOil")==1 &&
                        !skin.shaderGraph->outputs.count("roughness"),
                        "Measured skin lost pore normals or replaced regional oil map");
                 for(int i:{1,2}) {

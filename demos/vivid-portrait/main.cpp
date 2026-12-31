@@ -250,9 +250,11 @@ int nemiMain(int,char**){
         renderer.lighting.shadowSoftness=.006f;
         EM_ASM({document.getElementById("keyControl").hidden=false;document.getElementById("lens").hidden=false;});
         renderer.lighting.sunColor={1.f,.95f,.95f};
-        renderer.lighting.sunIntensity=1.78f;
+        // Hand part of the central ray to the diffuse bounce from
+        // below, where the 2.1 m tall key reaches eye level.
+        renderer.lighting.sunIntensity=1.47f;
         renderer.lighting.skyColor={.28f,.2604f,.2884f};
-        renderer.lighting.groundColor={.045f,.03375f,.036f};
+        renderer.lighting.groundColor={.125f,.096f,.092f};
         renderer.lights.setQuality(render::LightQuality::High);
 #else
         renderer.setShadowQuality(render::ShadowQuality::Off);
@@ -301,20 +303,9 @@ int nemiMain(int,char**){
         render::Camera camera;
         camera.zNear=.01f;
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
-        using portrait::degree;
         camera=portrait::view(studioPortrait || contact.bust,current.orbit,current.zoom);
-        // Match the broad HEYKEL box with a directional source. The
-        // fitted direction is 6 degrees farther out and 1 degree lower.
-        // Rotate first by camera pitch, then camera yaw.
-        // Preserve the home key direction when the orbit changes and returns.
-        const float home=16.f*degree*.8f;
-        const float azimuth=home+current.keyDegrees*degree+(current.orbit-16.f)*(.8f*degree);
-        const float x=-std::sin(50*degree)*std::cos(42*degree);
-        const float y=std::sin(42*degree),z=std::cos(50*degree)*std::cos(42*degree);
-        const float pitch=(3.f*degree)*.2f;
-        const float forward=z*std::cos(pitch)-y*std::sin(pitch);
-        renderer.lighting.sunDir={x*std::cos(azimuth)+forward*std::sin(azimuth),
-            y*std::cos(pitch)+z*std::sin(pitch),forward*std::cos(azimuth)-x*std::sin(azimuth)};
+        const auto rig=portrait::studioLights(camera,current.keyDegrees);
+        renderer.lighting.sunDir=rig.key;
 #else
         camera.target={0,-.015f,0};camera.distance=.42f;
         camera.pitch=0;camera.yaw=0;
@@ -322,10 +313,10 @@ int nemiMain(int,char**){
         if(changed || stepped)refresh(camera.eye());
         renderer.beginScene(camera,platform::framebufferWidth(),platform::framebufferHeight());
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
-        // Fill and strip positions from the studio home orbit, relative
-        // to the eye midpoint. Local point gains account for radial falloff.
-        renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.15f);
-        renderer.lights.add({.89f,.59f,-.92f},2.8f,{1.f,.96f,.95f},2.4f);
+        // Approximate the side and strip boxes with local lights.
+        // Gains compensate for Renderer3D radial attenuation.
+        renderer.lights.add(rig.fill,3.4f,{1.f,.95f,.93f},.15f);
+        renderer.lights.add(rig.rim,2.8f,{1.f,.96f,.95f},2.4f);
 #endif
         render::ModelDraw draw;
         draw.model=visible.get();

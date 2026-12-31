@@ -504,3 +504,30 @@ For directional root shading use the output directory from
 as NEMI_VIVID_DEMO_ASSETS. Frame the temples at age 24 or 58 and
 move the key light from left to right. Reset before comparing with
 the same RGB pack. The portable material bake retains ambient shading.
+
+### Skin reflection and the HEYKEL rig
+
+On age portraits the material graph exposes skinOil from the existing
+oiliness control. For GGX quality the renderer estimates regional oil
+from the green roughness channel, mixes narrow and broad correlated
+Smith responses and uses the existing film state for the wet weight.
+Transferred heads retain their blended roughness map, so this is an
+estimate. Low quality keeps the Blinn fallback.
+
+PortraitCamera.h rotates the key, side and strip centres from Nobody's
+studio with the camera. The key control rotates the main light alone.
+The renderer approximates the rectangular sources with a directional
+light, two local lights and hemispherical fill. It does not integrate
+the rectangular emitters or trace their separate shadow maps.
+
+For a matched comparison use the same scalp pack and display scale
+in all three runs. Capture the old renderer, the new renderer with
+the old demo lighting, then the current build. Use portrait_bench.cjs
+for complete frames. The optional third script argument below
+holds the measured head with only the BRDF changed.
+
+```sh
+c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_studio_lights
+build/portrait_studio_lights
+python3 -B tests/vivid/portrait_specular.py "$OLD_FRAMES" "$NEW_FRAMES" "$MATERIAL_FRAMES"
+```

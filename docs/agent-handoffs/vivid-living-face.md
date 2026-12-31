@@ -302,3 +302,16 @@ the resting ambient pigmentation. Use the existing opaque atlas and
 material graph to modulate directional light at grazing angles on both
 Metal and GLSL. Check matched home and relit portraits, unchanged data
 outside the scalp, age response, hair, blink and Studio persistence.
+
+### Skin reflection
+
+Use Nobody's weighted narrow and broad GGX responses and correlated
+visibility on age portraits. Preserve oil, wetness, ambient and scalp
+controls. Compare forehead and cheek highlights, eyelid lighting,
+light sweeps and reset in matched head views at four ages. Check
+Metal, GLSL and the standard Studio sessions.
+
+The first light sweep reduced forehead peaks but left sockets dark.
+Match the HEYKEL key centre and camera-relative fill and rim orbits
+in PortraitCamera. Check frontal and oblique views and recover the
+original home frame on reset.

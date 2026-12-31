@@ -69,7 +69,7 @@ struct Nodes {
     }
     std::shared_ptr<const render::graph::Program> finish(
         const std::string& output, const std::string& roughness,
-        bool high=false, const std::string& fiber={}) {
+        bool high=false, const std::string& fiber={}, const std::string& oil={}) {
         graph.set("version",Json::number(std::int64_t(1)));
         graph.set("domain",Json::string("material"));
         if(list.size()>192)throw std::runtime_error("VIVID appearance exceeds 192 graph nodes: "+std::to_string(list.size()));
@@ -79,6 +79,7 @@ struct Nodes {
         auto outs=Json::object();
         outs.set("color",Json::string(output));
         if(!roughness.empty())outs.set("roughness",Json::string(roughness));
+        if(!oil.empty())outs.set("skinOil",Json::string(oil));
         if(!fiber.empty())outs.set("fiberTransmittance",Json::string(fiber));
         graph.set("outputs",std::move(outs));
         return std::make_shared<const render::graph::Program>(
@@ -1069,7 +1070,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         if(ageAtlas)m.fixedLight.w=mapped && m.normalTex>=0 && !bakeSize ? -1.f : 0.f;
         if(mapped && m.normalTex>=0)
             m.normalScale=std::min(2.f,m.normalScale*((ageAtlas?1.35f:.35f)+value("skin.pores")));
-        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness,false,fiber);
+        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness,
+                               false,fiber,fiber.empty()?std::string{}:c(value("skin.oiliness")));
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize,pigmentPass.get());
     }
     model.materials=std::move(materials);
