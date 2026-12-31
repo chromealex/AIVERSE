@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Keep the independent Gather host on Fledge when the desktop client owns a native module loader. Check both source and trusted kit selection against the native Gather recordings. See [checks](../agent-handoffs/fledge-apps-gather-loader.md).
+
 Register unchanged Lab handlers in project order after complete source verification and restore all minute counters. See [checks](../agent-handoffs/fledge-apps-lab-callbacks.md).
 
 Verify changed Lab script order through project hooks against the old match, keeping explicit registrations strict. See [checks](../agent-handoffs/fledge-apps-lab-order.md).
