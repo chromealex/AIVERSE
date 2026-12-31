@@ -3,6 +3,8 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/ecs_cow_test.fdg",
+    "docs/agent-handoffs/fledge-core-ecs-cow.md",
     "docs/agent-handoffs/fledge-core-ecs-detach.md",
     "tests/fledge/modules/ecs_audit_test.fdg",
     "tests/fledge/compare/old_sums/ecs_audit.cpp",

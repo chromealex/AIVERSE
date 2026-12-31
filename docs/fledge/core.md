@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Make COW mode changes atomic for fallible copy constructors and track shared pool ownership. See [checks](../agent-handoffs/fledge-core-ecs-cow.md).
+
 Exercise rollback of late component pages and resource cells in a combined headless test build. See [checks](../agent-handoffs/fledge-core-ecs-detach.md).
 
 Record owner access to ECS components and resources and exchange worlds with active diagnostics. See [checks](../agent-handoffs/fledge-core-ecs-audit.md).
