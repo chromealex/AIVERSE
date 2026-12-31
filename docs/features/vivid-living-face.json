@@ -149,7 +149,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open. Fitted lash tubes carry a rest radius for projected coverage. Shadow parity and contrast at home distance remain open.",
+      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open. Fitted lash tubes carry a rest radius for projected coverage. Shadow parity and contrast at home distance remain open. The measured iris shadow uses posed rim clearances with a midpoint approximation to socket height.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -410,12 +410,15 @@
         "docs/evidence/vivid-living-face-wetlash-curves.json",
         "docs/evidence/vivid-living-face-fibreaa-native.json",
         "docs/evidence/vivid-living-face-fibreaa-web.json",
-        "docs/evidence/vivid-living-face-fibreaa-catalog.json"
+        "docs/evidence/vivid-living-face-fibreaa-catalog.json",
+        "docs/evidence/vivid-living-face-irislight-native.json",
+        "docs/evidence/vivid-living-face-irislight-web.json",
+        "docs/evidence/vivid-living-face-irislight-catalog.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "b166cc216f checked 27 paired lash captures, three Chrome portraits, twelve linked Studio previews and nine Mac tests.",
+      "note": "94597ee993 checked three Chrome portrait comparisons at five ages, twelve linked Studio previews and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -504,7 +507,10 @@
         "docs/evidence/vivid-living-face-wetlash-curves.json",
         "docs/evidence/vivid-living-face-fibreaa-native.json",
         "docs/evidence/vivid-living-face-fibreaa-web.json",
-        "docs/evidence/vivid-living-face-fibreaa-catalog.json"
+        "docs/evidence/vivid-living-face-fibreaa-catalog.json",
+        "docs/evidence/vivid-living-face-irislight-native.json",
+        "docs/evidence/vivid-living-face-irislight-web.json",
+        "docs/evidence/vivid-living-face-irislight-catalog.json"
       ]
     },
     "handoff": {
@@ -547,8 +553,8 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-fibreaa-native.json",
-    "docs/evidence/vivid-living-face-fibreaa-web.json",
-    "docs/evidence/vivid-living-face-fibreaa-catalog.json"
+    "docs/evidence/vivid-living-face-irislight-native.json",
+    "docs/evidence/vivid-living-face-irislight-web.json",
+    "docs/evidence/vivid-living-face-irislight-catalog.json"
   ]
 }

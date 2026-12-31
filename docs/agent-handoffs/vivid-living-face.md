@@ -478,3 +478,19 @@ Port Nobody gzIrisLos to the paired Renderer3D paths using the posed
 upper and lower lid clearances and continuous age phase. Isolate diffuse
 iris transmission from the wet reflection. Compare open, partial and
 closed lids and the four age anchors against the previous build.
+
+### Diffuse iris light · 94597ee993
+
+Ported the age and distance response of Nobody gzIrisLos to GLSL
+and Metal. The vertical socket coordinate uses the midpoint of the
+two posed rims. The wet film is evaluated separately.
+Compare against bff7d5fd12 via tests/vivid/portrait_iris_light.py.
+All three actors changed near the open eyes at five ages and during
+a partial blink. All fifteen fully closed captures matched byte for
+byte in RGB. At 24 the mean RGB shift on changed pixels of the
+measured head was -8.47, -8.13, -6.10. Nine native checks and twelve
+linked Studio previews passed. See the three irislight reports.
+Local comparison iris-light.html still shows higher contrast and
+a lateral gaze offset. In lookprobe.html a -12 degree horizontal
+offset moves the irises closer to the reference. Next use the actual
+Nobody PORTRE_BAKIS target relative to the exported eye midpoint.
