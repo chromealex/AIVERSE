@@ -1,0 +1,13 @@
+# Project timers and simulation callbacks in standalone headless
+
+Implementation 6e2bb834d3 with a06aa497f4, 2ab789d802 and 6dbffa92dd on 0794cdb93d. Compared ScriptEngine.cpp lAfter, callGlobal, callHandler, pushCtx, pushEvent, pushSimEvent and the registration pass. The Fledge host now executes named conditions and actions, game.after with an optional serialized argument, explicit and global event handlers, on_area and on_field_threshold. Global event functions are installed in native order after the explicit handlers. A failed handler disables its index and a failed global disables its name. Reuses the match queue, archive and existing sandbox. The checkout validator tracks the imported modules.
+
+Checked against original fixed Release C++ 257968fad3 on macOS arm64. Ran .github/scripts/headless-checksums.sh separately on native and standalone runners. cmp matched the two complete 108-line files including winners, for all 36 installed templates with seeds 1, 3 and 7.
+
+tests/tools/fledge_project_timers.py, fledge_project_state.py and fledge_project_hooks.py matched across 11 projects including dispatch logs, checkpoint files, bot and simulation save bytes, cross-load and cross-replay. For 60 game seconds, five alternating pairs after warm-up gave C++ to standalone simulation medians in ms of 114 to 45 for timers, 112 to 46 for named trigger calls, 114 to 47 for global handlers and 118 to 50 for spawn, area, damage and death events. The seven previous projects took 100–117 ms native and 38–51 ms standalone. The separate failing timer and tick probe disabled both, reported the original script lines, logged 11 at ticks 20 and 40, and matched 3b034a4e279871a9.
+
+Direct module tests passed in both fixed and float, including dependencies. project_callbacks and project_hooks each passed 362, project_state 361 and battle_bindings 395. project_callbacks covers argument snapshots, reentrant scheduling, global event ordering, disabling, rollback, restored matches, fractional every, area membership and threshold registration. The first parser check rejected an inline increment in the Fledge source. Using an explicit addition resolved it.
+
+This is still a subset of project Lua. Global helpers called as ordinary Lua functions, libraries, command and veto hooks and native C++ extensions need further work. The native CLI remains the explicit OFF path and independent oracle. Next test command, damage and veto callbacks, and shared tables spanning global state and unit data. Progress before landing was 31.4% switched and 59.1% written.
+
+The rebuilt Release standalone headless suite passed all 27 CTests in 327.89 s. No Windows, Linux or complete desktop build in this stage.
