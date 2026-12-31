@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Check [match transfer](../agent-handoffs/fledge-world-match-transfer.md) against the original section boundaries, pending commands and Lua replay timings.
+
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 Share [event names](../agent-handoffs/fledge-world-event-names.md) and [match results](../agent-handoffs/fledge-world-outcome.md) between native and Fledge matches. Verify stable names, result order and timings in [integration](../agent-handoffs/fledge-world-match-shared.md).

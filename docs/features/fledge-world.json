@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/match_transfer.fdg",
+    "tests/fledge/modules/match_transfer_test.fdg",
+    "docs/agent-handoffs/fledge-world-match-transfer.md",
+    "engine/fledge/game/outcome.fdg",
+    "tests/fledge/modules/outcome_test.fdg",
     "engine/game/GameCore.cpp",
     "engine/fledge/game/script_event_names.fdg",
     "tests/fledge/modules/script_event_names_test.fdg",

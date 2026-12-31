@@ -3,6 +3,9 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/desync_shared_test.fdg",
+    "tests/tools/fledge_desync_shared.py",
+    "docs/agent-handoffs/fledge-media-desync-shared.md",
     "engine/fledge/pack_cache.fdg",
     "engine/fledge/chunk_store.fdg",
     "engine/fledge/game/actor_content.fdg",

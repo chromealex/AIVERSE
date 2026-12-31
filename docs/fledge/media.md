@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Share [desync reports](../agent-handoffs/fledge-media-desync-shared.md) across the native lockstep and Fledge runners. Compare detailed snapshots and diff exit codes.
+
 [Streamed authority worlds](../agent-handoffs/fledge-media-authority-stream.md)
 must verify all listed assets before journal creation and recovery, bind
 the journal to the rules and map and prepare restored collision and
