@@ -1,6 +1,7 @@
 // CityNet.cpp: the authority projects its ECS into the existing city packet codec.
 // GPU-TWIN and SIMD exempt: peer-specific packet ordering and connection IO.
 use city
+use game/city_project as project
 use game/city_server as srv
 use game/commerce
 use game/components as ev
@@ -106,7 +107,7 @@ fn _news(s:srv.Server,p:srv.Peer,tick:int) {
 	pairs.clear(p.texts)
 }
 
-let EMPTY=city.CityPremise {net:0,total:0,served:0,cash:0,business:-1,owner:0,tenant:0,staff:0,flags:0,attendance:255}
+let EMPTY=project.EMPTY_PREMISE
 fn _relative(id,me:int) -> int = id==0 ? 0 : id==me ? 1 : 2
 
 fn premise(pr:commerce.Premise,me:int) -> city.CityPremise {

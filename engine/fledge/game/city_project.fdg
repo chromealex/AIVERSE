@@ -1,5 +1,6 @@
 // Startup and file accounts for the city server (engine/net/city/CityNet.cpp).
 // GPU-TWIN and SIMD exempt for ordered documents and account persistence.
+use city
 use data_fields as fields
 use fs
 use game/digest
@@ -9,6 +10,7 @@ use json_tree as json
 use time
 
 const PROTOCOL=7
+let EMPTY_PREMISE=city.CityPremise {net:0,total:0,served:0,cash:0,business:-1,owner:0,tenant:0,staff:0,flags:0,attendance:255}
 
 fn content_id(rules,world:data.Node) -> u64 {
 	let h=digest.new_hasher()

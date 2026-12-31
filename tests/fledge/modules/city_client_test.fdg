@@ -1,0 +1,145 @@
+use city
+use game/city_client as client
+use game/city_project as project
+use game/city_server as srv
+use game/command
+use game/components as ev
+use game/pairs
+use net_conn as net
+
+fn _view() -> client.Client = client.open(net.pair(net.usual_pair())[0],0,"",[])
+
+fn _unit(kind,tick,id:int) -> [u8] {
+	let gone=kind==city.GONE
+	let moving=kind==city.SNAPSHOT
+	let b:[u8]=array((moving ? 12 : 7)+(gone ? 4 : city.UNIT),0)
+	b[0]=kind
+	city._u32(b,1,tick)
+	let offset=moving ? 11 : 7
+	b[offset-2]=1
+	city._u32(b,offset,id)
+	return b
+}
+
+fn _empty(tick:int) -> [u8] {
+	let b:[u8]=array(12,0)
+	b[0]=city.SNAPSHOT
+	city._u32(b,1,tick)
+	return b
+}
+
+test "city client sends hello once, bounds receive work and respects readiness" {
+	let p=net.pair(net.usual_pair())
+	let name="1234567890123456789012345678901234567890123456789012345678901234567890"
+	let c=client.open(p[0],123,name,array(65,7))
+	let cmd=command.new_command()
+	assert !client.submit(c,cmd)&&client.connected(c)&&client.rtt_ms(c)==0
+	client.poll(c,1)
+	let b=pairs.the(net.hear(p[1]))
+	let at=city.read_hello(b,project.PROTOCOL,123)
+	assert at>0&&b[at-1]==64&&str(b[at..at+64])==name[..64]&&b[at+64]==0
+	assert c.bytes_out==len(b)
+	for i in 0..256 { net.say(p[1],[255]) }
+	net.say(p[1],srv.small(city.WELCOME,[long(3),4294967295,40,30,1250]))
+	client.poll(c,2)
+	assert c.bytes_in==256&&!client.ready(c)&&net.hear(p[1])==none
+	client.poll(c,3)
+	assert client.ready(c)&&c.hero==4294967295&&c.slot==3&&c.expire==125
+	assert client.submit(c,cmd)&&pairs.the(net.hear(p[1]))[0]==2
+	client.close(c)
+	assert !client.connected(c)&&!client.submit(c,cmd)
+}
+
+test "city client honors standing versus moving epochs and forgets only past expiry" {
+	let c=_view()
+	client.receive(c,_unit(city.SNAPSHOT,5,7))
+	client.receive(c,_unit(city.FIXED,4,7))
+	client.receive(c,_unit(city.GONE,5,7))
+	assert !c.entities[7].fixed
+	client.receive(c,_unit(city.FIXED,5,7))
+	assert c.entities[7].fixed
+	client.receive(c,_unit(city.GONE,4,7))
+	assert !has(c.entities,7)
+	client.receive(c,_unit(city.SNAPSHOT,6,9))
+	client.receive(c,_unit(city.GONE,7,9))
+	assert !has(c.entities,9)
+	client.receive(c,_unit(city.FIXED,1,7))
+	let b=_unit(city.SNAPSHOT,7,8)
+	b[len(b)-1]=1
+	pairs.resize(b,len(b)+city.SHOT,0)
+	city._u32(b,len(b)-city.SHOT,234)
+	client.receive(c,b)
+	assert len(c.shots)==1&&c.shots[0].id==234
+	client.receive(c,_empty(6))
+	client.receive(c,b[..len(b)-1])
+	assert c.tick==7&&c.snapshots==3&&len(c.shots)==1
+	client.receive(c,_empty(57))
+	assert len(c.shots)==0&&len(c.entities)==2
+	client.receive(c,_empty(58))
+	assert len(c.entities)==1&&c.entities[7].fixed
+}
+
+test "city client decodes event text, bounds both mailboxes and atomically takes them" {
+	let c=_view()
+	var n=client.NEWS
+	n.kind=ev.EV_CHAT; n.text=0; n.lasts=1250
+	let b:[u8]=array(500,0)
+	let sizes=[0]
+	assert city.news([n],["hello","tag"],1,b,sizes)==1
+	client.receive(c,b[..sizes[0]-1])
+	assert len(c.sim_events)==0
+	client.receive(c,b[..sizes[0]])
+	let received=client.take_sim_events(c)
+	let msg=pairs.the(received[0].message)
+	assert msg.duration==1.25&&msg.style=="tag"&&msg.text=="hello"&&len(c.sim_events)==0
+	c.sim_events=map(range(0,4095),i=>received[0])
+	let count=[0,0]
+	assert city.news([n,n],["hello","tag"],2,b,count)==1
+	client.receive(c,b[..count[0]])
+	assert len(c.sim_events)==4095
+	let event=srv.small(city.EVENT,[long(17),3,4,8,9,4294967295])
+	for i in 0..4097 { client.receive(c,event) }
+	let events=client.take_events(c)
+	assert len(events)==4096&&events[0].subject==4294967295&&events[0].z==9&&len(c.events)==0
+	assert len(received)==1&&len(client.take_sim_events(c))==4095
+}
+
+test "city client rejects partial premises, invalid welcomes and oversized packets" {
+	let c=_view()
+	client.receive(c,array(131073,0))
+	client.receive(c,[])
+	assert c.bytes_in==0
+	for rate in [0,1001] { client.receive(c,srv.small(city.WELCOME,[long(2),43,rate,9,0])) }
+	assert !client.ready(c)
+	client.receive(c,[city.PREMISES,2,0,1])
+	assert c.premises_version==0
+	client.receive(c,[city.PREMISES,2,0,0])
+	assert c.premises_version==1&&len(c.premises)==2&&c.premises[0].business == -1&&c.premises[1].attendance==255
+	client.receive(c,srv.small(city.ACCOUNT,[long(-1),42,2147483648]))
+	assert c.account.cash == -1&&c.account.debt==42&&c.account.day==2147483648
+}
+
+test "city client resolves reordered snapshot rows and re-enters a forgotten unit" {
+	let c=_view()
+	let b:[u8]=array(12+2*city.UNIT,0)
+	b[0]=city.SNAPSHOT
+	b[9]=2
+	for t in 1..6 {
+		let first=t%2==0 ? 9 : 8
+		city._u32(b,1,t)
+		city._u32(b,11,first)
+		city._u32(b,11+city.UNIT,17-first)
+		b[11+12]=t
+		b[11+12+city.UNIT]=t+12
+		client.receive(c,b)
+		assert c.entities[first].state.hp==t&&c.entities[17-first].state.hp==t+12
+	}
+	client.receive(c,_unit(city.FIXED,5,8))
+	assert c.entities[8].fixed
+	client.receive(c,b)
+	assert !c.entities[8].fixed
+	client.receive(c,_unit(city.GONE,6,9))
+	assert !has(c.entities,9)
+	client.receive(c,b)
+	assert c.entities[9].state.hp==17&&len(c.entities)==2
+}
