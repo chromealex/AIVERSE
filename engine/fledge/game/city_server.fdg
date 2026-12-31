@@ -39,7 +39,10 @@ fn defaults() -> Options = Options {radius:40,snapshot_rate:10,rest_ms:3000,keep
 	save_seconds:60,involved:false,empty_seats:true,traffic_per_player:0.1,traffic_max_scale:6.0,
 	key:[],clock:()=>time.now()/1000}
 
-struct Stats { reliable_bytes,commands,rejected:long }
+struct Stats {
+	reliable_bytes,commands,rejected,snapshots,entities,snapshot_bytes,events,broadcast_ns,fixed_told,sim_events,premises_told:long
+	by_type:[long]
+}
 
 struct Peer {
 	slot:int
@@ -49,6 +52,13 @@ struct Peer {
 	ready:bool
 	born:long
 	commands:[command.Command]
+	units:[city.CityTold]
+	units_used:int
+	events:[city.CityNews]
+	texts:[str]
+	premises:[city.CityPremise]
+	cash,debt,day:long
+	told:bool
 }
 
 struct Server {
@@ -60,9 +70,12 @@ struct Server {
 	peers,waiting:[Peer]
 	controller_sequence,guests:long
 	stats:Stats
+	known:[city.CityBook]
+	last_incident:long
 }
 
-fn _peer(conn:net.Conn) -> Peer = Peer {slot:0,conn,player:"",account:0,ready:false,born:0,commands:[]}
+fn _peer(conn:net.Conn) -> Peer = Peer {slot:0,conn,player:"",account:0,ready:false,born:0,commands:[],
+	units:array(64,city.NOTHING),units_used:0,events:[],texts:[],premises:[],cash:0,debt:0,day:0,told:false}
 
 fn _controller(s:Server,slot:int,kind:command.SeatController,initial:bool) {
 	let c=command.seat_controller_command(slot,kind,initial)
@@ -105,7 +118,9 @@ fn start(rules,world:data.Node,seed:u64,o:Options,accounts:project.FileAccounts?
 		save_seconds:o.save_seconds,empty_seats:o.empty_seats,traffic_per_player:o.traffic_per_player,
 		traffic_max_scale:o.traffic_max_scale,key:o.key[..],clock:o.clock}
 	let s=Server {r:match_.run,opt,accounts,content:project.content_id(rules,world),seats:[],peers:[],waiting:[],
-		controller_sequence:0,guests:0,stats:Stats {reliable_bytes:0,commands:0,rejected:0}}
+		controller_sequence:0,guests:0,known:[],last_incident:0,
+		stats:Stats {reliable_bytes:0,commands:0,rejected:0,snapshots:0,entities:0,snapshot_bytes:0,
+			events:0,broadcast_ns:0,fixed_told:0,sim_events:0,premises_told:0,by_type:[]}}
 	for slot in 1..sides.slots(g) {
 		if direct.direct_control_hero_of(g,slot).index!=pools.NONE { push(s.seats,slot) }
 	}
@@ -179,6 +194,7 @@ fn small(kind:int,values:[long]) -> [u8] {
 fn _welcome(s:Server,p:Peer) {
 	if !p.ready { _controller(s,p.slot,command.SeatController.Human,false) }
 	p.ready=true
+	pairs.clear(p.premises)
 	let g=s.r.g
 	let hero=direct.direct_control_hero_of(g,p.slot)
 	send(s,p,small(city.WELCOME,[long(p.slot),hero.index,g.tick_rate,s.opt.radius,s.opt.keepalive_ms]))
@@ -345,6 +361,10 @@ fn step(s:Server,collect,broadcast:fn(Server)) -> ! {
 		let scale=min(max(1.0,s.opt.traffic_max_scale),max(1.0,1.0+s.opt.traffic_per_player*f64(len(s.peers)-1)))
 		traffic.traffic_scale_limits2(g,int(100.0*scale))
 	}
-	if t*s.opt.snapshot_rate/rate!=(t-1)*s.opt.snapshot_rate/rate { broadcast(s) }
+	if t*s.opt.snapshot_rate/rate!=(t-1)*s.opt.snapshot_rate/rate {
+		let from=time.monotonic()
+		broadcast(s)
+		s.stats.broadcast_ns+=time.monotonic()-from
+	}
 	if s.accounts!=none&&s.opt.save_seconds>0&&t%(rate*s.opt.save_seconds)==0 { save_all(s)? }
 }

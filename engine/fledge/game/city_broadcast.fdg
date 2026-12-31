@@ -1,0 +1,263 @@
+// CityNet.cpp: the authority projects its ECS into the existing city packet codec.
+// GPU-TWIN and SIMD exempt: peer-specific packet ordering and connection IO.
+use city
+use game/city_server as srv
+use game/commerce
+use game/components as ev
+use game/direct_control as direct
+use game/driving
+use game/game_core as core
+use game/game_state
+use game/num
+use game/pairs
+use game/pools
+use game/simulation
+use game/traffic
+use game/vec
+use game/vehicles
+use net_conn as net
+
+struct Eye { peer:srv.Peer, at:vec.V3, has:bool }
+
+fn _near(a:vec.V3,x,z,limit:num.Num) -> bool {
+	let dx=a.x-x
+	let dz=a.z-z
+	return dx*dx+dz*dz<=limit
+}
+
+fn _small(x:num.Num) -> int = city.small(num.steps(x))
+
+fn collect(s:srv.Server) {
+	let g=s.r.g
+	if len(g.events)==0||len(s.peers)==0 { return }
+	let eyes:[Eye]=[]
+	for p in s.peers {
+		if !p.ready { continue }
+		let hero=direct.direct_control_hero_of(g,p.slot)
+		let has=pools.alive(g.living,hero)
+		push(eyes,Eye {peer:p,at:has ? pools.get(g.transform,hero).pos : vec.new_v3(),has})
+	}
+	let radius=num.of(s.opt.radius)
+	for e in g.events {
+		var at=e.pos
+		var placed=at.x!=num.zero()||at.z!=num.zero()
+		if !placed&&pools.alive(g.living,e.a)&&pools.has(g.transform,e.a) {
+			at=pools.get(g.transform,e.a).pos
+			placed=true
+		}
+		// The fallback position gates delivery only. The wire keeps the reported origin.
+		var n=city.CityNews {value:e.value_,key:unchecked(long(e.subject_key)),lasts:0,kind:e.type_,player:e.player,
+			a:unchecked(int(e.a.index)),b:unchecked(int(e.b.index)),x:_small(e.pos.x),z:_small(e.pos.z),
+			flags:e.flags,resource:e.resource,subject:e.subject_type,owner:e.subject_owner,from_x:0,from_z:0,
+			load:65535,text:-1,letters:0,style:0,jumps:e.type_==ev.EV_CHAIN_JUMP}
+		if let c=e.chain {
+			n.from_x=_small(c.origin.x)
+			n.from_z=_small(c.origin.z)
+			n.load=c.payload&65535
+		}
+		var msg:simulation.MatchMessage?=none
+		if e.type_==ev.EV_MESSAGE||e.type_==ev.EV_CHAT {
+			if let m=e.message { msg=m }
+			else {
+				let messages=game_state.trigger_state(g).messages
+				if e.value_<0||e.value_>=len(messages) { continue }
+				let m=simulation.new_match_message()
+				m.text=messages[int(e.value_)]
+				msg=m
+			}
+		}
+		for eye in eyes {
+			let p=eye.peer
+			if len(p.events)>=96 { continue }
+			let his=e.player!=0&&e.player==p.slot
+			if e.type_==ev.EV_MESSAGE {
+				if e.player!=0&&!his { continue }
+			} else if e.type_!=ev.EV_CHAT&&e.type_!=ev.EV_PLAYER_LEFT&&!his&&
+				!(placed&&eye.has&&_near(eye.at,at.x,at.z,radius*radius)) { continue }
+			if let m=msg {
+				n.lasts=long(min(4294967295.0,max(0.0,f64(m.duration)*1000.0)))
+				n.text=len(p.texts)
+				push(p.texts,m.text)
+				push(p.texts,m.style)
+			}
+			push(p.events,n)
+		}
+	}
+}
+
+fn _send(s:srv.Server,p:srv.Peer,b:[u8],sizes:[int],first,count,offset:int) {
+	var at=offset
+	for i in first..count {
+		p.conn.say(net._at(b,at),sizes[i])
+		s.stats.reliable_bytes+=sizes[i]
+		if b[at]==city.PREMISES { s.stats.premises_told+=b[at+3] }
+		at+=sizes[i]
+	}
+}
+
+fn _news(s:srv.Server,p:srv.Peer,tick:int) {
+	if len(p.events)==0 { return }
+	let out:[u8]=array(6+len(p.events)*(city.NEWS_BYTES+12)+len(p.texts)/2*city.TEXTS,0)
+	let sizes:[int]=array(len(p.events),0)
+	let count=city.news(p.events,p.texts,tick,out,sizes)
+	_send(s,p,out,sizes,0,count,0)
+	s.stats.sim_events+=len(p.events)
+	pairs.clear(p.events)
+	pairs.clear(p.texts)
+}
+
+let EMPTY=city.CityPremise {net:0,total:0,served:0,cash:0,business:-1,owner:0,tenant:0,staff:0,flags:0,attendance:255}
+fn _relative(id,me:int) -> int = id==0 ? 0 : id==me ? 1 : 2
+
+fn premise(pr:commerce.Premise,me:int) -> city.CityPremise {
+	let mine=me!=0&&commerce.run_by(pr)==me
+	return city.CityPremise {owner:_relative(pr.owner,me),tenant:_relative(pr.tenant,me),business:pr.business,staff:pr.staff,
+		flags:(pr.manager ? 1 : 0)|(pr.visited ? 2 : 0),attendance:int(min(long(255),max(long(0),(num.steps(pr.attendance)*255)>>16))),
+		net:mine ? num.steps(pr.last_net) : 0,total:mine ? num.steps(pr.total) : 0,
+		served:mine ? num.steps(pr.served) : 0,cash:mine ? num.steps(pr.stash_cash) : 0}
+}
+
+fn _premises(s:srv.Server,p:srv.Peer) {
+	let g=s.r.g
+	if commerce.commerce_rules(g)==none { return }
+	if let st=commerce.commerce_store(g) {
+		let me=p.slot<len(st.slot_rec) ? int(st.slot_rec[p.slot]) : 0
+		let n=len(st.premises)
+		if len(p.premises)!=n { p.premises=array(n,EMPTY) }
+		let now:[city.CityPremise]=[]
+		for pr in st.premises { push(now,premise(pr,me)) }
+		let sizes:[int]=array(n/city.PREMISES_AT_ONCE+1,0)
+		let b:[u8]=array(n*city.PREMISE+len(sizes)*4,0)
+		let count=city.premises(now,p.premises,b,sizes)
+		_send(s,p,b,sizes,0,count,0)
+	}
+}
+
+fn _account(s:srv.Server,p:srv.Peer) {
+	let g=s.r.g
+	if commerce.commerce_rules(g)==none { return }
+	let cash=num.steps(commerce.commerce_cash(g,p.slot))
+	var debt:long=0
+	if let a=commerce.commerce_account(g,p.slot) { debt=num.steps(a.debt) }
+	let day=commerce.commerce_day(g)
+	if p.told&&cash==p.cash&&debt==p.debt&&day==p.day { return }
+	srv.send(s,p,srv.small(city.ACCOUNT,[cash,debt,day]))
+	p.cash=cash
+	p.debt=debt
+	p.day=day
+	p.told=true
+}
+
+let BLANK=city.CityBook {what:0,rest:0,seen:0,changed:0,moving:false}
+fn _things(s:srv.Server,incidents:[traffic.TrafficIncident]) -> [city.CityThing] {
+	let g=s.r.g
+	let types=core.rules(g).types
+	let human=array(256,false)
+	for p in s.peers { human[p.slot]=true }
+	let driven:{long:int}={}
+	let inside:{long:bool}={}
+	if driving.driving_data(g)!=none {
+		for e in vehicles.vehicle_entities(g) {
+			if let c=vehicles.drive_of(g,e) {
+				if c.player==0 { continue }
+				driven[e.index]=c.player
+				if c.driver.index!=pools.NONE { inside[c.driver.index]=true }
+			}
+		}
+	}
+	let involved:{long:bool}={}
+	if s.opt.involved {
+		for i in incidents { if i.subject.index!=pools.NONE { involved[i.subject.index]=true } }
+	}
+	let things:[city.CityThing]=[]
+	for e in g.unit.owner {
+		let u=pools.get(g.unit,e)
+		if u.type_>=len(types)||types[u.type_].structure||!pools.has(g.transform,e) { continue }
+		var owner=pools.has(g.owner,e) ? int(pools.get(g.owner,e).player) : 0
+		var players=human[owner]
+		if has(driven,e.index) { owner=driven[e.index]; players=true }
+		if s.opt.involved&&!players&&!has(involved,e.index) { continue }
+		let pos=pools.get(g.transform,e).pos
+		let id=int(e.index)
+		if id>=len(s.known) { pairs.resize(s.known,id+1+len(s.known)/2,BLANK) }
+		push(things,city.CityThing {x:num.steps(pos.x),z:num.steps(pos.z),hp:num.steps(u.hp),most:num.steps(types[u.type_].max_hp),
+			face_x:num.float(u.facing.x),face_z:num.float(u.facing.z),id,kind:u.type_,owner,
+			flags:(players ? 1 : 0)|(has(inside,e.index) ? 2 : 0)})
+	}
+	return things
+}
+
+fn broadcast(s:srv.Server) {
+	let g=s.r.g
+	let rate=int(g.tick_rate)
+	let tick=unchecked(int(g.tick))
+	let keep=max(1,int(long(s.opt.keepalive_ms)*rate/1000))
+	let rest=max(1,int(long(s.opt.rest_ms)*rate/1000))
+	let window=rate/s.opt.snapshot_rate+1
+	if g.tick%(rate*30)<window { city.forget(s.known,tick,rate*5) }
+	var incidents:[traffic.TrafficIncident]=[]
+	if traffic.traffic_data(g)!=none {
+		if let ts=traffic.traffic_store(g) { incidents=ts.incidents }
+	}
+	let things=_things(s,incidents)
+	let n=len(things)
+	let states=array(n,city.CityState {what:0,x:0,z:0,id:0,rest:0,moving:false})
+	let order=array(n,long(0))
+	pairs.resize(s.stats.by_type,len(core.rules(g).types),long(0))
+	city.look(things,s.known,tick,rest,states)
+	city.squares(states,order)
+	let shots:[city.CityShot]=[]
+	for e in g.projectile.owner {
+		if !pools.has(g.transform,e) { continue }
+		let t=pools.get(g.transform,e).pos
+		push(shots,city.CityShot {x:num.steps(t.x),y:num.steps(t.y),z:num.steps(t.z),id:int(e.index),
+			source:unchecked(int(pools.get(g.projectile,e).source.index))})
+	}
+	let radius=num.of(s.opt.radius)
+	var work:[int]=[]
+	var sizes:[int]=[]
+	var out:[u8]=[]
+	for p in s.peers {
+		if !p.ready { continue }
+		let hero=direct.direct_control_hero_of(g,p.slot)
+		if !pools.alive(g.living,hero) { continue }
+		let pos=pools.get(g.transform,hero).pos
+		let eye=[city.CityEye {x:num.steps(pos.x),z:num.steps(pos.z),id:int(hero.index),radius:s.opt.radius,
+			tick,keep,most:s.opt.max_entities,told:0,room:0,units:0,stood:0,packets:0}]
+		while true {
+			let rows=len(p.units)
+			if len(work)<3*n+rows {
+				work=array(3*n+rows,0)
+				sizes=array(n/city.MANY+rows/city.LEAVING+3,0)
+				out=array(1024+2*n*(city.UNIT+1)+rows*5,0)
+			}
+			eye[0].told=p.units_used
+			city.see(states,order,shots,p.units,eye,work,s.stats.by_type,out,sizes)
+			if eye[0].told>=0 { break }
+			var larger=rows*2
+			while larger<eye[0].room { larger*=2 }
+			let next=array(larger,city.NOTHING)
+			city.moved(p.units,next)
+			p.units=next
+		}
+		p.units_used=eye[0].told
+		p.conn.show(net._at(out,0),sizes[0])
+		s.stats.snapshots+=1
+		s.stats.entities+=eye[0].units
+		s.stats.snapshot_bytes+=sizes[0]
+		s.stats.fixed_told+=eye[0].stood
+		_send(s,p,out,sizes,1,eye[0].packets,sizes[0])
+		_news(s,p,tick)
+		if g.tick%rate==p.slot*2%rate||g.tick%rate==(p.slot*2+1)%rate { _premises(s,p) }
+		for i in incidents {
+			if i.id<=s.last_incident||!_near(pos,i.pos.x,i.pos.y,radius*radius) { continue }
+			srv.send(s,p,srv.small(city.EVENT,[g.tick,i.id,i.kind,_small(i.pos.x),_small(i.pos.y),
+				i.subject.index!=pools.NONE ? i.subject.index : 0]))
+			s.stats.events+=1
+		}
+		if g.tick%rate<window { _account(s,p) }
+	}
+	for i in incidents { s.last_incident=max(s.last_incident,i.id) }
+}
+
+fn step(s:srv.Server) -> ! = srv.step(s,collect,broadcast)
