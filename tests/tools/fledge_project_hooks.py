@@ -73,7 +73,7 @@ def dispatch(text, name, start):
     assert lines == expected, (name, start, lines)
 
 
-def check(programs, game, name, verify=dispatch, seconds=3):
+def check(programs, game, name, verify=dispatch, seconds=3, different_float_builds=False):
     def read(key):
         value = (game.parent / key).read_bytes()
         assert value, key
@@ -101,7 +101,16 @@ def check(programs, game, name, verify=dispatch, seconds=3):
         verify(text, name, 20)
         assert checksum(text) == end
         assert read(f"{i}.resume") == lines[0] + b"".join(lines[2:])
-        replay, _ = run(program, game, "--replay", f"{other}.rpl", seconds=seconds)
+        replay_index = other
+        if different_float_builds:
+            # replay.fdg requires an exact build ID for floating point.
+            # Check both directions of the refusal and play each local file.
+            refused = subprocess.run([program, "--project", game, "--seed", "1", "--workers", "0",
+                                      "--max-seconds", str(seconds), "--replay", f"{other}.rpl"],
+                                     cwd=game.parent, capture_output=True, text=True, timeout=180)
+            assert refused.returncode == 2 and "float replay from another build" in refused.stdout + refused.stderr
+            replay_index = i
+        replay, _ = run(program, game, "--replay", f"{replay_index}.rpl", seconds=seconds)
         assert "dispatch=" not in replay
         report = re.findall(rf"^Replay OK: {seconds * 20} ticks, ([0-9]+) commands, {seconds} checkpoints$", replay, re.M)
         assert len(report) == 1 and int(report[0]) > 0
@@ -133,12 +142,14 @@ def main(scripts=SCRIPTS, verify=dispatch, description=__doc__, prepare=project,
     parser.add_argument("fledge", type=Path)
     parser.add_argument("--repeat", type=int, default=0, help="timed pairs after a warmup")
     parser.add_argument("--seconds", type=int, default=60, help="game seconds for timed runs")
+    parser.add_argument("--different-float-builds", action="store_true",
+                        help="require cross-build replay rejection and verify both local float replays")
     args = parser.parse_args()
     programs = args.native.resolve(), args.fledge.resolve()
     for name, source in scripts.items():
         with tempfile.TemporaryDirectory() as work:
             game = prepare(Path(work), name, source)
-            check(programs, game, name, verify, check_seconds)
+            check(programs, game, name, verify, check_seconds, args.different_float_builds)
             if args.repeat:
                 benchmark(programs, game, args.repeat, args.seconds)
 
