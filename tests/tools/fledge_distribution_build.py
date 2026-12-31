@@ -54,7 +54,11 @@ def consume(work, source, name):
         subprocess.run(cmd, cwd=work, env=env, check=True)
 
     cmake = shutil.which("cmake")
-    run(cmake, "-S", source, "-B", build, "-DNEMI_HEADLESS_ONLY=ON",
+    # CMake may itself be translated on macOS. Match the producer's CPU.
+    arch = []
+    if sys.platform == "darwin" and name.startswith("darwin-"):
+        arch = ["-DCMAKE_OSX_ARCHITECTURES=" + name.split("-")[1]]
+    run(cmake, "-S", source, "-B", build, *arch, "-DNEMI_HEADLESS_ONLY=ON",
         "-DNEMI_BUILD_TESTS=OFF", "-DNEMI_FETCH_TEMPLATES=OFF",
         "-DNEMI_FLEDGE_HEADLESS=AUTO", "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
