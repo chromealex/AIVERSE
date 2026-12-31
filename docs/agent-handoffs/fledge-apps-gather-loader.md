@@ -13,3 +13,12 @@ Mac arm64 Release, deterministic:
 - Last measured progress 31.4% switched, 59.3% written.
 
 Next compare Linux before making a default selection there.
+
+## Combined verification at fdefa78962
+
+The same integration includes ECS copy recovery 18087069ad, imported project configuration 445f70b836 and shared playtest documents 418b314810. The three stage notes identify their original branch commits.
+
+- Eleven suites together passed 409/409 in each numeric mode. Fresh arm64 Release runners passed 32/32 desktop CTests, all 108 native deterministic checksums and six float project hook comparisons.
+- Both user_config.lua variants from project_config_test.fdg matched all four native hashes. Default player, 10000 ticks, seed 7, eight pairs in each mode measured 20 to 9 ms median loop and 3 to 1 microseconds p95. Income measured 17 to 8 ms over 11000 ticks.
+- fledge_headless_report_tools.verify passed for both builds. With 50 synthetic runs (five maps, three results, no incidents), stdout, stderr and all three output files matched. Twelve alternating pairs after warmup took 15.61 to 5.28 ms fixed and 16.19 to 5.92 ms float including launch.
+- Progress 31.4% switched and 59.4% written. ECS.h remains incomplete. Neither it nor the native project fallback was removed.
