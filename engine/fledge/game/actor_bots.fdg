@@ -564,7 +564,9 @@ fn combatant_command(h:host.Host,k:int,s:Bots,nodes:[nav.Waypoint],mem:Memory,ob
 }
 
 fn _decide(h:host.Host,s:Bots,k:int,mem:Memory,goal:vec.V3,goes:bool,rooms:int,route:nav.Points?) -> [long]? {
-	if h.state[1]!=0||h.shared!=none&&game_core.result(h.g)!=0 { return none }
+	// Shared collision proxies can be replayed without a grid simulation.
+	// Only a live grid installs GameCore's extra result authority.
+	if h.state[1]!=0||h.shared!=none&&h.g.core.grid&&game_core.result(h.g)!=0 { return none }
 	let p = h.people
 	let r = h.rules
 	let here = actor_people.pos(p, k)
