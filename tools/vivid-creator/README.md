@@ -1580,15 +1580,29 @@ node tests/vivid/nobody_age_groom.mjs build/nb-portrait build/nb-aged build/nb-f
 ```
 
 The optional conversion evaluates Nobody's `yasUygula` at 8, 24 and 90.
-Age 58 uses the original tables. The union of sampled scalp and brow
+Age 58 uses the original tables. The union of sampled scalp, brow and beard
 roots shares indices across ages. Each root follows the morphed face.
 The VIVID_AGE_Chestnut and VIVID_AGE_Ash ribbons use all four COLOR_0
 channels for optical transmission in chronological order. Live VIVID
 selects them with the same weights as the geometry. A generic glTF
 viewer cannot interpret these material attributes. This conversion
 retains the lower strand budget and uses a green-band approximation
-to source pigment. Beard coverage and lash closure use the previous
-portable paths. Keep the upstream license with generated assets.
+to source pigment. Keep the upstream license with generated assets.
+
+Age-groom retains all 104,503 beard roots active in any sampled pose,
+including fine cheek fuzz and late moustache curls. A dormant root
+contracts to a thousandth of its width and length. Its transmission
+lane is zero. At each active pose the packed row controls origin offset,
+tangent, curvature, length, radius and pigment. A ribbon uses one
+segment below 2.5 mm, two from 2.5 mm and seven from 6 mm, selected
+by maximum active length across poses. The short ribbon is a chord.
+The catalog scalp and brow passes exclude these segment counts.
+This does not add facial hair to a catalog identity.
+
+Run `python3 -B tests/vivid/portrait_beard.py build/nb-flow build/nb-aged build/nb-aged/live`
+on the conversion above. For final budget checks replace the last
+argument with the live directory after the scalp and eyelash passes.
+Keep the four static age exports for their geometric surface normals.
 
 For close-ups, append `--fine-groom` to the `--age-groom` export
 above and choose a fresh destination. The ordinary preview selects
@@ -1597,8 +1611,8 @@ selects a second class from the same measured table and halves the
 width per ribbon in front of the plane 140 mm behind the eyes.
 The back retains the original density to keep all seven catalog
 identity channels and four blink targets inside the GPU morph budget. Each added root retains its own trajectory and
-four transmission samples. Full-density elder curls, lashes, beard
-and brows keep their existing budgets. This option needs more memory
+four transmission samples. The fine switch leaves the elder curls, lashes,
+beard and brows at the same density as the age-groom pass. This option needs more memory
 and vertex bandwidth. The standard preview keeps its previous size.
 
 Use the fine export as the live source for transfer_strands.py and
@@ -1639,7 +1653,7 @@ bind tangent onto the new surface. Lashes keep their own material.
 Use `node tests/vivid/nobody_strand_light.mjs build/plain build/lit`
 on two full exports differing only in this flag.
 
-The optional groom samples scalp roots by their packed seed. It takes
+Without `--age-groom`, the optional groom samples scalp roots by their packed seed. It takes
 roughly one in five in front and one in twelve behind, all valid beard roots,
 the base brows and lashes and the elder scalp curls, white brow hairs and moustache.
 The 24-year stubble comes from its own source roots. The 8-year face

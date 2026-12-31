@@ -562,3 +562,11 @@ gaze directions at portrait zoom. The fine tips can be subpixel at fit scale.
 Run tests/vivid/portrait_lashes.py with the Nobody checkout, before and after
 pack folders, then matching portrait_bench.cjs capture folders in that order.
 Use the same viewport, device scale and lighting for both captures.
+
+For measured facial hair, use the age-groom pack from the Creator
+README, then apply the scalp and lash passes. Run portrait_bench.cjs
+with VIVID_DPR=2 on both the previous constant-pigment pack and the
+new pack. Append those two frame directories in that order to the
+portrait_beard.py command. Compare the lower face in the same light,
+at both side angles, at 2x and during cheek pressure. These frames
+check where the image changed. They cannot establish reference parity.

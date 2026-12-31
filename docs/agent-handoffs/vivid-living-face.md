@@ -334,3 +334,11 @@ Use Nobody's seeded lash curves on both lids of the measured head
 and the two catalog heads. Fit open and closed margins separately at
 8, 24, 58 and 90. Verify widths, attachment, morph storage, unchanged
 non-lash geometry, render isolation, gaze, blink and Studio reload.
+
+### Measured beard
+
+Replace the fixed beard visibility and two pigment presets in the
+age-groom path with the measured active union of beard follicles.
+Keep the four age anchors and catalog scalp and brow selection stable.
+Check the exported roots, radius, pigment, active counts, texture budget
+and the portrait at fit and close range against the previous export.

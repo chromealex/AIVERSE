@@ -521,10 +521,10 @@ async function groomForExport() {
       const cluster=tel[o+11];
       const stubble=extra && beard && (cluster===2 || cluster===3);
       const elder=extra && !young && cluster===4 && (hair || beard || brow);
-      const measured=ageGroom && (hair || brow);
+      const measured=ageGroom && (hair || brow || beard);
       if (extra && !young && !stubble && !elder && !measured) continue;
       const slot=f+(extra ? 2*KELIME*roots.kok.sayi : 0);
-      // The auxiliary brow table contains dormant records at 58. Keep
+      // Auxiliary beard and brow rows are dormant at 58. Keep
       // the union of active roots so the topology stays fixed while aging.
       const active=measured && [8,24,90].find(age=>{
         const h=flow.get(age).half;
@@ -567,8 +567,18 @@ async function groomForExport() {
       const radius=half[f+9]*1e-6*(elder ? 2.1 : hair ? Math.min(stride,8) : beard ? 1 : lash ? 3.2 : 2.4);
       const length=half[f+8]*0.001;
       if (!measured && !(length>0 && radius>0)) continue;
-      // Submillimetre stubble needs only one segment at portrait scale.
-      const steps=lash ? 8 : brow ? (elder ? 6 : 4) : elder ? 5 : beard ? (length<0.0018 ? 1 : 2) : 3;
+      // Preserve every active beard root in the shared morph texture.
+      // Choose topology from the longest live pose, including dormant
+      // moustache curls. Reserve 3/5 segments for scalp and 4/6 for brows
+      // as expected by transfer_strands.py.
+      let beardSteps;
+      if (measured && beard) {
+        let longest=adult ? half[f+8] : 0;
+        for(const {half:h} of flow.values())
+          if(h[slot+9]>0)longest=Math.max(longest,h[slot+8]);
+        beardSteps=longest>=6 ? 7 : longest>=2.5 ? 2 : 1;
+      }
+      const steps=beardSteps ?? (lash ? 8 : brow ? (elder ? 6 : 4) : elder ? 5 : beard ? (length<0.0018 ? 1 : 2) : 3);
       const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
       function trace(age,points,normals,pose,tangents,coords) {
         const [p,n] = pose;
@@ -592,7 +602,7 @@ async function groomForExport() {
         const size=measured ? (live ? 1 : .001) : Math.max(0.001,visibility);
         const span=(measured ? h[at+8]*.001 : length)*size;
         // Decimation affects width only, never the source centreline.
-        const coverage=hair ? (elder ? 1.65 : Math.min(stride,age===90 ? 3.2 : 8)) :
+        const coverage=beard ? 1 : hair ? (elder ? 1.65 : Math.min(stride,age===90 ? 3.2 : 8)) :
           elder ? 1.65 : age===58 ? 2.4 : 1.35;
         const ribbon=measured ? h[at+9]*1e-6*coverage*(fine ? .5 : 1) : radius;
         // kil.wgsl integrates a constant curvature vector in the plane
@@ -650,9 +660,7 @@ async function groomForExport() {
         }
       }
       // Each lane stores the resting optical transmission at one age.
-      // Keep beard pigment constant until beard rows use the same pass.
       const transmission=ageGroom && !lash ? [8,24,58,90].map(age=>{
-        if(!measured)return grey ? .72 : .024;
         const row=flow.get(age), at=row ? slot : f;
         const h=row ? row.half : half;
         if(!row && !adult || !(h[at+8]>0 && h[at+9]>0))return 0;
