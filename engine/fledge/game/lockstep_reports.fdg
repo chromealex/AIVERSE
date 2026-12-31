@@ -77,10 +77,7 @@ fn decode(raw:[u8]) -> Report! {
 		pairs.resize(values,h.values,_zero())
 		h=d.read(raw,false,parts,labels,values)
 	}
-	if h.fate!=0 {
-		let issues=["","not a desync report","unsupported desync report version","corrupt desync report","truncated desync report"]
-		fail(issues[h.fate])
-	}
+	if h.fate!=0 { fail(d.read_problem(h.fate)) }
 	return Report {head:h,text:raw,state:bytes.slice(raw,h.state,h.state_size),parts,labels,values}
 }
 
@@ -101,61 +98,25 @@ struct SectionDiff {
 }
 struct Diff { comparable,changed:bool,problem:str,sections:[SectionDiff] }
 
-fn _problem(a,b:d.DesyncHead) -> str {
-	if a.tick!=b.tick { return "reports are for different ticks" }
-	if a.data_hash!=b.data_hash { return "reports are for different game data" }
-	if a.seed!=b.seed { return "reports are for different match seeds" }
-	return ""
-}
-
 fn diff(a,b:Report) -> Diff {
-	let problem=_problem(a.head,b.head)
+	let problem=d.problem(a.head.tick,b.head.tick,a.head.data_hash,b.head.data_hash,a.head.seed,b.head.seed)
 	let result=Diff {comparable:problem=="",problem,changed:a.head.checksum!=b.head.checksum,sections:[]}
-	let found:[d.DesyncFound]=array(len(a.parts)+len(b.parts),d.DesyncFound {a:0,b:0,number:0})
-	let values=a.head.has_values&&b.head.has_values
-	let count=d.differences(a.text,a.parts,a.labels,a.values,b.text,b.parts,b.labels,b.values,values,found)
-	for i in 0..count {
-		let f=found[i]
-		let r=f.a>=0 ? a : b
-		let p=r.parts[f.a>=0 ? f.a : f.b]
-		let kind=f.a<0 ? Kind.OnlyB : f.b<0 ? Kind.OnlyA : Kind.Changed
-		let x=SectionDiff {kind,name:text(r,p.name,p.size),label:"",id:p.id,
-			hash_a:f.a>=0 ? p.hash : 0,hash_b:f.b>=0 ? b.parts[f.b].hash : 0,
-			has_value:false,index:0,count_a:0,count_b:0,a:_zero(),b:_zero()}
-		if values&&kind==Kind.Changed {
-			let other=b.parts[f.b]
-			x.count_a=p.count
-			x.count_b=other.count
-			let n=f.number
-			if n>=0 {
-				x.has_value=true
-				x.index=n
-				if n<p.count { x.a=a.values[p.first+n] }
-				if n<other.count { x.b=b.values[other.first+n] }
-				let owner=n<p.count ? a : b
-				let k=n<p.count ? x.a.label : x.b.label
-				if k<len(owner.labels) { x.label=text(owner,owner.labels[k].at,owner.labels[k].size) }
-			}
-		}
-		push(result.sections,x)
+	let changes=d.changes(a.text,a.parts,a.labels,a.values,b.text,b.parts,b.labels,b.values,a.head.has_values&&b.head.has_values)
+	for change in changes {
+		let x=change.line
+		let kind=x.kind==2 ? Kind.OnlyB : x.kind==1 ? Kind.OnlyA : Kind.Changed
+		let name=text(change.name_b ? b : a,change.name,change.size)
+		let label=change.label_size==0 ? "" : text(change.label_b ? b : a,change.label,change.label_size)
+		push(result.sections,SectionDiff {kind,name,label,id:x.id,hash_a:change.hash_a,hash_b:change.hash_b,
+			has_value:x.has_value,index:x.index,count_a:x.count_a,count_b:x.count_b,a:x.a,b:x.b})
 	}
 	return result
 }
 
-fn format(delta:Diff,limit:int) -> str {
-	let out:[str]=[]
-	if !delta.comparable { push(out,"not comparable: "+delta.problem+"\n") }
-	let n=len(delta.sections)
-	if n==0 {
-		push(out,delta.changed ? "checksums differ but no section does (state outside the sectioned pass)\n" : "no difference\n")
-	} else {
-		push(out,$"{n} section(s) differ (in hashing order):\n")
-		for i in 0..min(n,limit) {
-			let x=delta.sections[i]
-			push(out,d.part_text(x.kind==Kind.Changed ? 0 : x.kind==Kind.OnlyA ? 1 : 2,x.name,x.id))
-			if x.has_value { push(out,d.difference_text(x.label,x.index,x.a,x.b,x.index<x.count_a,x.index<x.count_b)) }
-		}
-		if n>limit { push(out,"...\n") }
-	}
-	return join(out,"")
-}
+fn _line(x:SectionDiff) -> d.DesyncLine =
+	d.DesyncLine {a:x.a,b:x.b,id:x.id,kind:x.kind==Kind.Changed ? 0 : x.kind==Kind.OnlyA ? 1 : 2,
+		index:x.index,count_a:x.count_a,count_b:x.count_b,has_value:x.has_value}
+
+fn format(delta:Diff,limit:int) -> str =
+	d.format_changes(delta.comparable,delta.problem,delta.changed,len(delta.sections),limit,
+		i=>_line(delta.sections[i]),(i,label)=>label ? delta.sections[i].label : delta.sections[i].name)
