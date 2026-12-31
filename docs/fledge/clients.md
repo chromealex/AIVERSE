@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+Load all gameplay sections once from the project document. Check declaration order, defaults, errors and actor locomotion using the same schema. See [checks](../agent-handoffs/fledge-clients-gameplay-project.md).
+
 [Zone commands and proof](../agent-handoffs/fledge-clients-zone-sequence.md) preserve unsigned command order and softlock witnesses in the strategy demo. Compare original C++ exploration with fixed and float matches.
 
 [NativeLua command tables](../agent-handoffs/fledge-clients-twin-command-tables.md) preserve ordinary Lua indexing, edits and per-hook truth defaults. Compare an actual C++ twin and both numerical modes.

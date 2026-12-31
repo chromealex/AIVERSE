@@ -3,6 +3,11 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/locomotion_states.fdg",
+    "engine/fledge/game/library_settings.fdg",
+    "engine/fledge/game/actor_modes.fdg",
+    "tests/fledge/modules/gameplay_project_test.fdg",
+    "docs/agent-handoffs/fledge-clients-gameplay-project.md",
     "engine/fledge/game/strategy_state.fdg",
     "tests/fledge/modules/zone_sequence_test.fdg",
     "tests/fledge/compare/old_sums/zone_sequence.cpp",
