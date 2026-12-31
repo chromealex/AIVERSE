@@ -187,6 +187,19 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			node.line = line
 			continue
 		}
+		if r.project&&node.op=="index"&&_take(r,"(") {
+			nested++
+			if nested>_DEPTH { fail("twin: call chain too deep") }
+			// A dotted call passes only the explicit arguments. Retain
+			// the index expression as the callee and evaluate it once.
+			let args=[node]
+			if !_take(r,")") {
+				for v in _values(r,nested)? { push(args,v) }
+				_need(r,")")?
+			}
+			node=Node {line,op:"apply",text:"",args}
+			continue
+		}
 		if !contains(["call","apply","query","index","var","reference","project_state"],node.op) { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
@@ -327,7 +340,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
-	if r.project&&name=="game.units"&&_peek(r)=="{" {
+	if r.project&&(name=="game.units"||name=="game.count")&&_peek(r)=="{" {
 		// Consume only the table literal. A trailing [1] selects the
 		// first returned handle, not the first field of the filter.
 		return Node {line:0,op:"query",text:name,args:[_primary(r,depth+1)?]}
@@ -655,9 +668,9 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if r.extended&&_literal(r) { return _function(r,depth,true)? }
 		return _assignment(r,depth,true)?
 	}
-	if _data_call(r) {
+	if r.project&&_peek(r)!=""&&contains([".","["],r.tokens[r.at+1]) {
 		let first=_atom(r,depth)?
-		if first.op=="query" { return first }
+		if first.op=="query"||first.op=="apply"||first.op=="method"||first.op=="call" { return first }
 		return _assignment_from(r,depth,false,_project_edit(first)?)?
 	}
 	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!_project_table(r,_peek(r))&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
@@ -747,6 +760,29 @@ fn project_helper(tokens:[str],lines:[int],start:int) -> ProjectBody! {
 	if !project_name(_peek(r)) { fail("invalid project helper name") }
 	let body=_function(r,2,false)?
 	_check(body,2)?
+	return ProjectBody {body,next:r.at}
+}
+
+// The loader owns the target module and validates the export policy.
+// Parse one dotted declaration, leaving subsequent exports untouched.
+fn project_table_function(tokens:[str],lines:[int],start:int) -> ProjectBody! {
+	let r=_project_reader(tokens,lines,start)?
+	_need(r,"function")?
+	let owner=_name(r)?
+	if !project_name(owner) { fail("invalid project table name") }
+	_need(r,".")?
+	let key=_name(r)?
+	let body=_function_body(r,2,true,key,lines[start])?
+	body.op="anonymous"
+	_check(body,2)?
+	return ProjectBody {body,next:r.at}
+}
+
+// Syntax only. The caller must admit the expression before evaluating it.
+fn project_value(tokens:[str],lines:[int],start:int) -> ProjectBody! {
+	let r=_project_reader(tokens,lines,start)?
+	let body=_expr(r,1,1)?
+	_check(body,1)?
 	return ProjectBody {body,next:r.at}
 }
 

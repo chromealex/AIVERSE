@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Parse project module table functions, export values and indexed calls for lua_lab. See [checks](../agent-handoffs/fledge-world-project-methods.md).
+
 Bind immutable scalar declarations in project helper and callback scope. See [checks](../agent-handoffs/fledge-world-project-constants.md).
 
 Parse project helper functions using the existing Lua local function grammar and project state. See [checks](../agent-handoffs/fledge-world-project-helpers.md).
