@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/volume_navigation.fdg",
+    "engine/fledge/game/static_mesh_scene.fdg",
+    "tests/fledge/modules/nav_volume_scene_test.fdg",
+    "docs/agent-handoffs/fledge-core-nav-volume-scene.md",
     "engine/fledge/game/grid_links.fdg",
     "engine/fledge/game/grid_line_of_sight.fdg",
     "engine/fledge/game/ground_mesh.fdg",

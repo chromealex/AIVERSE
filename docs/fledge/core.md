@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Connect bounded volume queries to GridLinks and decode baked static scenes for ground meshes. See [checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
+
 Complete incoming links, runtime switches and directed bounds, verify visibility and build multi-floor meshes from package geometry. See [checks](../agent-handoffs/fledge-core-nav-links.md).
 
 Complete mutable region selectors, off-mesh links, leg-cache ownership and full visit limits for the shared composite planner. See [checks](../agent-handoffs/fledge-core-composite-planner.md).
