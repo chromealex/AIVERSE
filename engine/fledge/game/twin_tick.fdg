@@ -141,7 +141,7 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		}
 		return
 	}
-	if node.op=="file" {
+	if node.op=="file"||node.op=="project_file" {
 		// Declarations see no hook arguments, including script_command's id.
 		let file:[str] = []
 		for f in node.args { if _global(f) { push(file,_binding(f)) } }
@@ -792,6 +792,31 @@ fn _define(h:Hook,node:syntax.Node) -> ! {
 	if node.op!="lambda" { push(h.locals,cell) }
 	push(h.closures,Closure {declaration:node,captured:h.locals[..]})
 	if node.op=="lambda" { push(h.locals,cell) }
+}
+
+// Project modules have no global declarations in the lexical frame.
+// Bind in source order. Each import sees only its own locals. Reusing the
+// exported cell value preserves Lua function identity across aliases.
+fn _project_file(h:Hook,node:syntax.Node,loaded:{str:Value}) -> ! {
+	for f in node.args {
+		if f.op=="function" { _define(h,f)?; continue }
+		_slots(h,1)?
+		var value=_nil()
+		if f.op=="import" {
+			let path=f.args[0].text
+			if !has(loaded,path) {
+				let outer=h.locals
+				h.locals=[]
+				_project_file(h,f.args[1],loaded)?
+				loaded[path]=h.locals[int(f.args[2].text)].value
+				h.locals=outer
+			}
+			value=loaded[path]
+		} else {
+			value=_initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{}})?
+		}
+		push(h.locals,Local {name:f.text,value})
+	}
 }
 
 // File helpers have immutable bindings and no persistent environment.
@@ -1540,6 +1565,7 @@ fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 		if statement.line>0 { h.line = statement.line }
 		_spend(h)?
 		if statement.op=="file" { _file(h,statement)?; continue }
+		if statement.op=="project_file" { _project_file(h,statement,{})?; continue }
 		if statement.op=="hook_tail" {
 			for arg in statement.args { push(h.extra,_expr(h,g,arg)?) }
 			continue

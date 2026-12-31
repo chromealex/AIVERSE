@@ -1,5 +1,6 @@
 // Project Lua registers callbacks only. Parse and validate the whole file
 // before installing any handlers, then allocate a fresh VM per match.
+use required_files
 use game/game
 use game/lua_tokens
 use game/num
@@ -47,6 +48,15 @@ fn _period(r:Reader) -> long! {
 }
 
 // VM preparation resolves locals and rewrites iterator nodes in place.
+// Distinct aliases can form a small import DAG with a very large expanded
+// tree. Bound the work before copying it into every VM.
+fn _remaining(n:syntax.Node,left:int) -> int! {
+	if left<=0 { fail("project declarations too large") }
+	var rest=left-1
+	for child in n.args { rest=_remaining(child,rest)? }
+	return rest
+}
+
 fn _copy(n:syntax.Node) -> syntax.Node {
 	let args:[syntax.Node]=[]
 	for child in n.args { push(args,_copy(child)) }
@@ -87,6 +97,7 @@ fn _body(r:Reader,kind,name:str,period:long,scope:Scope) -> Callback! {
 fn _handler(r:Reader,kind,name:str,period:long,scope:Scope,out:[Callback]) -> Callback! {
 	let target=_take(r)?
 	if target=="function" { return _body(r,kind,name,period,scope)? }
+	if has(scope.names,target)&&!scope.names[target] { fail("expected function") }
 	if !has(scope.names,target) {
 		// Native addHandler retains the function object, even if a later
 		// chunk overwrites the global. Suppress only that object's implicit
@@ -116,11 +127,12 @@ fn _bind(r:Reader,kind,name:str,period:long,scope:Scope,body:syntax.Node) -> Cal
 		// Project callbacks may outlive this invocation. Mutable captures
 		// would escape rollback and cannot be rebuilt from the declaration.
 		syntax._frozen(body,scope.names)?
-		let file=syntax.Node {line:0,op:"file",text:str(len(scope.declarations)),args:scope.declarations[..]}
+		let file=syntax.Node {line:0,op:"project_file",text:str(len(scope.declarations)),args:scope.declarations[..]}
 		let statements=[file]
 		for child in body.args { push(statements,child) }
 		body.args=statements
 	}
+	let remaining=_remaining(body,65536)?
 	let checked=vm.prepare_project(_copy(body))?
 	return Callback {kind,name,file:r.file,period,value:num.zero(),body,registered:false}
 }
@@ -151,7 +163,61 @@ fn _amount(r:Reader) -> num.Num! {
 	return vm._amount(vm._fx_call("fx.new",args)?)?
 }
 
-fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
+// Script.cpp sbRequire resolves only embedded chunks. A direct entry in
+// the game file list is independent of the require cache.
+struct Loader {
+	sources:data.Node
+	out:[Callback]
+	imports:[str]
+	active:{str:bool}
+	loaded:{str:syntax.Node}
+	depth:int
+}
+
+fn _literal(r:Reader) -> str! {
+	let token=_take(r)?
+	if token=="-" { return "-"+_take(r)? }
+	return token
+}
+
+fn _result(scope:Scope,file,token:str,line:int) -> syntax.Node! {
+	if has(scope.names,token) {
+		var i=len(scope.declarations)-1
+		while scope.declarations[i].text!=token { i-- }
+		let f=scope.declarations[i]
+		if f.op=="constant" {
+			if f.args[0].args[0].op=="nil" { return syntax.project_constant("result","true",line)? }
+			return f
+		}
+		if f.op=="import" { return f }
+		let path=syntax.Node {line,op:"path",text:file,args:[]}
+		let frame=syntax.Node {line,op:"project_file",text:str(len(scope.declarations)),args:scope.declarations[..]}
+		let slot=syntax.Node {line,op:"slot",text:str(i),args:[]}
+		return syntax.Node {line,op:"import",text:token,args:[path,frame,slot]}
+	}
+	return syntax.project_constant("result",token=="nil" ? "true" : token,line)?
+}
+
+fn _require(r:Reader,l:Loader) -> syntax.Node! {
+	let parens=r.tokens[r.at]=="("
+	if parens { r.at++ }
+	let path=required_files.module_path(_text(r)?)
+	if parens { _need(r,")")? }
+	if has(l.loaded,path) { return l.loaded[path] }
+	if contains(path,"\0")||!candidate([path])||path==STANDARD||starts_with(path,"scripts/view/")||!data.has_name(l.sources,path) { fail("unsupported or missing module") }
+	if has(l.active,path)||l.depth>=32 { fail("cyclic or deep module import") }
+	l.active[path]=true
+	l.depth++
+	push(l.imports,path)
+	let result=_file(path,data.text_in(l.sources,path,""),false,l)?
+	l.depth--
+	remove(l.active,path)
+	l.loaded[path]=result
+	return result
+}
+
+fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
+	let out=l.out
 	let lines:[int]=[]
 	let tokens=lua_tokens.located(source,true,lines)?
 	let r=Reader {file,tokens,lines,at:0}
@@ -172,8 +238,36 @@ fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
 			}
 			continue
 		}
+		if mode=="require" {
+			let ignored=_require(r,l)?
+			continue
+		}
+		if mode=="return"&&l.depth>0 {
+			let line=lines[r.at-1]
+			let token=tokens[r.at]==""||tokens[r.at]==";" ? "nil" : (_literal(r)?)
+			if tokens[r.at]==";" { r.at++ }
+			if tokens[r.at]!="" { fail("unsupported module return") }
+			return _result(scope,file,token,line)?
+		}
 		if mode=="local" {
 			if len(scope.declarations)>=200 { fail("too many file locals") }
+			if tokens[r.at]!="function" {
+				let name=_take(r)?
+				if !syntax.project_name(name) { fail("invalid project local") }
+				_need(r,"=")?
+				let line=lines[r.at-1]
+				if tokens[r.at]=="require" {
+					r.at++
+					let value=_require(r,l)?
+					scope.names[name]=value.op=="import"
+					push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
+				} else {
+					let value=syntax.project_constant(name,_literal(r)?,line)?
+					scope.names[name]=false
+					push(scope.declarations,value)
+				}
+				continue
+			}
 			let helper=syntax.project_helper(tokens,lines,r.at)?
 			r.at=helper.next
 			scope.names[helper.body.text]=true
@@ -226,14 +320,24 @@ fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
 		push(out,cb)
 		_need(r,")")?
 	}
-	if len(out)==before { fail("no callbacks") }
-	if standard { out[before].period=period }
+	if standard {
+		if len(out)==before { fail("no callbacks") }
+		out[before].period=period
+	}
+	return syntax.project_constant("result","true",0)?
 }
 
-fn read(names:[str],sources:data.Node) -> [Callback]! {
+fn read(names:[str],sources:data.Node) -> [Callback]! = read_with_imports(names,sources,[])?
+
+fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> [Callback]! {
 	if !candidate(names) { fail("unsupported script path") }
 	let out:[Callback]=[]
-	for name in names { _file(name,data.text_in(sources,name,""),name==STANDARD,out)? }
+	let l=Loader {sources,out,imports,active:{},loaded:{},depth:0}
+	for name in names {
+		if !data.has_name(sources,name) { fail("missing script") }
+		let ignored=_file(name,data.text_in(sources,name,""),name==STANDARD,l)?
+	}
+	if len(out)==0 { fail("no callbacks") }
 	// A direct call must never bypass the project's replacement function.
 	if contains(names,STANDARD)&&any(out,c=>_direct(c.body)) { fail("custom trigger dispatch requires Lua") }
 	return out

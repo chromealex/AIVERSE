@@ -153,3 +153,39 @@ test "project registered globals retain identity across replacement" {
 	if len(s.said)>0 { fail(s.said[0].text) }
 	assert tables.text(s.state,"order")=="ssa0b0"
 }
+
+test "project imports isolate declarations and share function aliases" {
+	let files=data.new_object()
+	data.put(files,"scripts/main.lua",data.text_of(@"
+		local k=42
+		local first=require 'lib.add'
+		local second=require('scripts/lib/add.lua')
+		local function combine(x) return first(x)+k end
+		local k=8
+		on('start',function()
+			assert(first==second)
+			state.order=combine(1)..':'..k
+		end)"))
+	data.put(files,"scripts/lib/add.lua",data.text_of(@"
+		local k=require('lib.base')
+		local function add(x) return x+k end
+		return add"))
+	data.put(files,"scripts/lib/base.lua",data.text_of("return 3"))
+	let f=attached.factory(["scripts/main.lua"],none,files,"headless")?
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	w.script=attached.make(f)
+	let m=setup.begin(w)?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="46:8"
+}
+
+test "project imports reject cycles, missing sources and capture of importer locals" {
+	for body in ["require('lib.bad')","require 'missing'","local function f() return k end return f","return {}"] {
+		let files=data.new_object()
+		data.put(files,"scripts/main.lua",data.text_of("local k=7 local f=require('lib.bad') on('start',function() state.v=f() end)"))
+		data.put(files,"scripts/lib/bad.lua",data.text_of(body))
+		if let _=attached.factory(["scripts/main.lua"],none,files,"headless") { assert false }
+	}
+}
