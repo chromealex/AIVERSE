@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Use the shared JsonRows conversion in native example installers without serializing their module configuration. See [checks](../agent-handoffs/fledge-apps-module-rows.md).
+
 Route relocated planet projects through their own pinned Fledge installer including offline builds. See [checks](../agent-handoffs/fledge-apps-planet-copies.md).
 
 Accept read-only project settings and simultaneous file locals in standalone script registration. See [checks](../agent-handoffs/fledge-apps-project-locals.md).
