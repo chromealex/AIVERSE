@@ -532,3 +532,23 @@ Measure the cheek and jaw profiles at equal fractions of eye-to-chin
 height. Fit the younger transfer target to the Nobody envelope, keeping
 the eye sockets and neck seams fixed. Verify the intermediate geometry,
 blink and adult stability on Iris and Omar before updating the gallery.
+
+### Child cheek and jaw fit · 2adac67146
+
+An initial radial fit enlarged the Iris cheeks too far, increasing
+mean depth error from 2.06 to 2.49 mm. Switched to front and lateral
+sections with separate width and depth fields. Run transfer_youth.py
+--volume once on a pack with the youth buffer. The original source
+head, adult geometry, all textures and other buffers stay unchanged.
+
+Iris mean half-width error fell from 1.920 to 1.077 mm and anterior
+depth error from 2.061 to 1.560 mm. Omar fell from 2.437 to 1.011 mm
+and 1.832 to 1.004 mm. Minimum triangle cosines against the previous
+blend over 21 samples were .9702 and .9667 respectively.
+The matched Chrome check covers open and closed eyes at eight and
+unchanged adult frames at 24, 34, 58, 80 and 90. Both cold and warm
+interactions passed. Nine Mac tests and 12 linked applications passed.
+See docs/evidence/vivid-living-face-childvol-{native,catalog}.log.txt.
+The paired local view is child-volume.html. The metrics compare
+geometric sections and do not establish perceived age. Check the
+painted orbital shadows, brow line and neck length separately.
