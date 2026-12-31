@@ -58,3 +58,20 @@ replace the separately configurable C++ NavMesh.h builder.
   This is an interpreter comparison, not a Release speed claim. A production
   Release timing belongs to the integrated headless build.
 - git diff --check passed. No generated libraries changed.
+
+## Shared replay follow-up
+
+Integration exposed a missing result owner with code 35c7de5000.
+actor_match_record.fdg supplies a SharedMatch for collision proxies without
+installing GameCore or its host systems. The actor controller called
+game_core.result on that incomplete grid, which accessed an absent systems
+registration at pairs.fdg:12. Reproduced with the original actor_matches.txt
+and actor_match_record.fdg, unchanged throughout.
+
+Fix 54319befbd keeps the actor result check and consults the grid only when
+core.grid is enabled. The added test exercises both a proxy replay with
+no systems and a grid with a frozen winner. The command
+`fledge test --filter 'matches go as in C++' actor_match_test.fdg` then
+matched all 32 native matches and 2,147 ticks. The full combatant filter
+passed 7/7 in each mode with fledge test. Shared progress remained
+31.4% switched and 58.4% written.
