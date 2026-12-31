@@ -10,10 +10,11 @@ struct _Reader {
 	tokens: [str]
 	lines:[int]
 	at, loops: int
-	extended, helper, variadic: bool
+	extended, helper, variadic, project: bool
 	state, command, definition: str
 }
 
+fn _project_table(r:_Reader,name:str) -> bool = r.project&&(name=="std"||name=="core")
 fn _parameter(r: _Reader, name: str) -> bool = name==r.state||name==r.command||name==r.definition
 
 fn _digit(c: int) -> bool = c>='0'&&c<='9'
@@ -42,7 +43,8 @@ fn _name(r: _Reader) -> str! {
 
 fn _local(r: _Reader) -> str! {
 	let name = _name(r)?
-	if _parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
+	if r.project&&name=="tick" { return name }
+	if _project_table(r,name)||_parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
 		fail("twin: reserved name "+name)
 	}
 	return name
@@ -120,7 +122,7 @@ fn _power(op: str) -> int {
 // a proxy must resolve to one of the tables supplied by the current hook.
 fn _member(r:_Reader) -> str {
 	let owner = _peek(r)
-	if !r.helper||owner==""||r.tokens[r.at+1]!="."||contains(["game","fx","twin","math","f32","f64"],owner) { return "" }
+	if r.project||!r.helper||owner==""||r.tokens[r.at+1]!="."||contains(["game","fx","twin","math","f32","f64"],owner) { return "" }
 	let key = r.tokens[r.at+2]
 	if contains(["a","v","id","type","player","param","flags","tick","seq","target","x","y","z","args","units"],key) { return key }
 	return ""
@@ -317,7 +319,8 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		if word=="id" { fail("twin: unbound id") }
 	}
 	var name = _name(r)?
-	if r.extended&&_peek(r)=="."&&!(name=="table"&&_table_method(r.tokens[r.at+1]))&&!contains(["fx","game","twin","math","f32","f64"],name) {
+	if r.project&&name=="twin" { fail("twin: unavailable in a project") }
+	if r.extended&&_peek(r)=="."&&!_project_table(r,name)&&!(name=="table"&&_table_method(r.tokens[r.at+1]))&&!contains(["fx","game","twin","math","f32","f64"],name) {
 		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
@@ -334,7 +337,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = r.project&&(name=="core.trig_started"||name=="std.triggers")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||rule_lookup(name)||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {
@@ -629,7 +632,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if r.extended&&_literal(r) { return _function(r,depth,true)? }
 		return _assignment(r,depth,true)?
 	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
+	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!_project_table(r,_peek(r))&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
 		return _assignment(r,depth,false)?
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||
@@ -673,9 +676,30 @@ fn _body(r: _Reader) -> Node! {
 	return root
 }
 
+// Parse exactly one callback, leaving its enclosing call or the next
+// definition to the project loader. Native hooks never enter this mode.
+struct ProjectBody { body:Node, next:int }
+fn project_body(tokens:[str],lines:[int],start:int,parameter:str) -> ProjectBody! {
+	if start<0||start>=len(tokens)||len(lines)!=len(tokens)||tokens[len(tokens)-1]!="" { fail("invalid project body") }
+	let r=_Reader {id:"",lines,tokens,at:start,loops:0,project:true,helper:false,variadic:false,
+		extended:true,state:"",command:"",definition:""}
+	let body=_body(r)?
+	body.line=lines[start]
+	if parameter!="" {
+		let p=_Reader {id:"",lines:[1,1],tokens:[parameter,""],at:0,loops:0,project:true,helper:false,variadic:false,
+			extended:true,state:"",command:"",definition:""}
+		let name=_loop_name(p)?
+		let clock=Node {line:body.line,op:"call",text:"game.tick",args:[]}
+		let args=[Node {line:body.line,op:"local",text:name,args:[clock]}]
+		for child in body.args { push(args,child) }
+		body.args=args
+	}
+	return ProjectBody {body,next:r.at}
+}
+
 fn parse(source: str) -> Node! {
 	let lines:[int] = []
-	let r = _Reader { id:"",lines,tokens:lua_tokens.located(source,false,lines)?,at:0,loops:0,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
+	let r = _Reader { id:"",lines,tokens:lua_tokens.located(source,false,lines)?,at:0,loops:0,project:false,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
@@ -944,7 +968,7 @@ fn _alias_definition(name:str,index:int,declarations:[Node]) -> Definition {
 
 fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 	let lines:[int] = []
-	let r = _Reader { id,lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
+	let r = _Reader { id,lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,project:false,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}

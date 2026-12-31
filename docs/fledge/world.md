@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Expose core.trig_started and direct std.triggers schedules to project Lua callbacks while keeping native twins isolated. See [checks](../agent-handoffs/fledge-world-project-triggers.md).
+
 Match NativeLua resource and type lookup arguments, function aliases and diagnostics in real headless twins. See [checks](../agent-handoffs/fledge-world-twin-names.md).
 
 Convert twin tables with the Script.cpp safe_tostring prelude and Lua result rules. Compare real income twin logs and state with the [native runner](../agent-handoffs/fledge-world-twin-tostring.md).

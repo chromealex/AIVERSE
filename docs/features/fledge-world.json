@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_project_test.fdg",
+    "docs/agent-handoffs/fledge-world-project-triggers.md",
     "docs/agent-handoffs/fledge-world-twin-names.md",
     "engine/fledge/game/twin_syntax.fdg",
     "tests/fledge/modules/twin_names_test.fdg",

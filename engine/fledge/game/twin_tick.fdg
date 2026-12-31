@@ -20,6 +20,8 @@ use game/twin_sandbox as sandbox
 use game/twin_ieee as ieee
 use game/twin_syntax as syntax
 use game/twin_profile as profile
+use game/script_triggers as script_triggers
+use game/triggers as triggers
 use game/twin_base as base
 use game/twin_pairs
 use game/twin_sequence
@@ -54,6 +56,7 @@ struct Local { name:str, value:Value }
 // cells can refer to the function itself without an ownership cycle.
 struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
+	project:bool
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
 	profiler:profile.Profile?
@@ -208,6 +211,12 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 	while len(names)>mark { pop(names) }
 }
 
+fn prepare_project(body:syntax.Node) -> Hook! {
+	let h=prepare(body,{})?
+	h.project=true
+	return h
+}
+
 fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 	return prepare_all({"tick":tree},fields)?
 }
@@ -226,7 +235,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -824,6 +833,16 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 }
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
+	if h.project {
+		if name=="core.trig_started" {
+			let write:bool?=len(args)==0 ? none : _truth(args[0])
+			return [_bool(script_triggers.started(g,write))]
+		}
+		if name=="std.triggers" {
+			triggers.run_at(g,_lookup_index(name,_at(args,0))?)
+			return []
+		}
+	}
 	if syntax.ieee(name) { return ieee.call(h,name,args)? }
 	if name=="game.log" { return _emit(h,args,false)? }
 	if name=="game.random"||name=="math.random" { return [sandbox.draw(g,args)?] }
