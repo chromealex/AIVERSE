@@ -51,7 +51,7 @@ struct Initializers { hook:Hook, shadowed:{str:bool} }
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
 struct Row { items:[long], shared:bool, named:int }
-struct Record { fields:{str:Value}, sequence:{long:Value}, flags:{int:Value}?, border:int }
+struct Record { fields:{str:Value}, sequence:{long:Value}, flags:{int:Value}?, border:int, frozen:bool }
 struct Value { kind:int, n:long, text:str, items:Row? }
 struct Local { name:str, value:Value }
 // Function values carry an index into this invocation's table. Captured
@@ -130,6 +130,16 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		fail("cannot reassign constant "+node.text)
 	}
 	let mark = len(names)
+	if node.op=="export_table" {
+		if len(node.args)%2!=0 { fail("missing export value") }
+		push(names,node.text)
+		for i in 0..len(node.args)/2 {
+			if node.args[2*i].op!="string" { fail("expected string export key") }
+			_check(node.args[2*i+1],names,depth+1,id)?
+		}
+		pop(names)
+		return
+	}
 	if node.op=="targets" {
 		for place in node.args {
 			let target = place.op=="proxy" ? place.args[1] : place
@@ -797,17 +807,29 @@ fn _define(h:Hook,node:syntax.Node) -> ! {
 // Project modules have no global declarations in the lexical frame.
 // Bind in source order. Each import sees only its own locals. Reusing the
 // exported cell value preserves Lua function identity across aliases.
-fn _project_file(h:Hook,node:syntax.Node,loaded:{str:Value}) -> ! {
+fn _project_file(h:Hook,g:game.Game,node:syntax.Node,loaded:{str:Value}) -> ! {
 	for f in node.args {
 		if f.op=="function" { _define(h,f)?; continue }
 		_slots(h,1)?
+		if f.op=="export_table" {
+			// Bind before evaluating fields. An anonymous function captures
+			// this exact record, including fields declared later in the file.
+			let table=_record(h,{})
+			push(h.locals,Local {name:f.text,value:table})
+			for i in 0..len(f.args)/2 {
+				let value=_expr(h,g,f.args[2*i+1])?
+				_put(h,table,_text(f.args[2*i].text),value)?
+			}
+			h.records[int(table.n)].frozen=true
+			continue
+		}
 		var value=_nil()
 		if f.op=="import" {
 			let path=f.args[0].text
 			if !has(loaded,path) {
 				let outer=h.locals
 				h.locals=[]
-				_project_file(h,f.args[1],loaded)?
+				_project_file(h,g,f.args[1],loaded)?
 				loaded[path]=h.locals[int(f.args[2].text)].value
 				h.locals=outer
 			}
@@ -975,6 +997,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 		if starts_with(callee.text,"table.") { return twin_sequence.call(h,callee.text,name,arguments)? }
 		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
 		if callee.text=="setmetatable"||callee.text=="getmetatable" {
+			if callee.text=="setmetatable"&&len(arguments)>0 { _writable(h,arguments[0])? }
 			return [base.metatable(h,callee.text,arguments)?]
 		}
 		return [base.scalar(callee.text,arguments)?]
@@ -1026,7 +1049,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 // inside the invocation, so aliases share edits but the ECS never sees them.
 fn _record(h:Hook,fields:{str:Value}) -> Value {
 	let n = len(h.records)
-	push(h.records,Record {fields,sequence:{},flags:none,border:0})
+	push(h.records,Record {fields,sequence:{},flags:none,border:0,frozen:false})
 	return Value {kind:RECORD,n,text:"",items:none}
 }
 
@@ -1097,7 +1120,14 @@ fn _index(h:Hook,table,key:Value) -> Value! {
 	return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
 }
 
+// Shared by assignment (including __newindex), sequence writes and
+// setmetatable. Protect the record, not the name used to reach it.
+fn _writable(h:Hook,table:Value) -> ! {
+	if table.kind==RECORD&&h.records[int(table.n)].frozen { fail("read-only module export") }
+}
+
 fn _put(h:Hook,table,key,value:Value) -> ! {
+	_writable(h,table)?
 	if key.kind==NIL&&table.kind!=USERDATA { fail("table index is nil") }
 	if table.kind==USERDATA {
 		_store(h,syntax.Node {line:0,op:table.text=="a" ? "store" : "set",text:"",args:[]},key,value)?
@@ -1565,7 +1595,7 @@ fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 		if statement.line>0 { h.line = statement.line }
 		_spend(h)?
 		if statement.op=="file" { _file(h,statement)?; continue }
-		if statement.op=="project_file" { _project_file(h,statement,{})?; continue }
+		if statement.op=="project_file" { _project_file(h,g,statement,{})?; continue }
 		if statement.op=="hook_tail" {
 			for arg in statement.args { push(h.extra,_expr(h,g,arg)?) }
 			continue
