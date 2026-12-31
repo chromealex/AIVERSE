@@ -2,6 +2,8 @@
 
 Finish [bot settings](../agent-handoffs/fledge-world-bot-config.md), [combat decisions](../agent-handoffs/fledge-world-combatant.md), [waypoint navigation](../agent-handoffs/fledge-world-bot-navigation.md) and [race tracks](../agent-handoffs/fledge-world-race-bot.md). Check native output and [match timings](../agent-handoffs/fledge-world-bot-hosts.md) before retiring any callers.
 
+Release measurements for the [bot hosts](../agent-handoffs/fledge-world-bot-hosts.md) on seed 1, workers 0, up to 120 seconds. Median deterministic simulation in ms, original C++ to Fledge. fps_survival 1968 to 1375, road_race 25 to 28, racing 57 to 73. Both races still need work. The native headers remain for callers. Ready below records implementation and parity, with the remaining speed gap tracked here.
+
 Check [wheel data](../agent-handoffs/fledge-world-wheel-rows.md) against the original controller and retain independent telemetry per car.
 
 Compare [race tick costs](../agent-handoffs/fledge-world-race-ticks.md) in both hosts. Reuse static vehicle settings and keep failed session updates atomic.
@@ -602,6 +604,10 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/playtest/Playtest.cpp`: `game/playtest.fdg`
 - `engine/game/MechanicTrial.h`: `game/mechanic_trial.fdg`
 - `engine/game/MechanicTrial.cpp`: `game/mechanic_trial.fdg`
+- `engine/bots/Config.h`: `game/bot_config.fdg`
+- `engine/bots/Navigation.h`: `game/bot_navigation.fdg`, `bot_ways.fdg`, `world_solids.fdg`
+- `engine/bots/Combatant.h`: `game/actor_bots.fdg`, `bot_mind.fdg`, `game/bot_navigation.fdg`
+- `engine/bots/RaceBot.h`: `game/race_bot.fdg`, `race_driver.fdg`, `game/race_session.fdg`
 - `engine/bots/voxelnav/VoxelNav.h`: `block_walks.fdg`
 - `engine/game/DeformationMotion.h`: `game/deformation_motion.fdg`
 - `engine/game/InitialVars.h`: `game/match_host.fdg`
