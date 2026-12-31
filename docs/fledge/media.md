@@ -430,6 +430,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 
 ## Ready, waits for its callers
 
+- `engine/net/shard/ShardJournal.h`: `shard_journal.fdg` (lease API and memory-backed crash injection)
+- `engine/net/shard/ShardJournal.cpp`: `shard_journal.fdg`, `world_wal.fdg` and `kept_file.fdg` (file-backed recovery and replacement)
+
 - `engine/net/city/CityMirror.h`: `game/city_mirror.fdg` (session, local map, interpolation and prediction state)
 - `engine/net/city/CityMirror.cpp`: `game/city_mirror.fdg` and `city.fdg` (shared hero movement)
 - `engine/net/city/CityNet.h`: `city.fdg` and the public options, accounts, server and client records in `game/city_*.fdg`
