@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Compare city events and snapshots from the server with native transport output. See [checks](../agent-handoffs/fledge-media-city-broadcast.md).
+
 Compare city server polling and authoritative steps with the native match. See [checks](../agent-handoffs/fledge-media-city-server.md).
 
 Compare city server startup and local account storage against CityNet.cpp. See [checks](../agent-handoffs/fledge-media-city-project.md).
