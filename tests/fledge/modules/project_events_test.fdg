@@ -1,0 +1,80 @@
+use game/components as c
+use game/game_core as core
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/project_events as events
+use game/rule_scripts as rules
+use game/simulation as sim
+use game/twin_tick as vm
+
+test "named events preserve optional handles and differ from raw simulation events" {
+	let g=setup.begin(setup._small(@"{""size"":[12,12]}"))?.g
+	let h=vm.prepare_all({},{})?
+	let a=pools.unpacked(4294967333)
+	let b=pools.unpacked(8589934630)
+	let ev=sim.sim_event_with3(c.EV_HIT,1,a,b,98304)
+	ev.flags=c.HIT_CRITICAL
+	let hit=rules.event_of(g,ev)
+	let named=vm._fields(h,events.argument(h,g,hit,true))?
+	assert named["event"].text=="damage"&&named["player"].n==1&&named["tick"].n==g.tick
+	assert named["unit"].n==4294967333&&named["source"].n==8589934630
+	assert named["amount"].kind==vm.FIXED&&named["amount"].n==vm._fx(num.from_steps(98304)).n
+	assert named["critical"].kind==vm.BOOLEAN&&named["critical"].n==1&&!has(named,"value")
+	let raw=vm._fields(h,events.argument(h,g,hit,false))?
+	assert raw["value"].n==98304&&raw["other"].n==8589934630&&!has(raw,"source")
+	raw["critical"]=vm._bool(false)
+	assert named["critical"].n==1
+	ev.type_=c.EV_DIED
+	let death=vm._fields(h,events.argument(h,g,rules.event_of(g,ev),true))?
+	assert death["killer"].n==8589934630&&!has(death,"killer_owner")&&death["unit_type"].text==""
+	ev.type_=c.EV_SPAWNED
+	ev.b=pools.nobody()
+	ev.value_=0
+	let born=vm._fields(h,events.argument(h,g,rules.event_of(g,ev),true))?
+	assert born["owner"].n==1&&born["unit_type"].text==core.rules(g).types[0].id&&!has(born,"value")
+	ev.type_=c.EV_BOUNTY
+	ev.subject_owner=0
+	ev.subject_type=0
+	let paid=vm._fields(h,events.argument(h,g,rules.event_of(g,ev),false))?
+	assert paid["victim_owner"].n==0&&paid["unit_type"].text==born["unit_type"].text&&!has(paid,"other")
+	assert !has(paid,"resource")&&paid["amount"].kind==vm.FIXED
+}
+
+test "chat and trigger messages distinguish omitted and empty Lua fields" {
+	let g=setup.begin(setup._small(@"{""size"":[12,12]}"))?.g
+	let h=vm.prepare_all({},{})?
+	let ev=sim.sim_event_with4(c.EV_CHAT,1)
+	assert !has(vm._fields(h,events.argument(h,g,rules.event_of(g,ev),false))?,"text")
+	ev.message=sim.new_match_message()
+	let chat=vm._fields(h,events.argument(h,g,rules.event_of(g,ev),false))?
+	assert chat["text"].kind==vm.STRING&&chat["text"].text==""
+	ev.type_=c.EV_MESSAGE
+	ev.value_=-1
+	assert !has(vm._fields(h,events.argument(h,g,rules.event_of(g,ev),false))?,"text")
+}
+
+test "area events omit player and tick and threshold zeros retain field type" {
+	let w=setup._small(@"{""size"":[12,12]}")
+	w.rules=@"{""types"":{""hall"":{""health"":{""max"":100}}},""fields"":{""heat"":{""type"":""fixed""},""ice"":{""type"":""int""}}}"
+	let g=setup.begin(w)?.g
+	let h=vm.prepare_all({},{})?
+	for name in ["enter_area","leave_area"] {
+		let e=rules._event(g,name)
+		e.area="west"
+		e.unit=pools.unpacked(1)
+		e.owner=1
+		let f=vm._fields(h,events.argument(h,g,e,false))?
+		assert len(f)==6&&f["area"].text=="west"&&f["owner"].n==1&&f["unit"].n==1
+		assert !has(f,"tick")&&!has(f,"player")&&f["x"].kind==vm.FIXED
+	}
+	for name in ["heat","ice"] {
+		let e=rules._event(g,"field_threshold")
+		e.field=name
+		e.cx=4
+		e.cz=5
+		let f=vm._fields(h,events.argument(h,g,e,false))?
+		assert len(f)==9&&f["cx"].n==4&&f["cz"].n==5&&f["field"].text==name
+		assert f["value"].n==0&&f["value"].kind==(name=="heat" ? vm.FIXED : vm.INTEGER)
+	}
+}
