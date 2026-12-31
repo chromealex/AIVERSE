@@ -1690,3 +1690,23 @@ base=build/nb-aged/live
 
 Repeat with `miron.json` or omit the option for the original face.
 These two sculpts share the same source identity and textures.
+
+### Scalp transmission
+
+After the measured export with age-dependent scalp ribbons and skin,
+or after the complete catalog transfer, run one of these commands.
+
+```sh
+python3 -B tools/vivid-creator/transfer_scalp.py build/nb-fine2/live build/nb-shade/live
+python3 -B tools/vivid-creator/transfer_scalp.py build/fine2-iris build/shade-iris
+```
+
+Use a new output directory. NumPy, Pillow and SciPy are required.
+The pass estimates normal-incidence transmission from ribbon area
+and pigment near each scalp UV. Opaque age atlases carry this value
+in alpha. Keep the texture in straight RGBA. RGB-only atlases have
+unit transmission. Each of the four age tiles keeps its pigment.
+The live material applies the additional optical path through the
+fibres when the sun moves off axis. This approximates the directional
+component of Nobody's hair lighting. It retains the ambient bake and
+does not simulate multiple scattering or separate local lights.

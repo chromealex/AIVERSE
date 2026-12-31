@@ -533,6 +533,7 @@ void main() {
 #if NEMI_Q >= 2
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
+    float fiberTransmittance = 1.0;
     // SG_SURFACE
 )" R"(#if defined(LUMAWEAVE_SURFACE)
     // Opt-in linear signed world normal from the SAME PBR shading path,
@@ -584,6 +585,12 @@ void main() {
     bool vividWrap = m_uv1.y > 1.5 && m_uv1.y < 4.5;
     float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0), terrainShadow(v_wpos)) : 1.0;
     sh *= cloudShade(v_wpos);
+    // The skin atlas already carries diffuse hemispherical attenuation.
+    // Only charge the excess optical path of a grazing directional ray.
+    if (fiberTransmittance < 1.0) {
+        float path = max(0.0, 1.0/max(dot(shadowNormal,L),0.15) - 1.55*0.785);
+        sh *= pow(max(fiberTransmittance,1.0/255.0),path);
+    }
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
     vec3 dd,ds;float ambientVisibility;dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);
@@ -1606,6 +1613,7 @@ fragment float4 fs_main(
 #if NEMI_Q >= 2
     ao = mix(1.0, tex4.sample(s4, in.uv).r, m.pbr.w);
 #endif
+    float fiberTransmittance = 1.0;
     // SG_SURFACE
 #if defined(LUMAWEAVE_SURFACE)
     // World-space signed normal.xyz and physically bounded roughness.w.
@@ -1652,6 +1660,10 @@ inline const char* kModelMSLPart2 =
     bool vividWrap = m.uv1.y > 1.5 && m.uv1.y < 4.5;   // GLSL notes
     float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
     sh *= cloudShade(lu, in.wpos);
+    if (fiberTransmittance < 1.0f) {
+        float path = max(0.0f, 1.0f/max(dot(shadowNormal,L),0.15f) - 1.55f*0.785f);
+        sh *= pow(max(fiberTransmittance,1.0f/255.0f),path);
+    }
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 sky = rtsDecodeScene(f.skyColor.rgb), ground = rtsDecodeScene(f.groundColor.rgb);
     float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);

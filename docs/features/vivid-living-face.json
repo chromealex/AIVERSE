@@ -97,7 +97,10 @@
     "tests/vivid/portrait_bench.cjs",
     "tests/vivid/portrait_surface.py",
     "tools/vivid-creator/transfer_surface.py",
-    "tests/vivid/portrait_fine_groom.py"
+    "tests/vivid/portrait_fine_groom.py",
+    "tools/vivid-creator/transfer_scalp.py",
+    "tests/vivid/portrait_scalp.py",
+    "engine/render/Renderer3DPipelines.cpp"
   ],
   "traits": {
     "editable": true,

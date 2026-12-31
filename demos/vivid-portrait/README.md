@@ -498,3 +498,9 @@ four age anchors. Use the standard density for smaller downloads.
 ```sh
 python3 -B tests/vivid/portrait_fine_groom.py "$ANCHORS/live" "$FINE/live" "$ORIGINAL_FRAMES" "$FINE_FRAMES"
 ```
+
+For directional root shading use the output directory from
+[transfer_scalp.py](../../tools/vivid-creator/README.md#scalp-transmission)
+as NEMI_VIVID_DEMO_ASSETS. Frame the temples at age 24 or 58 and
+move the key light from left to right. Reset before comparing with
+the same RGB pack. The portable material bake retains ambient shading.

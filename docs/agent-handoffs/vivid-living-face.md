@@ -294,3 +294,11 @@ Sample more of the actual Nobody follicles and narrow the ribbons
 that represent them. Preserve existing centres, independent brow and
 lash paths, four age rows and signed catalog transfers. Compare the
 temples and crown at the same light and camera in Renderer3D.
+
+### Angular scalp light
+
+Fit optical thickness from the four age-dependent ribbon sets. Keep
+the resting ambient pigmentation. Use the existing opaque atlas and
+material graph to modulate directional light at grazing angles on both
+Metal and GLSL. Check matched home and relit portraits, unchanged data
+outside the scalp, age response, hair, blink and Studio persistence.

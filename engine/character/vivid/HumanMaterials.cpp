@@ -69,7 +69,7 @@ struct Nodes {
     }
     std::shared_ptr<const render::graph::Program> finish(
         const std::string& output, const std::string& roughness,
-        bool high=false) {
+        bool high=false, const std::string& fiber={}) {
         graph.set("version",Json::number(std::int64_t(1)));
         graph.set("domain",Json::string("material"));
         if(list.size()>192)throw std::runtime_error("VIVID appearance exceeds 192 graph nodes: "+std::to_string(list.size()));
@@ -79,6 +79,7 @@ struct Nodes {
         auto outs=Json::object();
         outs.set("color",Json::string(output));
         if(!roughness.empty())outs.set("roughness",Json::string(roughness));
+        if(!fiber.empty())outs.set("fiberTransmittance",Json::string(fiber));
         graph.set("outputs",std::move(outs));
         return std::make_shared<const render::graph::Program>(
             render::graph::compile(graph,"material"));
@@ -472,7 +473,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         auto alpha=g.scalarOp("alpha",input),color=input;
         std::string faceUV=uv;
         float rough=.65f;
-        std::string surfaceRoughness;
+        std::string surfaceRoughness,fiber;
         auto c=[&](float x){return g.constant(x);};
         auto mul=[&](std::string a,std::string b){return g.binary("multiply",a,b);};
         auto add=[&](std::string a,std::string b){return g.binary("add",a,b);};
@@ -517,6 +518,13 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const int lo=age<24?0:age<58?1:2;
                 const auto t=c(float(vivid_age_weight(anchors[lo+1],age)));
                 color=mix(tile(lo),tile(lo+1),t);
+                // Opaque age atlases reserve alpha for root transmittance.
+                // RGB-only packs read one. Keep opacity independent of age
+                // and leave the portable colour bake at ambient response.
+                if(m.alpha==render::AlphaMode::Opaque) {
+                    if(!bakeSize)fiber=g.scalarOp("alpha",color);
+                    alpha=c(1);
+                }
             }
             // Base texture taps follow atlas U across painted creases. The
             // live and exported appearances use the same material graph.
@@ -1061,7 +1069,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         if(ageAtlas)m.fixedLight.w=mapped && m.normalTex>=0 && !bakeSize ? -1.f : 0.f;
         if(mapped && m.normalTex>=0)
             m.normalScale=std::min(2.f,m.normalScale*((ageAtlas?1.35f:.35f)+value("skin.pores")));
-        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness);
+        m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness,false,fiber);
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize,pigmentPass.get());
     }
     model.materials=std::move(materials);
