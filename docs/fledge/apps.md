@@ -1,6 +1,6 @@
 # Fledge in the engine: apps
 
-Allow a trusted catalog kit to carry a verified Income tick to C-only consumers. Recheck source, factory, rules and both universal slices offline. See [checks](../agent-handoffs/fledge-apps-income-kit.md).
+Allow a trusted catalog kit to carry a verified Income tick to C-only consumers. Recheck source, factory, rules and both universal slices offline. See [checks](../agent-handoffs/fledge-apps-income-tick-kit.md).
 
 Select standalone headless for checked Lua Income tick edits. Parse the source as data using the pinned compiler, verify the factory again on build and compare native parity reports. See [checks](../agent-handoffs/fledge-apps-income-auto-twin.md).
 
