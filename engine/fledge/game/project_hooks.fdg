@@ -156,16 +156,18 @@ fn _body(r:Reader,kind,name:str,period:long,scope:Scope) -> Callback! {
 	_need(r,"(")?
 	let params:[str]=[]
 	let line=r.lines[r.at-(kind=="function" ? 3 : 2)]
-	if kind!="start"&&r.tokens[r.at]!=")" {
+	// Lua binds missing arguments to nil, including all start parameters.
+	// Keep duplicates in order so the last formal shadows earlier slots.
+	if r.tokens[r.at]!=")" {
 		push(params,_take(r)?)
-		while kind=="function"&&r.tokens[r.at]=="," {
+		while r.tokens[r.at]=="," {
+			if len(params)>=200 { fail("too many project parameters") }
 			r.at++
 			push(params,_take(r)?)
 		}
 	}
 	_need(r,")")?
-	let with_arg=kind!="start"&&kind!="tick"&&kind!="every"&&kind!="triggers"
-	let parsed=with_arg ? (syntax.project_parameters(r.tokens,r.lines,r.at,params)?) : (syntax.project_body(r.tokens,r.lines,r.at,len(params)==0 ? "" : params[0])?)
+	let parsed=syntax.project_parameters(r.tokens,r.lines,r.at,params)?
 	parsed.body.line=line
 	r.at=parsed.next
 	return _bind(r,kind,name,period,scope,parsed.body)?
@@ -521,8 +523,10 @@ fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
 
 fn _standard(h:vm.Hook,g:game.Game) {
 	let before=h.errors
+	h.project_args=[vm._number(g.tick)]
 	_invoke(h,g)
-	if h.errors!=before { rules.mistake(g,h.last) }
+	// ScriptEngine::callStd retries the rule but reports only its first error.
+	if before==0&&h.errors!=0 { rules.mistake(g,"standard library: "+h.last) }
 }
 
 fn _listen(s:rules.Scripts,h:vm.Hook,name:str) {

@@ -33,7 +33,7 @@ test "unsupported files and incomplete declarations cannot install a partial pla
 	for name in ["scripts/../x.lua","scripts/std/commands.lua","scripts/wizard/x.lua","x.lua"] {
 		if let _=_plan(name,ok) { assert false }
 	}
-	for suffix in [" unknown()", " every(1,function(t)", " on('start',function(t) end)", " on('tick',function() twin.foo() end)"] {
+	for suffix in [" unknown()", " every(1,function(t)", " on('start',function(t,) end)", " on('tick',function() twin.foo() end)"] {
 		if let _=_plan("scripts/game.lua",ok+suffix) { assert false }
 	}
 }
