@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/ecs_copy_test.fdg",
+    "tests/fledge/compare/old_sums/ecs_copy.cpp",
+    "docs/agent-handoffs/fledge-core-ecs-copy.md",
     "engine/fledge/game_access.fdg",
     "engine/fledge/game/resource_goal.fdg",
     "tests/fledge/modules/json_access_test.fdg",
