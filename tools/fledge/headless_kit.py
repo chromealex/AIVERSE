@@ -221,6 +221,17 @@ def verify(directory, arch, mode, options):
     expected = metadata(arch, mode, options.app) | selection(options)[0]
     if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
+    # Git may convert the sole VERSION line on checkout. Match the exact
+    # bytes of either terminated form of this pin. No other input, payload
+    # or manifest digest is normalized.
+    pin = "engine/fledge/generated/VERSION"
+    inputs = manifest.get("inputs")
+    if isinstance(inputs, dict) and inputs.get(pin) != expected["inputs"][pin]:
+        version = expected["fledge"].encode("utf-8")
+        if version and b"\n" not in version and b"\r" not in version:
+            pins = {hashlib.sha256(version + eol).hexdigest() for eol in (b"\n", b"\r\n")}
+            if expected["inputs"][pin] in pins and isinstance(inputs.get(pin), str) and inputs[pin] in pins:
+                expected["inputs"][pin] = inputs[pin]
     for key, value in expected.items():
         if type(manifest[key]) is not type(value) or manifest[key] != value:
             raise KitError("stale or incompatible " + key)

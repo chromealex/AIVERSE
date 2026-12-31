@@ -626,6 +626,24 @@ endif()
         manifest.write_text(json.dumps(dict(data, platform="another-system")))
         self.call(success=False)
 
+    def test_pin_line_endings(self):
+        pin = self.engine / "generated/VERSION"
+        for i, (first, second) in enumerate(((b"\n", b"\r\n"), (b"\r\n", b"\n"))):
+            self.kit = self.root / f"pin-{i}"
+            pin.write_bytes(b"test pin" + first)
+            self.call("create")
+            pin.write_bytes(b"test pin" + second)
+            self.call()
+            for bad in (b"test pin", b"other pin\n", b"test pin \n", b"test pin\n\n", b"test pin\r"):
+                pin.write_bytes(bad)
+                self.call(success=False)
+            pin.write_bytes(b"test pin" + second)
+            module = self.engine / "game/system.fdg"
+            old = module.read_bytes()
+            module.write_bytes(old + second)
+            self.call(success=False)
+            module.write_bytes(old)
+
     def test_modified_inputs(self):
         for path in (self.repo / "CMakeLists.txt", self.repo / "apps/headless/fledge/main.fdg",
                      self.engine / "game/system.fdg", self.engine / "generated/VERSION",
