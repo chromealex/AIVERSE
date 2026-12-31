@@ -95,6 +95,12 @@ fn _serve(h:Host,s:session.Server,a:Args,l:Listeners) -> bool {
 
 fn _start(h:Host,a:Args) -> ! {
 	let p = read_project(name=>h.read(a.project+"/"+name))?
+	// VoxelHostRegistration.cpp selects the host by the rules object.
+	// The manifest alone cannot turn grid content into a default voxel world.
+	if data.member(p.rules,"voxelGame").kind!=data.OBJECT {
+		if len(data.member(p.rules,"types").names)==0 { fail("rules: no types defined") }
+		fail("voxelgame::host: the simulation does not run a voxel world")
+	}
 	let s = session.server(p.rules,p.map_,1)?
 	if let l = h.listen(a.port,(a.port+1)&65535,a.loopback) {
 		let done = _serve(h,s,a,l)
