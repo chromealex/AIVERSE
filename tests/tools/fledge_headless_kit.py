@@ -231,6 +231,9 @@ endif()
         (fixture / "CMakeLists.txt").write_text("""
 cmake_minimum_required(VERSION 3.22)
 project(UniversalSelection LANGUAGES C)
+if(TEST_CLIENT_LOADER)
+    add_library(nemi_native_hot INTERFACE)
+endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(NEMI_DESKTOP ON)
@@ -326,6 +329,10 @@ endif()
                 ("NEMI_NATIVE_HOT_RELOAD", "ON", "OFF"), ("NEMI_PROTECT_CONTENT", "ON", "OFF")):
             configure(False, f"-D{key}={blocked}")
             configure(True, f"-D{key}={allowed}")
+        configure(True, "-DTEST_CLIENT_LOADER=ON", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+        check()
+        configure(False, "-DNEMI_HEADLESS_ONLY=ON")
+        configure(True, "-DNEMI_HEADLESS_ONLY=OFF")
         native = self.repo / "templates/skirmish/native"
         native.mkdir(parents=True)
         (native / "project_ai.fdg").write_text("policy")
@@ -641,6 +648,9 @@ endif()
         ):
             configure("OFF", f"-D{option}={blocked}")
             configure("ON", f"-D{option}={restored}")
+        configure("ON", "-DTEST_CLIENT_LOADER=ON", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+        configure("OFF", "-DNEMI_HEADLESS_ONLY=ON")
+        configure("ON", "-DNEMI_HEADLESS_ONLY=OFF", "-DTEST_CLIENT_LOADER=OFF", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
         # A self-consistent replacement after configuration still has to
         # match the manifest pinned by the source distribution.
         program = kit / "program.c"

@@ -268,7 +268,13 @@ endfunction()
 
 # The build must also detect a replacement that preserved file timestamps.
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
-    if(DEFINED SAMPLE_NATIVE)
+    if(DEFINED CHECK_NO_PROJECT_NATIVE)
+        foreach(input IN ITEMS "${CHECK_NO_PROJECT_NATIVE}" "${CHECK_EXPORTED_FACTORY}")
+            if(EXISTS "${input}" OR IS_SYMLINK "${input}")
+                message(FATAL_ERROR "Native inputs appeared after headless selection. Reconfigure the project.")
+            endif()
+        endforeach()
+    elseif(DEFINED SAMPLE_NATIVE)
         nemi_headless_sample_factory(valid "${SAMPLE_NATIVE}")
         if(NOT DEFINED EXPECT_FACTORY)
             set(EXPECT_FACTORY ON)
@@ -319,6 +325,24 @@ function(nemi_headless_default result)
         set(${ARGV1} OFF PARENT_SCOPE)
     endif()
     set(${result} OFF PARENT_SCOPE)
+    # The desktop client owns the loader. main.cpp never loads shared
+    # code. With no native project, Build.cmake has no module to export
+    # from headless. Keep rejecting a C-only build that requests a loader.
+    if(NEMI_NATIVE_HOT_RELOAD)
+        if(CMAKE_SCRIPT_MODE_FILE OR NEMI_HEADLESS_ONLY OR NOT TARGET nemi_native_hot
+           OR NEMI_NATIVE_DIR OR NOT _native_dir OR NEMI_PLUGIN_SOURCES OR NEMI_PLUGIN_FRAMEWORKS)
+            return()
+        endif()
+        # Directory.cmake also looks beside the engine for exported builds.
+        # Watch creation and removal even when a template skips data checks.
+        file(GLOB native_reload_inputs CONFIGURE_DEPENDS
+            "${_native_dir}" "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt")
+        if(native_reload_inputs OR EXISTS "${_native_dir}" OR IS_SYMLINK "${_native_dir}"
+           OR EXISTS "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt"
+           OR IS_SYMLINK "${PROJECT_SOURCE_DIR}/native/CMakeLists.txt")
+            return()
+        endif()
+    endif()
     # TemplatesDir.h can fall back to a custom, compiled-in directory
     # without --project. Standalone binaries never embed local paths.
     # Both hosts probe ./templates before any compiled fallback. An empty
@@ -520,7 +544,10 @@ function(nemi_headless_default result)
     nemi_fledge_arch_supported(arch_supported)
     if(NEMI_DESKTOP AND (NEMI_FLEDGE_SOURCE OR _kit_candidate) AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC
        AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND arch_supported
-       AND NOT NEMI_NATIVE_HOT_RELOAD AND supported)
+       AND supported)
+        if(NEMI_NATIVE_HOT_RELOAD)
+            set_property(DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY TRUE)
+        endif()
         set(${result} ON PARENT_SCOPE)
     endif()
 endfunction()
@@ -623,7 +650,7 @@ endfunction()
 function(nemi_headless_kit result)
     set(${result} "" PARENT_SCOPE)
     if(NOT Python3_EXECUTABLE OR CMAKE_SCRIPT_MODE_FILE
-       OR (NEMI_FLEDGE_RULES_MAP AND NOT NEMI_FLEDGE_RULES) OR NEMI_NATIVE_HOT_RELOAD
+       OR (NEMI_FLEDGE_RULES_MAP AND NOT NEMI_FLEDGE_RULES)
        OR NEMI_PROTECTED_KEY OR NEMI_PROTECT_CONTENT OR NEMI_PROTECT_SERVER_URL)
         return()
     endif()

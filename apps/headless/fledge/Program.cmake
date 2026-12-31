@@ -83,6 +83,16 @@ foreach(cpu IN LISTS _dist_arches)
 endforeach()
 add_custom_target(nemi_headless_distribution ${_dist_commands}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
+get_property(_guard_reload DIRECTORY PROPERTY NEMI_HEADLESS_CHECK_NO_FACTORY)
+if(_guard_reload)
+    # A glob change can share the timestamp of the last configuration.
+    get_filename_component(_reload_dir "${_native_dir}" ABSOLUTE)
+    add_custom_target(nemi_headless_reload_check
+        COMMAND "${CMAKE_COMMAND}" "-DCHECK_NO_PROJECT_NATIVE=${_reload_dir}"
+            "-DCHECK_EXPORTED_FACTORY=${PROJECT_SOURCE_DIR}/native/CMakeLists.txt"
+            -P "${CMAKE_CURRENT_LIST_DIR}/Default.cmake" VERBATIM)
+    add_dependencies(nemi_headless nemi_headless_reload_check)
+endif()
 get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
 get_property(_catalog_pin DIRECTORY PROPERTY NEMI_HEADLESS_CATALOG)
 if(_data_only)

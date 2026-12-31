@@ -50,6 +50,46 @@ configure(OFF -DNEMI_FLEDGE_HEADLESS:STRING=AUTO "-DNEMI_FLEDGE_SOURCE:PATH=${BU
 configure(ERROR -DNEMI_FLEDGE_HEADLESS=ON)
 configure(ON -DNEMI_FLEDGE_HEADLESS=AUTO "-DNEMI_FLEDGE_SOURCE:PATH=${SOURCE}")
 
+# The full desktop loader is independent until a native project appears.
+configure(ON -DTEST_CLIENT_LOADER=ON -DNEMI_NATIVE_HOT_RELOAD=ON)
+configure(ON -DNEMI_NUMERIC_MODE=deterministic)
+configure(OFF -DNEMI_HEADLESS_ONLY=ON)
+configure(OFF -DNEMI_HEADLESS_ONLY=OFF -DNEMI_PLUGIN_SOURCES=plugin.cpp)
+configure(OFF -DNEMI_PLUGIN_SOURCES= -DNEMI_PROTECT_CONTENT=ON)
+configure(OFF -DNEMI_PROTECT_CONTENT=OFF "-DNEMI_NATIVE_DIR=${income}")
+string(RANDOM LENGTH 12 token)
+set(pack "${BUILD}/hot-${token}")
+file(MAKE_DIRECTORY "${pack}/skirmish")
+configure(TRACK "-DNEMI_TEMPLATES_DIR=${pack}" "-DNEMI_CONTENT_DIR=${pack}/skirmish" -DNEMI_NATIVE_DIR=)
+function(check_reload_selection expected)
+    execute_process(COMMAND "${CMAKE_COMMAND}" --build "${BUILD}" --target selection_check
+        RESULT_VARIABLE status OUTPUT_QUIET)
+    file(READ "${BUILD}/selection.txt" actual)
+    if(NOT status STREQUAL "0" OR NOT actual STREQUAL expected)
+        message(FATAL_ERROR "Client loader selected ${actual}, expected ${expected}")
+    endif()
+endfunction()
+check_reload_selection(ON)
+execute_process(COMMAND "${CMAKE_COMMAND}" --build "${BUILD}" --target nemi_headless_reload_check
+    COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+file(MAKE_DIRECTORY "${pack}/skirmish/native")
+file(WRITE "${pack}/skirmish/native/CMakeLists.txt" "# project module\n")
+# Exercise the guard directly before the generator has a chance to refresh.
+foreach(path IN ITEMS "${pack}/skirmish/native" "${pack}/skirmish/native/CMakeLists.txt")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DCHECK_NO_PROJECT_NATIVE=${path}"
+        -P "${root}/apps/headless/fledge/Default.cmake" ERROR_VARIABLE why RESULT_VARIABLE status)
+    if(status STREQUAL "0" OR NOT why MATCHES "Native inputs appeared")
+        message(FATAL_ERROR "Missed a new native module before reconfiguration")
+    endif()
+endforeach()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 2.1)
+check_reload_selection(OFF)
+file(RENAME "${pack}/skirmish/native" "${pack}/saved")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 2.1)
+check_reload_selection(ON)
+configure(ON -DNEMI_TEMPLATES_DIR=templates -DNEMI_CONTENT_DIR=templates/skirmish
+    -DTEST_CLIENT_LOADER=OFF -DNEMI_NATIVE_HOT_RELOAD=OFF)
+
 # Explicitly linked project AI, then reuse the cache with different content.
 configure(ON "-DNEMI_NATIVE_DIR:PATH=${root}/games/bunker-wars/native"
     -DNEMI_CONTENT_DIR=templates/shroomwars -DNEMI_NUMERIC_MODE=deterministic)
