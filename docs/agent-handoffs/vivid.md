@@ -8346,3 +8346,28 @@ link to lid-mesh.html. No generated faces or new captures published.
 Next compare matching reference lighting and the hairline, then
 revisit the moving crease and lower lash contact. Catalog heads
 still use their own topology. Release checks remain outstanding.
+
+### Eye-relative studio light and pigment · 2206089c3c
+
+The exported origin is the eye midpoint. The HEYKEL target previously
+used the uncentred world coordinates. HumanPortraitLight now subtracts
+the adult midpoint and shares the same key and lower gains across Studio
+and the web. All four ages keep that frame. HumanMaterials uses Fledge
+weights for the measured atlas exposure in both live and baked paths.
+The grey tile test isolates that response from transferred catalog skin.
+
+Initial key changes worsened grid error from 16.19 to 16.48. A spot
+approximation to the strip flag darkened the head (29.86). Reverted
+that experiment. Catalog staging used a missing previous data file,
+then verified the packed data against the correct baseline.
+The final four-age display RGB absolute means moved from 19.25 to
+17.39 on seven landmarks, 19.50 to 18.10 on eight check regions and
+16.19 to 15.79 on the calibration grid. Individual grid errors rose
+by 0.07 at 24 and 0.06 at 90. Check regions regressed at 8 and 24.
+These samples informed selection and do not establish perceptual parity.
+
+See docs/evidence/vivid-living-face-palette-{web,catalog,native}.log.txt
+for three Chrome cold and warm runs, twelve linked applications and
+nine Mac checks. Local studio-light.html shows before and after frames.
+No new renders published. Next compare the sparse lash roots, exposed
+neck and crown against the reference. Rim shielding remains open.
