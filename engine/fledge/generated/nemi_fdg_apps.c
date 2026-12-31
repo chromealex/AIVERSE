@@ -1776,7 +1776,9 @@ static void f__diff_mechanic_plan(S_game_data_Node * v0, S_game_data_Node * v1, 
 static S_game_data_Node * f_part_node(S_mechanic_blocks_MechanicPart * v0);
 static tn_str * f_reading_text(tn_arr * v0, tn_arr * v1);
 static S_mechanic_blocks_MechanicPart * f__part_of_mechanic_plan(S_game_data_Node * v0);
+static tn_enum * f_limit_mechanic_plan(int32_t v0);
 static tn_enum * f_planned(S_game_data_Node * v0, tn_arr * v1);
+static tn_enum * f_complete_mechanic_plan(S_game_data_Node * v0, tn_arr * v1);
 static tn_enum * f_plan_mechanic_plan(S_game_data_Node * v0, tn_arr * v1);
 static tn_arr * f__small_mechanic_words(tn_str * v0);
 static inline int32_t f__letters_mechanic_words(tn_str * v0);
@@ -17541,197 +17543,273 @@ t_53->f13 = t_47;
 t_53->f14 = t_51;
 return t_53;
 }
+static inline tn_enum * f_limit_mechanic_plan(int32_t v0) {
+if ((v0 == 0)) {
+static const struct { int32_t len; char d[25]; } s_1 = { 24, { 109,101,99,104,97,110,105,99,58,32,110,111,116,104,105,110,103,32,116,111,32,97,100,100,0 } };
+#if __SIZEOF_POINTER__ == 8
+tn_enum * t_2 = tn_alloc(sizeof(V_93a359bc_13));
+#else
+tn_enum * t_2 = tn_alloc(sizeof(V_ea9277c9_13));
+#endif
+t_2->tag = 1;
+#if __SIZEOF_POINTER__ == 8
+((V_93a359bc_13 *)t_2)->f0 = ((tn_str *)&s_1);
+#else
+((V_ea9277c9_13 *)t_2)->f0 = ((tn_str *)&s_1);
+#endif
+return t_2;
+}
+if ((v0 > 16)) {
+static const struct { int32_t len; char d[35]; } s_3 = { 34, { 109,101,99,104,97,110,105,99,58,32,97,116,32,109,111,115,116,32,49,54,32,112,97,114,116,115,32,97,116,32,111,110,99,101,0 } };
+#if __SIZEOF_POINTER__ == 8
+tn_enum * t_4 = tn_alloc(sizeof(V_93a359bc_13));
+#else
+tn_enum * t_4 = tn_alloc(sizeof(V_ea9277c9_13));
+#endif
+t_4->tag = 1;
+#if __SIZEOF_POINTER__ == 8
+((V_93a359bc_13 *)t_4)->f0 = ((tn_str *)&s_3);
+#else
+((V_ea9277c9_13 *)t_4)->f0 = ((tn_str *)&s_3);
+#endif
+return t_4;
+}
+return ((tn_enum *)&tags[0]);
+}
 static tn_enum * f_planned(S_game_data_Node * v0, tn_arr * v1) {
+tn_str * v2;
+S_game_data_Node * v3;
+tn_str * v4;
+S_mechanic_plan_Planned * v5;
+int32_t t_1 = v1->len;
+tn_enum * t_2 = f_limit_mechanic_plan(t_1);
+tn_enum * t_3 = t_2;
+switch (t_3->tag) {
+case INT64_C(0):
+{
+break;
+}
+case INT64_C(1):
+{
+#if __SIZEOF_POINTER__ == 8
+v2 = ((V_93a359bc_13 *)t_3)->f0;
+tn_enum * t_4 = tn_alloc(sizeof(V_93a359bc_99));
+#else
+v2 = ((V_ea9277c9_13 *)t_3)->f0;
+tn_enum * t_4 = tn_alloc(sizeof(V_ea9277c9_99));
+#endif
+t_4->tag = 1;
+#if __SIZEOF_POINTER__ == 8
+((V_93a359bc_99 *)t_4)->f0 = v2;
+#else
+((V_ea9277c9_99 *)t_4)->f0 = v2;
+#endif
+return t_4;
+break;
+}
+default: __builtin_unreachable();
+}
+tn_enum * t_5;
+#if __SIZEOF_POINTER__ == 8
+tn_arr *t_6 = tn_arr_new(v1->len, 8, 120225530240);
+#else
+tn_arr *t_6 = tn_arr_new(v1->len, 4, 120225530240);
+#endif
+t_6->len = 0;
+for (int64_t i_6 = 0; i_6 < v1->len; i_6++) {
+v3 = ((S_game_data_Node * *)v1->p)[i_6];
+S_mechanic_blocks_MechanicPart * t_7 = f__part_of_mechanic_plan(v3);
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_6->len == t_6->cap, 0)) tn_grow(t_6, 8);
+#else
+if (__builtin_expect(t_6->len == t_6->cap, 0)) tn_grow(t_6, 4);
+#endif
+((S_mechanic_blocks_MechanicPart * *)t_6->p)[t_6->len++] = t_7;
+
+}
+tn_enum * t_8 = f_complete_mechanic_plan(v0, t_6);
+tn_enum * t_9 = t_8;
+switch (t_9->tag) {
+case INT64_C(0):
+{
+#if __SIZEOF_POINTER__ == 8
+v5 = ((V_b82580f3 *)t_9)->f0;
+tn_enum * t_10 = tn_alloc(sizeof(V_b82580f3));
+#else
+v5 = ((V_818bc6f4 *)t_9)->f0;
+tn_enum * t_10 = tn_alloc(sizeof(V_818bc6f4));
+#endif
+t_10->tag = 0;
+#if __SIZEOF_POINTER__ == 8
+((V_b82580f3 *)t_10)->f0 = v5;
+#else
+((V_818bc6f4 *)t_10)->f0 = v5;
+#endif
+t_5 = t_10;
+break;
+}
+case INT64_C(1):
+{
+#if __SIZEOF_POINTER__ == 8
+v4 = ((V_93a359bc_99 *)t_9)->f0;
+tn_enum * t_11 = tn_alloc(sizeof(V_93a359bc_99));
+#else
+v4 = ((V_ea9277c9_99 *)t_9)->f0;
+tn_enum * t_11 = tn_alloc(sizeof(V_ea9277c9_99));
+#endif
+t_11->tag = 1;
+#if __SIZEOF_POINTER__ == 8
+((V_93a359bc_99 *)t_11)->f0 = v4;
+#else
+((V_ea9277c9_99 *)t_11)->f0 = v4;
+#endif
+return t_11;
+__builtin_unreachable();
+break;
+}
+default: __builtin_unreachable();
+}
+return t_5;
+}
+static tn_enum * f_complete_mechanic_plan(S_game_data_Node * v0, tn_arr * v1) {
 S_game_data_Node * v2;
-tn_arr * v3;
-S_game_data_Node * v4;
-S_mechanic_blocks_MechanicPart * v5;
-tn_str * v6;
+S_mechanic_blocks_MechanicPart * v3;
+tn_str * v4;
+S_game_data_Node * v5;
+S_game_data_Node * v6;
 S_game_data_Node * v7;
 S_game_data_Node * v8;
-S_game_data_Node * v9;
-S_game_data_Node * v10;
-tn_str * v11;
-S_mechanic_blocks_MechanicEffect * v12;
-S_mechanic_blocks_MechanicEffect * v13;
+tn_str * v9;
+S_mechanic_blocks_MechanicEffect * v10;
+S_mechanic_blocks_MechanicEffect * v11;
+S_game_data_Node * v12;
+S_game_data_Node * v13;
 S_game_data_Node * v14;
-S_game_data_Node * v15;
+tn_str * v15;
 S_game_data_Node * v16;
-tn_str * v17;
+int32_t v17;
 S_game_data_Node * v18;
-int32_t v19;
+tn_str * v19;
 S_game_data_Node * v20;
-tn_str * v21;
-S_game_data_Node * v22;
-int32_t v23;
-int32_t t_1 = v1->len;
-if ((t_1 == 0)) {
-static const struct { int32_t len; char d[25]; } s_2 = { 24, { 109,101,99,104,97,110,105,99,58,32,110,111,116,104,105,110,103,32,116,111,32,97,100,100,0 } };
+int32_t v21;
+S_game_data_Node * t_1 = f__own_mechanic_plan(v0);
+v2 = t_1;
+tn_arr * t_2 = v1;
+for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) {
+v3 = ((S_mechanic_blocks_MechanicPart * *)t_2->p)[it_2];
+S_game_data_Node * t_3;
+tn_enum * t_4 = f_resolve_game_data(v2);
+tn_enum * t_5 = t_4;
+switch (t_5->tag) {
+case INT64_C(0):
+{
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_3 = tn_alloc(sizeof(V_93a359bc_99));
+v5 = ((V_f198052d *)t_5)->f0;
 #else
-tn_enum * t_3 = tn_alloc(sizeof(V_ea9277c9_99));
+v5 = ((V_f8039ef8 *)t_5)->f0;
 #endif
-t_3->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_99 *)t_3)->f0 = ((tn_str *)&s_2);
-#else
-((V_ea9277c9_99 *)t_3)->f0 = ((tn_str *)&s_2);
-#endif
-return t_3;
+t_3 = v5;
+break;
 }
-int32_t t_4 = v1->len;
-if ((t_4 > 16)) {
-static const struct { int32_t len; char d[35]; } s_5 = { 34, { 109,101,99,104,97,110,105,99,58,32,97,116,32,109,111,115,116,32,49,54,32,112,97,114,116,115,32,97,116,32,111,110,99,101,0 } };
+case INT64_C(1):
+{
 #if __SIZEOF_POINTER__ == 8
+v4 = ((V_93a359bc_78 *)t_5)->f0;
 tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_99));
 #else
+v4 = ((V_ea9277c9_78 *)t_5)->f0;
 tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_99));
 #endif
 t_6->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_99 *)t_6)->f0 = ((tn_str *)&s_5);
+((V_93a359bc_99 *)t_6)->f0 = v4;
 #else
-((V_ea9277c9_99 *)t_6)->f0 = ((tn_str *)&s_5);
+((V_ea9277c9_99 *)t_6)->f0 = v4;
 #endif
 return t_6;
-}
-#if __SIZEOF_POINTER__ == 8
-tn_arr *t_7 = tn_arr_new(v1->len, 8, 120225530236);
-#else
-tn_arr *t_7 = tn_arr_new(v1->len, 4, 120225530236);
-#endif
-t_7->len = 0;
-for (int64_t i_7 = 0; i_7 < v1->len; i_7++) {
-v2 = ((S_game_data_Node * *)v1->p)[i_7];
-S_mechanic_blocks_MechanicPart * t_8 = f__part_of_mechanic_plan(v2);
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_7->len == t_7->cap, 0)) tn_grow(t_7, 8);
-#else
-if (__builtin_expect(t_7->len == t_7->cap, 0)) tn_grow(t_7, 4);
-#endif
-((S_mechanic_blocks_MechanicPart * *)t_7->p)[t_7->len++] = t_8;
-
-}
-v3 = t_7;
-S_game_data_Node * t_9 = f__own_mechanic_plan(v0);
-v4 = t_9;
-tn_arr * t_10 = v3;
-for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) {
-v5 = ((S_mechanic_blocks_MechanicPart * *)t_10->p)[it_10];
-S_game_data_Node * t_11;
-tn_enum * t_12 = f_resolve_game_data(v4);
-tn_enum * t_13 = t_12;
-switch (t_13->tag) {
-case INT64_C(0):
-{
-#if __SIZEOF_POINTER__ == 8
-v7 = ((V_f198052d *)t_13)->f0;
-#else
-v7 = ((V_f8039ef8 *)t_13)->f0;
-#endif
-t_11 = v7;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v6 = ((V_93a359bc_78 *)t_13)->f0;
-tn_enum * t_14 = tn_alloc(sizeof(V_93a359bc_99));
-#else
-v6 = ((V_ea9277c9_78 *)t_13)->f0;
-tn_enum * t_14 = tn_alloc(sizeof(V_ea9277c9_99));
-#endif
-t_14->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_99 *)t_14)->f0 = v6;
-#else
-((V_ea9277c9_99 *)t_14)->f0 = v6;
-#endif
-return t_14;
 __builtin_unreachable();
 break;
 }
 default: __builtin_unreachable();
 }
-v8 = t_11;
-static const struct { int32_t len; char d[6]; } s_15 = { 5, { 116,121,112,101,115,0 } };
-S_game_data_Node * t_16 = f_member(v8, ((tn_str *)&s_15));
-v9 = t_16;
-tn_str * t_17 = v5->f2;
-uint8_t t_18 = f_has_name_game_data(v9, t_17);
-if ((!t_18)) {
-static const struct { int32_t len; char d[25]; } s_19 = { 24, { 109,101,99,104,97,110,105,99,58,32,117,110,107,110,111,119,110,32,116,121,112,101,32,39,0 } };
-tn_str * t_20 = v5->f2;
-static const struct { int32_t len; char d[2]; } s_21 = { 1, { 39,0 } };
-tn_str * t_22 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_19), t_20, ((tn_str *)&s_21) }, 3);
+v6 = t_3;
+static const struct { int32_t len; char d[6]; } s_7 = { 5, { 116,121,112,101,115,0 } };
+S_game_data_Node * t_8 = f_member(v6, ((tn_str *)&s_7));
+v7 = t_8;
+tn_str * t_9 = v3->f2;
+uint8_t t_10 = f_has_name_game_data(v7, t_9);
+if ((!t_10)) {
+static const struct { int32_t len; char d[25]; } s_11 = { 24, { 109,101,99,104,97,110,105,99,58,32,117,110,107,110,111,119,110,32,116,121,112,101,32,39,0 } };
+tn_str * t_12 = v3->f2;
+static const struct { int32_t len; char d[2]; } s_13 = { 1, { 39,0 } };
+tn_str * t_14 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_11), t_12, ((tn_str *)&s_13) }, 3);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_23 = tn_alloc(sizeof(V_93a359bc_99));
+tn_enum * t_15 = tn_alloc(sizeof(V_93a359bc_99));
 #else
-tn_enum * t_23 = tn_alloc(sizeof(V_ea9277c9_99));
+tn_enum * t_15 = tn_alloc(sizeof(V_ea9277c9_99));
 #endif
-t_23->tag = 1;
+t_15->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_99 *)t_23)->f0 = t_22;
+((V_93a359bc_99 *)t_15)->f0 = t_14;
 #else
-((V_ea9277c9_99 *)t_23)->f0 = t_22;
+((V_ea9277c9_99 *)t_15)->f0 = t_14;
 #endif
-return t_23;
+return t_15;
 }
-tn_str * t_24 = v5->f2;
-S_game_data_Node * t_25 = f_member(v9, t_24);
-v10 = t_25;
-S_mechanic_blocks_MechanicEffect * t_26;
-tn_enum * t_27 = f__complete(v5, v10, v8);
-tn_enum * t_28 = t_27;
-switch (t_28->tag) {
+tn_str * t_16 = v3->f2;
+S_game_data_Node * t_17 = f_member(v7, t_16);
+v8 = t_17;
+S_mechanic_blocks_MechanicEffect * t_18;
+tn_enum * t_19 = f__complete(v3, v8, v6);
+tn_enum * t_20 = t_19;
+switch (t_20->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v12 = ((V_ad3e24f8_2 *)t_28)->f0;
+v10 = ((V_ad3e24f8_2 *)t_20)->f0;
 #else
-v12 = ((V_0784a913_2 *)t_28)->f0;
+v10 = ((V_0784a913_2 *)t_20)->f0;
 #endif
-t_26 = v12;
+t_18 = v10;
 break;
 }
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-v11 = ((V_93a359bc_98 *)t_28)->f0;
-tn_enum * t_29 = tn_alloc(sizeof(V_93a359bc_99));
+v9 = ((V_93a359bc_98 *)t_20)->f0;
+tn_enum * t_21 = tn_alloc(sizeof(V_93a359bc_99));
 #else
-v11 = ((V_ea9277c9_98 *)t_28)->f0;
-tn_enum * t_29 = tn_alloc(sizeof(V_ea9277c9_99));
+v9 = ((V_ea9277c9_98 *)t_20)->f0;
+tn_enum * t_21 = tn_alloc(sizeof(V_ea9277c9_99));
 #endif
-t_29->tag = 1;
+t_21->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_99 *)t_29)->f0 = v11;
+((V_93a359bc_99 *)t_21)->f0 = v9;
 #else
-((V_ea9277c9_99 *)t_29)->f0 = v11;
+((V_ea9277c9_99 *)t_21)->f0 = v9;
 #endif
-return t_29;
+return t_21;
 __builtin_unreachable();
 break;
 }
 default: __builtin_unreachable();
 }
-v13 = t_26;
-static const struct { int32_t len; char d[6]; } s_30 = { 5, { 116,121,112,101,115,0 } };
-S_game_data_Node * t_31 = f_member(v4, ((tn_str *)&s_30));
-S_game_data_Node * t_32 = f__own_mechanic_plan(t_31);
-v14 = t_32;
-tn_str * t_33 = v5->f2;
-S_game_data_Node * t_34 = f_member(v14, t_33);
-S_game_data_Node * t_35 = f__own_mechanic_plan(t_34);
-v15 = t_35;
-S_game_data_Node * t_36 = f_new_object();
-v16 = t_36;
-static const struct { int32_t len; char d[9]; } s_37 = { 8, { 115,116,97,116,117,115,101,115,0 } };
-S_game_data_Node * t_38 = f_member(v8, ((tn_str *)&s_37));
-tn_enum * t_39 = f__add_mechanic_plan(v5, v13, v15, v10, t_38, v16);
-tn_enum * t_40 = t_39;
-switch (t_40->tag) {
+v11 = t_18;
+static const struct { int32_t len; char d[6]; } s_22 = { 5, { 116,121,112,101,115,0 } };
+S_game_data_Node * t_23 = f_member(v2, ((tn_str *)&s_22));
+S_game_data_Node * t_24 = f__own_mechanic_plan(t_23);
+v12 = t_24;
+tn_str * t_25 = v3->f2;
+S_game_data_Node * t_26 = f_member(v12, t_25);
+S_game_data_Node * t_27 = f__own_mechanic_plan(t_26);
+v13 = t_27;
+S_game_data_Node * t_28 = f_new_object();
+v14 = t_28;
+static const struct { int32_t len; char d[9]; } s_29 = { 8, { 115,116,97,116,117,115,101,115,0 } };
+S_game_data_Node * t_30 = f_member(v6, ((tn_str *)&s_29));
+tn_enum * t_31 = f__add_mechanic_plan(v3, v11, v13, v8, t_30, v14);
+tn_enum * t_32 = t_31;
+switch (t_32->tag) {
 case INT64_C(0):
 {
 break;
@@ -17739,98 +17817,98 @@ break;
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-v17 = ((V_93a359bc_13 *)t_40)->f0;
-tn_enum * t_41 = tn_alloc(sizeof(V_93a359bc_99));
+v15 = ((V_93a359bc_13 *)t_32)->f0;
+tn_enum * t_33 = tn_alloc(sizeof(V_93a359bc_99));
 #else
-v17 = ((V_ea9277c9_13 *)t_40)->f0;
-tn_enum * t_41 = tn_alloc(sizeof(V_ea9277c9_99));
+v15 = ((V_ea9277c9_13 *)t_32)->f0;
+tn_enum * t_33 = tn_alloc(sizeof(V_ea9277c9_99));
 #endif
-t_41->tag = 1;
+t_33->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_99 *)t_41)->f0 = v17;
+((V_93a359bc_99 *)t_33)->f0 = v15;
 #else
-((V_ea9277c9_99 *)t_41)->f0 = v17;
+((V_ea9277c9_99 *)t_33)->f0 = v15;
 #endif
-return t_41;
+return t_33;
 break;
 }
 default: __builtin_unreachable();
 }
-tn_str * t_42 = v5->f2;
-f_put_game_data(v14, t_42, v15);
-static const struct { int32_t len; char d[6]; } s_43 = { 5, { 116,121,112,101,115,0 } };
-f_put_game_data(v4, ((tn_str *)&s_43), v14);
-tn_arr * t_44 = v16->f2;
-int32_t t_45 = t_44->len;
-if ((t_45 > 0)) {
-static const struct { int32_t len; char d[9]; } s_46 = { 8, { 115,116,97,116,117,115,101,115,0 } };
-S_game_data_Node * t_47 = f_member(v4, ((tn_str *)&s_46));
-S_game_data_Node * t_48 = f__own_mechanic_plan(t_47);
-v18 = t_48;
-tn_arr * t_49 = v16->f2;
-int32_t t_50 = t_49->len;
-int32_t t_51 = t_50;
+tn_str * t_34 = v3->f2;
+f_put_game_data(v12, t_34, v13);
+static const struct { int32_t len; char d[6]; } s_35 = { 5, { 116,121,112,101,115,0 } };
+f_put_game_data(v2, ((tn_str *)&s_35), v12);
+tn_arr * t_36 = v14->f2;
+int32_t t_37 = t_36->len;
+if ((t_37 > 0)) {
+static const struct { int32_t len; char d[9]; } s_38 = { 8, { 115,116,97,116,117,115,101,115,0 } };
+S_game_data_Node * t_39 = f_member(v2, ((tn_str *)&s_38));
+S_game_data_Node * t_40 = f__own_mechanic_plan(t_39);
+v16 = t_40;
+tn_arr * t_41 = v14->f2;
+int32_t t_42 = t_41->len;
+int32_t t_43 = t_42;
 {
-for (v19 = 0; v19 < t_51; v19++) {
-v20 = v18;
-tn_arr * t_52 = v16->f2;
-int64_t t_53 = (int64_t)v19;
-if (__builtin_expect((uint64_t)t_53 >= (uint64_t)t_52->len, 0)) tn_panic(1, 120225530252, t_53, t_52->len);
-tn_str * t_54 = ((tn_str * *)t_52->p)[t_53];
-v21 = t_54;
-tn_arr * t_55 = v16->f3;
-int64_t t_56 = (int64_t)v19;
-if (__builtin_expect((uint64_t)t_56 >= (uint64_t)t_55->len, 0)) tn_panic(1, 120225530252, t_56, t_55->len);
-S_game_data_Node * t_57 = ((S_game_data_Node * *)t_55->p)[t_56];
-v22 = t_57;
-int32_t t_58 = f_place_game_data(v20, v21);
-v23 = t_58;
-if ((v23 >= 0)) {
-tn_arr * t_59 = v20->f3;
-int64_t t_60 = (int64_t)v23;
-if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 9395241037, t_60, t_59->len);
-((S_game_data_Node * *)t_59->p)[t_60] = v22;
+for (v17 = 0; v17 < t_43; v17++) {
+v18 = v16;
+tn_arr * t_44 = v14->f2;
+int64_t t_45 = (int64_t)v17;
+if (__builtin_expect((uint64_t)t_45 >= (uint64_t)t_44->len, 0)) tn_panic(1, 120225530260, t_45, t_44->len);
+tn_str * t_46 = ((tn_str * *)t_44->p)[t_45];
+v19 = t_46;
+tn_arr * t_47 = v14->f3;
+int64_t t_48 = (int64_t)v17;
+if (__builtin_expect((uint64_t)t_48 >= (uint64_t)t_47->len, 0)) tn_panic(1, 120225530260, t_48, t_47->len);
+S_game_data_Node * t_49 = ((S_game_data_Node * *)t_47->p)[t_48];
+v20 = t_49;
+int32_t t_50 = f_place_game_data(v18, v19);
+v21 = t_50;
+if ((v21 >= 0)) {
+tn_arr * t_51 = v18->f3;
+int64_t t_52 = (int64_t)v21;
+if (__builtin_expect((uint64_t)t_52 >= (uint64_t)t_51->len, 0)) tn_panic(1, 9395241037, t_52, t_51->len);
+((S_game_data_Node * *)t_51->p)[t_52] = v20;
 } else {
-tn_arr * t_61 = v20->f2;
+tn_arr * t_53 = v18->f2;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_61->len == t_61->cap, 0)) tn_grow(t_61, 8);
+if (__builtin_expect(t_53->len == t_53->cap, 0)) tn_grow(t_53, 8);
 #else
-if (__builtin_expect(t_61->len == t_61->cap, 0)) tn_grow(t_61, 4);
+if (__builtin_expect(t_53->len == t_53->cap, 0)) tn_grow(t_53, 4);
 #endif
-((tn_str * *)t_61->p)[t_61->len++] = v21;
-tn_arr * t_62 = v20->f3;
+((tn_str * *)t_53->p)[t_53->len++] = v19;
+tn_arr * t_54 = v18->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_62->len == t_62->cap, 0)) tn_grow(t_62, 8);
+if (__builtin_expect(t_54->len == t_54->cap, 0)) tn_grow(t_54, 8);
 #else
-if (__builtin_expect(t_62->len == t_62->cap, 0)) tn_grow(t_62, 4);
+if (__builtin_expect(t_54->len == t_54->cap, 0)) tn_grow(t_54, 4);
 #endif
-((S_game_data_Node * *)t_62->p)[t_62->len++] = v22;
+((S_game_data_Node * *)t_54->p)[t_54->len++] = v20;
 }
 }
 
 }
 
-static const struct { int32_t len; char d[9]; } s_63 = { 8, { 115,116,97,116,117,115,101,115,0 } };
-f_put_game_data(v4, ((tn_str *)&s_63), v18);
+static const struct { int32_t len; char d[9]; } s_55 = { 8, { 115,116,97,116,117,115,101,115,0 } };
+f_put_game_data(v2, ((tn_str *)&s_55), v16);
 }
 }
 
 
-S_mechanic_plan_Planned * t_64 = tn_alloc(sizeof(S_mechanic_plan_Planned));
-t_64->f0 = v4;
-t_64->f1 = v3;
+S_mechanic_plan_Planned * t_56 = tn_alloc(sizeof(S_mechanic_plan_Planned));
+t_56->f0 = v2;
+t_56->f1 = v1;
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_65 = tn_alloc(sizeof(V_b82580f3));
+tn_enum * t_57 = tn_alloc(sizeof(V_b82580f3));
 #else
-tn_enum * t_65 = tn_alloc(sizeof(V_818bc6f4));
+tn_enum * t_57 = tn_alloc(sizeof(V_818bc6f4));
 #endif
-t_65->tag = 0;
+t_57->tag = 0;
 #if __SIZEOF_POINTER__ == 8
-((V_b82580f3 *)t_65)->f0 = t_64;
+((V_b82580f3 *)t_57)->f0 = t_56;
 #else
-((V_818bc6f4 *)t_65)->f0 = t_64;
+((V_818bc6f4 *)t_57)->f0 = t_56;
 #endif
-return t_65;
+return t_57;
 }
 static tn_enum * f_plan_mechanic_plan(S_game_data_Node * v0, tn_arr * v1) {
 tn_str * v2;
@@ -17875,32 +17953,32 @@ default: __builtin_unreachable();
 }
 v4 = t_1;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_5 = tn_arr_new(0, 8, 120225530262);
+tn_arr * t_5 = tn_arr_new(0, 8, 120225530270);
 #else
-tn_arr * t_5 = tn_arr_new(0, 4, 120225530262);
+tn_arr * t_5 = tn_arr_new(0, 4, 120225530270);
 #endif
 v5 = t_5;
 S_game_data_Node * t_6 = v4->f0;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_7 = tn_arr_new(0, 8, 120225530263);
+tn_arr * t_7 = tn_arr_new(0, 8, 120225530271);
 #else
-tn_arr * t_7 = tn_arr_new(0, 4, 120225530263);
+tn_arr * t_7 = tn_arr_new(0, 4, 120225530271);
 #endif
 f__diff_mechanic_plan(v0, t_6, t_7, v5);
 static const struct { int32_t len; char d[6]; } s_8 = { 5, { 112,97,114,116,115,0 } };
 static const struct { int32_t len; char d[8]; } s_9 = { 7, { 99,104,97,110,103,101,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_10 = tn_arr_new(2, 8, 120225530264);
+tn_arr * t_10 = tn_arr_new(2, 8, 120225530272);
 #else
-tn_arr * t_10 = tn_arr_new(2, 4, 120225530264);
+tn_arr * t_10 = tn_arr_new(2, 4, 120225530272);
 #endif
 ((tn_str * *)t_10->p)[0] = ((tn_str *)&s_8);
 ((tn_str * *)t_10->p)[1] = ((tn_str *)&s_9);
 tn_arr * t_11 = v4->f1;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_12 = tn_arr_new(t_11->len, 8, 120225530264);
+tn_arr *t_12 = tn_arr_new(t_11->len, 8, 120225530272);
 #else
-tn_arr *t_12 = tn_arr_new(t_11->len, 4, 120225530264);
+tn_arr *t_12 = tn_arr_new(t_11->len, 4, 120225530272);
 #endif
 t_12->len = 0;
 for (int64_t i_12 = 0; i_12 < t_11->len; i_12++) {
@@ -17917,9 +17995,9 @@ if (__builtin_expect(t_12->len == t_12->cap, 0)) tn_grow(t_12, 4);
 S_game_data_Node * t_14 = f__list_of(t_12);
 S_game_data_Node * t_15 = f__list_of(v5);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_16 = tn_arr_new(2, 8, 120225530264);
+tn_arr * t_16 = tn_arr_new(2, 8, 120225530272);
 #else
-tn_arr * t_16 = tn_arr_new(2, 4, 120225530264);
+tn_arr * t_16 = tn_arr_new(2, 4, 120225530272);
 #endif
 ((S_game_data_Node * *)t_16->p)[0] = t_14;
 ((S_game_data_Node * *)t_16->p)[1] = t_15;
