@@ -16,14 +16,24 @@ use game/rule_scripts as rules
 use game/tables
 use game/vec
 
-fn register(s: rules.Scripts) {
-	abilities(s)
-	fire(s)
-	attrition(s)
-	programs(s)
-	rewind(s)
-	bounty(s)
+fn files() -> [str] = ["scripts/abilities.lua", "scripts/fire.lua", "scripts/attrition.lua", "scripts/programs.lua", "scripts/rewind.lua", "scripts/bounty.lua"]
+
+// Registration order is observable when two timers expire on the same tick.
+fn ordered(s: rules.Scripts, names: [str]) {
+	let names_in_lab = files()
+	let handlers:[fn(rules.Scripts)] = [abilities,fire,attrition,programs,rewind,bounty]
+	for name in names {
+		for i in 0..len(names_in_lab) {
+			if names_in_lab[i]==name {
+				let install = handlers[i]
+				install(s)
+				break
+			}
+		}
+	}
 }
+
+fn register(s: rules.Scripts) { ordered(s, files()) }
 
 fn sec(n: long) -> num.Num = num.of(n)
 fn max_hp(g: game.Game, e: pools.Entity) -> num.Num = game_core.stat(g, e, game_data.Stat.MaxHp)
@@ -243,7 +253,12 @@ fn rewind(s: rules.Scripts) {
 	rules.action(s, "rewind_player", rewind_player)
 	rules.on(s, "start", (g, e) => begin_rewind(g))
 	rules.every(s, sec(1), remember)
-	rules.every(s, sec(60), (g, e) => rules.say(g, $"rewind: used={tables.whole(tables.group(rules.state(g), "rw"), "used")}"))
+	rules.every(s, sec(60), report_rewind)
+}
+
+fn report_rewind(g: game.Game, e: rules.Event) {
+	let rw = tables.group(rules.state(g), "rw")
+	rules.say(g, $"rewind: used={tables.whole(rw,"used")} restored={tables.whole(rw,"restored")} respawned={tables.whole(rw,"respawned")}")
 }
 fn begin_rewind(g: game.Game) {
 	let rw = tables.group(rules.state(g), "rw")
@@ -323,7 +338,14 @@ fn bounty(s: rules.Scripts) {
 	rules.on(s, "damage", (g, e) => remember_hit(g, e))
 	rules.on(s, "unit_died", pay)
 	rules.every(s, sec(1), hire)
-	rules.every(s, sec(60), (g, e) => rules.say(g, $"bounty: placed={tables.whole(tables.group(rules.state(g), "bounty"), "placed")}"))
+	rules.every(s, sec(60), report_bounty)
+}
+
+fn report_bounty(g: game.Game, e: rules.Event) {
+	let st = rules.state(g)
+	let b = tables.group(st, "bounty")
+	let tracked = tables.size(tables.group(st, "last_hit"))
+	rules.say(g, $"bounty: placed={tables.whole(b,"placed")} paid={tables.whole(b,"paid")} expired={tables.whole(b,"expired")} tracked={tracked}")
 }
 fn begin_bounty(g: game.Game) {
 	let st = rules.state(g)

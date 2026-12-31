@@ -84,7 +84,7 @@ fn select_binding(names:[str], binding: Binding?) -> Binding? {
 	// The catalog and the lab share abilities.lua. Match the entire
 	// sequence. Pin both LF and CRLF bytes without rewriting replay input.
 	if len(names)==6&&first=="scripts/abilities.lua" {
-		let ordered = ["scripts/abilities.lua", "scripts/fire.lua", "scripts/attrition.lua", "scripts/programs.lua", "scripts/rewind.lua", "scripts/bounty.lua"]
+		let ordered = lab_rules.files()
 		for i in 0..len(names) { if names[i]!=ordered[i] { return none } }
 		return Binding {alternatives:[],names:ordered,hashes:{
 			"scripts/abilities.lua":"ef9f170127cd93499719046b7b3af28834decf5e0ee7f53468b304918b7e4cdb|bfb4b2ab79132f5ec318e07466ed3dee1683798a373f9b85c10439f81ab7dc1b",
@@ -200,7 +200,23 @@ fn _loaded(imports:[str],allowed:data.Node) -> ! {
 	}
 }
 
+// An unbound project can permute the six Lab chunks. Only substitute
+// compiled handlers when every source including imports is identical.
+// Edited copies continue through the ordinary project reader.
+fn _lab_order(initial:[str],sources:data.Node) -> Binding? {
+	if len(initial)!=6 { return none }
+	let files = lab_rules.files()
+	for name in files { if !contains(initial,name) { return none } }
+	if let pinned = select_binding(files,none) {
+		let names = initial[..]
+		let b = Binding {alternatives:[],names,hashes:pinned.hashes,register:s=>lab_rules.ordered(s,names)}
+		if let _ = _verify(b,names[..],sources) { return b }
+	}
+	return none
+}
+
 fn _dynamic(initial:[str],sources:data.Node,host:str) -> Binding! {
+	if let b = _lab_order(initial,sources) { return b }
 	if !project_hooks.candidate(initial) { fail(host+": the project needs compiled rule scripts") }
 	let allowed=_inventory(initial,sources)?
 	let imports:[str]=[]

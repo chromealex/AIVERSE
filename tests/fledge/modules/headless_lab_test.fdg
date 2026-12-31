@@ -1,6 +1,9 @@
 use game/headless_sums as sums
 use game/replay
 use game/num
+use game/tables
+use game_data as data
+use game/lab_rules
 use fs
 use game/headless_project as projects
 use game/headless_replay as files
@@ -63,4 +66,42 @@ test "restore builds fresh lab scripts from the original embedded sources" {
 	if let live = prepared.wish.script {
 		assert any(live.said,x=>x.text=="live match only")&&!any(live.said,x=>x.text=="verification only")
 	} else { assert false }
+}
+
+test "permuted Lab handlers require every original chunk and preserve timer order" {
+	let names = lab_rules.files()
+	names[4] = "scripts/bounty.lua"
+	names[5] = "scripts/rewind.lua"
+	let sources = data.new_object()
+	for name in names { data.put(sources,name,data.text_of(_read(_root()+"/"+name)?)) }
+	assert attached._lab_order(names,sources)==none
+	for name in ["scripts/lib/grid.lua","scripts/lib/util.lua"] {
+		data.put(sources,name,data.text_of(_read(_root()+"/"+name)?))
+	}
+	let binding = attached._lab_order(names,sources)
+	assert binding!=none
+	let duplicate = names[..]
+	duplicate[0] = names[1]
+	assert attached._lab_order(duplicate,sources)==none
+	data.put(sources,"scripts/lib/grid.lua",data.text_of("return {}"))
+	assert attached._lab_order(names,sources)==none
+	let a = cli.parse(["--seed","1"],_root())?
+	let prepared = projects.prepare(a,_read)?
+	let s = attached.make(attached.Factory {base:binding,layers:[]})
+	prepared.wish.script = s
+	let m = projects.open_prepared(a,prepared,_read)?.run
+	let st = rule_scripts.state(m.g)
+	let rw = tables.group(st,"rw")
+	tables.set_whole(rw,"used",2)
+	tables.set_whole(rw,"restored",8)
+	tables.set_whole(rw,"respawned",3)
+	let b = tables.group(st,"bounty")
+	tables.set_whole(b,"paid",5)
+	tables.set_whole(b,"expired",7)
+	tables.set_whole(tables.group(st,"last_hit"),"fixture",1)
+	let e = rule_scripts._event(m.g,"tick")
+	lab_rules.report_bounty(m.g,e)
+	lab_rules.report_rewind(m.g,e)
+	assert ends_with(s.said[len(s.said)-2].text," paid=5 expired=7 tracked=1")
+	assert s.said[len(s.said)-1].text=="rewind: used=2 restored=8 respawned=3"
 }

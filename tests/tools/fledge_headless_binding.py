@@ -51,8 +51,8 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
     if composed or mapped:
         split_entries(game, mapped)
 
-    def invoke(program, *options, status=0, seconds=10):
-        proc = subprocess.run([program, "--project", game.name, "--quiet", "--seed", "1",
+    def invoke(program, *options, status=0, seconds=10, quiet=True):
+        proc = subprocess.run([program, "--project", game.name, *(["--quiet"] if quiet else []), "--seed", "1",
                                "--max-seconds", str(seconds), *options],
                               cwd=root, text=True, capture_output=True, timeout=180)
         assert proc.returncode == status, (options, proc.returncode, proc.stdout[-512:], proc.stderr[-512:])
@@ -90,12 +90,21 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
     if not builtin:
         assert "rule script list changed" in invoke(fledge, status=2)
     else:
-        # The reordered project misses the exact Lab binding. Its six
-        # chunks are now supported by the ordinary project VM. Exercise
-        # the minute callbacks as well as native replay and continuation.
+        # Verified Lab handlers follow the project's registration order.
+        minute = [
+            "[script t=1200] fire: burning=0 trees=516",
+            "[script t=1200] attrition: hits=0 damage=0 killed=0",
+            "[script t=1200] programs:",
+            "[script t=1200] rewind: used=0 restored=0 respawned=0",
+            "[script t=1200] bounty: placed=4 paid=0 expired=0 tracked=0",
+        ]
+
+        def reports(out):
+            return [line.rstrip() for line in out.splitlines() if line.startswith("[script t=1200] ")]
         for name, program in programs.items():
             out = invoke(program, "--checksum-log", name + ".log", "--record", name + ".rpl",
-                         "--save-at", "5", "--save", name + ".sav", seconds=61)
+                         "--save-at", "5", "--save", name + ".sav", seconds=61, quiet=False)
+            assert reports(out) == minute, (name, reports(out))
             assert "Checksum: 2290a2b443187496" in out and "commands=51" in out, out
             log = (root / (name + ".log")).read_text().splitlines()
             assert log[:11] == NATIVE_LOG.splitlines()[:-1]
@@ -110,9 +119,21 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
             resumed = invoke(program, "--load", source + ".sav", seconds=61)
             assert "Checksum: 2290a2b443187496" in resumed, resumed
 
+        if not composed and not mapped:
+            a, b = b"scripts/rewind.lua", b"scripts/bounty.lua"
+            rules.write_bytes(rules.read_bytes().replace(a, b"@last@").replace(b, a).replace(b"@last@", b))
+            for name, program in programs.items():
+                actual = reports(invoke(program, seconds=61, quiet=False))
+                assert actual == minute[:-2] + minute[-2:][::-1], (name, actual)
+
         # A stale compiled registration must never ignore unsupported code.
         fire = game / "scripts/fire.lua"
-        fire.write_bytes(fire.read_bytes() + b"\nlocal bad = coroutine.create(function() end)\n")
+        original_fire = fire.read_bytes()
+        if not composed and not mapped:
+            fire.write_bytes(original_fire + b'\non("start", function() game.log("edited fire") end)\n')
+            for program in programs.values():
+                assert "edited fire" in invoke(program, quiet=False)
+        fire.write_bytes(original_fire + b"\nlocal bad = coroutine.create(function() end)\n")
         assert "the project needs compiled rule scripts" in invoke(fledge, status=2)
     print("lua_lab binding OK, 200 ticks, d26e09df573458e6")
 
