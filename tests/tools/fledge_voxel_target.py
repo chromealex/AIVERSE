@@ -73,9 +73,10 @@ def check(folder):
         assert ("apps/server.cpp" in target) != standalone
         assert ("voxel_server.c" in target) == standalone
         tests = (sub / "CTestTestfile.cmake").read_text()
-        line = next(s for s in tests.splitlines() if s.startswith("add_test") and "voxel_server" in s)
+        line = next(s for s in tests.splitlines() if s.startswith("add_test") and "voxel_server" in s and "--ticks" in s)
         assert all(arg in line for arg in ("nemi_voxel_server", "--project", "voxel_sandbox",
                                            "--ticks", "100", "--loopback", "--port", "27290"))
+        assert ("fledge_voxel_live" in tests) == standalone
         if standalone:
             make = (sub / "CMakeFiles/nemi_voxel_server.dir/build.make").read_text()
             for source in ("SocketHost.c", "NativeCall.c", "AppleCalls.c"):
