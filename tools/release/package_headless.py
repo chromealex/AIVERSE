@@ -1,4 +1,4 @@
-"""Write explicitly supplied, trusted generic headless and paired community kits into an engine ZIP."""
+"""Write trusted generic headless and paired community kits into an engine ZIP."""
 import hashlib
 import json
 from pathlib import Path
@@ -12,6 +12,51 @@ from headless_sources import replacements
 
 DEST = "apps/headless/fledge/distribution"
 PLATFORMS = {"macos": "darwin", "linux": "linux", "windows": "win32"}
+
+
+def produce(args, root, cache):
+    """Build only the current generic CMake targets. Never glob a producer tree."""
+    if args.headless_kit or args.no_headless_kits:
+        if args.headless_community:
+            raise SystemExit("Use --headless-community with a generic producer")
+        return args.headless_kit
+    build = Path(args.headless_producer or args.bin).absolute()
+    config = cache(build)
+    slices = config.get("NEMI_HEADLESS_DISTRIBUTION_ARCHES", "")
+    if not slices:
+        if args.headless_producer or args.headless_community:
+            raise SystemExit("Expected a generic Fledge headless producer")
+        return []
+    mode = config.get("NEMI_NUMERIC_MODE")
+    platform = PLATFORMS[args.platform]
+    allowed = {"x86_64", "arm64"}
+    if args.platform == "macos":
+        allowed = {"arm64;x86_64"} if args.mac_arch == "universal" else {"arm64"}
+    if platform != sys.platform or mode not in ("deterministic", "float") or slices not in allowed:
+        raise SystemExit("Headless producer does not match the SDK platform, CPU or numeric mode")
+    # Only the named trusted build of this checkout may supply targets. No
+    # shell or executable paths from the CMake cache are used here.
+    if (not config.get("CMAKE_HOME_DIRECTORY") or not config.get("CMAKE_CACHEFILE_DIR")
+            or Path(config["CMAKE_HOME_DIRECTORY"]).resolve() != Path(root).resolve()
+            or Path(config["CMAKE_CACHEFILE_DIR"]).resolve() != build.resolve()):
+        raise SystemExit("Headless producer does not belong to this checkout and build")
+    targets = ["nemi_headless_distribution"]
+    suffixes = [""]
+    if args.headless_community:
+        targets.append("nemi_community_distribution")
+        suffixes.append("-community")
+    try:
+        subprocess.run(["cmake", "--build", build, "--config", "Release", "--target", *targets],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit("Cannot build headless source kits. Check the distribution targets.") from error
+    if cache(build) != config:
+        raise SystemExit("Producer was reconfigured. Check the new configuration and package again.")
+    directory = build / "headless-distribution"
+    if directory.is_symlink():
+        raise SystemExit("Linked headless distribution directory")
+    return [directory / f"{platform}-{arch}-{mode}{suffix}"
+            for arch in slices.split(";") for suffix in suffixes]
 
 
 def _entry(name):

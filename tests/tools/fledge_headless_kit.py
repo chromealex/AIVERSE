@@ -54,7 +54,7 @@ elif sys.argv[1:] == ["fetch", "--locked"]:
     Path("locked").touch()
 else:
     assert sys.argv[1:6] == ["build", "--release", "--feature", "float", "--target-arch"]
-    assert sys.argv[6:8] == [os.getenv("TEST_KIT_ARCH","x86_64"), "main.fdg"]
+    assert sys.argv[6] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[7] == "main.fdg"
     assert Path("locked").exists() and Path("main.fdg").read_text() == "test entry"
     assert "nemi-1.2.3|test_pin|" in Path("standalone_build.fdg").read_text()
     if Path("project_ai.fdg").read_text() == "policy":

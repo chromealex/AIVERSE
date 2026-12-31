@@ -34,6 +34,8 @@ if(NOT NEMI_HEADLESS_ONLY)
     list(APPEND _nemi_languages CXX)
 endif()
 project(NEMI VERSION 5.2.0 LANGUAGES ${_nemi_languages})
+# Reconfiguring to a native or project-specific runner invalidates the SDK producer.
+unset(NEMI_HEADLESS_DISTRIBUTION_ARCHES CACHE)
 include(platform/cmake/PortablePaths.cmake)
 if(NEMI_HEADLESS_ONLY)
     include(apps/headless/fledge/Only.cmake)

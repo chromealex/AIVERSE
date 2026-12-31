@@ -9,7 +9,9 @@ The zip holds Nemi/ = a snapshot of the sources at HEAD (git archive: engine ass
 everything nemibuild needs to build games) + Nemi/bin/ with the executables. The editor and the
 tools find the engine next to themselves (engine/platform/EngineDir.h), so the folder works anywhere.
 Intermediates go to <out>/.temp; <out> gets only Nemi-<version>-<commit>-<platform>.zip.
-Attach trusted generic offline Fledge sources with --headless-kit DIR (repeat for additional targets or a matching community host).
+A generic Fledge build supplies matching offline kits automatically through its CMake distribution
+target. Use a trusted build directory. Override with --headless-producer BUILD, --headless-kit DIR
+(repeatable) or --no-headless-kits. Add --headless-community to also build the matching Gather host.
 Prints the zip path. Publishing: tools/release/publish_builds.py.
 
 The build must be configured with -DNEMI_PORTABLE_PATHS=ON: the packager refuses binaries that contain
@@ -202,8 +204,14 @@ def main():
     ap.add_argument("--platform", required=True, choices=sorted(BINARIES))
     ap.add_argument("--bin", required=True, help="build dir with the executables")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "dist"))
-    ap.add_argument("--headless-kit", action="append", default=[], metavar="DIR",
-                    help="include a trusted generic headless kit or its matching community kit (repeatable)")
+    kits = ap.add_mutually_exclusive_group()
+    kits.add_argument("--headless-kit", action="append", default=[], metavar="DIR",
+                      help="include a trusted generic headless kit or its matching community kit (repeatable)")
+    kits.add_argument("--headless-producer", metavar="BUILD",
+                      help="build kits in this trusted CMake tree instead of the generic SDK build")
+    kits.add_argument("--no-headless-kits", action="store_true", help="omit source kits")
+    ap.add_argument("--headless-community", action="store_true",
+                    help="build and include matching Gather host kits with the generic producer")
     ap.add_argument("--allow-local-paths", action="store_true",
                     help="skip the local path check (private test packages only; never publish them)")
     ap.add_argument("--mac-arch", choices=("universal", "arm64"), default="universal",
@@ -284,6 +292,8 @@ def main():
         print(f"macOS binaries: {check_mac_archs(roots, a.mac_arch)} Mach-O files, all {a.mac_arch}", file=sys.stderr)
     if not a.allow_local_paths:
         check_no_local_paths(roots, path_needles(a.bin))
+    from package_headless import produce
+    a.headless_kit = produce(a, ROOT, cmake_cache)
     ver, commit, date = version()
     name = f"Nemi-{ver}-{commit}-{a.platform}.zip"
     os.makedirs(os.path.join(a.out, ".temp"), exist_ok=True)

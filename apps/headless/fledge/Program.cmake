@@ -58,6 +58,11 @@ set(_dist_arches "${_headless_arch}")
 if(_headless_arch STREQUAL "universal")
     set(_dist_arches arm64 x86_64)
 endif()
+if(_distribution_kind STREQUAL "generic")
+    # Advertise only the slices produced by this configuration. No local
+    # compiler paths or stale directories from previous builds are needed.
+    set(NEMI_HEADLESS_DISTRIBUTION_ARCHES "${_dist_arches}" CACHE INTERNAL "SDK source kit targets")
+endif()
 set(_dist_commands)
 foreach(cpu IN LISTS _dist_arches)
     list(APPEND _dist_commands
