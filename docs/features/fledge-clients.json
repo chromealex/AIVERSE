@@ -3,6 +3,7 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-clients-battle-reader.md",
     "tests/fledge/modules/mod_tick_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-refusal.md",
     "tests/fledge/modules/twin_mixed_test.fdg",

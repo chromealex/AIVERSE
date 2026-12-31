@@ -23,9 +23,9 @@ fn _read(file: str) -> str! {
 	return fs.read(file, 0, info.size)?
 }
 
-fn _content(project, file: str) -> str! {
-	let root = fs.real(project)?
-	let path = fs.real(fs.join(root, file))?
+fn _content(file: battle_cli.ProjectFile) -> str! {
+	let root = fs.real(file.project)?
+	let path = fs.real(fs.join(root, file.name))?
 	if !starts_with(path, ends_with(root, "/") ? root : root+"/") { fail("file outside project") }
 	return _read(path)?
 }

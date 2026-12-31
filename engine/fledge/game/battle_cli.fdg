@@ -44,9 +44,13 @@ fn report(r: battle.Result, json: bool) -> cli.BattleReply {
 	}
 }
 
-fn _host(o: battle_options.LoadOptions, read: fn(str, str) -> str!, scripts: fn(str) -> attached.Binding?) -> battle.Host! {
+// Keep file requests distinct from match_run.Owner.fold. Both are in
+// the same program, but a worker reading files cannot run a state fold.
+struct ProjectFile { project,name:str }
+
+fn _host(o: battle_options.LoadOptions, read: fn(ProjectFile) -> str!, scripts: fn(str) -> attached.Binding?) -> battle.Host! {
 	if o.project=="" { return battle_duel_host.host() }
-	let p = battle_project.load(file => read(o.project, file), o.map_file, "", o.rules_patch)?
+	let p = battle_project.load(file => read(ProjectFile {project:o.project,name:file}), o.map_file, "", o.rules_patch)?
 	let rules = data.parse(p.rules)?
 	let names = attached.entries(rules, data.parse(p.map_json)?)
 	if len(names)==0 { return battle.unit(p, () => none) }
@@ -56,7 +60,7 @@ fn _host(o: battle_options.LoadOptions, read: fn(str, str) -> str!, scripts: fn(
 
 // Arguments follow "load". The host resolves content names relative to the
 // selected project and supplies a separate compiled script instance per run.
-fn load(args: [str], read: fn(str, str) -> str!, scripts: fn(str) -> attached.Binding?, random: fn([u8])) -> cli.BattleReply {
+fn load(args: [str], read: fn(ProjectFile) -> str!, scripts: fn(str) -> attached.Binding?, random: fn([u8])) -> cli.BattleReply {
 	if let o = battle_options.load(args) {
 		if let h = _host(o, read, scripts) {
 			if let r = battle.run(o.config, h, random) { return report(r, o.json) } else why { return cli._error(why) }
@@ -64,7 +68,7 @@ fn load(args: [str], read: fn(str, str) -> str!, scripts: fn(str) -> attached.Bi
 	} else why { return cli.BattleReply { code: 2, out: "", error: why } }
 }
 
-fn run(h: cli.BattleTools, cmd: str, args: [str], read: fn(str, str) -> str!, scripts: fn(str) -> attached.Binding?) -> cli.BattleReply {
+fn run(h: cli.BattleTools, cmd: str, args: [str], read: fn(ProjectFile) -> str!, scripts: fn(str) -> attached.Binding?) -> cli.BattleReply {
 	if cmd=="load" { return load(args, read, scripts, h.random) }
 	return cli.run(h, cmd, args)
 }

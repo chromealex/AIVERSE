@@ -37,7 +37,7 @@ fn _binding(files:{str:str}) -> attached.Binding = attached.Binding {alternative
 
 test "battle binding validates map order and imported bytes before allocating" {
 	let files = _files()
-	let read: fn(str,str)->str! = (project,name)=>files[name]
+	let read: fn(cli.ProjectFile)->str! = file=>files[file.name]
 	let o = battle_options.load(["--project","flight"])?
 	let b = _binding(files)
 	if let _ = cli._host(o,read,p=>none) { assert false }
@@ -61,7 +61,7 @@ test "battle binding isolates compiled script state across peers and reconnects"
 	let files = _files()
 	let o = battle_options.load(["--project","flight"])?
 	let b = _binding(files)
-	let h = cli._host(o,(project,name)=>files[name],p=>b)?
+	let h = cli._host(o,file=>files[file.name],p=>b)?
 	assert h.id=="rts-flight"
 	let text = h.map_json(2,100)
 	let f = h.prepare(17)
@@ -96,4 +96,22 @@ test "battle binding preserves the unsigned duration through the signed duel map
 	assert d.rules.ticks==4294967295
 	let empty = duel.create("{}",3,20,2,none,run.Role.Offline)?
 	assert len(duel.result_blob(empty))==0&&duel.verdict(empty)==0
+}
+
+test "battle binding reads only files of the requested project and propagates refusal" {
+	let files = _files()
+	let requests:[str]=[]
+	let o=battle_options.load(["--project","flight"])?
+	let read:fn(cli.ProjectFile)->str! = file=>_checked(file,requests,files)
+	if let _=cli._host(o,read,p=>_binding(files)) { assert false }
+	else why { assert why=="scripts: script not found: scripts/two.lua" }
+	assert contains(requests,"game.json")&&contains(requests,"rules.json")
+	assert contains(requests,"arena.json")&&contains(requests,"scripts/two.lua")
+}
+
+fn _checked(file:cli.ProjectFile,requests:[str],files:{str:str}) -> str! {
+	assert file.project=="flight"
+	push(requests,file.name)
+	if file.name=="scripts/two.lua" { fail("refused secondary script") }
+	return files[file.name]
 }

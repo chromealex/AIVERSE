@@ -41,9 +41,11 @@ fn _read(root, name: str) -> str! {
 	return "{\"size\":[24,10],\"players\":[{\"team\":1},{\"team\":2}],\"terrain\":{\"rows\":["+rows+"]},\"entities\":[{\"type\":\"drone\",\"owner\":1,\"pos\":[5.5,5.5]},{\"type\":\"drone\",\"owner\":2,\"pos\":[18.5,5.5]}]}"
 }
 
+fn _content(file: cli.ProjectFile) -> str! = _read(file.project,file.name)?
+
 fn _load(args: [str]) -> commands.BattleReply {
 	let rng = chance.make_random(77, 3)
-	return cli.load(args, _read, project => none, to => _fill(rng, to))
+	return cli.load(args, _content, project => none, to => _fill(rng, to))
 }
 
 test "unknown profiles, map errors and missing heroes go to stderr" {
@@ -72,10 +74,10 @@ test "dispatch selects HeroDuel without a project and delegates other commands" 
 		tcp: wire.Reach { open: (host, port, safe, protocols, now) => wire.pair("")[0] }
 		resolve: (host, port) => none, port: server => none
 	}
-	let usage = cli.run(h, "", [], _read, project => none)
+	let usage = cli.run(h, "", [], _content, project => none)
 	assert usage.code==2&&starts_with(usage.out,"usage: nemi_battle")
 	if num.FLOAT { return }
-	let r = cli.run(h, "load", ["--map","ignored","--matches","1","--seconds","4","--profile","wifi"], _read, project => none)
+	let r = cli.run(h, "load", ["--map","ignored","--matches","1","--seconds","4","--profile","wifi"], _content, project => none)
 	assert r.code==0&&r.error==""&&starts_with(r.out,"matches 1, finished 1, results agreed 1")
 	let empty = _load(["--matches","2","--players","0"])
 	assert empty.code==0&&empty.error=="allocate: map has no player slots\nallocate: map has no player slots"

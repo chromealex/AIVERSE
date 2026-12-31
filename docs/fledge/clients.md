@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Battle project files](../agent-handoffs/fledge-clients-battle-reader.md) separate project reads from match state folds during Fledge thread checking. Recheck bindings and the standalone entry point.
+
 [Shared headless Lua parity](../agent-handoffs/fledge-clients-twin-parity.md) moves project selection, source selection and command acceptance into Fledge. Preserve the compatibility host for native setup, bot ownership and native module execution. Compare the CLI with native Income, including refusals and timing.
 
 [NativeLua table.sort](../agent-handoffs/fledge-clients-twin-sort.md) matches the simulation pivot, callback order and failures for native and custom comparisons. Exercise an edited Income project with compiled binaries and compare both numeric modes.
