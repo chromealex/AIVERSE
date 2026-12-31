@@ -4,6 +4,7 @@
 // GPU-TWIN: exempt — once for a change of the rules.
 use game/actor_rules
 use game/num
+use game_listener as listener
 use game_data as data
 use game_rows as doc
 use packet
@@ -31,15 +32,27 @@ fn none_yet() -> rules_data.Rules[num.Num] = rules_data.new_rules(num.one())
 
 fn read(rules: data.Node) -> rules_data.Rules[num.Num]! {
 	let all = data.resolve(rules)?
-	let is_old = data.has_name(all, _OLD_CONTROL)
-	if is_old&&data.has_name(all, _CONTROL) { fail(_OLD_CONTROL+" and "+_CONTROL+": keep one of them") }
+	return _read(opened(all)?,doc.At {row:0})
+}
+
+// Use the same readers for validation and listening. Callers retain the
+// session on failure for partial lint and schema results.
+fn observe(s:listener.Session) -> rules_data.Rules[num.Num]! {
+	let r = _read(s.book,s.root)?
+	rules_raid.raid_rules_for_map(s.book,r,s.map_)?
+	let grid = map(r.grid_fields,d=>rules_data.copy_grid_field_def(d))
+	rules_fields.apply_map_grid_fields(s.book,grid,s.map_,r)?
+	return r
+}
+
+fn _read(b:rules_doc.Book[num.Num],start:doc.At) -> rules_data.Rules[num.Num]! {
+	let is_old = rules_doc.has(b,start,_OLD_CONTROL)
+	if is_old&&rules_doc.has(b,start,_CONTROL) { fail(_OLD_CONTROL+" and "+_CONTROL+": keep one of them") }
 	// Such a block would be left out without a word: an agent may write a document as a text.
 	for block in ["encounters", is_old ? _OLD_CONTROL : _CONTROL, "arsenal", "careers", "commerce"] {
-		let x = data.member(all, block)
-		if x.kind!=data.NOTHING&&x.kind!=data.OBJECT { fail(block+": expected an object") }
+		let x = rules_doc.at(b,start,block)
+		if !rules_doc.is_null(b,x)&&!rules_doc.is_object(b,x) { fail(block+": expected an object") }
 	}
-	let b = opened(all)?
-	let start = doc.At { row: 0 }
 	let r = rules_game.load_rules(b, start, ["builtin", "scripted"])?
 	rules_raid.load_raid_rules(b, r, start)?
 	return r
@@ -102,4 +115,19 @@ test "what stands for a document" {
 	if let _ = read(rules) { assert false } else e { assert e=="arsenal: expected an object" }
 	let r = read(data.without(rules, "arsenal"))?
 	assert len(r.types)==1&&type_of(r, "hut")?.footprint_w==3&&ground(r)=="levels"
+}
+
+test "editor JSON observes actual loader reads on success and failure" {
+	let raw = data.parse(@"{""types"":{""pawn"":{""move"":{""speed"":2}}},""ai"":{},""tyeps"":{}}")?
+	let s = listener.open(data.resolve(raw)?,data.new_object())
+	let observed = observe(s)?
+	let ordinary = read(raw)?
+	assert len(observed.types)==len(ordinary.types)&&observed.types[0].id=="pawn"
+	assert any(s.trace.log.defaults,d=>d.key=="controller"&&d.fallback=="sbuiltin")
+	assert contains(listener.unread(s),"tyeps")
+	assert any(s.trace.log.keys,k=>k.key=="gridFields")
+	let bad = listener.open(data.parse(@"{""commerce"":2}")?,data.new_object())
+	if let _ = observe(bad) { assert false } else e { assert e=="commerce: expected an object" }
+	assert any(bad.trace.log.keys,k=>k.key=="commerce")
+	assert !any(bad.trace.log.keys,k=>k.key=="gridFields")
 }
