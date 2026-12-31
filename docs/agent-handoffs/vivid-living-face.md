@@ -327,3 +327,10 @@ The initial fit embedded polynomial coefficients in each graph.
 Changing age linked four programs. Use the existing vertex stream
 when shaping or aiming the two unpainted globes. Keep the two-link
 age limit. Fit the measured inner landmark inside the child canthus.
+
+### Eyelash geometry
+
+Use Nobody's seeded lash curves on both lids of the measured head
+and the two catalog heads. Fit open and closed margins separately at
+8, 24, 58 and 90. Verify widths, attachment, morph storage, unchanged
+non-lash geometry, render isolation, gaze, blink and Studio reload.

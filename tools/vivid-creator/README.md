@@ -1710,3 +1710,17 @@ The live material applies the additional optical path through the
 fibres when the sun moves off axis. This approximates the directional
 component of Nobody's hair lighting. It retains the ambient bake and
 does not simulate multiple scattering or separate local lights.
+
+### Fit individual lashes
+
+After the scalp pass, run `python3 -B tools/vivid-creator/transfer_lashes.py "$NOBODY" "$SCALP_PACK" "$OUTPUT"`
+with the pinned Nobody checkout, Node 22.23, NumPy and SciPy. Supply the live
+folder containing head.gltf or a single short-haired Iris or Omar pack with
+the transferred lid margins and blink channels. Use a fresh output directory.
+Keep fibres.bin beside the resulting glTF.
+
+The offline helper samples upstream kirpikKur and kirpikYari at ages 8, 24,
+58 and 90 in both lid poses. Each tapered strand follows a quadratic curve
+with ten segments and triangular cross sections. The Lashes primitive retains
+its slot. Every other primitive keeps its original buffer references.
+Dry fibres interpolate with age and blink. Wet clumping is not simulated.

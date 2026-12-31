@@ -103,7 +103,10 @@
     "engine/render/Renderer3DPipelines.cpp",
     "tests/vivid/portrait_specular.py",
     "tests/vivid/portrait_studio_lights.cpp",
-    "tests/vivid/portrait_aperture.py"
+    "tests/vivid/portrait_aperture.py",
+    "tools/vivid-creator/lashes.mjs",
+    "tools/vivid-creator/transfer_lashes.py",
+    "tests/vivid/portrait_lashes.py"
   ],
   "traits": {
     "editable": true,

@@ -555,3 +555,10 @@ python3 -B tests/vivid/portrait_aperture.py "$OLD_FRAMES" "$NEW_FRAMES"
 
 The check compares both eyes at five ages, partial closure at 34,
 full closure, gaze and key sweeps. It bounds changes outside the eyes.
+
+For individual lashes, stage the output of the Creator transfer_lashes.py
+pass, including fibres.bin. Check age, partial closure, full closure and both
+gaze directions at portrait zoom. The fine tips can be subpixel at fit scale.
+Run tests/vivid/portrait_lashes.py with the Nobody checkout, before and after
+pack folders, then matching portrait_bench.cjs capture folders in that order.
+Use the same viewport, device scale and lighting for both captures.
