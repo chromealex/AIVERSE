@@ -7,6 +7,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | [Settings revision range](../agent-handoffs/fledge-sim-staged-value.md) | `staged_value.fdg` | Compare native and Fledge safe commits through the last unsigned revision, including parser and validation failures and stale observers. |
+| [Native ABI validation](../agent-handoffs/fledge-sim-native-hot-abi.md) | `game/native_hot.fdg` | Check the versioned export, descriptor layout, compiler identity, module id and factory result in native order. Exercise static tables without loading libraries. |
 | [Scenes without swept meshes](../agent-handoffs/fledge-sim-rigid-empty-sweep.md) | `rigid_step.fdg` | Skip per-body sweep preparation when the scene has no sweep components. Check transitions, sensor ends, motion and Release times against Scene.cpp. |
 | [Gather and return dispatch](../agent-handoffs/fledge-sim-orders-workers.md) | `game/units.fdg` | Reduce redundant component reads and temporary storage during order dispatch. Keep queue isolation, ordered target selection and path barriers. Compare fixed, float and Release Skirmish. |
 | [Order dispatch and melee slots](../agent-handoffs/fledge-sim-orders-hot.md) | `game/units.fdg` | Reuse the native direction table, skip unchanged patrol and attack-move orders, and avoid redundant copies while retaining path barriers and isolated queues |
