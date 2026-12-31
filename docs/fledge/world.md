@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Match NativeLua resource and type lookup arguments, function aliases and diagnostics in real headless twins. See [checks](../agent-handoffs/fledge-world-twin-names.md).
+
 Convert twin tables with the Script.cpp safe_tostring prelude and Lua result rules. Compare real income twin logs and state with the [native runner](../agent-handoffs/fledge-world-twin-tostring.md).
 
 Reduce building route query cost in both modes. Keep complete native digests and compare a second trace with no path or state hashing. See [checks](../agent-handoffs/fledge-world-agent-query-cost.md).
