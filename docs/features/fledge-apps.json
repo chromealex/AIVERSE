@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/routes.fdg",
+    "engine/fledge/game/bw_ai_world.fdg",
+    "tests/fledge/modules/bw_ai_world_test.fdg",
+    "docs/agent-handoffs/fledge-apps-bw-routes.md",
     "docs/agent-handoffs/fledge-apps-bw-registration.md",
     "engine/fledge/game_access.fdg",
     "engine/fledge/game/gather_module.fdg",
