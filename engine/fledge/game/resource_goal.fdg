@@ -8,22 +8,24 @@ use game/outside
 use game/pools
 use game/sides
 use game_data as data
+use game_access as access
+use game_document as document
 use game_rows as doc
 use rules_doc as book
 
 fn ids() -> [str] = ["city_builder_rules", "colony_rules", "idle_rules", "survival_rules", "income"]
 fn handles(id: str) -> bool = contains(ids(),id)
 
-fn _ignore(a, b: int, k, v: str) {}
+fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! =
+	setup_logged(g,id,config,none)?
 
-fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! {
+fn setup_logged(g: game.Game, id: str, config: data.Node, log: document.AccessLog?) -> {str: long}! {
 	let prefix = "native module '"+id+"': "
-	let name = data.text_in(config,"resource","gold")
+	let b = access.reader(config,num.one(),log)
+	let root = doc.At { row: 0 }
+	let name = book.text(b,root,"resource","gold")
 	let resource = defs.find_resource(core.rules(g),name)
 	if resource<0 { fail(prefix+"unknown resource '"+name+"'") }
-	let d = doc.read(data.bytes_of(data.write(config)))?
-	let b = book.Book { doc: d, one: num.one(), hears: false, tell: _ignore, given: len(d.rows) }
-	let root = doc.At { row: 0 }
 	if id=="income" {
 		let amount = book.number(b,root,"amount",num.of(5))?
 		if amount<num.zero() { fail(prefix+"amount must be non-negative") }

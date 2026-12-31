@@ -1,3 +1,4 @@
+use game_document as document
 use game/game
 use game/game_core as core
 use game/match_run as run
@@ -76,4 +77,16 @@ test "native configuration rejects unknown resources, invalid players and invali
 	_bad(g,"colony_rules","{\"player\":3}","invalid player")?
 	_bad(g,"city_builder_rules","{\"everySeconds\":0}","invalid everySeconds")?
 	_bad(g,"idle_rules","{\"everySeconds\":214748365}","invalid everySeconds")?
+}
+
+test "Income config logs actual typed reads and stops at unknown resource" {
+	let g = _match()?
+	let log = document.log()
+	let x = data.parse(@"{""amount"":2.5}")?
+	let fields = goal.setup_logged(g,"income",x,log)?
+	assert fields["amount"]==163840
+	assert join(map(log.defaults,d=>d.key+"="+d.fallback)," ")=="resource=sgold amount=n327680"
+	document.set_member(x,"resource",data.text_of("ore"))
+	if let _ = goal.setup_logged(g,"income",x,log) { assert false }
+	assert join(map(log.keys,k=>k.key)," ")=="resource amount resource"
 }
