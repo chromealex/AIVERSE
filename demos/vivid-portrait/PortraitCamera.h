@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/character/vivid/HumanPortraitCamera.h"
 #include "engine/character/vivid/HumanPortraitLight.h"
 #include <algorithm>
 #include <cmath>
@@ -6,17 +7,8 @@
 namespace nemi::portrait {
 constexpr float degree=.01745329252f;
 
-// Nobody sayfa/kamera.ts EV and EVI, relative to the exported eye midpoint.
 inline render::Camera view(bool wide,float yaw=16,float zoom=1){
-    render::Camera camera;
-    camera.zNear=.01f;
-    camera.target={-.004f,wide?-.034502f:-.018f,-.044472f};
-    camera.distance=1.5f;
-    const float height=(wide?.385f:.335f)/zoom;
-    camera.fovY=2.f*std::atan(height/(2.f*camera.distance));
-    camera.yaw=yaw*degree;
-    camera.pitch=3.f*degree;
-    return camera;
+    return vivid::humanPortraitCamera(wide,yaw,zoom);
 }
 
 // The Fledge pick ellipses are calibrated at the home view. Reproject

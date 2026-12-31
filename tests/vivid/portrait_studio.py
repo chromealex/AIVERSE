@@ -28,6 +28,7 @@ export function activate(studio) {
   studio.ops.register('portrait_probe', async ({action,sculpt}) => {
     document.querySelector('.tour__close')?.click();
     const invoke=(m,p={})=>studio.invoke("studio."+m,p);
+    if(["face","full","torso"].includes(action))return invoke("humanCamera",{view:action});
     if(action==="lighting"){
       const settings={preset:"nobody",rotation:0,gain:1,backdrop:true};
       const response=await invoke("humanStudioLighting",{settings});
@@ -197,6 +198,11 @@ def exercise(mcp, frames, measured, sculpt, transferred):
         print('PASS linked Nobody light preset', flush=True)
     verify_sculpt()
     frame('first')
+    if measured or transferred:
+        for view in ('full', 'torso', 'face'):
+            assert probe(view)['view'] == view
+            frame(view)
+        print('PASS linked full, torso and face camera commands', flush=True)
     for action in ('edit', 'pressure', 'wet'):
         probe(action)
     apply(8, .875, .8)

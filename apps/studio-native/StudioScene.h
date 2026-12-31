@@ -787,6 +787,7 @@ private:
 
     std::string spectraProject_;
     std::chrono::steady_clock::time_point facialFrameStart_{};
+    std::optional<float> prePortraitFov_;
     std::string facialFramedGuid_; // character the camera was last framed on
     StudioPortraitSequence portraitSequence_;
     std::string thumbnailPath_;   // pending preset thumbnail capture

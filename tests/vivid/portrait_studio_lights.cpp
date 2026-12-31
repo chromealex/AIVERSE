@@ -8,6 +8,23 @@ int main() {
     const auto near=[](render::float3 a,render::float3 b){
         assert(std::abs(a.x-b.x)<2e-6f && std::abs(a.y-b.y)<2e-6f && std::abs(a.z-b.z)<2e-6f);
     };
+    // Studio normalizes the model around the centre of its bounds.
+    // Eye, chin and shoulder projections must survive that change of units.
+    const auto home=view(true);
+    for(float scale:{2.2f,3.8f,5.f}){
+        const render::float3 eyes{.01f,.43f,-.1f};
+        const auto studio=vivid::humanPortraitCamera(true,16,1,eyes,scale);
+        near(studio.target,eyes+render::float3{-.004f,-.034502f,-.044472f}*scale);
+        assert(studio.distance==1.5f*scale && studio.fovY==home.fovY);
+        for(render::float3 point: {render::float3{.032f,0,0},render::float3{0,-.12f,0},
+                                   render::float3{-.12f,-.18f,-.02f}}){
+            render::float2 a,b;
+            assert(home.worldToScreen(point,800,800,a));
+            assert(studio.worldToScreen(eyes+point*scale,800,800,b));
+            assert(std::abs(a.x-b.x)<.001f && std::abs(a.y-b.y)<.001f);
+        }
+    }
+    std::puts("PASS Studio and HTML5 portrait camera projections");
     // HEYKEL centres relative to its target at camera pitch +3 degrees.
     for(float zoom:{1.f,2.f,3.f}){
         auto rig=vivid::portraitLight(view(true,16,zoom),0);

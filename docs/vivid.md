@@ -2578,3 +2578,9 @@ The measured HTML5 demo uses the fixed long-lens studio view. Its
 Fledge pick regions are only valid at that camera and square aspect.
 For a moving camera use a mesh pick. The two measured eye materials
 accept eyes.lidShadow with the same UV scale as the pupil remap.
+
+Measured and transferred VIVID portraits open at the HTML5 bust camera
+in Studio. The lens spans 385 mm at a distance of 1.5 m, with yaw 16°
+and pitch 3°. Editing the same asset retains the current view.
+Use `studio.humanCamera` with `view: "face"` to return to this framing.
+The `full` and `torso` commands resume the normal Studio lens.

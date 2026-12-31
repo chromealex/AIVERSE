@@ -1,3 +1,4 @@
+#include "engine/character/vivid/HumanPortraitCamera.h"
 #include "engine/render/TexturePreviewGrid.h"
 #include "apps/editor/core/NatureFieldArrows.h"
 #include "apps/editor/core/RiverFlowGizmos.h"
@@ -4170,7 +4171,14 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     const bool facialRequested = facialBinding.bound() && !materialRequested;
     // Those previews draw every frame; the map view redraws once they end.
     if(materialRequested || facialRequested) lastFrameSignature_=0;
+    const auto restoreLens=[this] {
+        if(prePortraitFov_) {
+            camera_.fovY=*prePortraitFov_;
+            prePortraitFov_.reset();
+        }
+    };
     if(facialMode_!=facialRequested) {
+        restoreLens();
         facialMode_=facialRequested;
         facialFrameStart_={};
         shadowResolution_={};
@@ -4209,9 +4217,30 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 facialBinding.appearance() && facialBinding.appearance()->materials.contains("Outfit");
             const float fullDistance=actor?4.55f:4.2f;
             const float3 fullTarget{0,actor?-.16f:0.f,0};
+            const auto* model=facialGpu_.model();
+            // Match the exact normalization used by StudioFacialGpuPreview::submit.
+            const auto extent=model->boundsMax-model->boundsMin;
+            const float scale=2.f/std::max({extent.x,extent.y,extent.z,.0001f});
+            const float h=std::max(.01f,extent.y*scale);
+            const float3 foot{0,-extent.y*.5f*scale,0};
+            // Measured and transferred VIVID portraits place the midpoint
+            // of the eyes at zero in metres before portraitTransform.
+            const bool portraitAsset=model->findMaterial("VIVID_AGE_Skin")>=0 ||
+                                     model->findMaterial("VIVID_TRANSFER_Skin")>=0;
+            const auto eyeOrigin=(model->boundsMax+model->boundsMin)*(-.5f*scale);
+            const auto framePortrait=[&] {
+                if(!prePortraitFov_)prePortraitFov_=camera_.fovY;
+                const auto lens=vivid::humanPortraitCamera(true,16,1,eyeOrigin,scale);
+                camera_.target=lens.target;
+                camera_.distance=lens.distance;
+                camera_.pitch=lens.pitch;
+                camera_.yaw=lens.yaw;
+                camera_.fovY=lens.fovY;
+            };
             // Frame every newly shown character once; later edits of the
             // same character keep the artist's camera.
             if(!cameraInitialized_ || (synced && facialFramedGuid_!=facialBinding.guid())) {
+                restoreLens();
                 camera_.target=fullTarget;
                 camera_.distance=fullDistance;
                 camera_.pitch=.15f;
@@ -4219,6 +4248,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 camera_.ortho=false;
                 tween_.active=false;
                 cameraInitialized_=true;
+                if(portraitAsset)framePortrait();
                 facialFramedGuid_=facialBinding.guid();
                 facialCameraSerial_=facialBinding.cameraSerial;
             }
@@ -4226,13 +4256,15 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 // The preview normalizes the character to 2 units tall around
                 // the origin: head near +0.85, chest near +0.4.
                 facialCameraSerial_=facialBinding.cameraSerial;
+                restoreLens();
                 const auto& v=facialBinding.cameraView;
                 camera_.target=v=="face"?float3{0,.82f,0}:v=="torso"?float3{0,.4f,0}:fullTarget;
                 // A library actor has known head proportions. Fill more of the
                 // portrait with the eyes while retaining the chin and hairline.
                 camera_.distance=v=="face"?(actor?.58f:.85f):v=="torso"?2.f:fullDistance;
                 camera_.pitch=v=="face"?.05f:.15f;camera_.yaw=0;camera_.ortho=false;tween_.active=false;
-                if(v=="face")StudioFacialGpuPreview::frameEyes(*facialGpu_.model(),camera_,
+                if(v=="face" && portraitAsset)framePortrait();
+                else if(v=="face")StudioFacialGpuPreview::frameEyes(*facialGpu_.model(),camera_,
                     facialBinding.appearance()?&*facialBinding.appearance():nullptr);
             }
             // World near=0.5 slices ears and shoulders at the portrait
@@ -4247,17 +4279,6 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             beginDeviceFrame(framebufferWidth,framebufferHeight);
             renderer_.beginScene(portraitCamera,framebufferWidth,framebufferHeight);
             renderer_.clearDynamicGiOverlay(); // map GI must not leak into the isolated facial preview
-            const auto* model=facialGpu_.model();
-            // Match the exact normalization used by StudioFacialGpuPreview::submit.
-            const auto extent=model->boundsMax-model->boundsMin;
-            const float scale=2.f/std::max({extent.x,extent.y,extent.z,.0001f});
-            const float h=std::max(.01f,extent.y*scale);
-            const float3 foot{0,-extent.y*.5f*scale,0};
-            // Measured and transferred VIVID portraits place the midpoint
-            // of the eyes at zero in metres before portraitTransform.
-            const bool portraitAsset=model->findMaterial("VIVID_AGE_Skin")>=0 ||
-                                     model->findMaterial("VIVID_TRANSFER_Skin")>=0;
-            const auto eyeOrigin=(model->boundsMax+model->boundsMin)*(-.5f*scale);
             vivid::applyHumanStudioLighting(renderer_,facialBinding.studioLighting,foot,h,
                                             eyeOrigin,portraitAsset?scale:0.f);
             vivid::updateHumanStudioShadows(renderer_,shadowResolution_,h,framebufferHeight);

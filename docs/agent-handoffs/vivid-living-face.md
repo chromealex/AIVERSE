@@ -363,3 +363,10 @@ Share the HEYKEL camera-following directions between native Studio and
 the HTML5 demo. Sample the lower part of the key to reach the eye sockets.
 Keep other presets and scene lighting unchanged. Check light positions,
 zoom and orbit, skin transitions, highlights and three linked sessions.
+
+### Studio initial portrait framing
+
+Share the HTML5 portrait lens and eye-relative target with Studio for measured
+and transferred heads. Preserve manual orbit during edits, restore the previous
+lens on full or torso framing and on exit, and exercise the signed Creator
+camera commands on all three assets.
