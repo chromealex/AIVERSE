@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 from headless_sources import replacements
@@ -73,7 +74,8 @@ def include(z, archive, args, root, excluded, version):
                 if overrides.setdefault(name, data) != data:
                     raise ValueError("inconsistent sources")
             subprocess.run([sys.executable, "-B", tools / "release/release_assets.py", "scan-paths",
-                            "--root", root, "--root", args.bin, "--root", directory, directory],
+                            "--root", root, "--root", args.bin, "--root", directory,
+                            "--root", directory.parent, "--root", tempfile.gettempdir(), directory],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             _write(z, dest, directory, manifest, raw, pin)
         return overrides
