@@ -3,6 +3,13 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/Script.cpp",
+    "engine/fledge/game/lua_tokens.fdg",
+    "engine/fledge/game/battle_project.fdg",
+    "docs/agent-handoffs/fledge-world-literal-scan.md",
+    "docs/agent-handoffs/fledge-world-blob-key.md",
+    "docs/agent-handoffs/fledge-world-required-files.md",
+    "docs/agent-handoffs/fledge-world-script-shared.md",
     "tests/fledge/modules/avoidance_rows_test.fdg",
     "docs/agent-handoffs/fledge-world-avoidance-rows.md",
     "tests/fledge/modules/blocked_flat_test.fdg",
