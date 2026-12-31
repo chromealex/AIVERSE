@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Port client input prediction and reconciliation against the C++ replica tests. See [checks](../agent-handoffs/fledge-media-replica-predictor.md).
+
 Exercise the standalone client against the replica authority and compare state, counters and the original packet digest. See [checks](../agent-handoffs/fledge-media-replica-guest.md).
 
 Check replica schema and server transport against ReplicaServer and ReplicaSchema with local connections. See [checks](../agent-handoffs/fledge-media-replica-authority.md).

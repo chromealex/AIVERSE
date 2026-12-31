@@ -1,5 +1,9 @@
 # Fledge in the engine: world
 
+Measure wheel forces and check equivalence against the previous drive step. See [checks](../agent-handoffs/fledge-world-vehicle-forces.md).
+
+Compare racing ticks with the old session and measure repeated work. See [checks](../agent-handoffs/fledge-world-race-jit.md).
+
 Share fixed text and explicit integer conversion across the compatibility VM and standalone Fledge. Check numeric boundaries and deterministic key order. See [checks](../agent-handoffs/fledge-world-script-numbers.md).
 
 Preserve independent rewind snapshots and compare the actor history with native movement and restore checks. See [checks](../agent-handoffs/fledge-world-actor-history.md).

@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-catalog-installers.md",
     "docs/agent-handoffs/fledge-apps-stub-disk-retry.md",
     "docs/agent-handoffs/fledge-apps-packed-extensions.md",
     "docs/agent-handoffs/fledge-apps-generation-retry.md",

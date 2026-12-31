@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Enable standalone headless for pinned catalog simulations combined with Fledge project installers and AI policies. Exercise stale inputs and native fallback. See [checks](../agent-handoffs/fledge-apps-catalog-installers.md).
+
 Recognize the stub compiler diagnostic for exhausted scratch space. Test one serial retry and retain fatal errors. See [checks](../agent-handoffs/fledge-apps-stub-disk-retry.md).
 
 Switch game and voxel projects with loose extensions and auxiliary public packs to standalone headless. Check changes to pack headers and loose dependencies. See [checks](../agent-handoffs/fledge-apps-packed-extensions.md).
