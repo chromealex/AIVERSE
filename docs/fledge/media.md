@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Compare city server polling and authoritative steps with the native match. See [checks](../agent-handoffs/fledge-media-city-server.md).
+
 Compare city server startup and local account storage against CityNet.cpp. See [checks](../agent-handoffs/fledge-media-city-project.md).
 
 Port client input prediction and reconciliation against the C++ replica tests. See [checks](../agent-handoffs/fledge-media-replica-predictor.md).
