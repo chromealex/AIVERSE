@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Allow read-only program rows and anonymous callbacks in project settings and run the original programs.lua. See [checks](../agent-handoffs/fledge-world-lab-programs.md).
+
 Allow immutable file integers in registration arguments and execute the original attrition script and grid helper through the generic project VM. See [checks](../agent-handoffs/fledge-world-lab-attrition.md).
 
 Run the original Lua Lab fire script outside its pinned group. Share field operations and report the same burning-cell count in the compiled Lab. See [checks](../agent-handoffs/fledge-world-twin-fields.md).

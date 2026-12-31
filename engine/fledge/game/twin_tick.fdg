@@ -959,6 +959,12 @@ fn _project_file(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 			push(h.locals,Local {name:f.text,value:table})
 			for i in 0..len(f.args)/2 {
 				let value=_expr(h,g,f.args[2*i+1])?
+				if f.args[2*i+1].op=="list" {
+					// Project admission only allows nonempty lists of literal records.
+					let rows=h.records[int(value.n)]
+					for j in 1..rows.border+1 { h.records[int(rows.sequence[long(j)].n)].frozen=true }
+					rows.frozen=true
+				}
 				_put(h,table,_text(f.args[2*i].text),value)?
 			}
 			h.records[int(table.n)].frozen=true

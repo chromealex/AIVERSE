@@ -65,7 +65,7 @@ fn _direct(n:syntax.Node) -> bool {
 
 // A file node captures declarations in order, before the VM binds event
 // arguments. Each registration sees exactly the prefix loaded so far.
-struct Scope { declarations:[syntax.Node], names,tables:{str:bool} }
+struct Scope { declarations:[syntax.Node], names,tables,programs:{str:bool} }
 
 // Modules can publish functions and scalar fields. Neither a reference
 // to the module itself nor a mutable nested table may escape to a script.
@@ -82,9 +82,54 @@ fn _reads(n:syntax.Node,tables:{str:bool},allowed:bool) -> ! {
 	}
 }
 
+// A file-local program can only be selected into a local and consumed
+// by the builtin ipairs. Neither its list nor a row may escape to state,
+// a mutable alias, a user iterator or a helper argument.
+fn _program_reads(n:syntax.Node,programs,lists,rows:{str:bool},parent:str,index:int) -> ! {
+	if n.op=="var" {
+		if has(programs,n.text)||has(lists,n.text)&&!(parent=="if"&&index==0)||
+			has(rows,n.text)&&!(parent=="index"&&index==0) { fail("read-only program data") }
+	}
+	if n.text=="ipairs"&&contains(["function","lambda","local","const","close","binding","range","generic","assign"],n.op) {
+		fail("expected builtin ipairs")
+	}
+	if (n.op=="local"||n.op=="const")&&len(n.args)==1 {
+		let expr=n.args[0]
+		if expr.op=="index"&&expr.args[0].op=="var"&&has(programs,expr.args[0].text) {
+			_program_reads(expr.args[1],programs,lists,rows,"index",1)?
+			lists[n.text]=true
+			return
+		}
+	}
+	if n.op=="generic"&&len(n.args[0].args)==1 {
+		let call=n.args[0].args[0]
+		if call.op=="apply"&&call.text=="ipairs"&&len(call.args)==2&&call.args[1].op=="var"&&has(lists,call.args[1].text) {
+			let row=n.args[1]
+			if row.text==""||len(row.args)>0||n.text=="ipairs"||row.text=="ipairs" { fail("expected program row") }
+			rows[row.text]=true
+			_program_reads(n.args[2],programs,lists,rows,"generic",2)?
+			return
+		}
+	}
+	for i in 0..len(n.args) { _program_reads(n.args[i],programs,lists,rows,n.op,i)? }
+}
+
+fn _program(value:syntax.Node) -> ! {
+	if value.op!="list"||len(value.args)==0 { fail("expected nonempty program") }
+	for row in value.args {
+		if row.op!="record" { fail("expected program row") }
+		for i in 0..len(row.args)/2 {
+			if row.args[i*2].op!="string"||!contains(["string","int","bool","nil"],row.args[i*2+1].op) {
+				fail("expected literal program field")
+			}
+		}
+	}
+}
+
 fn _frozen(n:syntax.Node,scope:Scope) -> ! {
 	syntax._frozen(n,scope.names)?
 	if len(scope.tables)>0 { _reads(n,scope.tables,false)? }
+	if len(scope.programs)>0 { _program_reads(n,scope.programs,{},{},"",0)? }
 }
 
 fn _field(scope:Scope,table,key,value:syntax.Node) -> ! {
@@ -107,7 +152,7 @@ fn _field(scope:Scope,table,key,value:syntax.Node) -> ! {
 	push(table.args,value)
 }
 
-fn _table(r:Reader,scope:Scope,name:str) -> ! {
+fn _table(r:Reader,scope:Scope,name:str,project:bool) -> ! {
 	let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
 	r.at=parsed.next
 	let expr=parsed.body
@@ -116,7 +161,15 @@ fn _table(r:Reader,scope:Scope,name:str) -> ! {
 	let table=syntax.Node {line:expr.line,op:"export_table",text:name,args:[]}
 	var i=0
 	while i<len(expr.args) {
-		_field(scope,table,expr.args[i],expr.args[i+1])?
+		let key=expr.args[i]
+		let value=expr.args[i+1]
+		if project&&expr.args[1].op=="list" {
+			if key.op!="string"||key.text==""||has(scope.names,"ipairs") { fail("expected named program") }
+			_program(value)?
+			scope.programs[name]=true
+			push(table.args,key)
+			push(table.args,value)
+		} else { _field(scope,table,key,value)? }
 		i+=2
 	}
 	scope.names[name]=false
@@ -311,6 +364,11 @@ fn _load(path:str,l:Loader) -> syntax.Node! {
 	return result
 }
 
+fn _no_self(n:syntax.Node,name:str) -> ! {
+	if n.text==name&&(n.op=="var"||n.op=="assign") { fail("self reference in record initializer") }
+	for child in n.args { _no_self(child,name)? }
+}
+
 // Bind file locals in source order. Simultaneous scalar declarations
 // cannot read siblings. Keep records separate so field captures always
 // see the preceding frame. Module imports use the shared require cache.
@@ -331,13 +389,13 @@ fn _locals(r:Reader,scope:Scope,l:Loader) -> ! {
 	}
 	_need(r,"=")?
 	if len(names)==1&&r.tokens[r.at]=="{" {
-		_table(r,scope,names[0])?
+		_table(r,scope,names[0],l.depth==0)?
 		// In a constructor Lua has not bound the new local yet. The
 		// module method VM binds the table before creating closures.
-		// Accept existing helpers here, never a self-capturing method.
+		// Reject any self-reference, including field reads.
 		let fields=scope.declarations[len(scope.declarations)-1].args
 		for field in fields {
-			if field.op=="anonymous" { fail("declare project helper before the record") }
+			if field.op=="anonymous" { _no_self(field,names[0])? }
 		}
 		return
 	}
@@ -372,7 +430,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	let tokens=lua_tokens.located(source,true,lines)?
 	let r=Reader {file,tokens,lines,at:0}
 	let before=len(out)
-	let scope=Scope {declarations:[],names:{},tables:{}}
+	let scope=Scope {declarations:[],names:{},tables:{},programs:{}}
 	var period:long=1
 	while tokens[r.at]!="" {
 		let mode=_take(r)?
@@ -400,7 +458,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 			var token="nil"
 			if tokens[r.at]=="{" {
 				token="@export"
-				_table(r,scope,token)?
+				_table(r,scope,token,false)?
 			} else if tokens[r.at]!=""&&tokens[r.at]!=";" { token=_literal(r)? }
 			if tokens[r.at]==";" { r.at++ }
 			if tokens[r.at]!="" { fail("unsupported module return") }

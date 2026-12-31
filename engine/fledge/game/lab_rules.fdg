@@ -176,7 +176,13 @@ const PLAYER: int = 1
 fn programs(s: rules.Scripts) {
 	rules.on(s, "start", (g, e) => begin_programs(g))
 	rules.every(s, sec(1), run_programs)
-	rules.every(s, sec(60), (g, e) => rules.say(g, "programs"))
+	rules.every(s, sec(60), report_programs)
+}
+fn report_programs(g: game.Game, e: rules.Event) {
+	let counts = tables.group(tables.group(rules.state(g), "prog"), "fired")
+	var text = "programs:"
+	for name in tables.names(counts) { text += " "+name+"="+str(tables.whole(counts, name)) }
+	rules.say(g, text)
 }
 fn begin_programs(g: game.Game) { tables.group(tables.group(rules.state(g), "prog"), "fired") }
 
