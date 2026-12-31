@@ -373,7 +373,7 @@ void test() {
                     profile.values["portrait.age"]=years;
                     applyHumanAppearance(test,profile);
                     const auto& eyeMat=test.materials[0];
-                    const float phase=eyeMat.fixedLight.y;
+                    const float phase=-1.f-eyeMat.fixedLight.y;
                     expect((years==41 ? phase>1 && phase<2 : phase==(years==8?0:years==24?1:years==58?2:3)),
                            "Live eye atlas phase disagrees with age");
                     const auto& graph=*eyeMat.shaderGraph;
@@ -1825,6 +1825,12 @@ void test() {
                    shader.find("reflect(-V,n)")!=std::string::npos &&
                    shader.find("light.z < 0.0 && eyeR >= 0.0")!=std::string::npos,
                    "Missing measured corneal reflection twin");
+            expect(shader.find("float ocularPhase = clamp(-1.0-")!=std::string::npos &&
+                   shader.find("exp(-lidDistance/lidScale)")!=std::string::npos &&
+                   shader.find("exp(-contactDepth*contactDepth)")!=std::string::npos &&
+                   shader.find("windowLight *= lidWindow*lashVisibility")!=std::string::npos &&
+                   shader.find("0.84*offMature*smoothstep(-0.30,0.50,textureGain)")!=std::string::npos,
+                   "Missing age-dependent lid contact or reflected lash coverage");
             expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
                    shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
                    "Eye film must broaden smoothly outside the cornea");

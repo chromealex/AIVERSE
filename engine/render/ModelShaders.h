@@ -598,14 +598,28 @@ void main() {
     vec2 exposed = smoothstep(vec2(-sigma),vec2(sigma),vec2(gap.x)-lift)
                  * smoothstep(vec2(-sigma),vec2(sigma),vec2(gap.y)+lift);
     float available = 0.5*(exposed.x+exposed.y);
-    float edgeLight = smoothstep(-0.25,2.4,min(gap.x,gap.y));
     float lidWeight = clamp(eyeAperture.w,0.0,1.0);
-    // The thin opening near each canthus also screens the fill.
-    // Preserve the shaded conjunctiva outside the limbus.
+    // Negative slope slot encodes the interpolated atlas position.
+    float ocularPhase = clamp(-1.0-m_light.y,0.0,3.0);
+    float taggedEye = step(1.0,-m_light.y);
+    float offMature = min(1.0,abs(ocularPhase-2.0));
+    float elder = max(0.0,ocularPhase-2.0);
+    // Nobody gzUst uses separate diffuse and contact falloffs in mm.
+    // Replace the upper half of the symmetric fade, keeping the lower rim.
+    float lidDistance = max(0.0,gap.x);
+    float lidScale = mix(1.9,2.7,offMature);
+    float contactDepth = lidDistance/mix(1.25,1.65,offMature);
+    vec3 broadLoss = vec3(0.24,0.31,0.36)+0.10*offMature-0.14*elder;
+    vec3 edgeLoss = vec3(0.42,0.54,0.60)+vec3(-0.05,0.03,0.02)*(offMature-elder)
+                  +0.16*offMature-0.22*elder;
+    vec3 upperLight = (1.0-broadLoss*exp(-lidDistance/lidScale))
+                    * (1.0-edgeLoss*exp(-contactDepth*contactDepth));
+    float edgeLight = smoothstep(-0.25,2.4,mix(min(gap.x,gap.y),gap.y,taggedEye));
     float corner = mix(0.56,1.0,smoothstep(1.0,6.0,gap.x+gap.y));
     float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
     socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
-    base.rgb *= mix(1.0,socket,lidWeight);
+    vec3 transmission = socket*mix(vec3(1.0),upperLight,taggedEye);
+    base.rgb *= mix(vec3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);
 #endif
     float ndl = max(dot(n, L), 0.0);
@@ -872,7 +886,26 @@ void main() {
                 float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
                                   * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
 #ifdef NEMI_EYE_APERTURE
-                windowLight *= lidWindow;
+                // Approximate gzYansiL's unresolved upper lash fringe.
+                // Test the reflected ray, not the centre of the diffuse key.
+                float clearance = gap.x-1.65*ray.y;
+                float fringe = max(0.0,min(0.55*clearance,0.95*(1.0-plane.y/(extent*0.63))));
+                float lashLength = mix(1.1,1.0,min(1.0,ocularPhase))
+                                 - 0.15*clamp(ocularPhase-1.0,0.0,1.0);
+                float lashVisibility = 1.0-0.8*taggedEye*lidWeight
+                                     * (1.0-smoothstep(0.35,1.25,fringe/lashLength));
+                // Nobody gzPencere: two bands in reflected source space.
+                // Suppress unresolved detail as the normal footprint grows.
+                if (windowLight > 0.0 && taggedEye > 0.0 && offMature > 0.0) {
+                    vec2 pane = plane/(extent*vec2(0.44,0.63));
+                    float coarse = modelNoise3(vec3(pane*vec2(1.8,1.5)+vec2(3.0,21.0),0.0))-0.5;
+                    float fine = modelNoise3(vec3(pane*vec2(4.1,3.6)+vec2(11.0,4.0),0.0))-0.5;
+                    float span = footprint/extent;
+                    float textureGain = coarse*(1.0-smoothstep(0.10,0.35,span))
+                                      + 0.65*fine*(1.0-smoothstep(0.05,0.17,span));
+                    windowLight *= 1.0-0.84*offMature*smoothstep(-0.30,0.50,textureGain);
+                }
+                windowLight *= lidWindow*lashVisibility;
 #endif
                 coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
                 glint *= 0.25;
@@ -1731,14 +1764,28 @@ fragment float4 fs_main(
     float2 exposed = smoothstep(float2(-sigma),float2(sigma),float2(gap.x)-lift)
                  * smoothstep(float2(-sigma),float2(sigma),float2(gap.y)+lift);
     float available = 0.5*(exposed.x+exposed.y);
-    float edgeLight = smoothstep(-0.25,2.4,min(gap.x,gap.y));
     float lidWeight = clamp(eyeAperture.w,0.0,1.0);
-    // The thin opening near each canthus also screens the fill.
-    // Preserve the shaded conjunctiva outside the limbus.
+    // Negative slope slot encodes the interpolated atlas position.
+    float ocularPhase = clamp(-1.0-m.light.y,0.0,3.0);
+    float taggedEye = step(1.0,-m.light.y);
+    float offMature = min(1.0,abs(ocularPhase-2.0));
+    float elder = max(0.0,ocularPhase-2.0);
+    // Nobody gzUst uses separate diffuse and contact falloffs in mm.
+    // Replace the upper half of the symmetric fade, keeping the lower rim.
+    float lidDistance = max(0.0,gap.x);
+    float lidScale = mix(1.9,2.7,offMature);
+    float contactDepth = lidDistance/mix(1.25,1.65,offMature);
+    float3 broadLoss = float3(0.24,0.31,0.36)+0.10*offMature-0.14*elder;
+    float3 edgeLoss = float3(0.42,0.54,0.60)+float3(-0.05,0.03,0.02)*(offMature-elder)
+                  +0.16*offMature-0.22*elder;
+    float3 upperLight = (1.0-broadLoss*exp(-lidDistance/lidScale))
+                    * (1.0-edgeLoss*exp(-contactDepth*contactDepth));
+    float edgeLight = smoothstep(-0.25,2.4,mix(min(gap.x,gap.y),gap.y,taggedEye));
     float corner = mix(0.56,1.0,smoothstep(1.0,6.0,gap.x+gap.y));
     float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
     socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
-    base.rgb *= mix(1.0,socket,lidWeight);
+    float3 transmission = socket*mix(float3(1.0),upperLight,taggedEye);
+    base.rgb *= mix(float3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);
 #endif
     float ndl = max(dot(n, L), 0.0);
@@ -1982,7 +2029,26 @@ inline const char* kModelMSLPart2 =
                 float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
                                   * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
 #ifdef NEMI_EYE_APERTURE
-                windowLight *= lidWindow;
+                // Approximate gzYansiL's unresolved upper lash fringe.
+                // Test the reflected ray, not the centre of the diffuse key.
+                float clearance = gap.x-1.65*ray.y;
+                float fringe = max(0.0,min(0.55*clearance,0.95*(1.0-plane.y/(extent*0.63))));
+                float lashLength = mix(1.1,1.0,min(1.0,ocularPhase))
+                                 - 0.15*clamp(ocularPhase-1.0,0.0,1.0);
+                float lashVisibility = 1.0-0.8*taggedEye*lidWeight
+                                     * (1.0-smoothstep(0.35,1.25,fringe/lashLength));
+                // Nobody gzPencere: two bands in reflected source space.
+                // Suppress unresolved detail as the normal footprint grows.
+                if (windowLight > 0.0 && taggedEye > 0.0 && offMature > 0.0) {
+                    float2 pane = plane/(extent*float2(0.44,0.63));
+                    float coarse = modelNoise3(float3(pane*float2(1.8,1.5)+float2(3.0,21.0),0.0))-0.5;
+                    float fine = modelNoise3(float3(pane*float2(4.1,3.6)+float2(11.0,4.0),0.0))-0.5;
+                    float span = footprint/extent;
+                    float textureGain = coarse*(1.0-smoothstep(0.10,0.35,span))
+                                      + 0.65*fine*(1.0-smoothstep(0.05,0.17,span));
+                    windowLight *= 1.0-0.84*offMature*smoothstep(-0.30,0.50,textureGain);
+                }
+                windowLight *= lidWindow*lashVisibility;
 #endif
                 coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
                 glint *= 0.25;

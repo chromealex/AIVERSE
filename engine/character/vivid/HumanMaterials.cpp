@@ -1006,7 +1006,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 std::string slope;
                 if(liveEye) {
                     if(atlas) {
-                        m.fixedLight.y=lo+fraction;
+                        // Negative values identify tagged ocular age in both
+                        // model shaders. Legacy eyes carry a positive slope.
+                        m.fixedLight.y=-(1.f+lo+fraction);
                         const auto span=g.ternary("clampRange",sub(c(ir),edge),c(.001f),c(1));
                         slope=g.binary("divide",c(ir-rest),span);
                     } else slope=g.scalarOp("green",optics);
@@ -1019,7 +1021,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     // Never let an out-of-range pupil remap cross tile edges.
                     const auto local=g.ternary("clampRange",coords,c(.5f/512),c(1-.5f/512));
                     if(!liveEye)return anchorSample(local);
-                    const auto phase=g.scalarOp("green",optics);
+                    const auto phase=sub(c(-1),g.scalarOp("green",optics));
                     auto tile=[&](const std::string& index){
                         return g.scalarOp("texture",g.add("flipbook",{local,c(2),c(2),index}));
                     };

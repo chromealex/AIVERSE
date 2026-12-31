@@ -11,6 +11,7 @@
     "tests/vivid/nobody_eye_pigment.mjs",
     "tests/vivid/portrait_eye_pigment.py",
     "tests/vivid/portrait_eye_age.py",
+    "tests/vivid/portrait_lid_contact.py",
     "engine/fledge/vivid_face.fdg",
     "docs/agents/feature-policy.json",
     "docs/vivid.md",

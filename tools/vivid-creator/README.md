@@ -1514,6 +1514,14 @@ This samples Nobody's cornea and sclera surface, eye centres and corner
 meshes. Each eye uses its own seeded polar iris map baked into a glTF
 base colour texture. With eyes alone the pupil stays at its rest radius.
 With `--skin --eyes` the VIVID eye material adjusts the pupil with light.
+For tagged eyes with fitted lids, the renderer uses each upper lid
+clearance in millimetres for two scales of coloured contact shadow.
+Their widths and strengths follow the age blend. The reflected ray
+also samples aggregate lash coverage and two bands of variation in
+the studio window, filtered by the projected normal footprint. This
+approximates fine reflected lashes without tracing individual fibres.
+Untagged eyes keep the previous symmetric edge shading.
+
 The runtime projects the reflected view ray onto an approximation of
 the Nobody studio key. It uses the original half-width and range,
 a narrower bright core and a tilt of 0.24 radians. Roughness and the

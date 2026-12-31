@@ -411,3 +411,10 @@ Export four pigment anchors per eye with a tagged glTF image. Share
 skin age weights in the live graph and bake, preserve the untagged
 fallback and keep the original recipient tint on transferred eyes.
 Check pupil and sclera separately and compare real HTML5 frames.
+
+### Lid contact and corneal reflection
+
+Adapt the upstream two-scale upper lid contact response and reflected
+lash coverage in both model shaders. Use the existing posed aperture
+and interpolated eye age. Verify gaze, blink, light rotation, socket
+isolation and visible reflection energy against the age atlas frames.
