@@ -11,6 +11,7 @@ use game/rule_api as api
 use game/rule_scripts
 use game/tables
 use game_data as data
+use game_access as access
 use game_rows as doc
 use rule_rows as rows
 
@@ -18,7 +19,7 @@ fn ids() -> [str] = ["survivors_rules","moba_rules","action_rpg_rules","tower_de
 fn handles(id: str) -> bool = contains(ids(),id)
 
 fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! {
-	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?, !feature("float"))
+	let s = rows.sheet(access.flatten(config), !feature("float"))
 	let root = doc.At { row: 0 }
 	let hero = data.text_in(config, "hero", "hero")
 	let hero_id = units.find_type(game_core.rules(g), hero)

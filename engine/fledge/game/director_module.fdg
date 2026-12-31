@@ -25,6 +25,7 @@ use game/pools
 use game/sides
 use game/vec
 use game_data as data
+use game_access as access
 use game_rows as doc
 use mind_turns as turns
 use rule_minds
@@ -280,7 +281,7 @@ fn _thinker(l: _Lab, actor: pools.Entity, channel: int) {
 
 fn install(r: match_run.Run, config: data.Node, placed: [pools.Entity]) -> ! {
 	let g = r.g
-	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?, !feature("float"))
+	let s = rows.sheet(access.flatten(config), !feature("float"))
 	let root = doc.At { row: 0 }
 	let keys_ = ["director", "negotiators", "challengeType", "spawnCell"]
 	rows.need(s, rows.place(s, root, "directorLab", keys_), keys_)

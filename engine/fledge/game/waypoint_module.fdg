@@ -22,6 +22,7 @@ use game/waypoint_analysis as analysis
 use game/waypoint_capture as capture
 use game/waypoint_learning as learning
 use game_data as data
+use game_access as access
 use game_rows as doc
 use game/ai_experience as experience
 use mind_groups as groups
@@ -189,7 +190,7 @@ struct Collective {
 }
 fn _collective(m:run.Run,t:turns.Turns,bindings:[Binding],placed:[pools.Entity],config:data.Node)->Collective! {
 	let g=m.g
-	let s=rows.sheet(doc.read(data.bytes_of(data.write(config)))?,!feature("float"))
+	let s=rows.sheet(access.flatten(config),!feature("float"))
 	let root=rule_minds._keys(s,doc.At{row:0},"waypoints.livingWorld",["observerPlacedIndex","lod"])
 	let index=rule_minds._field(s,root,"observerPlacedIndex",0,65535)
 	if s.r.wrong!="" {fail(s.r.wrong)}
@@ -491,7 +492,7 @@ fn _saved(r: Routes, parts: registry.Registry) {
 fn install(m: run.Run, placed: [pools.Entity], config: data.Node) -> Routes! {
 	let g = m.g
 	if !core.rules(g).scripted_ai { fail("Waypoint demo requires the existing order capability and exclusive scripted AI seats") }
-	let sheet = rows.sheet(doc.read(data.bytes_of(data.write(config)))?,!feature("float"))
+	let sheet = rows.sheet(access.flatten(config),!feature("float"))
 	let root = rule_minds._keys(sheet,doc.At { row:0 },"waypoints",["planning","actors","authorizeCapture","learnedModel","livingWorld","onlineLearning","decisionAnalysis"])
 	let online=kit.flag(sheet.r,root,"onlineLearning",false)
 	let analyze=kit.flag(sheet.r,root,"decisionAnalysis",false)

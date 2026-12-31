@@ -24,6 +24,7 @@ use game/pools
 use game/row_in as take
 use game/vec
 use game_data as data
+use game_access as access
 use game_rows as doc
 use mind_plans as mind
 use mind_turns as turns
@@ -630,7 +631,7 @@ fn install(m: run.Run, placed: [pools.Entity], config: data.Node, connect: fn(La
 	if core.systems(g)!=none||!core.rules(g).scripted_ai||core.state(g).grid.surf!=none {
 		fail("Gather Lab requires shared planar orders and exclusive scripted AI")
 	}
-	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?,!feature("float"))
+	let s = rows.sheet(access.flatten(config),!feature("float"))
 	let root = rule_minds._keys(s,doc.At { row:0 },"gatherLab",["planning","actors","nodes","base","community"])
 	let planner = _planner(g,s,root)?
 	let community = _config(s,root)?

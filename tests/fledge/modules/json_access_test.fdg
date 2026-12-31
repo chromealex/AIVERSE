@@ -72,3 +72,21 @@ test "JSON access passes original sources through the game rules loader" {
 	for x in l.iterated { if data.has_name(x,"gold") { walked = true } }
 	assert walked
 }
+
+test "module configuration rows match a second JSON parse for nested and escaped values" {
+	let x = data.parse(@"{""choice\nid"":{""player"":1,""player"":2},""actors"":[null,true,false,{""name"":""x\u0000y""}],""delay"":-12.75}")?
+	let d = access.flatten(x)
+	let legacy = rows.read(data.bytes_of(data.write(x)))?
+	let n = rows.after(legacy,0)
+	assert len(d.rows)==n&&rows.after(d,0)==n
+	for i in 0..n {
+		let k = d.rows[i].kind
+		assert k==legacy.rows[i].kind
+		if k==data.LIST||k==data.OBJECT {
+			assert d.rows[i].count==legacy.rows[i].count
+			assert rows.after(d,i)==rows.after(legacy,i)
+		} else if k!=data.NOTHING {
+			assert rows.text_of(d,i)==rows.text_of(legacy,i)
+		}
+	}
+}

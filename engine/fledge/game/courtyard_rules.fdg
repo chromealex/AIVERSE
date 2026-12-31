@@ -12,12 +12,11 @@ use game/pools
 use game/rule_scripts
 use game/vec
 use game_data as data
+use game_access as access
 use game_rows as doc
 use rules_doc as book
 
 const INTRO = "Select the scout and right-click the ground to issue orders. The guard house upgrades in two seconds."
-
-fn _ignore(a, b: int, k, v: str) {}
 
 fn _type(g: game.Game, config: data.Node, key, fallback: str) -> long! {
 	let id = defs.find_type(core.rules(g),data.text_in(config,key,fallback))
@@ -26,8 +25,7 @@ fn _type(g: game.Game, config: data.Node, key, fallback: str) -> long! {
 }
 
 fn setup(g: game.Game, config: data.Node) -> {str: long}! {
-	let d = doc.read(data.bytes_of(data.write(config)))?
-	let b = book.Book {doc:d,one:num.one(),hears:false,tell:_ignore,given:len(d.rows)}
+	let b = access.reader(config,num.one(),none)?
 	let root = doc.At {row:0}
 	let player = book.whole(b,root,"player",1)?
 	let house = _type(g,config,"house","outpost")?

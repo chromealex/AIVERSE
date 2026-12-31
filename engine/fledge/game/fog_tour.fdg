@@ -11,11 +11,12 @@ use game/num
 use game/pools
 use game/rule_api as api
 use game_data as data
+use game_access as access
 use game_rows as doc
 use rule_rows as rows
 
 fn setup(g: game.Game, config: data.Node) -> {str:long}! {
-	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?, !feature("float"))
+	let s = rows.sheet(access.flatten(config), !feature("float"))
 	let root = doc.At { row: 0 }
 	let fields: {str:long} = {
 		"player":rows.loose(s,rows.below(s,root,"player"),1),

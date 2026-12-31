@@ -55,6 +55,14 @@ fn add(s:Source,x:data.Node) -> int {
 	return first
 }
 
+// Installers already receive parsed nodes. Do not write a second JSON
+// document or allocate escape and scan buffers just to access its rows.
+fn flatten(x:data.Node) -> rows.Doc {
+	let s = source(none)
+	add(s,x)
+	return s.doc
+}
+
 fn _record(l:document.AccessLog,objects:{int:data.Node},what,row:int,key,value:str) {
 	// Ignore readers' synthetic rows (empty, merged, with) and manual
 	// wrappers. They have no identity in the original documents.
