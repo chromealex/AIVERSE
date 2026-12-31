@@ -95,18 +95,18 @@ function median(rows, key) {
   return ((times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2).toFixed(1);
 }
 
-async function checkRecovery(page, visit) {
+async function checkRecovery(page, visit, frontal=false) {
   const canvas = page.locator('canvas');
   const box = await canvas.boundingBox();
   const move = (x, y) => page.mouse.move(box.x+x*box.width, box.y+y*box.height);
   const rest = await canvas.screenshot();
   const studio = !!process.env.VIVID_REQUIRE_BUST || await page.locator('h1').innerText() === 'Nobody';
-  await move(studio ? .462 : .5, studio ? .506 : .56);
+  await move(frontal ? .49 : studio ? .462 : .5, studio ? .506 : .56);
   await page.mouse.down();
   await move(.54, .51);
   assert(rest.equals(await canvas.screenshot()), 'a drag from the nose grabbed a cheek');
   await page.mouse.up();
-  for (const x of studio ? [.54, .38] : [.62, .38]) {
+  for (const x of frontal ? [.65,.33] : studio ? [.54, .38] : [.62, .38]) {
     await move(x, studio ? .51 : .56);
     await page.mouse.down();
     await page.waitForFunction(() => document.querySelector('#state').textContent.includes('щека'));
@@ -164,6 +164,23 @@ async function run(browser) {
         assert.equal(open.links,0,'reopening linked a new shader');
         assert(neutral.equals(await canvas.screenshot()),'first blink changed bind pose');
       }
+      assert.equal(await page.locator('#orbit').isVisible(),lit);
+      if(lit){
+        for(const [id,value] of [['orbit',-40],['orbit',40],['orbit',0],['zoom',200]]){
+          const row=await page.evaluate(edit,[id,value]);
+          assert.equal(row.links,0,'lens relinked shaders');
+          if(id==='zoom')assert(row.bytes<4096,'optical zoom uploaded geometry');
+          const capture=await canvas.screenshot(frames && visit==='cold' ?
+            {path:path.join(frames,id+'-'+value+'.png')} : {});
+          assert(!capture.equals(neutral),id+' unchanged');
+        }
+        if(measured || process.env.VIVID_REQUIRE_BUST)await checkRecovery(page,visit+' frontal 2x',true);
+        await page.locator('fieldset button').click();
+        await page.waitForFunction(()=>document.querySelector('#orbit').value==='16' &&
+          document.querySelector('#zoom').value==='100');
+        assert(neutral.equals(await canvas.screenshot()),'camera reset changed portrait');
+        console.log(visit,'orbit, zoom and home passed');
+      }
       for (const [id,value] of (lit ? [['key',-60],['key',60],['light',100],['expression',1],['gaze',-12],['gaze',12]] : [['gaze',-12],['gaze',12]])) {
         const sample = await page.evaluate(edit,[id,value]);
         assert.equal(sample.links,0,id+' changed program');
@@ -209,6 +226,18 @@ async function run(browser) {
           await page.locator('canvas').screenshot(frames ? {path: path.join(frames, id+'-'+value+'.png')} : {});
         }
       }
+    }
+    if(lit && visit==='cold'){
+      const canvas=page.locator('canvas');
+      const reference=await canvas.screenshot();
+      await page.evaluate(edit,['orbit',12]);
+      for(const age of [8,24,58,90]){
+        await page.evaluate(edit,['age',age]);
+        await canvas.screenshot(frames ? {path:path.join(frames,'comparison-'+age+'.png')} : {});
+      }
+      await page.evaluate(edit,['orbit',16]);
+      await page.evaluate(edit,['age',34]);
+      assert(reference.equals(await canvas.screenshot()),'age/orbit round trip');
     }
     console.log(visit, 'links per edit', samples.map(r => r.links).join(','));
     const age = samples.filter(r => r.id === 'age' && r.value !== 34);

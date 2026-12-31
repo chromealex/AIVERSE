@@ -73,6 +73,7 @@
     "engine/character/vivid/HumanImport.cpp",
     "CMakeLists.txt",
     "demos/vivid-portrait/main.cpp",
+    "demos/vivid-portrait/PortraitCamera.h",
     "demos/vivid-portrait/index.html",
     "demos/vivid-portrait/README.md",
     "engine/render/ModelDraw.h",
@@ -238,6 +239,7 @@
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
+        "demos/vivid-portrait/PortraitCamera.h",
         "docs/evidence/vivid-living-face-iris-8.png",
         "docs/evidence/vivid-living-face-iris-90.png",
         "docs/evidence/vivid-living-face-omar-8.png",

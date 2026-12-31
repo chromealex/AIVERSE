@@ -68,8 +68,16 @@ Reconfigure when changing assets. This preview uses simplified strand
 geometry and baked spectral colour maps. It has no free strand simulation
 or original WebGPU lighting. The measured camera uses a
 1.5 m orbit, 385 mm field height, 16° yaw and 3° pitch. The direct key,
-fill and rim approximate the three studio boxes. The two cheek regions
-correspond to the projected skin patches at this fixed camera.
+fill and rim approximate the three studio boxes. Use «Поворот» to orbit ±40° around the
+head. Eyes track the camera and the key follows 80% of its azimuth.
+«Масштаб» narrows the lens field up to 3× at the same distance. The
+two cheek regions use the home view calibration. Drag endpoints are
+reprojected through a plane at eye depth, an approximation at steep
+angles. «Сбросить» also restores the original framing.
+
+For the age montage, try 12° at 100%. This is a comparison angle chosen
+for the published stills. The interactive default remains 16°.
+The browser bench records both views at ages 8, 24, 58 and 90.
 
 Use «Свет» to rotate the key by ±60° around the head. «Зрачок»
 adjusts pupil illumination independently. The key uses a fixed local

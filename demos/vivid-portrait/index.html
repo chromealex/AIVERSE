@@ -29,6 +29,10 @@ button{color:#f3f2ee;background:#252e41;cursor:pointer;border:1px solid #455371;
 .pair{display:flex;align-items:center;gap:16px}
 .pair>div,.pair>button,.pair>label{flex:1;min-width:0}
 .pair>label{margin-top:20px;cursor:pointer}
+@media(min-width:941px){
+fieldset:has(#lens:not([hidden])) label:not([for="idle"]){margin-top:4px}
+fieldset:has(#lens:not([hidden])) input[type="range"]{height:28px}
+}
 @media(max-width:940px){.pair{flex-wrap:wrap;gap:0 12px}.pair>div,.pair>label{min-width:144px}}
 button:hover{background:#32415b}
 footer{margin-top:15px;gap:14px;flex-wrap:wrap}
@@ -54,6 +58,10 @@ a{color:inherit}
 <div class="pair"><div><label for="gaze">Взгляд <output>0°</output></label><input id="gaze" type="range" min="-12" max="12" value="0"></div>
 <div id="lids" hidden><label for="blink">Смыкание век <output>0%</output></label><input id="blink" type="range" value="0"></div>
 </div>
+<div id="lens" hidden><div class="pair">
+<div><label for="orbit">Поворот <output>16°</output></label><input id="orbit" type="range" min="-40" max="40" value="16"></div>
+<div><label for="zoom">Масштаб <output>100%</output></label><input id="zoom" type="range" min="100" max="300" step="5" value="100"></div>
+</div></div>
 <div class="pair"><label for="idle">Живой взгляд <input id="idle" type="checkbox" style="width:20px"></label>
 <button type="button">Сбросить</button></div></fieldset>
 </article>
@@ -61,31 +69,28 @@ a{color:inherit}
 </main>
 <script>
 const loading=document.querySelector('#loading'), panel=document.querySelector('fieldset'), state=document.querySelector('#state');
-const controls=[...panel.querySelectorAll('input[type=range]:not(#key)')], values=panel.querySelectorAll('output:not(#keyValue)');
+const slots={age:0,press:1,wet:2,light:3,temp:4,expression:5,gaze:11,blink:12,key:14,orbit:16,zoom:17};
+const units={press:'%',wet:'%',temp:' °C',gaze:'°',blink:'%',key:'°',orbit:'°',zoom:'%'};
+const controls=panel.querySelectorAll('input[type=range]');
 // Leave keyboard navigation of native input elements to the browser.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
  if(panel.contains(event.target))event.stopImmediatePropagation();
 },true);
-function change(el,i){
+function change(el){
  const lo=Number(el.min),hi=Number(el.max||100);
- values[i].value=i===5?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(i===1||i===2||i===7?'%':i===4?' °C':i===6?'°':'');
- Module._portraitInput(i>=6?i+5:i,(Number(el.value)-lo)/(hi-lo));
+ const output=el.labels[0].querySelector('output');
+ output.value=el.id==='expression'?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(units[el.id]||'');
+ Module._portraitInput(slots[el.id],(Number(el.value)-lo)/(hi-lo));
 }
-controls.forEach((el,i)=>el.oninput=()=>change(el,i));
-const keyLight=document.querySelector('#key');
-keyLight.oninput=()=>{
- document.querySelector('#keyValue').value=keyLight.value+'°';
- Module._portraitInput(14,(Number(keyLight.value)+60)/120);
-};
+controls.forEach(el=>el.oninput=()=>change(el));
 const identity=document.querySelector('#identity');
 identity.oninput=()=>Module._portraitInput(15,Number(identity.value)/2);
 const idle=document.querySelector('#idle');
 idle.oninput=()=>Module._portraitInput(13,Number(idle.checked));
 panel.querySelector('button').onclick=()=>{
- keyLight.value=keyLight.defaultValue;keyLight.oninput();
  idle.checked=false;idle.oninput();
  identity.value="0";identity.oninput();
- controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});
+ controls.forEach(el=>{el.value=el.defaultValue;change(el)});
 };
 const face=document.querySelector('#canvas');
 let pointer=null;

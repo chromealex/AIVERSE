@@ -273,3 +273,10 @@ Bind the four measured blink anchors to the catalog lid margins and
 lash meshes. Resolve the signed catalog age offsets in the shared
 preview overlay. Check closed and partial poses in HTML5, reopen,
 first interactive frame, Studio and the original measured pose path.
+
+### Portrait orbit and zoom
+
+Preserve Nobody's interactive home pose. Allow comparisons at other
+angles with the camera, direct key and eye target moving together.
+Check zoom, bilateral cheek picking, off-centre inspection and reset
+through InputFlow in Chrome with measured and catalog assets.

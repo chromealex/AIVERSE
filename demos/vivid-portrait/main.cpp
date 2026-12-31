@@ -13,6 +13,7 @@
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Renderer3D.h"
+#include "PortraitCamera.h"
 #include <emscripten.h>
 #include <cmath>
 #include <cstdlib>
@@ -28,13 +29,14 @@ constexpr bool studioPortrait=false;
 #endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
-                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth","FaceShape"};
+                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth","FaceShape","Orbit","Zoom"};
 constexpr const char* expressions[]={"idle","smile","anger","surprise"};
 struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
     float gaze=0,blink=0;
     bool idle=false;
     float keyDegrees=0;
     int sculpt=0;
+    float orbit=16,zoom=1;
     int side=0;
     vivid::CheekTouch grip{};
 };
@@ -84,7 +86,7 @@ void refresh(render::float3 viewer){
         moved|=bool(stream.remaining)!=contact.present[i] ||
                length(stream.sample.offset-contact.uploaded[i])>.00001f;
     }
-    if(visible && settings.sculpt==applied.sculpt && !moved && settings.gaze==applied.gaze && settings.age==applied.age && settings.pressure==applied.pressure &&
+    if(visible && settings.sculpt==applied.sculpt && !moved && settings.orbit==applied.orbit && settings.gaze==applied.gaze && settings.age==applied.age && settings.pressure==applied.pressure &&
        settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
         dirty=false;
         return;
@@ -131,7 +133,7 @@ void refresh(render::float3 viewer){
             throw std::runtime_error("Dedicated portrait upload failed");
     }else{
         // Use the Studio preview contract. Keep the texture and index handles.
-        if(settings.sculpt!=applied.sculpt || moved || settings.gaze!=applied.gaze || settings.age!=applied.age || settings.pressure!=applied.pressure){
+        if(settings.sculpt!=applied.sculpt || moved || settings.orbit!=applied.orbit || settings.gaze!=applied.gaze || settings.age!=applied.age || settings.pressure!=applied.pressure){
             auto geometry=look;
             if(contact.cheeks[0].remaining)geometry.values["portrait.pressLeft"]=0;
             auto shape=vivid::resolveHumanAge(selection,&geometry,original.get());
@@ -206,6 +208,7 @@ int nemiMain(int,char**){
         portraitInput(3,.5f);
         portraitInput(11,.5f);
         portraitInput(14,.5f);
+        portraitInput(16,.7f);
         portraitInput(4,40.f/60.f);
         std::string data;
         if(!readFile("look.json",data))throw std::runtime_error("Missing portrait look");
@@ -245,7 +248,7 @@ int nemiMain(int,char**){
            !renderer.setShadowMapSize(2048))
             throw std::runtime_error("Portrait shadow map unavailable");
         renderer.lighting.shadowSoftness=.006f;
-        EM_ASM({document.getElementById("keyControl").hidden=false;});
+        EM_ASM({document.getElementById("keyControl").hidden=false;document.getElementById("lens").hidden=false;});
         renderer.lighting.sunColor={1.f,.95f,.95f};
         renderer.lighting.sunIntensity=1.78f;
         renderer.lighting.skyColor={.28f,.2604f,.2884f};
@@ -264,7 +267,18 @@ int nemiMain(int,char**){
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f,120*axis(14)-60,int(std::round(2*axis(15)))};
             auto& current=scene.get<Settings>(subject);
-            if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip,studioPortrait || scene.get<Contact>(subject).bust);
+            const bool wide=studioPortrait || scene.get<Contact>(subject).bust;
+            render::float2 start{axis(6),axis(7)},end{axis(8),axis(9)};
+#ifdef NEMI_PORTRAIT_STUDIO_LIGHT
+            current.orbit=80*axis(16)-40;
+            current.zoom=1+2*axis(17);
+            if(axis(10)>.5f){
+                const auto lens=portrait::view(wide,current.orbit,current.zoom);
+                start=portrait::homePoint(lens,wide,start);
+                end=portrait::homePoint(lens,wide,end);
+            }
+#endif
+            if(axis(10)>.5f)current.side=vivid::portraitTouch(start,end,current.grip,wide);
         }
         auto& current=scene.get<Settings>(subject);
         const auto frame=vivid::humanPreviewExpressionFrame(expressions[current.expression],0);
@@ -287,16 +301,8 @@ int nemiMain(int,char**){
         render::Camera camera;
         camera.zNear=.01f;
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
-        // EV and EVI in sayfa/kamera.ts, relative to the exported eye midpoint.
-        camera.target={-.004f,-.034502f,-.044472f};
-        camera.distance=1.5f;
-        const bool wide=studioPortrait || contact.bust;
-        const float height=wide?.385f:.335f;
-        if(!wide)camera.target.y=-.018f;
-        camera.fovY=2.f*std::atan(height/(2.f*camera.distance));
-        constexpr float degree=.01745329252f;
-        camera.yaw=16.f*degree;
-        camera.pitch=3.f*degree;
+        using portrait::degree;
+        camera=portrait::view(studioPortrait || contact.bust,current.orbit,current.zoom);
         // Match the broad HEYKEL box with a directional source. The
         // fitted direction is 6 degrees farther out and 1 degree lower.
         // Rotate first by camera pitch, then camera yaw.
