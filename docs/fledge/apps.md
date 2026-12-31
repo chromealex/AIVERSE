@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Load project registration modules and scalar or function exports through the embedded source inventory. See [checks](../agent-handoffs/fledge-apps-module-loader.md).
+
 Bind immutable file-local Lua functions to their project callbacks in declaration order. See [checks](../agent-handoffs/fledge-apps-helper-scope.md).
 Verify top-level local functions in project scripts, including recursion, shadowing, multiple returns and persistent tables. See [checks](../agent-handoffs/fledge-apps-project-helpers.md).
 
