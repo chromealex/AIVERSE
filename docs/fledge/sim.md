@@ -429,6 +429,7 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/BehaviorData.h`: `game/ai_authored.fdg`, `game/authored_plans.fdg`, `rule_minds.fdg`
 - `libraries/include/nemilib/app/Scenario.h`: `app_scenario.fdg`
 - `libraries/include/nemilib/app/Session.h`: `app_session.fdg`
 - `libraries/include/nemilib/app/MatchBridge.h`: `app_match.fdg`

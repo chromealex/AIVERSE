@@ -1,0 +1,77 @@
+use game/ai_authored as ai
+use game_data as data
+use game_rows as doc
+use mind_plans as mind
+
+const GOAL = "{\"id\":90,\"kind\":\"goap\",\"actions\":[{\"id\":41,\"cost\":1,\"set\":\"2\"},{\"id\":9,\"cost\":1,\"set\":\"1\"}]}"
+const MODEL = "{\"schema\":1,\"actions\":[{\"id\":4294967295,\"weights\":[-1,2,3,4,5,6,7,8]},{\"id\":41,\"weights\":[1,2,3,4,5,6,7,8]}]}"
+
+test "sparse authored action ids drive the actual planner" {
+	let d = ai.read_definition(GOAL,"definition")?
+	let s = mind.no_sight()
+	s.yes = 2
+	assert mind._decide(d,s,none)[1]==41
+	let p = ai.read_planning("{\"schema\":1,\"definitions\":["+GOAL+"],\"capture\":{\"labels\":[41,9]}}")?
+	if let c = p.capture { assert c.capacity==4096&&c.labels[0]==9 } else { assert false }
+	let text = data.write(ai.write_planning(p)?)
+	assert data.write(ai.write_planning(ai.read_planning(text)?)?)==text
+	p.shared = array(21,0)
+	p.shared[0] = 65536
+	p.shared[1] = 1
+	p.shared[2] = 4096
+	p.shared[6] = 31
+	if let _ = ai.write_planning(p) { assert false } else e { assert e=="ai.sharedBudget: nonzero influence/learned caps must cover minimum adapter cost" }
+	p.shared[6] = 32
+	ai.validate_settings(p)?
+	push(p.definitions,d)
+	if let _ = ai.write_planning(p) { assert false } else e { assert e=="ai.definitions: invalid or duplicate definition" }
+}
+
+test "model order and demonstration ids use unsigned sorting" {
+	let m = ai.read_model(MODEL)?
+	assert m.actions[0]==41&&m.actions[9]==-1
+	let a = ai.Sample { id:unchecked(u64(long(-1))),features:array(8,0),action:4294967295 }
+	let b = ai.Sample { id:1,features:array(8,1),action:41 }
+	let samples = [a,b]
+	let text = data.write(ai.write_dataset(samples,m)?)
+	assert samples[0].id==a.id
+	let decoded = ai.read_dataset(text,m)?
+	assert decoded[0].id==1&&decoded[1].id==a.id&&decoded[1].action==4294967295
+	let copy = ai.read_model(data.write(ai.write_model(m)?))?
+	assert copy.actions[9]==-1&&copy.actions[10]==-1
+	a.features[1] = 1001
+	if let _ = ai.write_dataset(samples,m) { assert false } else e { assert e=="dataset.samples: invalid or duplicate sample" }
+}
+
+test "living profile and setup policies retain defaults" {
+	let p = ai.read_profile("{\"id\":2,\"traits\":[0,10,20,30,40,50],\"recoveryPerTick\":1,\"memory\":{\"capacity\":3,\"decayInterval\":5,\"decayPerInterval\":0}}","person")?
+	assert ai.valid_profile(p)
+	let q = ai.read_profile(data.write(ai.write_profile(p)?),"person")?
+	assert q.value.traits[5]==50&&q.value.limits[1]==5
+	p.value.limits[0] = 65
+	assert !ai.valid_profile(p)
+	let d = ai.read_director("{\"schema\":1}")?
+	assert d[2]==500&&d[8]==60
+	let place = ai.read_query("{\"schema\":1}")?
+	assert place.most_path==1000000&&place.value==1
+}
+
+test "the writer checks caller supplied packed graphs and labels before indexing" {
+	let p = ai.read_planning("{\"schema\":1,\"definitions\":["+GOAL+"]}")?
+	p.capture = ai.Capture { capacity:2,labels:[3,2] }
+	if let _ = ai.write_planning(p) { assert false } else e { assert e=="ai.capture: invalid capacity or duplicate/unsorted labels" }
+	p.capture = none
+	push(p.definitions[0].actions,0)
+	if let _ = ai.write_planning(p) { assert false } else e { assert e=="ai.definitions: invalid or duplicate definition" }
+	let m = ai.read_model(MODEL)?
+	m.actions[0] = 0
+	if let _ = ai.write_model(m) { assert false } else e { assert e=="model: invalid frozen model" }
+	if let _ = ai.read_dataset("{}",m) { assert false } else e { assert e=="dataset: invalid reference model" }
+}
+
+test "planning can read a subobject of the existing match rules document" {
+	let text = "{\"planning\":{\"schema\":1,\"definitions\":["+GOAL+"]},\"other\":null}"
+	let file = doc.read(data.bytes_of(text))?
+	let p = ai.planning_at(file,doc.value_of(file,doc.At { row:0 },"planning"))?
+	assert p.definitions[0].head[0]==90&&p.tick_credits==65536&&p.desired_period==1
+}
