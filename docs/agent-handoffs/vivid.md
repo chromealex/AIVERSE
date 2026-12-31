@@ -8195,3 +8195,19 @@ Local comparisons under compare.html#capspair show small moving glints.
 Next address detachment using the existing presentation FX owner without
 writing simulated fluid mass from cosmetic floats. Cross-platform, full
 visual parity, dependency and release gates remain open.
+
+### HTML5 jaw release · a8ce1a194e
+
+FaceWeather appends cosmetic releases. FaceDrips samples a strip of
+posed triangles on the two supported UV layouts. The VIVID portrait
+submits the result to one SpectraFX BatchWorld. No gameplay writes.
+The first Web build failed on float2 subtraction. Expanded components.
+Iris packaging hit ENOSPC, then passed on retry. See the two
+docs/evidence/vivid-living-face-drips-{native,web}.log.txt reports.
+Fledge 18/18, native jaw interpolation and nine Mac checks passed.
+Chrome observed changing pixels below the jaw, adhesion, thawed dry
+reset and freeze on all three assets. New frames stay local under
+compare.html#freefall. Studio rebuilt but does not yet draw airborne
+drops. Next share the release effect with its native preview and test
+scaling, pose changes and pause. Fixed sprite size and launch speed,
+arbitrary gravity, dynamic film and liquid collisions remain open.
