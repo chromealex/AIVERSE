@@ -28,6 +28,10 @@ end)
   game.log("dispatch=" .. tick)
 end)
 """,
+    "scripts/format.lua": """on("tick", function(tick)
+  if tick % 20 == 0 then game.log(string.format("%s=%d", "dispatch", tick)) end
+end)
+""",
     "scripts/settings.lua": """local period <const>, prefix, enabled, absent = 0x14, "dispatch=", true
 local function report(tick) game.log(prefix .. tick) end
 local cfg <const> = {period=period, report=report, enabled=enabled, unset=absent, scale=fx(1,2)}
