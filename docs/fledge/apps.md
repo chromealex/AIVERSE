@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Run project event handlers and standard trigger overrides in standalone headless with the Fledge script runtime. See [checks](../agent-handoffs/fledge-apps-project-hooks.md).
+
 Remove the unused Lua trigger implementation and embedding command after comparing the compiled match and project overrides. See [checks](../agent-handoffs/fledge-apps-retire-lua.md).
 
 Retire standard Lua startup for the Fledge trigger system while preserving project overrides, direct script calls and scheduling. See [checks](../agent-handoffs/fledge-apps-trigger-dispatch.md).

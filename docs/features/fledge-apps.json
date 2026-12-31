@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/project_hooks.fdg",
+    "tests/fledge/modules/project_hooks_test.fdg",
+    "docs/agent-handoffs/fledge-apps-project-hooks.md",
     "docs/fledge/world.md",
     "docs/agent-handoffs/fledge-apps-retire-lua.md",
     "engine/game/Triggers.cpp",
