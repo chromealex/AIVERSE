@@ -1,6 +1,6 @@
 # Lua literal formats for headless
 
-Base deaf61e3df integrated as 61ed5aadc5. Implementation ae593875d8.
+Base deaf61e3df. Implementation 94e44371fa.
 Shared progress.py measurement was 31.4% switched and 59.3% written.
 The --left report had no outstanding engine/bots, engine/net/server or
 apps/server files. Script.cpp still accounts for 890 source lines in

@@ -1,6 +1,6 @@
 # World type inventory, queries and snapshots
 
-Base deaf61e3df, registration 470b2c67ff, code and tests 8e85544040.
+Base deaf61e3df, registration a48556f80d, code and tests bef96afbde.
 The last shared progress measurement was 31.4% switched and 59.3% written.
 
 ## Runtime
