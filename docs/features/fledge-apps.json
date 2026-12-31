@@ -6,6 +6,8 @@
     "engine/fledge/game/project_state.fdg",
     "tests/fledge/modules/project_state_test.fdg",
     "docs/agent-handoffs/fledge-apps-state-vm.md",
+    "tests/tools/fledge_project_state.py",
+    "docs/agent-handoffs/fledge-apps-project-state.md",
     "engine/fledge/game/script.fdg",
     "engine/fledge/game/project_hooks.fdg",
     "tests/fledge/modules/project_hooks_test.fdg",
