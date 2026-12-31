@@ -61,11 +61,19 @@ fn _ask_all(s: Search, count: int) -> bool {
 // two places is free, where count is the start. A budget that is enough for all edges lets the search ask only for those it meets.
 fn next(from: [int], links: [long], budget: long, clear: fn(int, int) -> bool) -> int {
 	let count = len(from)-1
+	if budget==0 { return -1 }
+	if clear(count,count+1) { return count+1 }
+	return after_blocked(from,links,budget-1,clear)
+}
+
+// The actor host can test the straight way before preparing its points.
+// Spend only the remaining budget, in exactly the same order as next.
+fn after_blocked(from: [int], links: [long], remaining: long, clear: fn(int, int) -> bool) -> int {
+	let count = len(from)-1
+	if count==0||remaining==0 { return -1 }
 	let start = count
 	let goal = count+1
-	let s = Search { from, links, budget, clear, seen: [], all: false }
-	if _clear(s, start, goal) { return goal }
-	if count==0 { return -1 }
+	let s = Search { from, links, budget:remaining, clear, seen: [], all: false }
 	if s.budget<long(2*count+len(links)) {
 		s.seen = array(2*count+len(links), UNKNOWN)
 		if !_ask_all(s, count) { return -1 }

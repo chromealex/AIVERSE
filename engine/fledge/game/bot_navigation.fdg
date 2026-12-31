@@ -43,7 +43,7 @@ fn clear_path(w: world.Solids[num.Num], from, to: vec.V3, radius, height: num.Nu
 	let half = num.part(height,2)
 	let p = world.point(from.x,from.y+half,from.z)
 	let d = world.point(to.x-from.x,to.y-from.y,to.z-from.z)
-	return world.cast(w,p,d,world.point(radius,half-num.ratio(1,100),radius))==none
+	return !world.any_hit(w,p,d,world.point(radius,half-num.ratio(1,100),radius))
 }
 
 fn _at(p: Points, from, goal: vec.V3, i: int) -> vec.V3 {
@@ -52,22 +52,27 @@ fn _at(p: Points, from, goal: vec.V3, i: int) -> vec.V3 {
 	return vec.V3 {x:p.coords[3*i],y:p.coords[3*i+1],z:p.coords[3*i+2]}
 }
 
-// Points must come from prepare. Only the graph is cached, never visibility.
-fn step(w: world.Solids[num.Num], p: Points, from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
-	if budget<=0 { return none }
-	let i = bot_ways.next(p.offsets,p.links,min(budget,2147483647),
+fn _around(w: world.Solids[num.Num], p: Points, from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
+	let i = bot_ways.after_blocked(p.offsets,p.links,min(budget,2147483647)-1,
 		(a,b)=>clear_path(w,_at(p,from,goal,a),_at(p,from,goal,b),radius,height))
 	if i<0 { return none }
 	return _at(p,from,goal,i)
 }
 
+// Points must come from prepare. Only the graph is cached, never visibility.
+fn step(w: world.Solids[num.Num], p: Points, from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
+	if budget<=0 { return none }
+	if clear_path(w,from,goal,radius,height) { return goal }
+	if budget==1||len(p.cover)==0 { return none }
+	return _around(w,p,from,goal,radius,height,budget)
+}
+
 fn waypoint_step(w: world.Solids[num.Num], nodes: [Waypoint], from, goal: vec.V3, radius, height: num.Num, budget: long) -> vec.V3? {
 	if budget<=0 { return none }
-	if len(nodes)>0 {
-		if let p = prepare(nodes) { return step(w,p,from,goal,radius,height,budget) }
-	}
-	// The native standalone query permits a straight sweep even for a bad
-	// graph. Combatant commands reject bad graphs at admission instead.
+	// A straight sweep is permitted even for a bad graph. Combatant commands
+	// reject bad graphs at admission instead.
 	if clear_path(w,from,goal,radius,height) { return goal }
+	if budget==1||len(nodes)==0 { return none }
+	if let p = prepare(nodes) { return _around(w,p,from,goal,radius,height,budget) }
 	return none
 }
