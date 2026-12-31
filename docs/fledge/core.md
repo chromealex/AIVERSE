@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Record reversible relaunch traces on the paused Fledge match, compare the restored build and sample native fields by module ID. See [checks](../agent-handoffs/fledge-core-match-relaunch.md).
+
 Connect paused object and logic transactions to the Fledge match, including component inspection, rules reload and guarded rollback. See [checks](../agent-handoffs/fledge-core-live-patches.md).
 
 Read protected actor packs using the existing authenticated codec and host approval of the build digest. See [checks](../agent-handoffs/fledge-core-pack-access.md).

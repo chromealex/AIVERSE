@@ -3,6 +3,11 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/match_relaunch.fdg",
+    "tests/fledge/modules/match_relaunch_test.fdg",
+    "tests/fledge/pulse/live_test.fdg",
+    "tests/fledge/compare/old_sums/match_relaunch.cpp",
+    "docs/agent-handoffs/fledge-core-match-relaunch.md",
     "engine/fledge/game/live_patch.fdg",
     "engine/fledge/game/match_setup.fdg",
     "engine/fledge/game/archive.fdg",
