@@ -5984,46 +5984,49 @@ tn_arr * v4;
 tn_arr * v5;
 int32_t v6;
 tn_arr * v7;
-tn_arr * t_1 = tn_arr_new(0, sizeof(S_game_data_ShortRow), 9395241638);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5172, 9395241638);
-S_game_data__Listing * t_3 = tn_alloc(sizeof(S_game_data__Listing));
-t_3->f0 = t_1;
-t_3->f1 = t_2;
-t_3->f2 = 0;
-t_3->f3 = 0;
-v2 = t_3;
+if ((v1 < 0)) {
+tn_str * t_1 = f_write_game_data(v0);
+return t_1;
+}
+tn_arr * t_2 = tn_arr_new(0, sizeof(S_game_data_ShortRow), 9395241639);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5172, 9395241639);
+S_game_data__Listing * t_4 = tn_alloc(sizeof(S_game_data__Listing));
+t_4->f0 = t_2;
+t_4->f1 = t_3;
+t_4->f2 = 0;
+t_4->f3 = 0;
+v2 = t_4;
 f__list_game_data(v2, v0);
-int32_t t_4 = v2->f2;
-tn_arr * t_5 = tn_arr_fill(t_4, (S_game_data_ShortRow[]){ ((S_game_data_ShortRow){ .f0 = 0, .f1 = 0 }) }, sizeof(S_game_data_ShortRow), 9395241640);
-v3 = t_5;
-int32_t t_6 = v2->f3;
-tn_arr * t_7 = tn_del_arr_fill(t_6, &(uint8_t){ 0 }, 1, 5172, 9395241641);
-v4 = t_7;
-S_game_data__Listing * t_8 = tn_alloc(sizeof(S_game_data__Listing));
-t_8->f0 = v3;
-t_8->f1 = v4;
-t_8->f2 = 0;
-t_8->f3 = 0;
-f__list_game_data(t_8, v0);
-int32_t t_9 = v4->len;
+int32_t t_5 = v2->f2;
+tn_arr * t_6 = tn_arr_fill(t_5, (S_game_data_ShortRow[]){ ((S_game_data_ShortRow){ .f0 = 0, .f1 = 0 }) }, sizeof(S_game_data_ShortRow), 9395241641);
+v3 = t_6;
+int32_t t_7 = v2->f3;
+tn_arr * t_8 = tn_del_arr_fill(t_7, &(uint8_t){ 0 }, 1, 5172, 9395241642);
+v4 = t_8;
+S_game_data__Listing * t_9 = tn_alloc(sizeof(S_game_data__Listing));
+t_9->f0 = v3;
+t_9->f1 = v4;
+t_9->f2 = 0;
+t_9->f3 = 0;
+f__list_game_data(t_9, v0);
 int32_t t_10 = v4->len;
-int32_t t_11; if (__builtin_expect(__builtin_add_overflow(t_9, (t_10 / 8), &t_11), 0)) tn_panic(217, 9395241644, 0, 0);
-int32_t t_12 = v3->len;
-int32_t t_13; if (__builtin_expect(__builtin_mul_overflow(3, v1, &t_13), 0)) tn_panic(217, 9395241644, 0, 0);
-int32_t t_14; if (__builtin_expect(__builtin_add_overflow(8, t_13, &t_14), 0)) tn_panic(217, 9395241644, 0, 0);
-int32_t t_15; if (__builtin_expect(__builtin_mul_overflow(t_12, t_14, &t_15), 0)) tn_panic(217, 9395241644, 0, 0);
-int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_11, t_15, &t_16), 0)) tn_panic(217, 9395241644, 0, 0);
-tn_arr * t_17 = tn_del_arr_fill(t_16, &(uint8_t){ 0 }, 1, 5172, 9395241644);
+int32_t t_11 = v4->len;
+int32_t t_12; if (__builtin_expect(__builtin_add_overflow(t_10, (t_11 / 8), &t_12), 0)) tn_panic(217, 9395241646, 0, 0);
+int32_t t_13 = v3->len;
+int32_t t_14 = 64 < v1 ? 64 : v1;
+int32_t t_15; if (__builtin_expect(__builtin_mul_overflow(t_13, (8 + (3 * t_14)), &t_15), 0)) tn_panic(217, 9395241646, 0, 0);
+int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_12, t_15, &t_16), 0)) tn_panic(217, 9395241646, 0, 0);
+tn_arr * t_17 = tn_del_arr_fill(t_16, &(uint8_t){ 0 }, 1, 5172, 9395241646);
 v5 = t_17;
 int32_t t_18 = f_dump(v3, v4, v1, v5);
 v6 = t_18;
 int32_t t_19 = v5->len;
 if ((v6 <= t_19)) {
-tn_arr * t_20 = tn_arr_slice(v5, 0, (int64_t)v6, 1, 5172, 9395241646);
+tn_arr * t_20 = tn_arr_slice(v5, 0, (int64_t)v6, 1, 5172, 9395241648);
 tn_str * t_21 = tn_str_bytes(t_20);
 return t_21;
 }
-tn_arr * t_22 = tn_del_arr_fill(v6, &(uint8_t){ 0 }, 1, 5172, 9395241647);
+tn_arr * t_22 = tn_del_arr_fill(v6, &(uint8_t){ 0 }, 1, 5172, 9395241649);
 v7 = t_22;
 int32_t t_23 = f_dump(v3, v4, v1, v7);
 tn_str * t_24 = tn_str_bytes(v7);
@@ -14338,7 +14341,6 @@ S_vec3 v31;
 float v32;
 float v33;
 int32_t v34;
-tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 S_json_tree_Tree * t_1;
 tn_enum * t_2 = f_read_json_tree(v0);
 tn_enum * t_3 = t_2;
@@ -14461,502 +14463,487 @@ static const struct { int32_t len; char d[9]; } s_21 = { 8, { 115,119,105,116,99
 S_json_tree_Tree * t_22 = f_part_json_tree(v10, ((tn_str *)&s_21));
 tn_arr * t_23 = f__items_bench_switches(t_22);
 tn_arr * t_24 = t_23;
-tn_side sv0; tn_side_enter(&sv0);
-char *m_25 = tn_mark();
-int64_t dr_26 = tn_del_in();
-for (int64_t it_24 = 0; it_24 < t_24->len; it_24++) { tn_release(m_25); tn_del_round(dr_26);
+for (int64_t it_24 = 0; it_24 < t_24->len; it_24++) {
 v18 = ((S_json_tree_Tree * *)t_24->p)[it_24];
-int32_t t_27 = v18->f0;
-if ((t_27 != 5)) {
+int32_t t_25 = v18->f0;
+if ((t_25 != 5)) {
 continue;
 }
-static const struct { int32_t len; char d[3]; } s_28 = { 2, { 105,100,0 } };
-static const struct { int32_t len; char d[7]; } s_29 = { 6, { 115,119,105,116,99,104,0 } };
-int32_t t_30; if (__builtin_expect(__builtin_add_overflow(v17, 1, &t_30), 0)) tn_panic(217, 121483821111, 0, 0);
-_Alignas(8) char b_31[72];
-tn_str * t_32 = tn_str_int_at(b_31, t_30);
-tn_str * t_33 = tn_concat(((tn_str *)&s_29), t_32);
-tn_str * t_34 = f_text_of_json_tree(v18, ((tn_str *)&s_28), t_33);
-v19 = t_34;
-static const struct { int32_t len; char d[9]; } s_35 = { 8, { 112,111,115,105,116,105,111,110,0 } };
-static const struct { int32_t len; char d[4]; } s_36 = { 3, { 112,111,115,0 } };
+static const struct { int32_t len; char d[3]; } s_26 = { 2, { 105,100,0 } };
+static const struct { int32_t len; char d[7]; } s_27 = { 6, { 115,119,105,116,99,104,0 } };
+int32_t t_28; if (__builtin_expect(__builtin_add_overflow(v17, 1, &t_28), 0)) tn_panic(217, 121483821111, 0, 0);
+_Alignas(8) char b_29[72];
+tn_str * t_30 = tn_str_int_at(b_29, t_28);
+tn_str * t_31 = tn_concat(((tn_str *)&s_27), t_30);
+tn_str * t_32 = f_text_of_json_tree(v18, ((tn_str *)&s_26), t_31);
+v19 = t_32;
+static const struct { int32_t len; char d[9]; } s_33 = { 8, { 112,111,115,105,116,105,111,110,0 } };
+static const struct { int32_t len; char d[4]; } s_34 = { 3, { 112,111,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_37 = tn_arr_new(2, 8, 121483821112);
+tn_arr * t_35 = tn_arr_new(2, 8, 121483821112);
 #else
-tn_arr * t_37 = tn_arr_new(2, 4, 121483821112);
+tn_arr * t_35 = tn_arr_new(2, 4, 121483821112);
 #endif
-((tn_str * *)t_37->p)[0] = ((tn_str *)&s_35);
-((tn_str * *)t_37->p)[1] = ((tn_str *)&s_36);
-S_json_tree_Tree * t_38 = f__first_bench_switches(v18, t_37);
-tn_arr * t_39 = f__three_bench_switches(t_38);
-v20 = t_39;
-int32_t t_40 = v20->len;
-if ((t_40 == 0)) {
-static const struct { int32_t len; char d[8]; } s_41 = { 7, { 115,119,105,116,99,104,32,0 } };
-static const struct { int32_t len; char d[23]; } s_42 = { 22, { 58,32,110,111,32,112,111,115,105,116,105,111,110,44,32,115,107,105,112,112,101,100,0 } };
-tn_str * t_43 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_41), v19, ((tn_str *)&s_42) }, 3);
-tn_str * t_44 = tn_keep_ks(t_43, (ks ? ks : &sv0));
+((tn_str * *)t_35->p)[0] = ((tn_str *)&s_33);
+((tn_str * *)t_35->p)[1] = ((tn_str *)&s_34);
+S_json_tree_Tree * t_36 = f__first_bench_switches(v18, t_35);
+tn_arr * t_37 = f__three_bench_switches(t_36);
+v20 = t_37;
+int32_t t_38 = v20->len;
+if ((t_38 == 0)) {
+static const struct { int32_t len; char d[8]; } s_39 = { 7, { 115,119,105,116,99,104,32,0 } };
+static const struct { int32_t len; char d[23]; } s_40 = { 22, { 58,32,110,111,32,112,111,115,105,116,105,111,110,44,32,115,107,105,112,112,101,100,0 } };
+tn_str * t_41 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_39), v19, ((tn_str *)&s_40) }, 3);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow_in(v7, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow(v7, 8);
 #else
-if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow_in(v7, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow(v7, 4);
 #endif
-((tn_str * *)v7->p)[v7->len++] = t_44;
+((tn_str * *)v7->p)[v7->len++] = t_41;
 continue;
 }
-tn_arr * t_45 = tn_del_arr_new(0, 0, 4, 5177, 121483821117);
-v21 = t_45;
-static const struct { int32_t len; char d[7]; } s_46 = { 6, { 108,105,103,104,116,115,0 } };
-static const struct { int32_t len; char d[12]; } s_47 = { 11, { 112,111,105,110,116,76,105,103,104,116,115,0 } };
+tn_arr * t_42 = tn_del_arr_new(0, 0, 4, 5177, 121483821117);
+v21 = t_42;
+static const struct { int32_t len; char d[7]; } s_43 = { 6, { 108,105,103,104,116,115,0 } };
+static const struct { int32_t len; char d[12]; } s_44 = { 11, { 112,111,105,110,116,76,105,103,104,116,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_48 = tn_arr_new(2, 8, 121483821118);
+tn_arr * t_45 = tn_arr_new(2, 8, 121483821118);
 #else
-tn_arr * t_48 = tn_arr_new(2, 4, 121483821118);
+tn_arr * t_45 = tn_arr_new(2, 4, 121483821118);
 #endif
-((tn_str * *)t_48->p)[0] = ((tn_str *)&s_46);
-((tn_str * *)t_48->p)[1] = ((tn_str *)&s_47);
-S_json_tree_Tree * t_49 = f__first_bench_switches(v18, t_48);
-tn_arr * t_50 = f__items_bench_switches(t_49);
-tn_arr * t_51 = t_50;
-tn_side sv1; tn_side_enter(&sv1);
-char *m_52 = tn_mark();
-int64_t dr_53 = tn_del_in();
-for (int64_t it_51 = 0; it_51 < t_51->len; it_51++) { tn_release(m_52); tn_del_round(dr_53);
-v22 = ((S_json_tree_Tree * *)t_51->p)[it_51];
+((tn_str * *)t_45->p)[0] = ((tn_str *)&s_43);
+((tn_str * *)t_45->p)[1] = ((tn_str *)&s_44);
+S_json_tree_Tree * t_46 = f__first_bench_switches(v18, t_45);
+tn_arr * t_47 = f__items_bench_switches(t_46);
+tn_arr * t_48 = t_47;
+for (int64_t it_48 = 0; it_48 < t_48->len; it_48++) {
+v22 = ((S_json_tree_Tree * *)t_48->p)[it_48];
 v23 = (-1.0);
-int32_t t_54 = v22->f0;
-if ((t_54 == 2)) {
-double t_55 = f_number_of_json_tree(v22);
-v23 = t_55;
+int32_t t_49 = v22->f0;
+if ((t_49 == 2)) {
+double t_50 = f_number_of_json_tree(v22);
+v23 = t_50;
 }
-int32_t t_56 = v22->f0;
-if ((t_56 == 3)) {
-int32_t t_57 = v13->len;
-int32_t t_58 = t_57;
-int64_t l_59 = v13->len; void *d_59 = (void *)v13->p;
-char *m_60 = tn_mark();
-int64_t dr_61 = tn_del_in();
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_58, l_59), 1), 1, 1.0)) {
-for (v24 = 0; v24 < t_58; v24++) { tn_release(m_60); tn_del_round(dr_61);
-S_json_tree_Tree * t_62 = ((S_json_tree_Tree * *)d_59)[(int64_t)v24];
-static const struct { int32_t len; char d[3]; } s_63 = { 2, { 105,100,0 } };
-static const struct { int32_t len; char d[1]; } s_64 = { 0, { 0 } };
-tn_str * t_65 = f_text_of_json_tree(t_62, ((tn_str *)&s_63), ((tn_str *)&s_64));
-tn_str * t_66 = v22->f1;
-uint8_t t_67 = ((uint8_t)tn_streq(t_65, t_66));
-if (!t_67) {
-S_json_tree_Tree * t_68 = ((S_json_tree_Tree * *)d_59)[(int64_t)v24];
-static const struct { int32_t len; char d[5]; } s_69 = { 4, { 110,97,109,101,0 } };
-static const struct { int32_t len; char d[1]; } s_70 = { 0, { 0 } };
-tn_str * t_71 = f_text_of_json_tree(t_68, ((tn_str *)&s_69), ((tn_str *)&s_70));
-tn_str * t_72 = v22->f1;
-t_67 = ((uint8_t)tn_streq(t_71, t_72));
+int32_t t_51 = v22->f0;
+if ((t_51 == 3)) {
+int32_t t_52 = v13->len;
+int32_t t_53 = t_52;
+int64_t l_54 = v13->len; void *d_54 = (void *)v13->p;
+char *m_55 = tn_mark();
+int64_t dr_56 = tn_del_in();
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_53, l_54), 1), 1, 1.0)) {
+for (v24 = 0; v24 < t_53; v24++) { tn_release(m_55); tn_del_round(dr_56);
+S_json_tree_Tree * t_57 = ((S_json_tree_Tree * *)d_54)[(int64_t)v24];
+static const struct { int32_t len; char d[3]; } s_58 = { 2, { 105,100,0 } };
+static const struct { int32_t len; char d[1]; } s_59 = { 0, { 0 } };
+tn_str * t_60 = f_text_of_json_tree(t_57, ((tn_str *)&s_58), ((tn_str *)&s_59));
+tn_str * t_61 = v22->f1;
+uint8_t t_62 = ((uint8_t)tn_streq(t_60, t_61));
+if (!t_62) {
+S_json_tree_Tree * t_63 = ((S_json_tree_Tree * *)d_54)[(int64_t)v24];
+static const struct { int32_t len; char d[5]; } s_64 = { 4, { 110,97,109,101,0 } };
+static const struct { int32_t len; char d[1]; } s_65 = { 0, { 0 } };
+tn_str * t_66 = f_text_of_json_tree(t_63, ((tn_str *)&s_64), ((tn_str *)&s_65));
+tn_str * t_67 = v22->f1;
+t_62 = ((uint8_t)tn_streq(t_66, t_67));
 }
-if (t_67) {
+if (t_62) {
 v23 = ((double)v24);
 break;
 }
 }
 } else {
-for (v24 = 0; v24 < t_58; v24++) { tn_release(m_60); tn_del_round(dr_61);
-int64_t t_73 = (int64_t)v24;
-if (__builtin_expect((uint64_t)t_73 >= (uint64_t)l_59, 0)) tn_panic(1, 121483821123, t_73, l_59);
-S_json_tree_Tree * t_74 = ((S_json_tree_Tree * *)d_59)[t_73];
-static const struct { int32_t len; char d[3]; } s_75 = { 2, { 105,100,0 } };
-static const struct { int32_t len; char d[1]; } s_76 = { 0, { 0 } };
-tn_str * t_77 = f_text_of_json_tree(t_74, ((tn_str *)&s_75), ((tn_str *)&s_76));
-tn_str * t_78 = v22->f1;
-uint8_t t_79 = ((uint8_t)tn_streq(t_77, t_78));
-if (!t_79) {
-int64_t t_80 = (int64_t)v24;
-if (__builtin_expect((uint64_t)t_80 >= (uint64_t)l_59, 0)) tn_panic(1, 121483821123, t_80, l_59);
-S_json_tree_Tree * t_81 = ((S_json_tree_Tree * *)d_59)[t_80];
-static const struct { int32_t len; char d[5]; } s_82 = { 4, { 110,97,109,101,0 } };
-static const struct { int32_t len; char d[1]; } s_83 = { 0, { 0 } };
-tn_str * t_84 = f_text_of_json_tree(t_81, ((tn_str *)&s_82), ((tn_str *)&s_83));
-tn_str * t_85 = v22->f1;
-t_79 = ((uint8_t)tn_streq(t_84, t_85));
+for (v24 = 0; v24 < t_53; v24++) { tn_release(m_55); tn_del_round(dr_56);
+int64_t t_68 = (int64_t)v24;
+if (__builtin_expect((uint64_t)t_68 >= (uint64_t)l_54, 0)) tn_panic(1, 121483821123, t_68, l_54);
+S_json_tree_Tree * t_69 = ((S_json_tree_Tree * *)d_54)[t_68];
+static const struct { int32_t len; char d[3]; } s_70 = { 2, { 105,100,0 } };
+static const struct { int32_t len; char d[1]; } s_71 = { 0, { 0 } };
+tn_str * t_72 = f_text_of_json_tree(t_69, ((tn_str *)&s_70), ((tn_str *)&s_71));
+tn_str * t_73 = v22->f1;
+uint8_t t_74 = ((uint8_t)tn_streq(t_72, t_73));
+if (!t_74) {
+int64_t t_75 = (int64_t)v24;
+if (__builtin_expect((uint64_t)t_75 >= (uint64_t)l_54, 0)) tn_panic(1, 121483821123, t_75, l_54);
+S_json_tree_Tree * t_76 = ((S_json_tree_Tree * *)d_54)[t_75];
+static const struct { int32_t len; char d[5]; } s_77 = { 4, { 110,97,109,101,0 } };
+static const struct { int32_t len; char d[1]; } s_78 = { 0, { 0 } };
+tn_str * t_79 = f_text_of_json_tree(t_76, ((tn_str *)&s_77), ((tn_str *)&s_78));
+tn_str * t_80 = v22->f1;
+t_74 = ((uint8_t)tn_streq(t_79, t_80));
 }
-if (t_79) {
+if (t_74) {
 v23 = ((double)v24);
 break;
 }
 }
-tn_release(m_60); tn_del_round(dr_61);
+tn_release(m_55); tn_del_round(dr_56);
 }
- tn_del_out(dr_61);
+ tn_del_out(dr_56);
 }
-uint8_t t_86 = (!(v23 > (-1.0)));
-if (!t_86) {
-t_86 = (v23 >= (2000000000.0));
+uint8_t t_81 = (!(v23 > (-1.0)));
+if (!t_81) {
+t_81 = (v23 >= (2000000000.0));
 }
-uint8_t t_87 = t_86;
-if (!t_87) {
-int32_t t_88 = tn_f2i32(v23);
-int32_t t_89 = v13->len;
-t_87 = (t_88 >= t_89);
+uint8_t t_82 = t_81;
+if (!t_82) {
+int32_t t_83 = tn_f2i32(v23);
+int32_t t_84 = v13->len;
+t_82 = (t_83 >= t_84);
 }
-uint8_t t_90 = t_87;
-if (!t_90) {
-int32_t t_91 = tn_f2i32(v23);
-int32_t t_92; if (__builtin_expect(__builtin_add_overflow(v2, t_91, &t_92), 0)) tn_panic(217, 121483821130, 0, 0);
-t_90 = (t_92 >= v3);
+uint8_t t_85 = t_82;
+if (!t_85) {
+int32_t t_86 = tn_f2i32(v23);
+int32_t t_87; if (__builtin_expect(__builtin_add_overflow(v2, t_86, &t_87), 0)) tn_panic(217, 121483821130, 0, 0);
+t_85 = (t_87 >= v3);
 }
-if (t_90) {
-static const struct { int32_t len; char d[8]; } s_93 = { 7, { 115,119,105,116,99,104,32,0 } };
-static const struct { int32_t len; char d[9]; } s_94 = { 8, { 58,32,108,105,103,104,116,32,0 } };
-tn_str * t_95;
-tn_enum * t_96 = f__written_bench_switches(v22);
-tn_enum * t_97 = t_96;
-switch (t_97->tag) {
+if (t_85) {
+static const struct { int32_t len; char d[8]; } s_88 = { 7, { 115,119,105,116,99,104,32,0 } };
+static const struct { int32_t len; char d[9]; } s_89 = { 8, { 58,32,108,105,103,104,116,32,0 } };
+tn_str * t_90;
+tn_enum * t_91 = f__written_bench_switches(v22);
+tn_enum * t_92 = t_91;
+switch (t_92->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v26 = ((V_93a359bc_21 *)t_97)->f0;
+v26 = ((V_93a359bc_21 *)t_92)->f0;
 #else
-v26 = ((V_ea9277c9_21 *)t_97)->f0;
+v26 = ((V_ea9277c9_21 *)t_92)->f0;
 #endif
-t_95 = v26;
+t_90 = v26;
 break;
 }
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-v25 = ((V_93a359bc_22 *)t_97)->f0;
-tn_enum * t_98 = tn_alloc(sizeof(V_93a359bc_24));
+v25 = ((V_93a359bc_22 *)t_92)->f0;
+tn_enum * t_93 = tn_alloc(sizeof(V_93a359bc_24));
 #else
-v25 = ((V_ea9277c9_22 *)t_97)->f0;
-tn_enum * t_98 = tn_alloc(sizeof(V_ea9277c9_24));
+v25 = ((V_ea9277c9_22 *)t_92)->f0;
+tn_enum * t_93 = tn_alloc(sizeof(V_ea9277c9_24));
 #endif
-t_98->tag = 1;
+t_93->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_24 *)t_98)->f0 = v25;
+((V_93a359bc_24 *)t_93)->f0 = v25;
 #else
-((V_ea9277c9_24 *)t_98)->f0 = v25;
+((V_ea9277c9_24 *)t_93)->f0 = v25;
 #endif
-tn_enum * t_99 = t_98;
-tn_side_drop(&sv0);
-tn_enum * t_100 = t_99;
-tn_del_out(dr_26);
-return t_100;
+return t_93;
 __builtin_unreachable();
 break;
 }
 default: __builtin_unreachable();
 }
-static const struct { int32_t len; char d[11]; } s_101 = { 10, { 32,110,111,116,32,102,111,117,110,100,0 } };
-tn_str * t_102 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_93), v19, ((tn_str *)&s_94), t_95, ((tn_str *)&s_101) }, 5);
-tn_str * t_103 = tn_keep_ks(t_102, (ks ? ks : &sv0));
+static const struct { int32_t len; char d[11]; } s_94 = { 10, { 32,110,111,116,32,102,111,117,110,100,0 } };
+tn_str * t_95 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_88), v19, ((tn_str *)&s_89), t_90, ((tn_str *)&s_94) }, 5);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow_in(v7, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow(v7, 8);
 #else
-if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow_in(v7, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow(v7, 4);
 #endif
-((tn_str * *)v7->p)[v7->len++] = t_103;
+((tn_str * *)v7->p)[v7->len++] = t_95;
 continue;
 }
-int32_t t_104 = tn_f2i32(v23);
-int32_t t_105; if (__builtin_expect(__builtin_add_overflow(v2, t_104, &t_105), 0)) tn_panic(217, 121483821134, 0, 0);
+int32_t t_96 = tn_f2i32(v23);
+int32_t t_97; if (__builtin_expect(__builtin_add_overflow(v2, t_96, &t_97), 0)) tn_panic(217, 121483821134, 0, 0);
 tn_del_alive(v21, 0, 121483821134);
-if (__builtin_expect(v21->len == v21->cap, 0)) tn_grow_in(v21, 4, &sv1);
-((int32_t *)v21->p)[v21->len++] = t_105;
+if (__builtin_expect(v21->len == v21->cap, 0)) tn_grow(v21, 4);
+((int32_t *)v21->p)[v21->len++] = t_97;
 }
-tn_release(m_52); tn_del_round(dr_53);
-tn_side_exit(&sv1); tn_del_out(dr_53);
-tn_str * t_106 = tn_keep_ks(v19, (ks ? ks : &sv0));
+
+
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 8);
 #else
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 #endif
-((tn_str * *)v6->p)[v6->len++] = t_106;
-static const struct { int32_t len; char d[6]; } s_107 = { 5, { 108,97,98,101,108,0 } };
-static const struct { int32_t len; char d[1]; } s_108 = { 0, { 0 } };
-tn_str * t_109 = f_text_of_json_tree(v18, ((tn_str *)&s_107), ((tn_str *)&s_108));
-tn_str * t_110 = tn_keep_ks(t_109, (ks ? ks : &sv0));
+((tn_str * *)v6->p)[v6->len++] = v19;
+static const struct { int32_t len; char d[6]; } s_98 = { 5, { 108,97,98,101,108,0 } };
+static const struct { int32_t len; char d[1]; } s_99 = { 0, { 0 } };
+tn_str * t_100 = f_text_of_json_tree(v18, ((tn_str *)&s_98), ((tn_str *)&s_99));
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 8);
 #else
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 #endif
-((tn_str * *)v6->p)[v6->len++] = t_110;
-static const struct { int32_t len; char d[7]; } s_111 = { 6, { 114,111,99,107,101,114,0 } };
-static const struct { int32_t len; char d[14]; } s_112 = { 13, { 83,119,105,116,99,104,82,111,99,107,101,114,95,0 } };
-tn_str * t_113 = tn_concat(((tn_str *)&s_112), v19);
-tn_str * t_114 = f_text_of_json_tree(v18, ((tn_str *)&s_111), t_113);
-tn_str * t_115 = tn_keep_ks(t_114, (ks ? ks : &sv0));
+((tn_str * *)v6->p)[v6->len++] = t_100;
+static const struct { int32_t len; char d[7]; } s_101 = { 6, { 114,111,99,107,101,114,0 } };
+static const struct { int32_t len; char d[14]; } s_102 = { 13, { 83,119,105,116,99,104,82,111,99,107,101,114,95,0 } };
+tn_str * t_103 = tn_concat(((tn_str *)&s_102), v19);
+tn_str * t_104 = f_text_of_json_tree(v18, ((tn_str *)&s_101), t_103);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 8);
 #else
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 #endif
-((tn_str * *)v6->p)[v6->len++] = t_115;
+((tn_str * *)v6->p)[v6->len++] = t_104;
 v27 = 0;
-static const struct { int32_t len; char d[9]; } s_116 = { 8, { 101,109,105,115,115,105,118,101,0 } };
-static const struct { int32_t len; char d[18]; } s_117 = { 17, { 101,109,105,115,115,105,118,101,77,97,116,101,114,105,97,108,115,0 } };
-static const struct { int32_t len; char d[10]; } s_118 = { 9, { 109,97,116,101,114,105,97,108,115,0 } };
+static const struct { int32_t len; char d[9]; } s_105 = { 8, { 101,109,105,115,115,105,118,101,0 } };
+static const struct { int32_t len; char d[18]; } s_106 = { 17, { 101,109,105,115,115,105,118,101,77,97,116,101,114,105,97,108,115,0 } };
+static const struct { int32_t len; char d[10]; } s_107 = { 9, { 109,97,116,101,114,105,97,108,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_119 = tn_arr_new(3, 8, 121483821140);
+tn_arr * t_108 = tn_arr_new(3, 8, 121483821140);
 #else
-tn_arr * t_119 = tn_arr_new(3, 4, 121483821140);
+tn_arr * t_108 = tn_arr_new(3, 4, 121483821140);
 #endif
-((tn_str * *)t_119->p)[0] = ((tn_str *)&s_116);
-((tn_str * *)t_119->p)[1] = ((tn_str *)&s_117);
-((tn_str * *)t_119->p)[2] = ((tn_str *)&s_118);
-S_json_tree_Tree * t_120 = f__first_bench_switches(v18, t_119);
-tn_arr * t_121 = f__items_bench_switches(t_120);
-tn_arr * t_122 = t_121;
-tn_side sv2; tn_side_enter(&sv2);
-char *m_123 = tn_mark();
-int64_t dr_124 = tn_del_in();
-for (int64_t it_122 = 0; it_122 < t_122->len; it_122++) { tn_release(m_123); tn_del_round(dr_124);
-v28 = ((S_json_tree_Tree * *)t_122->p)[it_122];
-int32_t t_125 = v28->f0;
-uint8_t t_126 = (t_125 == 5);
-if (t_126) {
-static const struct { int32_t len; char d[5]; } s_127 = { 4, { 110,111,100,101,0 } };
-uint8_t t_128 = f_has_name_json_tree(v28, ((tn_str *)&s_127));
-uint8_t t_129 = t_128;
-if (!t_129) {
-static const struct { int32_t len; char d[9]; } s_130 = { 8, { 109,97,116,101,114,105,97,108,0 } };
-uint8_t t_131 = f_has_name_json_tree(v28, ((tn_str *)&s_130));
-t_129 = t_131;
+((tn_str * *)t_108->p)[0] = ((tn_str *)&s_105);
+((tn_str * *)t_108->p)[1] = ((tn_str *)&s_106);
+((tn_str * *)t_108->p)[2] = ((tn_str *)&s_107);
+S_json_tree_Tree * t_109 = f__first_bench_switches(v18, t_108);
+tn_arr * t_110 = f__items_bench_switches(t_109);
+tn_arr * t_111 = t_110;
+tn_side sv0; tn_side_enter(&sv0);
+char *m_112 = tn_mark();
+int64_t dr_113 = tn_del_in();
+for (int64_t it_111 = 0; it_111 < t_111->len; it_111++) { tn_release(m_112); tn_del_round(dr_113);
+v28 = ((S_json_tree_Tree * *)t_111->p)[it_111];
+int32_t t_114 = v28->f0;
+uint8_t t_115 = (t_114 == 5);
+if (t_115) {
+static const struct { int32_t len; char d[5]; } s_116 = { 4, { 110,111,100,101,0 } };
+uint8_t t_117 = f_has_name_json_tree(v28, ((tn_str *)&s_116));
+uint8_t t_118 = t_117;
+if (!t_118) {
+static const struct { int32_t len; char d[9]; } s_119 = { 8, { 109,97,116,101,114,105,97,108,0 } };
+uint8_t t_120 = f_has_name_json_tree(v28, ((tn_str *)&s_119));
+t_118 = t_120;
 }
-t_126 = t_129;
+t_115 = t_118;
 }
-v29 = t_126;
-int32_t t_132 = v28->f0;
-uint8_t t_133 = (t_132 != 3);
-if (t_133) {
-t_133 = (!v29);
+v29 = t_115;
+int32_t t_121 = v28->f0;
+uint8_t t_122 = (t_121 != 3);
+if (t_122) {
+t_122 = (!v29);
 }
-if (t_133) {
+if (t_122) {
 continue;
 }
-tn_str * t_134;
-uint8_t t_135 = v29;
-switch (t_135) {
+tn_str * t_123;
+uint8_t t_124 = v29;
+switch (t_124) {
 case INT64_C(1):
 {
-static const struct { int32_t len; char d[6]; } s_136 = { 5, { 109,111,100,101,108,0 } };
-static const struct { int32_t len; char d[1]; } s_137 = { 0, { 0 } };
-tn_str * t_138 = f_text_of_json_tree(v28, ((tn_str *)&s_136), ((tn_str *)&s_137));
-t_134 = t_138;
+static const struct { int32_t len; char d[6]; } s_125 = { 5, { 109,111,100,101,108,0 } };
+static const struct { int32_t len; char d[1]; } s_126 = { 0, { 0 } };
+tn_str * t_127 = f_text_of_json_tree(v28, ((tn_str *)&s_125), ((tn_str *)&s_126));
+t_123 = t_127;
 break;
 }
 default: {
-static const struct { int32_t len; char d[1]; } s_139 = { 0, { 0 } };
-t_134 = ((tn_str *)&s_139);
+static const struct { int32_t len; char d[1]; } s_128 = { 0, { 0 } };
+t_123 = ((tn_str *)&s_128);
 break;
 }
 }
-tn_str * t_140 = tn_keep_ks(t_134, (ks ? ks : &sv0));
+tn_str * t_129 = tn_keep_str(t_123, &sv0);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, &sv0);
 #else
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, &sv0);
 #endif
-((tn_str * *)v6->p)[v6->len++] = t_140;
-tn_str * t_141;
-uint8_t t_142 = v29;
-switch (t_142) {
+((tn_str * *)v6->p)[v6->len++] = t_129;
+tn_str * t_130;
+uint8_t t_131 = v29;
+switch (t_131) {
 case INT64_C(1):
 {
-static const struct { int32_t len; char d[5]; } s_143 = { 4, { 110,111,100,101,0 } };
-static const struct { int32_t len; char d[1]; } s_144 = { 0, { 0 } };
-tn_str * t_145 = f_text_of_json_tree(v28, ((tn_str *)&s_143), ((tn_str *)&s_144));
-t_141 = t_145;
+static const struct { int32_t len; char d[5]; } s_132 = { 4, { 110,111,100,101,0 } };
+static const struct { int32_t len; char d[1]; } s_133 = { 0, { 0 } };
+tn_str * t_134 = f_text_of_json_tree(v28, ((tn_str *)&s_132), ((tn_str *)&s_133));
+t_130 = t_134;
 break;
 }
 default: {
-static const struct { int32_t len; char d[1]; } s_146 = { 0, { 0 } };
-t_141 = ((tn_str *)&s_146);
+static const struct { int32_t len; char d[1]; } s_135 = { 0, { 0 } };
+t_130 = ((tn_str *)&s_135);
 break;
 }
 }
-tn_str * t_147 = tn_keep_ks(t_141, (ks ? ks : &sv0));
+tn_str * t_136 = tn_keep_str(t_130, &sv0);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, &sv0);
 #else
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, &sv0);
 #endif
-((tn_str * *)v6->p)[v6->len++] = t_147;
-tn_str * t_148;
-uint8_t t_149 = v29;
-switch (t_149) {
+((tn_str * *)v6->p)[v6->len++] = t_136;
+tn_str * t_137;
+uint8_t t_138 = v29;
+switch (t_138) {
 case INT64_C(1):
 {
-static const struct { int32_t len; char d[9]; } s_150 = { 8, { 109,97,116,101,114,105,97,108,0 } };
-static const struct { int32_t len; char d[1]; } s_151 = { 0, { 0 } };
-tn_str * t_152 = f_text_of_json_tree(v28, ((tn_str *)&s_150), ((tn_str *)&s_151));
-t_148 = t_152;
+static const struct { int32_t len; char d[9]; } s_139 = { 8, { 109,97,116,101,114,105,97,108,0 } };
+static const struct { int32_t len; char d[1]; } s_140 = { 0, { 0 } };
+tn_str * t_141 = f_text_of_json_tree(v28, ((tn_str *)&s_139), ((tn_str *)&s_140));
+t_137 = t_141;
 break;
 }
 default: {
-tn_str * t_153 = v28->f1;
-t_148 = t_153;
+tn_str * t_142 = v28->f1;
+t_137 = t_142;
 break;
 }
 }
-tn_str * t_154 = tn_keep_ks(t_148, (ks ? ks : &sv0));
+tn_str * t_143 = tn_keep_str(t_137, &sv0);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 8, &sv0);
 #else
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, (ks ? ks : &sv0));
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, 4, &sv0);
 #endif
-((tn_str * *)v6->p)[v6->len++] = t_154;
-int32_t t_155; if (__builtin_expect(__builtin_add_overflow(v27, 1, &t_155), 0)) tn_panic(217, 121483821146, 0, 0);
-v27 = t_155;
+((tn_str * *)v6->p)[v6->len++] = t_143;
+int32_t t_144; if (__builtin_expect(__builtin_add_overflow(v27, 1, &t_144), 0)) tn_panic(217, 121483821146, 0, 0);
+v27 = t_144;
 }
-tn_release(m_123); tn_del_round(dr_124);
-tn_side_exit(&sv2); tn_del_out(dr_124);
-tn_arr * t_156 = v20;
-for (int64_t it_156 = 0; it_156 < t_156->len; it_156++) {
-v30 = ((float *)t_156->p)[it_156];
+tn_release(m_112); tn_del_round(dr_113);
+tn_side_exit(&sv0); tn_del_out(dr_113);
+tn_arr * t_145 = v20;
+for (int64_t it_145 = 0; it_145 < t_145->len; it_145++) {
+v30 = ((float *)t_145->p)[it_145];
 tn_del_alive(v16, 0, 121483821148);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
 ((double *)v16->p)[v16->len++] = ((double)v30);
 }
 
 
-static const struct { int32_t len; char d[7]; } s_157 = { 6, { 110,111,114,109,97,108,0 } };
-S_json_tree_Tree * t_158 = f_part_json_tree(v18, ((tn_str *)&s_157));
-tn_arr * t_159 = f__three_bench_switches(t_158);
-S_vec3 t_160 = f__facing_bench_switches(t_159);
-v31 = t_160;
-float t_161 = v31.f0;
+static const struct { int32_t len; char d[7]; } s_146 = { 6, { 110,111,114,109,97,108,0 } };
+S_json_tree_Tree * t_147 = f_part_json_tree(v18, ((tn_str *)&s_146));
+tn_arr * t_148 = f__three_bench_switches(t_147);
+S_vec3 t_149 = f__facing_bench_switches(t_148);
+v31 = t_149;
+float t_150 = v31.f0;
 tn_del_alive(v16, 0, 121483821150);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = ((double)t_161);
-float t_162 = v31.f1;
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = ((double)t_150);
+float t_151 = v31.f1;
 tn_del_alive(v16, 0, 121483821151);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = ((double)t_162);
-float t_163 = v31.f2;
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = ((double)t_151);
+float t_152 = v31.f2;
 tn_del_alive(v16, 0, 121483821152);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = ((double)t_163);
-static const struct { int32_t len; char d[12]; } s_164 = { 11, { 101,109,105,115,115,105,118,101,79,102,102,0 } };
-float t_165 = f__number_bench_switches(v18, ((tn_str *)&s_164), (0.0));
-v32 = t_165;
-float t_166;
-uint8_t t_167 = ((uint8_t)tn_lt_f32(v32, (0.0f)));
-switch (t_167) {
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = ((double)t_152);
+static const struct { int32_t len; char d[12]; } s_153 = { 11, { 101,109,105,115,115,105,118,101,79,102,102,0 } };
+float t_154 = f__number_bench_switches(v18, ((tn_str *)&s_153), (0.0));
+v32 = t_154;
+float t_155;
+uint8_t t_156 = ((uint8_t)tn_lt_f32(v32, (0.0f)));
+switch (t_156) {
 case INT64_C(1):
 {
-t_166 = (0.0f);
+t_155 = (0.0f);
 break;
 }
 default: {
-float t_168;
-uint8_t t_169 = (v32 > (1.0f));
-switch (t_169) {
+float t_157;
+uint8_t t_158 = (v32 > (1.0f));
+switch (t_158) {
 case INT64_C(1):
 {
-t_168 = (1.0f);
+t_157 = (1.0f);
 break;
 }
 default: {
-t_168 = v32;
+t_157 = v32;
 break;
 }
 }
-t_166 = t_168;
+t_155 = t_157;
 break;
 }
 }
 tn_del_alive(v16, 0, 121483821154);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = ((double)t_166);
-static const struct { int32_t len; char d[14]; } s_170 = { 13, { 114,111,99,107,101,114,68,101,103,114,101,101,115,0 } };
-float t_171 = f__number_bench_switches(v18, ((tn_str *)&s_170), (12.0));
-v33 = t_171;
-float t_172;
-float t_173 = fabsf(v33);
-uint8_t t_174 = (t_173 <= (90.0f));
-switch (t_174) {
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = ((double)t_155);
+static const struct { int32_t len; char d[14]; } s_159 = { 13, { 114,111,99,107,101,114,68,101,103,114,101,101,115,0 } };
+float t_160 = f__number_bench_switches(v18, ((tn_str *)&s_159), (12.0));
+v33 = t_160;
+float t_161;
+float t_162 = fabsf(v33);
+uint8_t t_163 = (t_162 <= (90.0f));
+switch (t_163) {
 case INT64_C(1):
 {
-t_172 = v33;
+t_161 = v33;
 break;
 }
 default: {
-t_172 = (12.0f);
+t_161 = (12.0f);
 break;
 }
 }
 tn_del_alive(v16, 0, 121483821156);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = ((double)t_172);
-double t_175;
-S_json_tree_Tree * t_176;
-static const struct { int32_t len; char d[3]; } s_177 = { 2, { 111,110,0 } };
-uint8_t t_178 = f_has_name_json_tree(v18, ((tn_str *)&s_177));
-uint8_t t_179 = t_178;
-switch (t_179) {
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = ((double)t_161);
+double t_164;
+S_json_tree_Tree * t_165;
+static const struct { int32_t len; char d[3]; } s_166 = { 2, { 111,110,0 } };
+uint8_t t_167 = f_has_name_json_tree(v18, ((tn_str *)&s_166));
+uint8_t t_168 = t_167;
+switch (t_168) {
 case INT64_C(1):
 {
-static const struct { int32_t len; char d[3]; } s_180 = { 2, { 111,110,0 } };
-S_json_tree_Tree * t_181 = f_part_json_tree(v18, ((tn_str *)&s_180));
-t_176 = t_181;
+static const struct { int32_t len; char d[3]; } s_169 = { 2, { 111,110,0 } };
+S_json_tree_Tree * t_170 = f_part_json_tree(v18, ((tn_str *)&s_169));
+t_165 = t_170;
 break;
 }
 default: {
-static const struct { int32_t len; char d[12]; } s_182 = { 11, { 105,110,105,116,105,97,108,108,121,79,110,0 } };
-S_json_tree_Tree * t_183 = f_part_json_tree(v18, ((tn_str *)&s_182));
-t_176 = t_183;
+static const struct { int32_t len; char d[12]; } s_171 = { 11, { 105,110,105,116,105,97,108,108,121,79,110,0 } };
+S_json_tree_Tree * t_172 = f_part_json_tree(v18, ((tn_str *)&s_171));
+t_165 = t_172;
 break;
 }
 }
-uint8_t t_184 = f__flag_bench_switches(t_176);
-uint8_t t_185 = t_184;
-switch (t_185) {
+uint8_t t_173 = f__flag_bench_switches(t_165);
+uint8_t t_174 = t_173;
+switch (t_174) {
 case INT64_C(1):
 {
-t_175 = (1.0);
+t_164 = (1.0);
 break;
 }
 default: {
-t_175 = (0.0);
+t_164 = (0.0);
 break;
 }
 }
 tn_del_alive(v16, 0, 121483821157);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = t_175;
-int32_t t_186 = v21->len;
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = t_164;
+int32_t t_175 = v21->len;
 tn_del_alive(v16, 0, 121483821158);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
-((double *)v16->p)[v16->len++] = ((double)t_186);
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
+((double *)v16->p)[v16->len++] = ((double)t_175);
 tn_del_alive(v16, 0, 121483821159);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
 ((double *)v16->p)[v16->len++] = ((double)v27);
-tn_arr * t_187 = v21;
-for (int64_t it_187 = 0; it_187 < t_187->len; it_187++) {
-v34 = ((int32_t *)t_187->p)[it_187];
+tn_arr * t_176 = v21;
+for (int64_t it_176 = 0; it_176 < t_176->len; it_176++) {
+v34 = ((int32_t *)t_176->p)[it_176];
 tn_del_alive(v16, 0, 121483821160);
-if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow_in(v16, 8, &sv0);
+if (__builtin_expect(v16->len == v16->cap, 0)) tn_grow(v16, 8);
 ((double *)v16->p)[v16->len++] = ((double)v34);
 }
 
 
-int32_t t_188; if (__builtin_expect(__builtin_add_overflow(v17, 1, &t_188), 0)) tn_panic(217, 121483821161, 0, 0);
-v17 = t_188;
+int32_t t_177; if (__builtin_expect(__builtin_add_overflow(v17, 1, &t_177), 0)) tn_panic(217, 121483821161, 0, 0);
+v17 = t_177;
 }
-tn_release(m_25); tn_del_round(dr_26);
-tn_side_exit(&sv0); tn_del_out(dr_26);
+
+
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_189 = tn_alloc(sizeof(V_caa9cd69_15));
+tn_enum * t_178 = tn_alloc(sizeof(V_caa9cd69_15));
 #else
-tn_enum * t_189 = tn_alloc(sizeof(V_9cbc26ad_15));
+tn_enum * t_178 = tn_alloc(sizeof(V_9cbc26ad_15));
 #endif
-t_189->tag = 0;
+t_178->tag = 0;
 #if __SIZEOF_POINTER__ == 8
-((V_caa9cd69_15 *)t_189)->f0 = v16;
+((V_caa9cd69_15 *)t_178)->f0 = v16;
 #else
-((V_9cbc26ad_15 *)t_189)->f0 = v16;
+((V_9cbc26ad_15 *)t_178)->f0 = v16;
 #endif
-return t_189;
+return t_178;
 }
 static inline float f__score_bench_switches(S_vec3 v0, S_vec3 v1, S_vec3 v2, S_vec3 v3, float v4) {
 S_vec3 v5;
