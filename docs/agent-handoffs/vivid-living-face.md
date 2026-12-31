@@ -656,3 +656,31 @@ in HTML5. Compare their screen regions with the measured eye and mouth
 positions and the two library heads. Use the same calibrated coordinates
 as the bake for both directions of the live crease distance. Preserve
 texture, makeup and catalog coordinates. Check native material tests.
+
+### Expression crease coordinates · 1e3bffca8e
+
+The live measured material mixed face coordinates for the curve
+parameter with texture coordinates for its distance. At ages 8, 34 and
+90 the surprise control changed zero pixels and smile missed the lower
+lids. The previous benchmark covered smile but only required a different
+image. Using faceUV alone revealed a second problem. At 34 the forehead
+reached y=178 near the hairline and smile reached y=902 on the chin
+in the 1262 px home render. Sampled measured rest positions at atlas
+coordinates on the skin primitive, then adjusted the four arc centres,
+spans, curvature and widths in the measured path for live and baked
+materials. The library mapping stays unchanged.
+
+In the 34 year measured portrait surprise now reaches y=337 to 389.
+Smile spans y=534 to 774. The regression checks regional response above
+a one-step RGB difference, three expressions and exact reset in three
+ages per head. The change only drives skin shading. It does not move
+the jaw, brows or lips. Native tests exercise the materials and renderer
+without asserting the expression regions on Metal. Three web runs,
+twelve Studio applies and nine native checks passed.
+See docs/evidence/vivid-living-face-arcs-{web,catalog,native}.log.txt.
+The first catalog capture ran out of build space. Compressed older
+scratch binaries and hard-linked eight verified identical prior demo
+payloads before retrying. Local arcs.html compares with the sclera
+build. All 30 paired Iris and Omar images were identical. Only the
+nine non-neutral Nobody expression frames differed. Next check measured
+expression displacement, lid contacts and age-dependent skin relief.

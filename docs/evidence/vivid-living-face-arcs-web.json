@@ -1,0 +1,11 @@
+{
+  "sha": "1e3bffca8e8e579108ff032cd9b0078cbb75242e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-arcs build/output/playwright/nobody-arcs-check; node tests/vivid/portrait_arcs.cjs http://127.0.0.1:58094/ build/output/playwright/arcs nobody; python3 -B tests/vivid/portrait_arcs.py build/output/playwright/arcs nobody;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-arcs-web.log.txt",
+  "sha256": "359c23b0c7427658fcfaebb0e118a0cd53a020af10f0053e931eb9fc50a4480f"
+}

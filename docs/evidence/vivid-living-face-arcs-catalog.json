@@ -1,0 +1,11 @@
+{
+  "sha": "1e3bffca8e8e579108ff032cd9b0078cbb75242e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-arcs\" \"build/output/playwright/$actor-arcs-check\";done; node tests/vivid/portrait_arcs.cjs http://127.0.0.1:58094/ build/output/playwright/arcs iris omar; python3 -B tests/vivid/portrait_arcs.py build/output/playwright/arcs iris omar;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-arcs-catalog.log.txt",
+  "sha256": "edee4f702c9d990b55778c2ad838befd3be37509832fb19da0d41d09d5887d08"
+}
