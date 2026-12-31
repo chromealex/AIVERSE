@@ -116,7 +116,16 @@ fn store(h: vm.Hook, v: vm.Value, t: tables.Table) -> str! {
 	if v.kind!=vm.RECORD&&v.kind!=vm.LIST { fail("table expected") }
 	let c = _pass(h,false)
 	match _read(c,v,0)? {
-		Group(fresh) => tables.restore(t,fresh)
+		Group(fresh) => {
+			// ScriptEngine::restoreState retains the root alone. Mutating
+			// old child tables would collapse distinct keys if they aliased.
+			if let check = t.checked { check.valid = false }
+			t.checked = none
+			t.may_nest = fresh.may_nest
+			t.by_flag = fresh.by_flag
+			t.by_number = fresh.by_number
+			t.by_name = fresh.by_name
+		}
 		_ => fail("table expected")
 	}
 	return c.why
