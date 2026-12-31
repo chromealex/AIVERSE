@@ -48,6 +48,7 @@ use game/native
 use game/nereid_sphere_interactions
 use game/num
 use game/originals
+use game/outcome as match_report
 use game/outside
 use game/pairs
 use game/planet_sea_grid
@@ -466,60 +467,37 @@ fn has_(me: PathBatch, e: pools.Entity) -> bool {
 	return e.index<len(me.item_of)&&me.item_of[e.index]!=0
 }
 
-fn _u16(g: game.Game, it: MatchOutcome, v: long) {
-	push(it.blob, int(v&255))
-	push(it.blob, int(v>>8&255))
-}
-
-fn _u32(g: game.Game, it: MatchOutcome, v: long) {
-	_u16(g, it, v&0xFFFF)
-	_u16(g, it, v>>16)
-}
-
 fn freeze_outcome(g: game.Game) {
 	let o = g.match_outcome
-	if o==none||pairs.the(o).result!=0 {
-		return
-	}
+	if o==none||pairs.the(o).result!=0 { return }
 	let r = current_result(g)
-	if r==0 {
-		return
+	if r==0 { return }
+
+	let units_: [long] = array(256,long(0))
+	let structures: [long] = array(256,long(0))
+	for i in 0..len(g.unit.owner) {
+		let ow = pools.row_at(g.owner,g.unit.owner[i].index)
+		if ow<0||g.unit.data[i].hp<=num.zero() { continue }
+		let slot = g.owner.data[ow].player
+		if slot<0||slot>255 { continue }
+		if rules(g).types[g.unit.data[i].type_].structure { structures[slot]++ }
+		else { units_[slot]++ }
 	}
-	pairs.the(o).result = r
-	pairs.the(o).tick = g.tick
-	let it = pairs.the(o)
-	let items: [u8] = ['O', 1, r&255]
-	it.blob = items
-	_u32(g, it, pairs.the(o).tick)
 	let gs = state(g)
-	push(it.blob, len(pairs.the(g.player_roster).by_slot))
-	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
-		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
-		let units_: [long] = [0]
-		let structures: [long] = [0]
-		for i in 0..len(g.unit.owner) {
-			if i>=len(g.unit.owner) { break }
-			let e = g.unit.owner[i]
-			let ow = pools.row_at(g.owner, e.index)
-			if ow<0 { continue }
-			if g.owner.data[ow].player!=p.slot||g.unit.data[i].hp<=num.zero() {
-				continue
-			}
-			if pairs.the(g.core.rules).types[g.unit.data[i].type_].structure {
-				structures[0] += 1
-			} else {
-				units_[0] += 1
-			}
-		}
-		push(it.blob, p.slot)
-		push(it.blob, p.team)
-		push(it.blob, p.alive ? 1 : 0)
-		_u16(g, it, min(units_[0], 0xFFFF))
-		_u16(g, it, min(structures[0], 0xFFFF))
-		let score: long = p.team<len(gs.score) ? num.steps(gs.score[p.team]) : long(0)
-		_u32(g, it, long(u64(score)))
-		_u32(g, it, long(u64(score)>>32))
+	let rows:[match_report.OutcomeRow] = []
+	for e in pairs.the(g.player_roster).by_slot {
+		let p = pools.get(g.player_info,e)
+		let score = p.team<len(gs.score) ? num.steps(gs.score[p.team]) : long(0)
+		push(rows,match_report.OutcomeRow {slot:p.slot,team:p.team,alive:p.alive ? 1 : 0,
+			units:units_[p.slot],structures:structures[p.slot],score})
 	}
+	let blob:[u8] = array(match_report.HEADER+match_report.ROW*len(rows),0)
+	let written = match_report.write(r,g.tick,rows,blob)
+	assert written
+	let it = pairs.the(o)
+	it.blob = blob
+	it.result = r
+	it.tick = g.tick
 }
 
 fn live_result(g: game.Game) -> int {

@@ -1,0 +1,42 @@
+use game/game_core as core
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/outcome as report
+use game/pairs
+
+test "match outcome native little endian rows saturate and preserve signed score bits" {
+	let rows = [report.OutcomeRow {slot:255,team:3,alive:0,units:65536,structures:65534,score:-2}]
+	let blob:[u8] = array(23,0)
+	assert report.write(-1,0x87654321,rows,blob)
+	let expected:[u8] = ['O',1,255,33,67,101,135,1,255,3,0,255,255,254,255,254,255,255,255,255,255,255,255]
+	assert str(blob)==str(expected)
+	let short:[u8] = array(22,99)
+	assert !report.write(1,1,rows,short)&&short[0]==99
+}
+
+test "match outcome freezes the first live result and counts only surviving owned units" {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hall"",""pos"":[3,3],""owner"":1},{""type"":""scout"",""pos"":[8,8],""owner"":2},{""type"":""scout"",""pos"":[9,8],""owner"":2}]}")
+	w.rules = replace(w.rules,@"""structure"":true",@"""structure"":{""footprint"":[2,2]}")
+	let r = setup.begin(w)?.run
+	let g = r.g
+	let gs = pairs.the(g.state)
+	core.freeze_outcome(g)
+	assert core.outcome(g)==none
+	g.tick = 19
+	gs.score = [num.zero(),num.from_steps(-2)]
+	gs.wave_players = [2]
+	g.unit.data[2].hp = num.zero()
+	assert core.live_result(g)==1
+	core.freeze_outcome(g)
+	let expected:[u8] = ['O',1,1,19,0,0,0,2,
+		1,1,1,0,0,1,0,254,255,255,255,255,255,255,255,
+		2,2,1,1,0,0,0,0,0,0,0,0,0,0,0]
+	assert str(core.outcome_blob(g))==str(expected)
+	gs.winner_team = 0
+	gs.score[1] = num.zero()
+	g.tick++
+	core.freeze_outcome(g)
+	assert core.live_result(g)==-1&&run.result(r)==1
+	assert pairs.the(core.outcome(g)).tick==19&&str(core.outcome_blob(g))==str(expected)
+}

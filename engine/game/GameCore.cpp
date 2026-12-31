@@ -1,6 +1,7 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
 #include "DeformationCollision.h"
 #include "engine/game/fledge/MatchSession.h"
+#include "fledge/generated/nemi_game_fdg.h"
 #include "DeformationMotion.h"
 #include "engine/game/ObjectDeformation.h"
 #include "engine/game/MapZone.h"
@@ -1459,27 +1460,30 @@ void GameCore::freezeOutcome(Simulation& sim) {
     if (!o || o->result) return;
     const int r = currentResult(sim);
     if (!r) return;
-    o->result = r;
-    o->tick = sim.tick();
-    std::vector<uint8_t>& b = o->blob;
-    auto u16 = [&](uint32_t v) { b.push_back(uint8_t(v)); b.push_back(uint8_t(v >> 8)); };
-    auto u32 = [&](uint32_t v) { u16(v & 0xFFFF); u16(v >> 16); };
-    b = {'O', 1, uint8_t(int8_t(r))};
-    u32(o->tick);
-    World& w = sim.world();
-    GameState& gs = state(sim);
-    b.push_back(uint8_t(sim.players().size()));
-    for (auto& p : sim.players()) {
-        uint32_t units = 0, structures = 0;
-        w.each<Unit, Owner>([&](Entity, Unit& u, Owner& ow) {
-            if (ow.player != p.slot || u.hp <= Real{}) return;
-            (rules_->types[u.type].structure ? structures : units) += 1;
-        });
-        b.push_back(p.slot); b.push_back(p.team); b.push_back(p.alive ? 1 : 0);
-        u16(std::min<uint32_t>(units, 0xFFFF)); u16(std::min<uint32_t>(structures, 0xFFFF));
-        const int64_t score = p.team < gs.score.size() ? q16(gs.score[p.team]) : 0;
-        u32(uint32_t(uint64_t(score))); u32(uint32_t(uint64_t(score) >> 32));
+    // Count surviving entities once, including noncontiguous and repeated player slots.
+    struct Counts { uint32_t units, structures; };
+    Counts counts[256]{};
+    sim.world().each<Unit, Owner>([&](Entity, Unit& u, Owner& ow) {
+        if (u.hp <= Real{}) return;
+        auto& c = counts[ow.player];
+        ++(rules_->types[u.type].structure ? c.structures : c.units);
+    });
+    const auto& gs = state(sim);
+    const auto& players = sim.players();
+    std::vector<OutcomeRow> rows;
+    rows.reserve(players.size());
+    for (const auto& p : players) {
+        const auto& c = counts[p.slot];
+        rows.push_back({p.slot, p.team, p.alive, c.units, c.structures,
+                        p.team < gs.score.size() ? q16(gs.score[p.team]) : 0});
     }
+    const auto tick = sim.tick();
+    o->blob.resize(8 + 15 * rows.size());
+    if (!nemi_game_fdg_outcome_write(r, tick, {rows.data(), int64_t(rows.size())},
+                                     {o->blob.data(), int64_t(o->blob.size())}))
+        throw std::logic_error("failed to encode match outcome");
+    o->result = r;
+    o->tick = tick;
 }
 
 int GameCore::liveResult(Simulation& sim) {
