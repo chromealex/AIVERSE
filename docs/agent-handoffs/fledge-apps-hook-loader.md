@@ -1,0 +1,13 @@
+# Project scripts in standalone headless
+
+Implementation 90da157e2e and 007daa0615. Compared ScriptEngine.cpp and Script.cpp at 4ee1a2aef8 and the original C++ runner at 257968fad3. The compiled catalog and explicit bindings still take precedence. With a pinned checkout, AUTO checks otherwise unknown registrations using the same headless_rules.factory as the executable.
+
+The Fledge loader accepts start and tick callbacks, recurring integer-second timers and a project replacement for std.triggers with an optional tick period. It inspects the full file before installing any handlers. Each match gets new VM state and a private copy of the parsed tree because preparation rewrites iterator nodes. A standard-only override has no user save section. Zero disables its automatic dispatch. Project paths, malformed declarations, unsupported events and access to twin state have negative tests. A direct call combined with a project replacement stays on Lua, since calling the built-in instead would bypass project code.
+
+Tests in tests/fledge/modules/project_hooks_test.fdg passed 362/362 including dependencies in fixed and float. The direct-call guard first incorrectly matched a call node. A failing regression exposed the query node and now passes. Fixed regressions passed in headless_project (373), wizard_binding (360), battle_project (361) and city_load_run (369). The first standalone Release build passed 26/26 CTests. The unrelated battle_bindings FDG0012 failure reproduced on 4ee1a2aef8 and is tracked separately.
+
+tests/tools/fledge_project_hooks.py compared four triggerlab projects against the mixed Lua runner and original C++. Each side replayed and loaded the other's output. Dispatch text and order, checkpoint logs, saves and bot state matched. Before the final iterator isolation change, five alternating pairs after warm-up over 60 game seconds with seed 1 and zero workers gave original C++ to standalone simulation medians in ms of 97 to 37 for the override, 111 to 50 for direct, 112 to 46 for tick and 112 to 45 for every. Both builds were arm64 Release. These measurements cover the four named fixtures.
+
+The script subset does not cover arbitrary Lua libraries, persistent globals, project extension modules or protected content. Continue with event handlers and per-unit data without weakening the catalog pins. Progress at 4ee1a2aef8 was 31.4% switched and 59.1% written.
+
+The final Release build repeated the same native comparison with all four exchanges passing. Simulation medians were 94 to 36, 109 to 48, 109 to 44 and 109 to 43 ms respectively. Combined with 3ebb4298e3, battle_bindings passed 395/395 and battle_cli 394/394 in each numeric mode. The expanded CTest suite is running.
