@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Compare client admission and snapshot updates against the city network implementation. See [checks](../agent-handoffs/fledge-media-city-client.md).
+
 Compare city events and snapshots from the server with native transport output. See [checks](../agent-handoffs/fledge-media-city-broadcast.md).
 
 Compare city server polling and authoritative steps with the native match. See [checks](../agent-handoffs/fledge-media-city-server.md).
