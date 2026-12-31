@@ -200,7 +200,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "See the paired sequential Chrome timing report. The initial cold run overlapped another build. Geometric coverage uses no additional shader or morph storage. Full platform timing remains open.",
+      "note": "One additional local light uses the existing high tier. All six browser visits linked two programs on age changes and zero on first blink. Full platform timing remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -258,7 +258,11 @@
         "docs/evidence/vivid-living-face-coverage-iris.json",
         "docs/evidence/vivid-living-face-coverage-omar.json",
         "docs/evidence/vivid-living-face-coverage-native.json",
-        "docs/evidence/vivid-living-face-coverage-timing.json"
+        "docs/evidence/vivid-living-face-coverage-timing.json",
+        "docs/evidence/vivid-living-face-boxkey-nobody.json",
+        "docs/evidence/vivid-living-face-boxkey-iris.json",
+        "docs/evidence/vivid-living-face-boxkey-omar.json",
+        "docs/evidence/vivid-living-face-boxkey-native.json"
       ]
     },
     "platforms": {
@@ -283,7 +287,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "See the portrait-fibres option in the Creator README and the matching 385 mm comparison in the portrait demo README.",
+      "note": "Choose nobody via studio.humanStudioLighting or --studio-lighting nobody. See the portrait demo README for matched pairs.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -348,12 +352,16 @@
         "docs/evidence/vivid-living-face-coverage-iris.json",
         "docs/evidence/vivid-living-face-coverage-omar.json",
         "docs/evidence/vivid-living-face-coverage-native.json",
-        "docs/evidence/vivid-living-face-coverage-timing.json"
+        "docs/evidence/vivid-living-face-coverage-timing.json",
+        "docs/evidence/vivid-living-face-boxkey-nobody.json",
+        "docs/evidence/vivid-living-face-boxkey-iris.json",
+        "docs/evidence/vivid-living-face-boxkey-omar.json",
+        "docs/evidence/vivid-living-face-boxkey-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "e59e5c675b verified 151 Studio buffer views and four sets of source radii on each head, vellus attachment and pigment, 27 paired Chrome captures, three linked Studio sessions and nine Mac tests.",
+      "note": "2d368f0528 checked panel positions, studio preset validation, three linked Human Creator sessions, nine Mac tests, skin patches at five ages and cold and warm Chrome sessions on all three heads.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -410,7 +418,11 @@
         "docs/evidence/vivid-living-face-coverage-iris.json",
         "docs/evidence/vivid-living-face-coverage-omar.json",
         "docs/evidence/vivid-living-face-coverage-native.json",
-        "docs/evidence/vivid-living-face-coverage-timing.json"
+        "docs/evidence/vivid-living-face-coverage-timing.json",
+        "docs/evidence/vivid-living-face-boxkey-nobody.json",
+        "docs/evidence/vivid-living-face-boxkey-iris.json",
+        "docs/evidence/vivid-living-face-boxkey-omar.json",
+        "docs/evidence/vivid-living-face-boxkey-native.json"
       ]
     },
     "handoff": {
@@ -453,10 +465,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-coverage-nobody.json",
-    "docs/evidence/vivid-living-face-coverage-iris.json",
-    "docs/evidence/vivid-living-face-coverage-omar.json",
-    "docs/evidence/vivid-living-face-coverage-native.json",
-    "docs/evidence/vivid-living-face-coverage-timing.json"
+    "docs/evidence/vivid-living-face-boxkey-nobody.json",
+    "docs/evidence/vivid-living-face-boxkey-iris.json",
+    "docs/evidence/vivid-living-face-boxkey-omar.json",
+    "docs/evidence/vivid-living-face-boxkey-native.json"
   ]
 }

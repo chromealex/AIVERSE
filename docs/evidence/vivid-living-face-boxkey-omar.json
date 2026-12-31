@@ -1,0 +1,11 @@
+{
+  "sha": "2d368f05285bea3e61bfa15cd8d961afd41a0fcb",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; actor=omar; echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-boxkey\" \"build/output/playwright/$actor-boxkey-check\"; python3 -B tests/vivid/portrait_key.py omar build/output/playwright/omar-width-check build/output/playwright/omar-boxkey-check;  "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-boxkey-omar.log.txt",
+  "sha256": "c0e9c2600818fe7c87eabe1a2c28caf408324bb7f93dffa504e5698a3d184878"
+}

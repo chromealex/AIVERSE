@@ -8125,3 +8125,28 @@ not resample coverage. Vellus and brow lighting remain opaque and
 the skin underneath is not sampled. Eye socket shadows remain deep.
 Next compare direct and indirect diffuse lighting with the reference.
 Platform, performance and release checks remain open.
+
+### 2026-12-31 · Nobody studio key · 2d368f0528
+
+engine/character/vivid/HumanPortraitLight.h moves the camera-relative
+HEYKEL directions out of the web host. HumanStudioLighting.h shares
+the gains and placement with Creator and native Studio. Setting the
+nobody preset on the measured portrait uses its actual metre scale.
+Other rigs retain their previous defaults. The key stays directional
+and shadowed. The added local source samples the bottom row centre
+of the outer 4x4 panel. It does not have a separate shadow map.
+
+The first build exposed a missing separator in the preset array.
+The first light test lifted the neck and hair too much. Lowering
+the bottom sample from 1.48 to 0.82 and the rim from 2.4 to 1.6
+kept the lid lift and restored contrast. tests/vivid/portrait_key.py
+checks fifteen paired home images. At 58 the measured upper-lid
+patches gained 12.24 and 8.27 luma levels and the forehead 3.49.
+These are screen-space measurements and do not prove source parity.
+
+The four docs/evidence/vivid-living-face-boxkey-*.json reports cover
+three linked studio.humanStudioLighting sessions, nine Mac tests and
+six cold and warm Chrome runs. New frames remain local. The native
+first view still frames the full bust, making the face small.
+Next share home framing with native Studio, keeping manual orbit and
+the explicit full view. Platform and release gates are still open.
