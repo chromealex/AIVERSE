@@ -1001,6 +1001,52 @@ fn _callback(r:_Reader,g:_Globals,key:str,declarations:[Node],definitions:[Defin
 	return d.before
 }
 
+// A load-time function is represented by its declaration slot until the
+// existing scalar evaluator has short-circuited the expression. Do not
+// visit the body here: its free names belong to the invocation scope.
+fn _operands(r:_Reader,g:_Globals,value:Node,declarations:[Node],helpers:{str:int},definitions:[Definition]) -> ! {
+	if value.op=="anonymous" {
+		let slot = len(declarations)
+		push(declarations,Node {line:value.line,op:"lambda",text:"~"+str(slot),args:value.args})
+		value.args = []
+		value.text = str(slot)
+		value.op = "file_function"
+		return
+	}
+	if value.op=="var" {
+		let key = value.text
+		if has(helpers,key) {
+			value.op = "file_function"
+			value.text = str(helpers[key])
+		} else if !has(g.locals,key)&&_replaceable(g,key) {
+			if !has(g.latest,key) {
+				value.op = "nil"
+				value.text = ""
+				return
+			}
+			let slot = _callback(r,g,key,declarations,definitions)?
+			if slot>=0 {
+				value.op = "file_function"
+				value.text = str(slot)
+			} else {
+				value.text = str(g.latest[key])
+				push(g.reads,value)
+			}
+		}
+		return
+	}
+	for child in value.args { _operands(r,g,child,declarations,helpers,definitions)? }
+}
+
+fn _expression(r:_Reader,g:_Globals,declarations:[Node],helpers:{str:int},definitions:[Definition]) -> Node! {
+	r.loading = g.id!=""
+	let value = _expr(r,1,1)?
+	r.loading = false
+	_check(value,1)?
+	if g.id!="" { _operands(r,g,value,declarations,helpers,definitions)? }
+	return value
+}
+
 // Keep declaration slots when consuming the RHS. Function values
 // occupy one position even next to an expanding final scalar call.
 fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Globals,
@@ -1052,13 +1098,14 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 			let name = i<len(targets) ? targets[i] : ""
 			let local = i<len(targets)&&local_targets[i]
 			let can_bind = name==""||local||_hook_name(name)||g.id!=""&&_retired(name)!=""
-			let wrapped = _peek(r)=="("&&r.at+2<len(r.tokens)&&r.tokens[r.at+2]==")"
+			let wrapped = _peek(r)=="("&&r.at+3<len(r.tokens)&&r.tokens[r.at+2]==")"&&_power(r.tokens[r.at+3])==0
 			let token = _peek(r)=="(" ? r.tokens[r.at+1] : ""
-			let paren = can_bind&&g.id!=""&&_peek(r)=="("&&(token=="function"||wrapped&&(has(helpers,token)||_replaceable(g,token)))
+			let paren = can_bind&&g.id!=""&&wrapped&&(has(helpers,token)||_replaceable(g,token))
 			if paren { r.at++ }
 			let key = _peek(r)
-			let global = can_bind&&g.id!=""&&!has(g.locals,key)&&_replaceable(g,key)
-			var index = can_bind ? get(helpers,key,-1) : -1
+			let direct = can_bind&&(g.id==""||key!=""&&_power(r.tokens[r.at+1])==0)
+			let global = direct&&g.id!=""&&!has(g.locals,key)&&_replaceable(g,key)
+			var index = direct ? get(helpers,key,-1) : -1
 			if global&&has(g.latest,key) { index = _callback(r,g,key,declarations,definitions)? }
 			if index>=0 {
 				r.at++
@@ -1067,17 +1114,8 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 					else { hooks[i] = _alias_definition(name,index,declarations) }
 				}
 				push(values,Node {line,op:"nil",text:"",args:[]})
-			} else if global&&_power(r.tokens[r.at+1])<1&&r.tokens[r.at+1]!="(" {
-				r.at++
-				let value = Node {line,op:"nil",text:"",args:[]}
-				if has(g.latest,key) {
-					// The scalar storage name may change after a later assignment.
-					value.op = "var"
-					value.text = str(g.latest[key])
-					push(g.reads,value)
-				}
-				push(values,value)
 			} else if can_bind&&_take(r,"function") {
+				let begin = r.at-1
 				if local||name=="" {
 					// The named locals in the same list are not visible
 					// to one another during initialization.
@@ -1095,14 +1133,16 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 					r.definition = ""
 					r.command = ""
 				}
-				push(values,Node {line,op:"nil",text:"",args:[]})
-			} else {
-				r.loading = g.id!=""
-				let value = _expr(r,1,1)?
-				r.loading = false
-				_check(value,1)?
-				push(values,value)
-			}
+				if g.id!=""&&_power(_peek(r))>0 {
+					// A literal leading an expression is a value, not a
+					// directly published hook. Reparse in ordinary scope.
+					pop(declarations)
+					if has(hooks,i) { remove(hooks,i) }
+					if has(slots,i) { remove(slots,i) }
+					r.at = begin
+					push(values,_expression(r,g,declarations,helpers,definitions)?)
+				} else { push(values,Node {line,op:"nil",text:"",args:[]}) }
+			} else { push(values,_expression(r,g,declarations,helpers,definitions)?) }
 			if paren { _need(r,")")? }
 			if !_take(r,",") { break }
 		}
@@ -1268,6 +1308,13 @@ fn _hook_body(r:_Reader,name:str) -> Node! {
 	return body
 }
 
+fn _framed(body:Node,before:int,declarations:[Node]) -> Node {
+	if len(declarations)==0 { return body }
+	let args = [Node {line:0,op:"file",text:str(before),args:declarations}]
+	for statement in body.args { push(args,statement) }
+	return Node {line:body.line,op:"block",text:body.text,args}
+}
+
 fn _alias_definition(name:str,index:int,declarations:[Node]) -> Definition {
 	let body = Node {line:declarations[index].line,op:"alias",text:"",args:[]}
 	return Definition {name,body,before:index+1}
@@ -1368,11 +1415,7 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 			push(previous,d)
 			continue
 		}
-		if len(declarations)>0 {
-			let args = [Node {line:0,op:"file",text:str(d.before),args:declarations}]
-			for statement in d.body.args { push(args,statement) }
-			out[name] = Node {line:d.body.line,op:"block",text:d.body.text,args}
-		} else { out[name] = d.body }
+		out[name] = _framed(d.body,d.before,declarations)
 	}
 	return Chunk {bodies:out,declarations,previous}
 }

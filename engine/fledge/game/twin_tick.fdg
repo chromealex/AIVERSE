@@ -325,6 +325,27 @@ fn _compact(h:Hook,declarations:[syntax.Node]) {
 	}
 }
 
+// A function-valued initializer has already chosen the original slot.
+// Lower it to a regular immutable alias once, before frame compaction.
+fn _choices(file:syntax.Chunk,h:Hook) {
+	for d in file.declarations {
+		if !_constant(d)||starts_with(d.text,"@") { continue }
+		let value = h.constants[d.text]
+		if value.kind!=FUNCTION||value.n<0 { continue }
+		let slot = int(value.n)
+		let name = d.text
+		if _global(d)&&(syntax._hook_name(name)||syntax._retired(name)!="") {
+			let f = file.declarations[slot]
+			let body = syntax._alias(name,f)
+			let before = f.op=="lambda" ? slot : slot+1
+			file.bodies[name] = syntax._framed(body,before,file.declarations)
+		}
+		d.op = "reuse"
+		d.args = [syntax.Node {line:0,op:"slot",text:str(slot),args:[]}]
+		remove(h.constants,name)
+	}
+}
+
 // NativeLua performs the retired and current hook checks after running
 // the top level, using kRetiredFns and kFns order rather than source order.
 fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
@@ -348,6 +369,7 @@ fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 		}
 	}
 	let hook = _prepare(file.bodies,fields,file.declarations,id)?
+	_choices(file,hook)
 	let retired = syntax.retired(file.declarations,file.bodies)
 	if retired!="" { fail(retired) }
 	for name in ["tick","command","script_command","filter_command"] {
@@ -643,6 +665,7 @@ fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	let op = node.op
 	let name = node.text
+	if op=="file_function" { return Value {kind:FUNCTION,n:long(name),text:"",items:none} }
 	if op=="int" { return _number(long(name)) }
 	if op=="bool" { return _bool(name=="true") }
 	if op=="nil" { return _nil() }
