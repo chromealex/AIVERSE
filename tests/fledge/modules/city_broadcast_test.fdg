@@ -117,7 +117,7 @@ test "city relay caps events per recipient and grows a peer table without losing
 test "city premises expose the books only to the operator and use native defaults" {
 	let pr=town_setup._empty()
 	let blank=relay.premise(pr,0)
-	assert blank.business==relay.EMPTY.business&&blank.attendance==relay.EMPTY.attendance
+	assert blank.business==project.EMPTY_PREMISE.business&&blank.attendance==project.EMPTY_PREMISE.attendance
 	pr.tenant=2; pr.owner=1; pr.manager=true; pr.visited=true
 	pr.last_net=num.of(-2); pr.total=num.of(50); pr.stash_cash=num.of(35); pr.served=num.of(10)
 	pr.attendance=num.ratio(1,2)
