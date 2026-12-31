@@ -349,3 +349,10 @@ Apply the source home-view vellus radius and measured brow radius.
 Carry the coverage through the catalog brow transfer. Compare roots,
 centrelines and isolated image changes for all three heads. Keep the
 unmodified export as the control for close-range work.
+
+### Measured portrait packaging
+
+The linked Studio preview failed to load the 174092532 byte head.bin.
+Keep StudioFacialGpuPreview's 128 MiB file limit. Partition at glTF
+view boundaries after conversion and compare every view including
+sparse blink indices and values. Recheck the signed Creator session.

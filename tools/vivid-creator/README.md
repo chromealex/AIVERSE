@@ -1757,3 +1757,18 @@ The offline helper samples upstream kirpikKur and kirpikYari at ages 8, 24,
 with ten segments and triangular cross sections. The Lashes primitive retains
 its slot. Every other primitive keeps its original buffer references.
 Dry fibres interpolate with age and blink. Wet clumping is not simulated.
+
+### Large measured heads in native Studio
+
+Run `python3 -B tools/vivid-creator/pack_studio.py "$LIVE" "$STUDIO_LIVE"`
+after all measured geometry and appearance passes. Supply a flat Nobody
+live folder with appearance.json and a fresh destination. Import the
+resulting head.gltf and keep its neighbours together. Keep the original
+export for conversion tools. Iris and Omar use their own pack layout.
+
+StudioFacialGpuPreview reads at most 128 MiB per file. A larger buffer
+can appear missing in the importer. The packer slices contiguous
+geometry at glTF view boundaries. It retains accessor numbers, sparse
+blink data and image references. An individual view larger than the
+limit needs a new export. The packer rejects it. For oversized inputs
+verify with `python3 -B tests/vivid/portrait_pack.py "$LIVE" "$STUDIO_LIVE"`.
