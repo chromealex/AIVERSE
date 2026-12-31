@@ -428,6 +428,9 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/app/Scenario.h`: `app_scenario.fdg`
+- `libraries/include/nemilib/app/Session.h`: `app_session.fdg`
+- `libraries/include/nemilib/app/MatchBridge.h`: `app_match.fdg`
 - `libraries/include/nemilib/app/Binding.h`: `app_screens.fdg`
 - `libraries/include/nemilib/app/Screens.h`: `app_screens.fdg`
 - `libraries/include/nemilib/app/Theme.h`: `app_screens.fdg`

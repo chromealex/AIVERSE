@@ -1,0 +1,71 @@
+// The host submits actions through its normal command channel. Metrics read
+// the host synchronously after every action scheduled for this exact tick.
+struct Step { tick:u64, action,payload:str }
+struct Check { tick:u64, metric:str, minimum,maximum:long }
+struct Scenario { steps:[Step], checks:[Check] }
+struct Runner { step,check:int, last_tick:u64, started,failed:bool, error:str }
+
+fn runner() -> Runner = Runner {step:0,check:0,last_tick:0,started:false,failed:false,error:""}
+
+// Reuse a host allocation for another run, including after a sticky failure.
+fn reset(r:Runner) {
+	r.step = 0
+	r.check = 0
+	r.last_tick = 0
+	r.started = false
+	r.failed = false
+	r.error = ""
+}
+
+fn valid(s:Scenario) -> bool {
+	var previous:u64 = 0
+	for x in s.steps {
+		if len(x.action)==0||x.tick<previous { return false }
+		previous = x.tick
+	}
+	previous = 0
+	for x in s.checks {
+		if len(x.metric)==0||x.minimum>x.maximum||x.tick<previous { return false }
+		previous = x.tick
+	}
+	return true
+}
+
+fn _stop(r:Runner,message:str) -> bool {
+	r.failed = true
+	r.error = message
+	return false
+}
+
+fn advance(r:Runner,s:Scenario,tick:u64,emit:fn(u64,str,str)->bool,read:fn(str)->long?) -> bool {
+	if r.failed { return false }
+	if !valid(s)||(r.started&&tick<=r.last_tick) { return _stop(r,"invalid scenario or tick order") }
+	r.last_tick = tick
+	r.started = true
+	if r.step<len(s.steps)&&s.steps[r.step].tick<=tick&&!_actions(r,s,tick,emit) { return false }
+	if r.check<len(s.checks)&&s.checks[r.check].tick<=tick { return _metrics(r,s,tick,read) }
+	return true
+}
+
+fn _actions(r:Runner,s:Scenario,tick:u64,emit:fn(u64,str,str)->bool) -> bool {
+	while true {
+		let x = s.steps[r.step]
+		if x.tick!=tick||!emit(x.tick,x.action,x.payload) { return _stop(r,"missed or rejected action") }
+		r.step += 1
+		if r.step>=len(s.steps)||s.steps[r.step].tick>tick { return true }
+	}
+}
+
+fn _metrics(r:Runner,s:Scenario,tick:u64,read:fn(str)->long?) -> bool {
+	while true {
+		let c = s.checks[r.check]
+		let value = read(c.metric)
+		if c.tick!=tick||value==none||(value??0)<c.minimum||(value??0)>c.maximum {
+			return _stop(r,"assertion failed: "+c.metric)
+		}
+		r.check += 1
+		if r.check>=len(s.checks)||s.checks[r.check].tick>tick { return true }
+	}
+}
+
+fn complete(r:Runner,s:Scenario) -> bool = !r.failed&&r.step==len(s.steps)&&r.check==len(s.checks)

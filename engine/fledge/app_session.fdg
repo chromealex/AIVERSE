@@ -1,0 +1,75 @@
+// Transport-independent application session. Only a fresh connection resets
+// the ordered stream. A reconnect changes the ticket but keeps its watermark.
+enum Phase { Idle, Connecting, Lobby, Playing, Reconnecting, Closed }
+struct Config { max_retries:u32, retry_delay:u64 }
+struct Session {
+	phase,resume_phase:Phase
+	config:Config
+	retries:u32
+	next_retry,epoch,last_sequence:u64
+	has_sequence:bool
+	content_hash:str
+}
+
+fn idle() -> Session = Session {
+	phase:Idle,resume_phase:Lobby,config:Config {max_retries:3,retry_delay:1000},
+	retries:0,next_retry:0,epoch:0,last_sequence:0,has_sequence:false,content_hash:""
+}
+
+fn connect(s:Session,hash:str) -> bool {
+	if len(hash)==0||(s.phase!=Idle&&s.phase!=Closed) { return false }
+	s.content_hash = hash
+	s.phase = Connecting
+	s.retries = 0
+	s.epoch = unchecked(s.epoch+1)
+	s.has_sequence = false
+	return true
+}
+
+fn connected(s:Session,ticket:u64,hash:str) -> bool {
+	if ticket!=s.epoch||(s.phase!=Connecting&&s.phase!=Reconnecting) { return false }
+	if hash!=s.content_hash { s.phase = Closed; return false }
+	s.phase = s.phase==Reconnecting ? s.resume_phase : Lobby
+	s.retries = 0
+	return true
+}
+
+fn start(s:Session) -> bool {
+	if s.phase!=Lobby { return false }
+	s.phase = Playing
+	return true
+}
+
+const LAST:u64 = 18446744073709551615
+fn _schedule(s:Session,now:u64) {
+	s.epoch = unchecked(s.epoch+1)
+	let delay = s.config.retry_delay
+	s.next_retry = delay>LAST-now ? LAST : now+delay
+}
+
+fn disconnected(s:Session,now:u64) {
+	if s.phase==Idle||s.phase==Closed { return }
+	if s.phase!=Reconnecting { s.resume_phase = s.phase==Playing ? Playing : Lobby }
+	s.phase = Reconnecting
+	_schedule(s,now)
+}
+
+fn retry(s:Session,now:u64) -> bool {
+	if s.phase!=Reconnecting||now<s.next_retry { return false }
+	if s.retries>=s.config.max_retries { s.phase = Closed; return false }
+	s.retries += 1
+	_schedule(s,now)
+	return true
+}
+
+fn accept(s:Session,ticket,sequence:u64) -> bool {
+	if ticket!=s.epoch||s.phase!=Playing||(s.has_sequence&&sequence<=s.last_sequence) { return false }
+	s.last_sequence = sequence
+	s.has_sequence = true
+	return true
+}
+
+fn close(s:Session) {
+	s.phase = Closed
+	s.epoch = unchecked(s.epoch+1)
+}

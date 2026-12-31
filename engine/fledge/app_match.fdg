@@ -1,0 +1,42 @@
+// A host calls grant only for an authoritative final result.
+use json
+use meta_config as config
+use meta_data as base
+use meta_economy as purse
+
+struct Receipt { match_id,player,currency:str, amount:long }
+
+fn reward_key(r:Receipt) -> str = $"match:{len(r.player)}:{r.player}{len(r.match_id)}:{r.match_id}"
+
+// Only an invalid envelope has no answer. Preserve the economy's result.
+fn grant_match[T](player:str,r:Receipt,transact:fn(str,{str:long},{str:long})->T) -> T? {
+	if len(r.match_id)==0||len(r.player)==0||len(r.currency)==0||r.amount<0||player!=r.player { return none }
+	let reward:{str:long} = {}
+	reward[r.currency] = r.amount
+	return transact(reward_key(r),{},reward)
+}
+
+struct Economy { definitions,profile:json.Value, commit:fn(long,json.Value)->bool }
+
+fn open(definitions,profile:json.Value,commit:fn(long,json.Value)->bool) -> Economy!base.Refusal {
+	config.check(definitions)?
+	purse.check_profile(definitions,profile)?
+	return Economy {definitions:base.copy_of(definitions),profile:base.copy_of(profile),commit}
+}
+
+fn _apply(e:Economy,op:str,cost,reward:{str:long}) -> base.Answer!base.Refusal {
+	let before = base.whole(e.profile,"revision")
+	let next = base.copy_of(e.profile)
+	let code = purse.transact(e.definitions,next,op,cost,base.bundle(base.bundle_value(reward))?)?
+	if base.whole(next,"revision")!=before {
+		base.need(e.commit(before,base.copy_of(next)),base.Conflict,"storage CAS")?
+		e.profile = next
+	}
+	return base.Answer {code,detail:"",data:base.nothing()}
+}
+
+fn _transaction(e:Economy,op:str,cost,reward:{str:long}) -> base.Answer {
+	if let result = _apply(e,op,cost,reward) { return result } else error { return base.refused(error) }
+}
+
+fn grant(e:Economy,r:Receipt) -> base.Answer? = grant_match(base.text(e.profile,"player"),r,(op,cost,reward)=>_transaction(e,op,cost,reward))
