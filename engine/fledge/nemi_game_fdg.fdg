@@ -282,4 +282,5 @@ fn _run_at(g: game.Game, i: int) {
 // probes with standalone matches. Pass lengths for arbitrary byte strings.
 @export(nemi_game_fdg_float_literal) fn float_literal(text:str) -> str = lua_tokens.float_literal(text)
 @export(nemi_game_fdg_blob_has_key) fn blob_has_key(blob,key:[u8]) -> bool = tables.blob_has_key_bytes(blob,key)
-@export(nemi_game_fdg_required_files) fn script_dependencies(text:str) -> [str] = required_files.paths(text)
+@export(nemi_game_fdg_required_files) fn script_dependencies(text:[u8],first:int,next_at:fn(int)->int) -> [str] =
+	required_files.borrowed(text,first,next_at)
