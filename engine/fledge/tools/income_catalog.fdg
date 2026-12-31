@@ -1,0 +1,36 @@
+// Standalone AUTO accepts the single tick grammar only. Never invoke
+// project code. Verify that the actual module binder also accepts it.
+use fs
+use digests
+use game_data as data
+use game/lua_tokens
+use game/twin_syntax as syntax
+use game/twin_tick as tick
+
+// Lua 5.4 permits 200 active locals, including the state parameter.
+// Generic player iteration owns four iterator slots and two loop names.
+fn _slots(n:syntax.Node, active:int) -> ! {
+	var used = active
+	if n.op=="for" { used+=6 }
+	if used>200 { fail("too many locals") }
+	for child in n.args {
+		_slots(child,used)?
+		if child.op=="local" {
+			used++
+			if used>200 { fail("too many locals") }
+		}
+	}
+}
+
+fn main() {
+	let path = args()[0]
+	let size = fs.info(path)?.size
+	if size>16384 { fail("income twin too large") }
+	let source = fs.read(path,0,size)?
+	let problem = lua_tokens.float_error("income.twin.lua",source)
+	if problem!="" { fail(problem) }
+	_slots(syntax.parse(source)?,1)?
+	let h = tick.prepare_module(source,"income",{})?
+	if !tick.has_tick(h) { fail("expected tick") }
+	print(str(digests.hex(digests.sha256(data.bytes_of(source)),false)))
+}

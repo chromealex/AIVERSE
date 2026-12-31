@@ -38,7 +38,7 @@ def exercise(d, source, runners, income_runners):
             assert p.returncode and error in p.stderr, target
 
     # A project may copy the registered Income source alone or include its
-    # standard twin. A custom Lua implementation must stay on the native host.
+    # standard twin. Unsupported Lua edits must stay on the native host.
     income = d / "Income project"
     native = income / "native"
     shutil.copytree(ROOT / "examples/native/income", native)
@@ -65,6 +65,44 @@ def exercise(d, source, runners, income_runners):
     os.utime(twin, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     verify("factory", b"Sample factory changed")
     configure("OFF", income)
+    # A supported single tick changes the native state by exactly one
+    # raw fixed-point unit. The loader checks it without invoking the hook.
+    original = (ROOT / "examples/native/income/income.twin.lua").read_text()
+    edited = original.replace("function tick(s)", "function tick(s)\n  s.v.amount = s.v.amount + 1")
+    twin.write_text(edited)
+    configure("ON", income, True)
+    verify("factory")
+    verify("data")
+    if income_runners:
+        results = []
+        for program in income_runners:
+            run = subprocess.run([program, "--project", ".", "--lua-twin-parity", "--require-twins",
+                                  "--seed", "37", "--twin-ticks", "42"], cwd=income, timeout=30,
+                                 capture_output=True, text=True)
+            data = json.loads(run.stdout.removeprefix("LUA TWIN PARITY "))
+            assert run.returncode == 1 and data["firstDivergence"] == 1, data
+            assert data["differences"] == [{"module": "income", "key": "amount",
+                                             "cpp": "589824", "lua": "589825"}], data
+            results.append((data, run.stderr))
+        assert results[0] == results[1], results
+    # Even another admissible source must pass configuration again.
+    stamp = twin.stat()
+    twin.write_text(edited.replace("amount + 1", "amount + 2"))
+    os.utime(twin, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify("factory", b"Sample factory changed")
+    configure("ON", income, False, "-DNEMI_NUMERIC_MODE=float")
+    verify("factory")
+    twin.write_text("function tick(s) s.v.amount = unknown end")
+    configure("OFF", income)
+    twin.write_text("function tick(s) " + "local n=0 " * 200 + "end")
+    configure("OFF", income)
+    twin.write_text("while true do end")
+    configure("OFF", income)
+    twin.write_text(edited)
+    source_file = native / "Income.cpp"
+    source_file.write_text(source_file.read_text() + "\n// edited\n")
+    configure("OFF", income)
+    shutil.copyfile(ROOT / "examples/native/income/Income.cpp", source_file)
     twin.rename(d / twin.name)
     configure("ON", income, True, "-DNEMI_NUMERIC_MODE=float")
     verify("factory")
