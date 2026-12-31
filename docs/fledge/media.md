@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Compare driven vehicles, incident filtering and projectile delivery in city sessions. See [checks](../agent-handoffs/fledge-media-city-traffic.md).
+
 Compare library demo progression startup against the native consumer. See [checks](../agent-handoffs/fledge-media-library-progression.md).
 
 Compare library demo vehicles startup against the native consumer. See [checks](../agent-handoffs/fledge-media-library-vehicles.md).
