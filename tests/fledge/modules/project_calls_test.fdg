@@ -1,0 +1,127 @@
+use game/game
+use game/game_state
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/project_calls as calls
+use game/rule_scripts as scripts
+use game/twin_tick as vm
+use json_tree
+
+fn begin() -> setup.Played! = play(Seen { names:[], ticks:[], calls:[] })?
+fn play(got:Seen) -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+	w.rules=@"{""types"":{""scout"":{""health"":{""max"":40}}}}"
+	let s=scripts.scripts()
+	scripts.action(s,"impact",(now,c)=>note(got,"impact",c))
+	scripts.action(s,"first",(now,c)=>note(got,"first",c))
+	scripts.action(s,"second",(now,c)=>note(got,"second",c))
+	scripts.action(s,"third",(now,c)=>note(got,"third",c))
+	w.script=s
+	let m=setup.begin(w)?
+	for _ in 0..3 { if !run.step(m.run) { fail("setup") } }
+	return m
+}
+
+fn hook() -> vm.Hook! = vm.prepare_all({},{})?
+fn gate(h:vm.Hook,g:game.Game,c:scripts.Call) -> bool {
+	if let item=calls.argument(h,g,c) {
+		let f=h.records[int(item.n)].fields
+		return len(f)==5&&f["args"].kind==vm.BOOLEAN&&f["args"].n==0&&f["tick"].n==3&&f["player"].n==1&&f["x"].kind==vm.FIXED&&f["x"].n==0&&f["z"].n==0
+	}
+	return false
+}
+
+test "named conditions omit trigger and actions include the empty name" {
+	let m=begin()?
+	let h=hook()?
+	let g=m.g
+	let s=scripts._of(g)
+	scripts.condition(s,"gate",(now,c)=>gate(h,now,c))
+	let point=game_state.new_effect_ctx().point
+	assert scripts.holds(g,s,"gate",scripts.call_with(g,json_tree.read("false")?,1,pools.nobody(),point,"hidden"))
+	let c=scripts.call_with(g,json_tree.read("[0.5]")?,1,m.placed[0],point,"")
+	let f=h.records[int(calls.argument(h,g,c)?.n)].fields
+	assert f["trigger"].kind==vm.STRING&&f["trigger"].text==""
+	assert f["unit"].n==long(pools.packed(m.placed[0]))
+	assert vm._index(h,f["args"],vm._number(1))?.n==vm._fx(num.ratio(1,2)).n
+	let none_=scripts.call_with(g,json_tree.read("null")?,1,pools.nobody(),point,"abc")
+	let other=h.records[int(calls.argument(h,g,none_)?.n)].fields
+	assert !has(other,"args")&&!has(other,"unit")&&other["trigger"].text=="abc"
+}
+
+struct Seen { names:[str], ticks:[long], calls:[scripts.Call] }
+fn note(s:Seen,name:str,c:scripts.Call) {
+	push(s.names,name)
+	push(s.ticks,c.tick)
+	push(s.calls,c)
+}
+
+// tests/fledge/compare/old_sums/project_calls.cpp runs the original Lua
+// queue. At 20 Hz Q16 fx(1,10)*20 truncates to 1, double yields 2.
+test "ability effect at 3 and named timer values at 4 are distinct from action contexts" {
+	let got=Seen { names:[], ticks:[], calls:[] }
+	let m=play(got)?
+	let h=hook()?
+	let g=m.g
+	let s=scripts._of(g)
+	let v=vm._record(h,{"value":vm._number(7)})
+	assert len(calls.after(h,g,[vm._number(0),vm._text("first\0tail"),v])?)==0
+	vm._put(h,v,vm._text("value"),vm._number(8))?
+	calls.after(h,g,[vm._number(-1),vm._text("second")])?
+	calls.after(h,g,[vm._fx_call("fx.new",[vm._number(1),vm._number(10)])?,vm._text("third"),vm._bool(false)])?
+	let ctx=game_state.new_effect_ctx()
+	ctx.owner=1
+	ctx.source_type=0
+	scripts.queue_effect(g,s,"impact",json_tree.read("\"tag\"")?,ctx,[pools.nobody()])
+	for _ in 0..3 { assert run.step(m.run) }
+	assert join(got.names,",")=="impact,first,second,third"
+	assert got.ticks[0]==3
+	assert got.ticks[1]==4
+	assert got.ticks[2]==4
+	assert got.ticks[3]==(num.FLOAT ? 5 : 4)
+	let effect=got.calls[0]
+	let fields=h.records[int(calls.argument(h,g,effect)?.n)].fields
+	assert len(fields)==7&&fields["owner"].n==1&&fields["source_type"].text=="scout"&&fields["args"].text=="tag"
+	assert fields["scale"].n==vm._fx(num.one()).n&&len(vm._row(fields["targets"])?.items)==0
+	effect.unit=m.placed[0]
+	effect.target=m.placed[0]
+	effect.targets=[pools.nobody(),m.placed[0]]
+	let live=h.records[int(calls.argument(h,g,effect)?.n)].fields
+	assert live["caster"].n==live["target"].n&&live["caster"].n==vm._row(live["targets"])?.items[0]
+	assert vm._index(h,calls.argument(h,g,got.calls[1])?,vm._text("value"))?.n==7
+	assert calls.argument(h,g,got.calls[2])?.kind==vm.NIL
+	let flag=calls.argument(h,g,got.calls[3])?
+	assert flag.kind==vm.BOOLEAN&&flag.n==0
+}
+
+fn error_of(h:vm.Hook,g:game.Game,args:[vm.Value]) -> str {
+	return match calls.after(h,g,args) { ok(_) => "", err(e) => e }
+}
+
+test "after rejects bad parameters before consuming a sequence number and accepts numeric names" {
+	let g=begin()?.g
+	let s=scripts._of(g)
+	let h=hook()?
+	assert error_of(h,g,[])=="after: seconds: number expected, got no value"
+	assert error_of(h,g,[vm._bool(true)])=="after: seconds: number expected, got boolean"
+	assert error_of(h,g,[vm._number(1)])=="after: global function name expected (a string: timers must survive save/rollback)"
+	let f=vm.Value {kind:vm.FUNCTION,n:-3,text:"",items:none}
+	assert error_of(h,g,[vm._number(0),vm._text("bad"),vm._record(h,{"child":f})])=="after: argument can't be stored: [\"child\"]: function"
+	assert len(s.timers)==0&&s.next_seq==0
+	calls.after(h,g,[vm._number(1),vm._number(12),vm._nil()])?
+	assert s.timers[0].name=="12"&&s.timers[0].tick==23&&s.timers[0].arg==""
+}
+
+test "ScriptTimer upper_bound orders equal ticks by unsigned sequence after rollover" {
+	let g=begin()?.g
+	let s=scripts._of(g)
+	s.next_seq=4294967295
+	calls.after(hook()?,g,[vm._number(0),vm._text("last")])?
+	calls.after(hook()?,g,[vm._number(0),vm._text("zero")])?
+	assert s.next_seq==1&&s.timers[0].name=="zero"&&s.timers[1].name=="last"
+	g.tick=4294967295
+	calls.after(hook()?,g,[vm._number(0),vm._text("wrapped")])?
+	assert s.timers[0].tick==0&&s.timers[0].name=="wrapped"
+}
