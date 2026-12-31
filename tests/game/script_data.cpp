@@ -407,9 +407,40 @@ void seatlessSchedule() {
     NEMI_TEST_CHECK(s.checksum() == expected && s.accessViolations().empty());
     NEMI_TEST_CHECK(s.module().as<game::GameCore>().scripts()->errorCount() == 0);
 }
+void scriptSourceQueries() {
+    Json rules = Json::parse(R"({"scripts":["scripts/root.lua","scripts/root.lua"]})");
+    const auto map = Json::parse(R"({"viewScripts":["scripts/view.lua"]})");
+    std::vector<std::string> files;
+    auto read = [&](const std::string& path, std::string& text) {
+        files.push_back(path);
+        if (path == "scripts/root.lua") text = "require 'lib.one'; require('shared')";
+        else if (path == "scripts/view.lua") text = "require 'shared'; require 'unlisted'";
+        else if (path == "scripts/lib/one.lua") text = "require 'root'";
+        else if (path == "scripts/shared.lua") text = "--[[1.5]]\nreturn 1";
+        else return false;
+        // A provider can enter the simulation's syntax checker between reads.
+        return game::checkScriptSyntax(path, text).empty();
+    };
+    std::string error;
+    NEMI_TEST_CHECK(game::embedScripts(rules, map, read, &error) && error.empty());
+    const std::vector<std::string> expected{"scripts/root.lua", "scripts/view.lua",
+        "scripts/lib/one.lua", "scripts/shared.lua", "scripts/unlisted.lua"};
+    NEMI_TEST_CHECK(files == expected);
+    NEMI_TEST_CHECK(rules["$scriptSources"]["scripts/shared.lua"].str() == "--[[1.5]]\nreturn 1");
+    NEMI_TEST_CHECK(!rules["$scriptSources"].has("scripts/unlisted.lua"));
+    const std::string literal = "--[=[0.1\n]=]\nreturn 0x1p-2";
+    NEMI_TEST_CHECK(game::checkScriptSyntax("rule", literal) ==
+        "rule:3: float literal 0x1p-2 - use fx(\"0x1p-2\") or an integer");
+    NEMI_TEST_CHECK(game::checkScriptSyntax("view", literal, false).empty());
+    const std::string binary("a\0b", 3);
+    const auto embedded = game::script::findFloatLiteral(binary + "\nreturn .25");
+    NEMI_TEST_CHECK(embedded == "line 2: float literal .25 - use fx(\".25\") or an integer");
+}
+
 } // namespace
 
 int main() {
+    scriptSourceQueries();
     queryBindings();
     auto paused = match(false);
     game::triggerState(paused->world()).vars["gameplay_scale"] = Real{};
