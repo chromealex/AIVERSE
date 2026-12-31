@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/vehicle_step.fdg",
+    "engine/fledge/game/vehicle_controllers.fdg",
+    "docs/agent-handoffs/fledge-world-wheel-rows.md",
+    "tests/fledge/modules/wheel_rows_test.fdg",
     "engine/fledge/game/race_course.fdg",
     "engine/fledge/world_solids.fdg",
     "engine/fledge/game/race_session.fdg",
@@ -26,7 +30,6 @@
     "tests/fledge/modules/race_bot_test.fdg",
     "tests/fledge/modules/bot_navigation_test.fdg",
     "tests/tools/fledge_bot_config.py",
-    "tests/tools/fledge_combatant.py",
     "tests/tools/fledge_race_bot.py",
     "tests/tools/fledge_bot_navigation.py",
     "engine/fledge/game/match_transfer.fdg",
