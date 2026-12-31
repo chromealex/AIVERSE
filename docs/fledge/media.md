@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Compare packet loss, reordering and recoveries against one authoritative server over 70 ticks. See [checks](../agent-handoffs/fledge-media-shard-cluster.md).
+
 Run the distributed ECS server on the shared journal and packet layer with restart tests. See [checks](../agent-handoffs/fledge-media-shard-server.md).
 
 Bind shard rules to ECS pools and compare tick queries, emitted effects and child IDs to WorldShard.cpp. See [checks](../agent-handoffs/fledge-media-shard-step.md).
@@ -435,6 +437,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
 ## Ready, waits for its callers
+
+- `engine/net/shard/ShardTrial.h`: `game/shard_trial.fdg` (crowd rules, cluster, network options and audit result)
+- `engine/net/shard/ShardTrial.cpp`: `game/shard_trial.fdg` (population, packet delivery, recovery, ownership and per-tick comparison)
 
 - `engine/net/shard/WorldShard.h`: `game/world_shard.fdg` (ECS rule factories, ownership, queries and server API)
 - `engine/net/shard/WorldShard.cpp`: `game/world_shard.fdg`, `world_regions.fdg` and `shard_journal.fdg` (distributed tick, transport, restart and audit)

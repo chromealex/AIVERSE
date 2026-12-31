@@ -3,6 +3,9 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_shard_cluster.py",
+    "tests/fledge/modules/shard_cluster_test.fdg",
+    "docs/agent-handoffs/fledge-media-shard-cluster.md",
     "docs/agent-handoffs/fledge-media-shard-server.md",
     "docs/agent-handoffs/fledge-media-shard-step.md",
     "engine/fledge/game/world_shard.fdg",
