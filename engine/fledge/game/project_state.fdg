@@ -1,0 +1,85 @@
+// ScriptEngine.cpp keeps a writable table per live handle. Project VMs
+// borrow it during one invocation only. The match owns the saved values.
+// GPU-TWIN and SIMD exempt for serial Lua callback state.
+use game/game
+use game/pools
+use game/project_tables as codec
+use game/rule_api as api
+use game/rule_scripts as scripts
+use game/twin_tick as vm
+use game/twin_units as units
+
+struct Cache {
+	global:vm.Value?
+	rows:{long:vm.Value}
+	order:[long]
+}
+
+fn _cache(h:vm.Hook) -> Cache {
+	if let c=h.persistent { return c }
+	let c=Cache {global:none,rows:{},order:[]}
+	h.persistent=c
+	return c
+}
+
+fn state(h:vm.Hook,g:game.Game) -> vm.Value! {
+	if !h.project { fail("project state is unavailable") }
+	let c=_cache(h)
+	if let t=c.global { return t }
+	let t=codec.load(h,scripts.state(g))?
+	c.global=t
+	return t
+}
+
+fn data(h:vm.Hook,g:game.Game,arg:vm.Value) -> vm.Value! {
+	if arg.kind!=vm.INTEGER { return vm._nil() }
+	let e=pools.unpacked(unchecked(u64(arg.n)))
+	if !api.lives(g,e) { return vm._nil() }
+	let c=_cache(h)
+	if has(c.rows,arg.n) { return c.rows[arg.n] }
+	let row=codec.load(h,scripts.data(g,e))?
+	c.rows[arg.n]=row
+	push(c.order,arg.n)
+	return row
+}
+
+fn has_data(h:vm.Hook,g:game.Game,args:[vm.Value]) -> vm.Value! {
+	let key=units._name(vm._at(args,1),"key")?
+	let arg=vm._at(args,0)
+	if arg.kind!=vm.INTEGER { return vm._bool(false) }
+	let e=pools.unpacked(unchecked(u64(arg.n)))
+	if !api.lives(g,e) { return vm._bool(false) }
+	if let c=h.persistent {
+		if has(c.rows,arg.n) { return vm._bool(has(vm._fields(h,c.rows[arg.n])?,key)) }
+	}
+	return vm._bool(scripts.has_data(g,e,key))
+}
+
+// Unit filters read ECS data. Publish edits before running a has-filter
+// while retaining the same writable records for the rest of the callback.
+fn before_filter(h:vm.Hook,g:game.Game,filter:vm.Value) -> ! {
+	if let c=h.persistent {
+		if len(c.order)>0&&filter.kind==vm.RECORD&&has(vm._fields(h,filter)?,"has") {
+			_publish(h,g,c,false)?
+		}
+	}
+}
+
+fn _publish(h:vm.Hook,g:game.Game,c:Cache,report:bool) -> ! {
+	for key in c.order {
+		let e=pools.unpacked(unchecked(u64(key)))
+		if !api.lives(g,e) { continue }
+		let path=codec.store(h,c.rows[key],scripts.data(g,e))?
+		if report&&path!="" { scripts.mistake(g,"game.data"+path+" can't be stored (left out)") }
+	}
+}
+
+fn finish(h:vm.Hook,g:game.Game,c:Cache) -> ! {
+	if let t=c.global {
+		let path=codec.store(h,t,scripts.state(g))?
+		if path!="" {
+			scripts.mistake(g,"state"+path+" can't be kept in state (integers, fx, strings, booleans, tables with integer/string keys only): left out of the saved state")
+		}
+	}
+	_publish(h,g,c,true)?
+}

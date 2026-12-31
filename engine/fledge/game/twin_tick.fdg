@@ -9,6 +9,7 @@ use game/num
 use script_numbers as numbers
 use game/pools
 use game/game
+use game/project_state
 use game/twin_api as api
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
@@ -56,6 +57,7 @@ struct Local { name:str, value:Value }
 // cells can refer to the function itself without an ownership cycle.
 struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
+	persistent:project_state.Cache?
 	project:bool
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
@@ -235,7 +237,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {persistent:none,project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -834,6 +836,11 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
+		if name=="game.has_data" { return [project_state.has_data(h,g,args)?] }
+		if name=="game.units"||name=="game.count"||name=="game.nearest" {
+			project_state.before_filter(h,g,_at(args,name=="game.nearest" ? 2 : 0))?
+		}
 		if name=="core.trig_started" {
 			let write:bool?=len(args)==0 ? none : _truth(args[0])
 			return [_bool(script_triggers.started(g,write))]
@@ -1243,6 +1250,7 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		return result
 	}
+	if op=="project_state" { return project_state.state(h,g)? }
 	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
 		let values = _values(h,g,node.args,0)?
@@ -1630,6 +1638,14 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	}
 	if let p = h.profiler {
 		if has(h.bodies,name) { profile.leave(p) }
+	}
+	// Even an errored Lua handler retains edits made before the error.
+	if let cache=h.persistent {
+		if let _=project_state.finish(h,g,cache) {} else why {
+			h.errors++
+			h.last=name+": "+why
+		}
+		h.persistent=none
 	}
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }

@@ -1,0 +1,71 @@
+use game/headless_rules as attached
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as scripts
+use game/tables
+use game_data as data
+
+fn _match(source:str) -> setup.Played! {
+	let name="scripts/score.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(source))
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}")
+	w.rules=@"{""types"":{""pawn"":{""health"":{""max"":40},""move"":{""speed"":4}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script=attached.make(attached.factory([name],none,files,"headless")?)
+	return setup.begin(w)?
+}
+
+test "project state and unit tables survive disk restore and rollback" {
+	let m=_match(@"
+	on('start',function()
+		state.row={score=0,labels={'a','b'}}
+		local h=game.units()[1]
+		local t=game.data(h)
+		t.mark=false
+		if not game.has_data(h,'mark') or game.count({has='mark'})~=1 then error('missing mark') end
+		game.data(h).n=4
+		if t.n~=4 then error('alias') end
+	end)
+	on('tick',function(tick)
+		local h=game.units()[1]
+		local t=game.data(h)
+		local s=state.row
+		s.score,t.n=s.score+t.n,t.n+1
+		s.labels[1],s.labels[2]=s.labels[2],s.labels[1]
+		if tick==1 then
+			t.mark=nil
+			if game.has_data(h,'mark') or game.count({has='mark'})~=0 then error('stale') end
+		end
+	end)")?
+	let r=m.run
+	let s=scripts._of(m.g)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(tables.group(s.state,"row"),"score")==4
+	let snap=run.moment(r)
+	let disk=run.write(r)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(tables.group(s.state,"row"),"score")==9
+	assert tables.whole(scripts.data(m.g,m.placed[0]),"n")==6
+	let sum=run.checksum(r)
+	run.go_back(r,snap)
+	run.step(r)
+	assert run.checksum(r)==sum
+	assert run.read(r,disk)==""
+	run.step(r)
+	assert run.checksum(r)==sum&&len(s.said)==0
+}
+
+test "project invalid handles do not allocate data and failed callbacks keep prior writes" {
+	let m=_match(@"on('start',function()
+		if game.data(nil)~=nil or game.has_data(-1,'x') then error('invalid') end
+		state.done=true
+		error('after write')
+	end)")?
+	run.step(m.run)
+	let s=scripts._of(m.g)
+	assert tables.flag(s.state,"done")&&len(s.data.owner)==0
+	assert len(s.said)==1&&s.said[0].wrong&&contains(s.said[0].text,"after write")
+}
