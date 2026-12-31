@@ -939,13 +939,13 @@ fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","f
 // Keep each overwritten initializer in the chunk, under an internal
 // name that cannot appear in Lua. The final global keeps its public name.
 // A negative index refers to a callback rather than a declaration.
-struct _Globals { replacing:bool, latest, locals:{str:int}, fixed:{str:bool}, id:str }
+struct _Globals { replacing:bool, latest, locals:{str:int}, fixed:{str:bool}, kept:{int:bool}, reads:[Node], id:str }
 
 fn _replaceable(g:_Globals,name:str) -> bool = g.replacing&&(_hook_name(name)||_retired(name)!="")
 
 fn _bind(g:_Globals,name:str,index:int,declarations:[Node]) {
 	let previous = get(g.latest,name,-1)
-	if previous>=0 { declarations[previous].text = "@"+str(previous) }
+	if previous>=0 { declarations[previous].text = (has(g.kept,previous) ? "~" : "@")+str(previous) }
 	g.latest[name] = index
 }
 
@@ -961,6 +961,44 @@ fn _publish(g:_Globals,declarations:[Node],name:str,source:int,declaring:bool) {
 
 fn _writable(r:_Reader,g:_Globals,name:str) -> ! {
 	if get(g.fixed,name,false) { fail(source_name(g.id)+":"+str(r.lines[r.at])+": attempt to assign to const variable '"+name+"'") }
+}
+
+// The direct hook parser binds parameters to native hook operands. Reserve
+// its exact lexical position only when more of the module follows. A read
+// as a Lua value needs an ordinary callable with the original parameters.
+// Unread reservations disappear in _compact before the first tick.
+fn _direct(r:_Reader,name:str,line:int,declarations:[Node]) -> Definition! {
+	let at = r.at
+	let body = _hook_body(r,name)?
+	body.line = line
+	let before = len(declarations)
+	if r.id!=""&&_peek(r)!="" {
+		let position = Node {line,op:"slot",text:str(at),args:[]}
+		push(declarations,Node {line,op:"reserved",text:"@"+str(before),args:[position]})
+	}
+	return Definition {name,body,before}
+}
+
+fn _callback(r:_Reader,g:_Globals,key:str,declarations:[Node],definitions:[Definition]) -> int! {
+	let index = g.latest[key]
+	if index>=0 {
+		// A named retired function may be saved and then cleared.
+		if declarations[index].op!="global" { return -1 }
+		g.kept[index] = true
+		return index
+	}
+	let d = definitions[-1-index]
+	if d.body.op=="alias" { return d.before-1 }
+	let slot = declarations[d.before]
+	if slot.op=="reserved" {
+		let saved = r.at
+		r.at = int(slot.args[0].text)
+		let f = _function_body(r,1,true,"~"+str(d.before),slot.line)?
+		_check(f,1)?
+		r.at = saved
+		declarations[d.before] = f
+	}
+	return d.before
 }
 
 // Keep declaration slots when consuming the RHS. Function values
@@ -1014,20 +1052,36 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 			let name = i<len(targets) ? targets[i] : ""
 			let local = i<len(targets)&&local_targets[i]
 			let can_bind = name==""||local||_hook_name(name)||g.id!=""&&_retired(name)!=""
-			let paren = can_bind&&g.id!=""&&_peek(r)=="("&&r.tokens[r.at+1]=="function"
+			let wrapped = _peek(r)=="("&&r.at+2<len(r.tokens)&&r.tokens[r.at+2]==")"
+			let token = _peek(r)=="(" ? r.tokens[r.at+1] : ""
+			let paren = can_bind&&g.id!=""&&_peek(r)=="("&&(token=="function"||wrapped&&(has(helpers,token)||_replaceable(g,token)))
 			if paren { r.at++ }
-			if can_bind&&has(helpers,_peek(r)) {
-				let index = helpers[_name(r)?]
+			let key = _peek(r)
+			let global = can_bind&&g.id!=""&&!has(g.locals,key)&&_replaceable(g,key)
+			var index = can_bind ? get(helpers,key,-1) : -1
+			if global&&has(g.latest,key) { index = _callback(r,g,key,declarations,definitions)? }
+			if index>=0 {
+				r.at++
 				if name!="" {
 					if local { slots[i] = index }
 					else { hooks[i] = _alias_definition(name,index,declarations) }
 				}
 				push(values,Node {line,op:"nil",text:"",args:[]})
+			} else if global&&_power(r.tokens[r.at+1])<1&&r.tokens[r.at+1]!="(" {
+				r.at++
+				let value = Node {line,op:"nil",text:"",args:[]}
+				if has(g.latest,key) {
+					// The scalar storage name may change after a later assignment.
+					value.op = "var"
+					value.text = str(g.latest[key])
+					push(g.reads,value)
+				}
+				push(values,value)
 			} else if can_bind&&_take(r,"function") {
 				if local||name=="" {
 					// The named locals in the same list are not visible
 					// to one another during initialization.
-					let index = len(declarations)
+					index = len(declarations)
 					r.helper = true
 					let hidden = name=="" ? "@" : "~"
 					let f = _function_body(r,1,true,hidden+str(index),line)?
@@ -1036,12 +1090,10 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 					if name!="" { slots[i] = index }
 					push(declarations,f)
 				} else {
-					let body = _hook_body(r,name)?
+					hooks[i] = _direct(r,name,line,declarations)?
 					r.state = ""
 					r.definition = ""
 					r.command = ""
-					body.line = line
-					hooks[i] = Definition {name,body,before}
 				}
 				push(values,Node {line,op:"nil",text:"",args:[]})
 			} else {
@@ -1227,7 +1279,7 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
-	let globals = _Globals {replacing,latest:{},locals:{},fixed:{},id}
+	let globals = _Globals {replacing,latest:{},locals:{},fixed:{},kept:{},reads:[],id}
 	let definitions:[Definition] = []
 	let helpers:{str:int} = {}
 	while _peek(r)!="" {
@@ -1294,10 +1346,9 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 		_bind(globals,name,-1-len(definitions),declarations)
 		let line = r.lines[r.at-1]
 		r.at++
-		let body = _hook_body(r,name)?
-		body.line = line
-		push(definitions,Definition {name,body,before:len(declarations)})
+		push(definitions,_direct(r,name,line,declarations)?)
 	}
+	for read in globals.reads { read.text = declarations[int(read.text)].text }
 	let previous:[Definition] = []
 	for f in declarations { _frozen(f,names)? }
 	for i in 0..len(definitions) {
