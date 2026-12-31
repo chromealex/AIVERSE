@@ -1,0 +1,97 @@
+// SystemsConsumer.cpp. A single ordered reservation and simulation RNG draw.
+// GPU-TWIN and SIMD exempt, each decision depends on the previous one.
+use drawing_lots as lots
+use stages
+use stock
+use game/chance
+use game/native_fields as saved
+
+const CAPACITY = "workshop.capacity"
+const LAST = "workshop.lastLoot"
+const BOOK = "workshop.reservations"
+const PLAN = "workshop.sequence"
+const LOOT = "workshop.loot"
+
+fn initialize(x:saved.Projection) -> ! {
+	if stock.keep([], [1,10], 1, 1, [1,3])!=stock.OK { fail("workshop initialization failed") }
+	x.fields[CAPACITY] = 10
+	x.fields[LAST] = -1
+	x.arrays[BOOK] = [1,1,1,1,1,3]
+	x.arrays[PLAN] = [1,0,0,0,0,0]
+	x.arrays[LOOT] = [1,0]
+}
+
+// Persistence.h decodes into sorted maps. NativeSystem::encoded also
+// requires their canonical re-encoding to match every word in the input.
+fn valid(x:saved.Projection) -> bool {
+	let a = x.arrays
+	let f = x.fields
+	if !has(a,BOOK)||!has(a,PLAN)||!has(a,LOOT)||!has(f,CAPACITY)||!has(f,LAST) { return false }
+	if f[CAPACITY]<0||f[CAPACITY]>10||f[LAST]<-1||f[LAST]>2 { return false }
+	let p = a[PLAN]
+	if len(p)!=6||p[0]!=1||any(p,n=>n<0)||p[4]>1||p[5]>stages.FAILED { return false }
+	let l = a[LOOT]
+	if len(l)!=2||l[0]!=1||l[1]<0 { return false }
+	let b = a[BOOK]
+	if len(b)==0||b[0]!=1 { return false }
+	var ticket:long = 0
+	var i = 1
+	while i<len(b) {
+		if len(b)-i<3||b[i]<=ticket||b[i+1]<=0||b[i+2]<=0||b[i+2]>(len(b)-i-3)/2 { return false }
+		ticket = b[i]
+		let count = int(b[i+2])
+		i += 3
+		var item:long = 0
+		for _ in 0..count {
+			if b[i]<=item||b[i+1]<=0 { return false }
+			item = b[i]
+			i += 2
+		}
+	}
+	return true
+}
+
+fn _mark(commit:[bool],done:bool) { commit[0] = done }
+
+fn step(x:saved.Projection,tick:long,r:chance.Random) -> bool {
+	let p = x.arrays[PLAN]
+	if p[5]>=stages.DONE&&(p[5]!=stages.DONE||tick%20!=0) { return true }
+	var next = stages.PlanState { stage:u64(p[1]), since:u64(p[2]), tick:u64(p[3]), begun:p[4]!=0, phase:int(p[5]) }
+	let book = x.arrays[BOOK]
+	var capacity = x.fields[CAPACITY]
+	let commit = [false]
+	if next.phase==stages.READY||next.phase==stages.RUNNING {
+		let plan = [stages.PlanStage {action:1,least:200,most:220}]
+		let turn = stages.turned(plan,next,u64(tick),id=>len(book)>1&&book[1]==id,
+			id=>stages.COMPLETE,(id,done)=>_mark(commit,done))
+		if !turn.taken { return false }
+		next = turn.now
+		// The poll always completes. The only possible cleanup is a commit.
+		if commit[0] {
+			let have:[long] = [1,capacity]
+			if stock.take(book[1..],have,1,1)!=stock.OK { return false }
+			capacity = have[1]
+		}
+	}
+	if next.phase==stages.DONE&&tick%20==0 {
+		let luck = lots.Luck {misses:x.arrays[LOOT][1]}
+		let rows = [lots.Prize {id:1,weight:9,rare:false},lots.Prize {id:2,weight:1,rare:true}]
+		let prize = lots.loot(rows,3,luck,{},bound=>chance.below(r,bound)+1)??0
+		if prize==0 { return false }
+		x.fields[LAST] = prize
+		x.arrays[LOOT][1] = luck.misses
+	}
+	if commit[0] {
+		let rest = book[4+2*int(book[3])..]
+		let left:[long] = [1]
+		for word in rest { push(left,word) }
+		x.arrays[BOOK] = left
+		x.fields[CAPACITY] = capacity
+	}
+	p[1] = long(next.stage)
+	p[2] = long(next.since)
+	p[3] = long(next.tick)
+	p[4] = next.begun ? 1 : 0
+	p[5] = next.phase
+	return true
+}

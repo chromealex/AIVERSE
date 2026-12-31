@@ -1,0 +1,96 @@
+// examples/native/libraries/LibraryDemo.cpp, NativeSystem::encoded v8.
+// One ordered simulation system. GPU-TWIN and SIMD exempt for serial events.
+use factory
+use gameplay_settings as settings
+use graphs
+use game_data as data
+use game/archive as ar
+use game/digest
+use game/game
+use game/library_workshop as workshop
+use game/native_fields as saved
+
+struct State { fields:{str:long}, arrays:{str:[long]} }
+
+fn encode(s:State) -> saved.Projection = saved.Projection { fields:s.fields,arrays:s.arrays }
+
+fn clone(s:State) -> State {
+	let x = saved.clone(encode(s))
+	return State {fields:x.fields,arrays:x.arrays}
+}
+
+// The caller supplies the outputs of the three startup consumers in
+// LibraryDemo::setup. Take ownership of a detached copy, including rows.
+fn setup(cfg:data.Node,fields:{str:long},arrays:{str:[long]}) -> State! {
+	let document = len(cfg.items)==0 ? "{\"schemaVersion\":1}" : data.write(cfg)
+	let wrong:[str] = []
+	let ability = settings.section(document,"abilities",wrong)?
+	if len(wrong)>0 { fail("library_demo: "+wrong[0]) }
+	let x = saved.clone(saved.Projection {fields,arrays})
+	workshop.initialize(x)?
+	let f = x.fields
+	f["cast_ticks"] = ability["castTicks"]
+	f["cooldown_ticks"] = ability["cooldownTicks"]
+	if let paths = graphs.bfs([[1],[2],[]],0) { f["route_length"] = paths.distance[2] }
+	else { fail("library_demo: invalid route") }
+	let stock:[long] = [10,5]
+	let recipe = [factory.FactoryGood {resource:0,amount:3},factory.FactoryGood {resource:1,amount:2}]
+	f["recipe_paid"] = factory.pay(stock,0,len(stock),recipe,0,len(recipe)) ? 1 : 0
+	x.arrays["stock"] = stock
+	for key in ["ready_tick","finish_tick","casting","casts_finished","tutorial_step","tutorial_progress","tutorial_complete","phase"] {
+		f[key] = 0
+	}
+	return State {fields:f, arrays:x.arrays}
+}
+
+fn hash(h:digest.Hasher,s:State) { saved.hash(h,s.fields,s.arrays) }
+
+fn decode(x:saved.Projection,s:State) -> bool {
+	if !workshop.valid(x) { return false }
+	let f = x.fields
+	let target = saved.clone(encode(s))
+	for key in ["ready_tick","finish_tick","casts_finished","tutorial_step","tutorial_progress","phase",workshop.CAPACITY,workshop.LAST] {
+		target.fields[key] = get(f,key,long(-1))
+	}
+	for key in ["casting","tutorial_complete"] { target.fields[key] = get(f,key,long(-1))!=0 ? 1 : 0 }
+	for key in [workshop.BOOK,workshop.PLAN,workshop.LOOT] { target.arrays[key] = x.arrays[key][..] }
+	if !saved.same(target,x)||f["ready_tick"]<0||f["finish_tick"]<0||f["tutorial_step"]!=0||
+		f["tutorial_progress"]<0||f["tutorial_progress"]>=8||f["casts_finished"]<0||f["casts_finished"]>4294967295||
+		f["phase"]<0||f["phase"]>1 { return false }
+	s.fields = target.fields
+	s.arrays = target.arrays
+	return true
+}
+
+fn through(a:ar.Archive,s:State) -> bool {
+	if a.writing { return saved.write(a,s.fields,s.arrays) }
+	let x = saved.empty()
+	if !saved.read(a,x.fields,x.arrays)||!decode(x,s) { a.ok = false }
+	return a.ok
+}
+
+fn tick(g:game.Game,s:State) {
+	let now = g.tick
+	if !workshop.step(encode(s),now,g.chance) { return }
+	let f = s.fields
+	if f["casting"]!=0&&now>=f["finish_tick"] {
+		f["casting"] = 0
+		f["casts_finished"] += 1
+		if f["tutorial_complete"]==0 {
+			f["tutorial_progress"] += 1
+			if f["tutorial_progress"]==8 {
+				f["tutorial_progress"] = 0
+				f["tutorial_complete"] = 1
+			}
+		}
+	}
+	// TargetKind::None, no energy cost. Even a zero-length cast can
+	// finish only on the next visit, before the next beginAbility.
+	if f["casting"]==0&&now>=f["ready_tick"]&&f["cast_ticks"]<=9223372036854775807-now&&
+		f["cooldown_ticks"]<=9223372036854775807-now-f["cast_ticks"] {
+		f["casting"] = 1
+		f["finish_tick"] = now+f["cast_ticks"]
+		f["ready_tick"] = f["finish_tick"]+f["cooldown_ticks"]
+	}
+	if now%g.tick_rate==0 { f["phase"] = 1-f["phase"] }
+}
