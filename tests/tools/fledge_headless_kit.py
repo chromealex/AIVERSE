@@ -52,6 +52,10 @@ if sys.argv[1:] == ["--version"]:
     print("test pin")
 elif sys.argv[1:] == ["fetch", "--locked"]:
     Path("locked").touch()
+elif sys.argv[1] == "run":
+    assert sys.argv[2:-1] == ["--interpret", "--feature", "float", "tools/wizard_catalog.fdg"]
+    assert Path(sys.argv[-1]).is_file()
+    print("ok")
 else:
     assert sys.argv[1:6] == ["build", "--release", "--feature", "float", "--target-arch"]
     assert sys.argv[6] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[7] == "main.fdg"
@@ -76,6 +80,100 @@ else:
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
+    def test_universal_catalog(self):
+        app = self.repo / "apps/headless/fledge"
+        for script in (REPO / "apps/headless/fledge").glob("*.cmake"):
+            shutil.copyfile(script, app / script.name)
+        shutil.copyfile(REPO / "tools/fledge/headless_lab.py", self.repo / "tools/fledge/headless_lab.py")
+        (self.engine / "game/headless_rules.fdg").write_text("// no built-in registration")
+        (self.engine / "tools").mkdir()
+        (self.engine / "tools/wizard_catalog.fdg").write_text("// catalog checker")
+        # Only the producer has the compiler. Keep real project, inventory,
+        # manifest and payload verification for both target architectures.
+        game = self.root / "external project"
+        (game / "scripts").mkdir(parents=True)
+        (game / "game.json").write_text('{"rules":"rules.json","maps":[{"file":"map.json"}]}')
+        (game / "rules.json").write_text('{"scripts":["scripts/hooks.lua"]}')
+        (game / "map.json").write_text('{"size":[8,8]}')
+        script = game / "scripts/hooks.lua"
+        script.write_text("function on_start() state.count=1 end")
+        kits = []
+        for arch in ("arm64", "x86_64"):
+            self.kit = app / "distribution" / f"darwin-{arch}-float"
+            self.call("create", arch=arch, flags=("--catalog-project", game))
+            kits.append(self.kit)
+        self.checkout.rename(self.root / "offline compiler")
+        env = os.environ.copy()
+        for key in ("FLEDGE", "FLEDGE_HOME", "NEMI_FLEDGE_SOURCE", "NEMI_FLEDGE_HEADLESS_KIT"):
+            env.pop(key, None)
+        fixture = self.repo / "fixture"
+        fixture.mkdir()
+        (fixture / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.22)
+project(CatalogSelection LANGUAGES C)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_filename_component(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(NEMI_DESKTOP ON)
+set(NEMI_NUMERIC_MODE float)
+set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64")
+set(_native_dir "${NEMI_CONTENT_DIR}/native")
+include("${PROJECT_SOURCE_DIR}/apps/headless/fledge/Default.cmake")
+nemi_headless_kit(pair)
+if(EXPECT)
+    list(LENGTH pair n)
+    get_property(binding DIRECTORY PROPERTY NEMI_HEADLESS_CATALOG)
+    if(NOT n EQUAL 2 OR NOT binding STREQUAL EXPECT)
+        message(FATAL_ERROR "Missing verified project pair")
+    endif()
+    add_custom_target(check_pair COMMAND ${_nemi_kit_verify} VERBATIM)
+elseif(pair OR _nemi_kit_verify)
+    message(FATAL_ERROR "Ineligible project pair")
+endif()
+""")
+        build = self.root / "catalog build"
+
+        def configure(expected=""):
+            proc = subprocess.run(["cmake", "-S", fixture, "-B", build,
+                                   f"-DNEMI_CONTENT_DIR:PATH={game}", f"-DEXPECT={expected}"],
+                                  env=env, capture_output=True, timeout=90)
+            self.assertEqual(proc.returncode, 0, "unexpected project kit selection")
+
+        def check(ok):
+            proc = subprocess.run(["cmake", "--build", build, "--target", "check_pair"],
+                                  env=env, capture_output=True, timeout=90)
+            self.assertEqual(proc.returncode == 0, ok)
+
+        def pin(kit, content):
+            (kit / "manifest.json").write_bytes(content)
+            kit.with_suffix(".sha256").write_text(hashlib.sha256(content).hexdigest())
+
+        for kit in kits:
+            pin(kit, (kit / "manifest.json").read_bytes())
+        expected = json.loads((kits[0] / "manifest.json").read_bytes())["catalog"]
+        self.assertRegex(expected, r"^[0-9a-f]{64}$")
+        configure(expected)
+        check(True)
+        old = script.stat()
+        original = script.read_bytes()
+        script.write_bytes(original.replace(b"=1", b"=2"))
+        os.utime(script, ns=(old.st_atime_ns, old.st_mtime_ns))
+        check(False)
+        configure()
+        script.write_bytes(original)
+        for kit in kits:
+            original = (kit / "manifest.json").read_bytes()
+            document = json.loads(original)
+            document["catalog"] = "0" * 64
+            pin(kit, json.dumps(document).encode())
+            configure()
+            del document["catalog"]
+            pin(kit, json.dumps(document).encode())
+            configure()
+            pin(kit, original)
+        configure(expected)
+        check(True)
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
     def test_universal_distribution(self):
