@@ -1,0 +1,307 @@
+// CityMirror.cpp. Ordered packet application and changes to ECS membership
+// are serial. The server alone advances the world. GPU-TWIN and SIMD exempt.
+use city
+use game/carrying_over as carry
+use game/city_client as client
+use game/city_load_run as load
+use game/command
+use game/commerce
+use game/common_components as common
+use game/components
+use game/direct_control as direct
+use game/direct_control_input as direction
+use game/game
+use game/game_core as core
+use game/hero_input
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/vec
+use json_tree as tree
+use math
+use places
+
+struct Mirror {
+	r:run.Run
+	c:client.Client
+	units,shots:{int:pools.Entity}
+	hero:pools.Entity
+	tick,snapshots,version:long
+	bound,others:int
+	predict,known,inside,had_events:bool
+	alpha,interval:f32
+	time,since:f64
+	sticks:[city.CityStick]
+	step:[city.CityHero]
+	at:[f64]
+}
+
+fn local_of(m:Mirror,id:int) -> pools.Entity = get(m.units,id,pools.nobody())
+fn latency(m:Mirror) -> f64 = min(0.5,max(0.05,f64(client.rtt_ms(m.c))/1000.0+f64(m.interval)+1.5/f64(max(long(1),m.c.tick_rate))))
+fn _cell(q:int) -> num.Num = num.from_steps(long(q)<<10)
+fn _pos(x,z:int) -> vec.V3 = vec.V3 {x:_cell(x),y:num.zero(),z:_cell(z)}
+
+fn _submit(m:Mirror,c:command.Command) -> long {
+	let g=m.r.g
+	if c.type_==components.CMD_DIRECT_CONTROL {
+		let stick=hero_input.unpack(c.param)
+		let speed=pools.alive(g.living,m.hero) ? num.float(core.rules(g).types[pools.get(g.unit,m.hero).type_].speed) : 0.0
+		let dir=direction.direct_control_direction(stick.move_angle)
+		let k=speed*f64(stick.move_mag)/1000.0
+		push(m.sticks,city.CityStick {at:m.time,x:num.float(dir.x)*k,z:num.float(dir.z)*k})
+	}
+	client.submit(m.c,c)
+	return g.tick
+}
+
+fn attach(r:run.Run,c:client.Client) -> Mirror! {
+	if r.session||r.single_authority_physics||r.role!=run.Role.Mirror&&(r.role!=run.Role.Offline||len(r.pending)!=0) {
+		fail("incompatible mirror simulation")
+	}
+	let m=Mirror {r,c,units:{},shots:{},hero:pools.nobody(),tick:0,snapshots:0,version:0,bound:0,others:0,
+		predict:true,known:false,inside:false,had_events:false,alpha:1.0,interval:0.1,time:0.0,since:0.0,sticks:[],
+		step:[city.CityHero {from_x:0.0,from_z:0.0,to_x:0.0,to_z:0.0,lead_x:0.0,lead_z:0.0,speed:0.0,grip:1.0}],at:[0.0,0.0]}
+	let g=r.g
+	let types=core.rules(g).types
+	for i in 0..len(g.unit.owner) {
+		let e=g.unit.owner[i]
+		let t=g.unit.data[i].type_
+		if t<len(types)&&!types[t].structure&&pools.has(g.transform,e) { m.units[int(e.index)]=e }
+	}
+	r.role=run.Role.Mirror
+	r.session=true
+	r.sink=cmd=>_submit(m,cmd)
+	return m
+}
+
+fn open(p:load.Prepared,c:client.Client,seed:u64) -> Mirror! {
+	let wish=setup.Wish {rules:"",map_:"",seed,rate:20,ways:-1,host:none,script:p.selection.script,
+		delay:2,record:true,role:run.Role.Offline}
+	return attach(setup.begin_loaded(wish,p.rules,p.world)?.run,c)?
+}
+
+fn detach(m:Mirror) {
+	m.r.session=false
+	m.r.sink=cmd=>0
+}
+
+fn _place(m:Mirror,seconds:f64) {
+	let g=m.r.g
+	if !m.known||!pools.alive(g.living,m.hero) { return }
+	let late=latency(m)
+	var i=0
+	while i+1<len(m.sticks)&&m.sticks[i+1].at<m.time-late { i++ }
+	if i>0 { m.sticks=m.sticks[i..] }
+	var gain=0.0
+	var loss=0.0
+	if let d=direct.direct_control_rules(g) { gain=num.float(d.accel); loss=num.float(d.decel) }
+	city.hero(m.step,m.sticks,m.time,late,f64(m.alpha),seconds,gain,loss,m.predict&&!m.inside,m.at)
+	let row=pools.row(g.transform,m.hero)
+	let pos=vec.V3 {x:num.from_steps(long(m.at[0]*65536.0)),y:g.transform.data[row].pos.y,z:num.from_steps(long(m.at[1]*65536.0))}
+	g.transform.data[row].pos=pos
+	g.transform.data[row].prev_pos=pos
+}
+
+fn _events(m:Mirror) {
+	if len(m.c.sim_events)==0&&!m.had_events { return }
+	let remote=client.take_sim_events(m.c)
+	let events:[simulation.SimEvent]=[]
+	for item in remote {
+		let r=item.data
+		let e=simulation.new_sim_event()
+		e.type_=r.kind
+		e.player=r.player
+		e.value_=r.value
+		e.message=item.message
+		if r.kind==components.EV_CHAIN_JUMP {
+			e.chain=simulation.ChainJumpPresentation {origin:_pos(r.from_x,r.from_z),payload:r.load>=32768 ? r.load-65536 : r.load}
+		}
+		e.flags=r.flags
+		e.resource=r.resource
+		e.subject_type=r.subject
+		e.subject_owner=r.owner
+		e.subject_key=unchecked(u64(r.key))
+		if r.a != -1 { e.a=local_of(m,r.a) }
+		if r.b != -1 { e.b=local_of(m,r.b) }
+		e.pos=_pos(r.x,r.z)
+		push(events,e)
+	}
+	m.had_events=len(events)>0
+	m.r.g.events=events
+	for system in m.r.systems {
+		if ends_with(system.name,".collect") { let collect=system.run; collect(m.r.g) }
+	}
+}
+
+fn _premises(m:Mirror) {
+	m.version=m.c.premises_version
+	let g=m.r.g
+	let rules=commerce.commerce_rules(g)
+	let store=commerce.commerce_store(g)
+	if rules==none||store==none||m.bound==0 { return }
+	let st=pairs.the(store)
+	let me=m.bound<len(st.slot_rec) ? int(st.slot_rec[m.bound]) : 0
+	if m.others==0 {
+		let _=carry.load_account(g,2,tree.object([],[]))??false
+		for i in 1..len(st.accounts) { if st.accounts[i].id==2 { m.others=i } }
+	}
+	for i in 0..min(len(m.c.premises),len(st.premises)) {
+		let s=m.c.premises[i]
+		let p=st.premises[i]
+		p.owner=s.owner==1 ? me : s.owner==2 ? m.others : 0
+		p.tenant=s.tenant==1 ? me : s.tenant==2 ? m.others : 0
+		p.business=s.business>=0&&s.business<len(pairs.the(rules).businesses) ? s.business : -1
+		p.staff=s.staff
+		p.manager=(s.flags&1)!=0
+		p.visited=(s.flags&2)!=0
+		p.attendance=num.from_steps(long(s.attendance)*65536/255)
+		p.last_net=num.from_steps(s.net)
+		p.total=num.from_steps(s.total)
+		p.served=num.from_steps(s.served)
+		p.stash_cash=num.from_steps(s.cash)
+	}
+}
+
+fn _shots(m:Mirror) {
+	let g=m.r.g
+	let now:{int:pools.Entity}={}
+	for shot in m.c.shots {
+		let pos=vec.V3 {x:_cell(shot.x),y:num.from_steps(long(shot.y)<<13),z:_cell(shot.z)}
+		var e=get(m.shots,shot.id,pools.nobody())
+		if pools.alive(g.living,e) {
+			let row=pools.row(g.transform,e)
+			g.transform.data[row].prev_pos=g.transform.data[row].pos
+			g.transform.data[row].pos=pos
+		} else {
+			e=game.create(g)
+			pools.put(g.transform,e,common.Transform {pos,prev_pos:pos,yaw:num.zero()})
+			let pr=components.new_projectile()
+			if shot.source != -1 { pr.source=local_of(m,shot.source) }
+			if pools.alive(g.living,pr.source) {
+				pr.source_type=pools.get(g.unit,pr.source).type_
+				if pools.has(g.owner,pr.source) { pr.owner=pools.get(g.owner,pr.source).player }
+			}
+			pools.put(g.projectile,e,pr)
+		}
+		now[shot.id]=e
+	}
+	for id in keys(m.shots) {
+		let e=m.shots[id]
+		if !has(now,id)&&pools.alive(g.living,e) { game.destroy(g,e) }
+	}
+	m.shots=now
+	game.flush(g)
+}
+
+fn _apply(m:Mirror) {
+	let g=m.r.g
+	let c=m.c
+	let types=core.rules(g).types
+	if m.tick!=0&&c.tick>m.tick {
+		m.interval=min(f32(0.5),max(f32(0.02),f32(0.7)*m.interval+f32(0.3)*f32(c.tick-m.tick)/f32(c.tick_rate)))
+	}
+	m.tick=c.tick
+	m.snapshots++
+	city.hero_turns(m.step,f64(m.alpha))
+	let part=num.from_steps(long(f64(m.alpha)*65536.0))
+	for id in keys(m.units) {
+		let e=m.units[id]
+		if !pools.alive(g.living,e) { continue }
+		let row=pools.row(g.transform,e)
+		let t=g.transform.data[row]
+		g.transform.data[row].prev_pos=t.prev_pos+(t.pos-t.prev_pos)*part
+	}
+	m.since=0.0
+	m.alpha=0.0
+	for id in keys(c.entities) {
+		let s=c.entities[id].state
+		if s.kind>=len(types) { continue }
+		var e=local_of(m,id)
+		let pos=_pos(s.x,s.z)
+		if !pools.alive(g.living,e)||pools.get(g.unit,e).type_!=s.kind {
+			if pools.alive(g.living,e) { game.destroy(g,e) }
+			e=core.spawn_(g,s.kind,s.owner,pos,false)
+			m.units[id]=e
+			let row=pools.row(g.transform,e)
+			g.transform.data[row].prev_pos=g.transform.data[row].pos
+		}
+		let row=pools.row(g.transform,e)
+		let old=g.transform.data[row].pos
+		let at=vec.V3 {x:pos.x,y:old.y,z:pos.z}
+		if vec.dot(old-pos,old-pos)>num.of(36) { g.transform.data[row].prev_pos=at }
+		g.transform.data[row].pos=at
+		let u=pools.row(g.unit,e)
+		let angle=f64(s.yaw)*(math.PI/128.0)
+		g.unit.data[u].facing=vec.V3 {x:num.from_steps(long(math.cos(angle)*65536.0)),y:num.zero(),z:num.from_steps(long(math.sin(angle)*65536.0))}
+		g.unit.data[u].hp=num.from_steps(num.steps(types[s.kind].max_hp)*s.hp/255)
+		let o=pools.row(g.owner,e)
+		if o>=0 { g.owner.data[o].player=s.owner }
+	}
+	if m.snapshots>max(long(10),c.tick_rate) {
+		for id in keys(m.units) {
+			if has(c.entities,id) { continue }
+			let e=m.units[id]
+			if pools.alive(g.living,e) { game.destroy(g,e) }
+			remove(m.units,id)
+		}
+	}
+	_shots(m)
+	let was=m.hero
+	let knew=m.known
+	let hero=unchecked(int(c.hero))
+	m.hero=local_of(m,hero)
+	m.known=m.hero!=pools.nobody()&&has(c.entities,hero)
+	if m.known {
+		let state=c.entities[hero].state
+		if city.hero_told(m.step,f64(state.x)/64.0,f64(state.z)/64.0,f64(m.interval),m.hero!=was||!knew) {
+			pairs.clear(m.sticks)
+		}
+		m.inside=(state.flags&2)!=0
+	}
+	if direct.direct_control_rules(g)!=none&&direct.direct_control_store(g)!=none&&c.slot<sides.sides_of(g,g.direct_control_pilot) {
+		sides.of(g,g.direct_control_pilot,c.slot).hero=m.hero
+	}
+	if let rules=commerce.commerce_rules(g) {
+		if c.slot<sides.sides_of(g,g.player_economy) {
+			if m.bound!=c.slot { commerce.commerce_bind(g,c.slot,1); m.bound=c.slot }
+			sides.of(g,g.player_economy,c.slot).stock[rules.currency]=num.from_steps(c.account.cash)
+			if let st=commerce.commerce_store(g) {
+				if st.slot_rec[m.bound]!=0 { st.accounts[st.slot_rec[m.bound]].debt=num.from_steps(c.account.debt) }
+			}
+		}
+	}
+}
+
+fn update(m:Mirror,seconds:f64) {
+	m.time+=seconds
+	if client.ready(m.c)&&m.c.tick!=m.tick { _apply(m) }
+	m.since+=seconds
+	m.alpha=f32(min(1.0,m.since/f64(m.interval)))
+	_place(m,seconds)
+	_events(m)
+	if m.c.premises_version!=m.version { _premises(m) }
+}
+
+fn report(m:Mirror) -> str {
+	let g=m.r.g
+	let types=core.rules(g).types
+	var count=0
+	var moving=0
+	for i in 0..len(g.unit.owner) {
+		let row=pools.row(g.transform,g.unit.owner[i])
+		if row<0||types[g.unit.data[i].type_].structure { continue }
+		count++
+		let t=g.transform.data[row]
+		if t.prev_pos.x!=t.pos.x||t.prev_pos.z!=t.pos.z { moving++ }
+	}
+	let p=m.hero==pools.nobody() ? vec.new_v3() : pools.get(g.transform,m.hero).pos
+	let x=places.fixed(num.float(p.x),1)
+	let z=places.fixed(num.float(p.z),1)
+	let cash=places.fixed(num.float(num.from_steps(m.c.account.cash)),0)
+	return "{\"mirror\": true, \"shown\": "+str(len(m.units))+", \"told\": "+str(len(m.c.entities))+
+		", \"localUnits\": "+str(count)+", \"moving\": "+str(moving)+", \"hero\": ["+x+", "+z+"], \"cash\": "+cash+", \"localTick\": "+str(g.tick)+"}"
+}

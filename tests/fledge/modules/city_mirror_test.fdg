@@ -1,0 +1,110 @@
+// Follow tests/tests_city_net.inc through the real loopback command and account paths.
+use game/city_broadcast as relay
+use game/city_client as client
+use game/city_project as project
+use game/city_server as srv
+use game/command
+use game/commerce as trade
+use game/components
+use game/num
+use game/pairs
+use game/sides
+use game_data as data
+use net_conn as net
+
+use game/city_mirror as mirror
+use game/city_load_run as load
+use game/headless_rules
+use game/match_run as run
+use game/hero_input
+use game/pools
+
+fn _count(calls:[int],i:int) { calls[i]+=1 }
+
+fn _plan() -> load.Prepared! {
+	let rules=data.parse(@"{""types"":{""pilot"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""pilot""]},""resources"":{""cash"":{""start"":1000}},
+		""commerce"":{""currency"":""cash"",""dayMinutes"":5,""weekDays"":7,""sellShare"":0.8,""accounts"":""external"",
+		""bank"":{""rateWeek"":0.02,""unsecured"":2000,""collateralShare"":0.5,""termWeeks"":10,""graceWeeks"":1},
+		""businesses"":{""kiosk"":{""kinds"":[""shop""],""setup"":100,""incomeDay"":50,""costDay"":10}}}}")?
+	let world=data.parse(@"{""size"":[32,16],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pilot"",""pos"":[4.5,4.5],""owner"":1},{""type"":""pilot"",""pos"":[28.5,12.5],""owner"":2}],
+		""premises"":[{""id"":""kiosk"",""kind"":""shop"",""at"":[5,5],""price"":500,""rentWeek"":70},
+		{""id"":""flat"",""kind"":""flat"",""at"":[26,12],""price"":300,""rentWeek"":40}]}")?
+	return load.Prepared {rules,world,selection:headless_rules.Selection {script:none}}
+}
+
+test "city mirror sends the stick to the authority and never steps locally" {
+	let p=_plan()?
+	let opt=srv.defaults()
+	opt.radius=8
+	opt.empty_seats=false
+	let s=srv.start(p.rules,p.world,1,opt,none)?
+	let pair=net.pair(net.usual_pair())
+	assert srv.attach(s,1,pair[0],"")?
+	let c=client.open(pair[1],s.content,"",[])
+	let m=mirror.open(p,c,1)?
+	let g=m.r.g
+	assert !run.step(m.r)
+	for i in 1..91 {
+		if i==51 {
+			assert m.known&&len(m.units)==1&&len(g.unit.owner)==1
+			let cmd=command.new_command()
+			cmd.player=1
+			cmd.type_=components.CMD_DIRECT_CONTROL
+			cmd.param=hero_input.pack(hero_input.Input {move_angle:16384,move_mag:1000,aim_angle:0,aim:false,fire:false})
+			run.submit(m.r,cmd)
+		}
+		client.poll(c,i*50)
+		srv.poll(s,i*50)?
+		relay.step(s)?
+		client.poll(c,i*50)
+		mirror.update(m,0.05)
+	}
+	assert g.tick==0&&s.stats.commands==1
+	assert pools.get(g.transform,m.hero).pos.x>num.of(8)
+	assert m.alpha>0.0&&m.alpha<=1.0
+	assert len(mirror.report(m))>60
+	mirror.detach(m)
+	assert !m.r.session
+}
+
+test "city mirror clears events and shots and applies private shop records" {
+	let c=client.open(net.pair(net.usual_pair())[1],0,"",[])
+	let m=mirror.open(_plan()?,c,1)?
+	let g=m.r.g
+	let calls=[0,0]
+	run.add(m.r,"audio.collect",false,w=>_count(calls,0))
+	run.add(m.r,"audio.logic",false,w=>_count(calls,1))
+	c.slot=1
+	c.hero=123
+	c.tick=2
+	var u=client.UNIT
+	u.id=123; u.x=320; u.z=320; u.owner=1; u.hp=255
+	c.entities[123]=client.Seen {state:u,tick:2,fixed:false}
+	var shot=client.SHOT
+	shot.id=55; shot.source=123; shot.y=16
+	c.shots=[shot]
+	var ev=client.NEWS
+	ev.kind=components.EV_CHAIN_JUMP; ev.a=123; ev.from_x=192; ev.load=65533
+	c.sim_events=[client.RemoteEvent {data:ev,message:none}]
+	var shop=project.EMPTY_PREMISE
+	shop.owner=1; shop.tenant=2; shop.flags=3; shop.staff=4
+	c.premises=[shop]
+	c.premises_version=1
+	c.account=client.Account {cash:655360,debt:65536,day:0}
+	mirror.update(m,0.05)
+	assert calls[0]==1&&calls[1]==0&&len(g.events)==1
+	assert g.events[0].a==m.hero&&pairs.the(g.events[0].chain).payload == -3&&pairs.the(g.events[0].chain).origin.x==num.of(3)
+	let bullet=m.shots[55]
+	assert pools.get(g.projectile,bullet).source==m.hero&&pools.get(g.transform,bullet).pos.y==num.of(2)
+	let st=pairs.the(trade.commerce_store(g))
+	let a=st.premises[0]
+	assert a.owner==st.slot_rec[1]&&a.tenant==m.others&&a.tenant!=a.owner&&a.staff==4&&a.manager&&a.visited
+	assert st.accounts[a.owner].debt==num.of(1)&&sides.of(g,g.player_economy,1).stock[0]==num.of(10)
+	c.tick=4
+	c.shots=[]
+	mirror.update(m,0.05)
+	mirror.update(m,0.05)
+	assert !pools.alive(g.living,bullet)&&len(g.events)==0&&calls[0]==2&&calls[1]==0
+}
