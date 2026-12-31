@@ -926,7 +926,7 @@ break;
 }
 int32_t t_9 = v2.f1;
 int32_t t_10 = v2.f2;
-tn_arr * t_11 = tn_arr_slice(t_4, t_9, (int64_t)t_10, 1, 5172, 81570824229);
+tn_arr * t_11 = tn_arr_slice(t_4, t_9, (int64_t)t_10, 1, 5174, 81570824229);
 tn_str * t_12 = tn_str_bytes(t_11);
 return t_12;
 }
@@ -1042,7 +1042,7 @@ int32_t v5;
 int32_t v6;
 int32_t t_1 = f__count_game_rows(v0, v1, 5);
 v2 = t_1;
-tn_arr * t_2 = tn_del_arr_fill(v2, &(int32_t){ 0 }, 4, 5177, 81570824267);
+tn_arr * t_2 = tn_del_arr_fill(v2, &(int32_t){ 0 }, 4, 5179, 81570824267);
 v3 = t_2;
 tn_arr * t_3 = tn_arr_fill(v2, (S_game_rows_At[]){ v1 }, sizeof(S_game_rows_At), 81570824268);
 v4 = t_3;
@@ -2784,7 +2784,7 @@ break;
 }
 int64_t t_107 = f__color_hero_controls(255, 255, 255, t_103);
 v26 = t_107;
-tn_arr * t_108 = tn_del_arr_new(0, 6, 4, 5177, 16122904972);
+tn_arr * t_108 = tn_del_arr_new(0, 6, 4, 5179, 16122904972);
 ((int32_t *)t_108->p)[0] = 0;
 ((int32_t *)t_108->p)[1] = 1;
 ((int32_t *)t_108->p)[2] = 3;
