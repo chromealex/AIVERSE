@@ -54,13 +54,13 @@ elif sys.argv[1:] == ["fetch", "--locked"]:
     Path("locked").touch()
 else:
     assert sys.argv[1:6] == ["build", "--release", "--feature", "float", "--target-arch"]
-    assert sys.argv[6:8] == ["x86_64", "main.fdg"]
+    assert sys.argv[6:8] == [os.getenv("TEST_KIT_ARCH","x86_64"), "main.fdg"]
     assert Path("locked").exists() and Path("main.fdg").read_text() == "test entry"
     assert "nemi-1.2.3|test_pin|" in Path("standalone_build.fdg").read_text()
     if Path("project_ai.fdg").read_text() == "policy":
         assert Path("project_native.fdg").read_text() == "install"
         assert Path("decision.fdg").read_text() == "plan"
-    Path(os.environ["FLEDGE_EMIT_C"]).write_text("int main(void){return 0;}")
+    Path(os.environ["FLEDGE_EMIT_C"]).write_text("/* "+sys.argv[6]+" */ int main(void){return 0;}")
 """)
         self.compiler.chmod(0o755)
         self.call("create")
@@ -68,6 +68,7 @@ else:
     def call(self, cmd="verify", arch="x86_64", mode="float", success=True, flags=()):
         env = dict(os.environ, FLEDGE_HOME=str(self.root / "empty"))
         env["FLEDGE"] = str(self.compiler if cmd == "create" else self.root / "missing")
+        env["TEST_KIT_ARCH"] = arch
         result = subprocess.run([sys.executable, "-B", self.repo / "tools/fledge/headless_kit.py",
                                  cmd, self.kit, "--arch", arch, "--mode", mode, *flags],
                                 capture_output=True, text=True, env=env, timeout=90)
@@ -75,6 +76,113 @@ else:
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
+    def test_universal_distribution(self):
+        app = self.repo / "apps/headless/fledge"
+        for script in (REPO / "apps/headless/fledge").glob("*.cmake"):
+            shutil.copyfile(script, app / script.name)
+        arm = app / "distribution/darwin-arm64-float"
+        intel = app / "distribution/darwin-x86_64-float"
+        arm.parent.mkdir()
+        self.kit.rename(intel)
+        self.kit = arm
+        self.call("create", arch="arm64")
+        self.kit = self.root / "other runtime"
+        (self.checkout / "std/lib/jpeg.c").write_text("different codec")
+        self.call("create", arch="arm64")
+        self.checkout.rename(self.root / "offline compiler")
+        build = self.root / "universal build"
+        env = os.environ.copy()
+        for key in ("FLEDGE", "FLEDGE_HOME", "NEMI_FLEDGE_SOURCE", "NEMI_FLEDGE_HEADLESS_KIT"):
+            env.pop(key, None)
+        # Bind the architecture list after project() so the invalid-list cases
+        # exercise kit policy without making the compiler target a bogus CPU.
+        fixture = self.repo / "fixture"
+        fixture.mkdir()
+        (fixture / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.22)
+project(UniversalSelection LANGUAGES C)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_filename_component(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(NEMI_DESKTOP ON)
+set(NEMI_TEMPLATES_DIR templates)
+set(NEMI_CONTENT_DIR templates/skirmish)
+set(_native_dir "${PROJECT_SOURCE_DIR}/templates/skirmish/native")
+set(CMAKE_OSX_ARCHITECTURES "${ARCHES}")
+set(app "${PROJECT_SOURCE_DIR}/apps/headless/fledge")
+include("${app}/Default.cmake")
+include("${app}/UniversalKit.cmake")
+nemi_universal_kit(pair)
+if(NOT CMAKE_OSX_ARCHITECTURES STREQUAL ARCHES)
+    message(FATAL_ERROR "Architecture list leaked from selection")
+endif()
+if(EXPECT)
+    if(NOT "${pair}" STREQUAL "${app}/distribution/darwin-arm64-float;${app}/distribution/darwin-x86_64-float")
+        message(FATAL_ERROR "Expected two kits in canonical order")
+    endif()
+    add_custom_target(nemi_headless_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
+elseif(pair OR _nemi_kit_verify)
+    message(FATAL_ERROR "Ineligible distribution selected")
+endif()
+""")
+
+        def configure(expected, *options):
+            result = subprocess.run(["cmake", "-S", fixture, "-B", build, f"-DEXPECT={expected}", *options],
+                                    env=env, text=True, capture_output=True, timeout=90)
+            self.assertEqual(result.returncode, 0, f"universal selection should be {expected}")
+
+        def check(error=None):
+            result = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_kit_check"],
+                                    env=env, text=True, capture_output=True, timeout=90)
+            self.assertEqual(result.returncode == 0, error is None)
+            if error:
+                self.assertIn(error, result.stdout + result.stderr)
+
+        def pin(kit):
+            return hashlib.sha256((kit / "manifest.json").read_bytes()).hexdigest()
+
+        def rewrite(path, payload):
+            saved = path.stat()
+            path.write_bytes(payload)
+            os.utime(path, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+
+        intel.with_suffix(".sha256").write_text(pin(intel))
+        configure(False, "-DARCHES=x86_64;arm64", "-DNEMI_NUMERIC_MODE=float")
+        arm.with_suffix(".sha256").write_text(pin(intel))
+        configure(False)
+        # Each kit is valid on its own. A different codec would silently
+        # substitute one implementation for both architectures.
+        arm.rename(self.root / "matching runtime")
+        self.kit.rename(arm)
+        arm.with_suffix(".sha256").write_text(pin(arm))
+        configure(False)
+        arm.rename(self.kit)
+        (self.root / "matching runtime").rename(arm)
+        arm.with_suffix(".sha256").write_text(pin(arm))
+        configure(True)
+        check()
+        for kit in (arm, intel):
+            for name, why in (("program.c", "kit file mismatch"), ("manifest.json", "distribution manifest mismatch"),
+                              (None, "distribution pin")):
+                path = kit / name if name else kit.with_suffix(".sha256")
+                original = path.read_bytes()
+                rewrite(path, original + b" " if name else b"0" * 64)
+                check(why)
+                configure(False)
+                rewrite(path, original)
+                configure(True)
+        for key, blocked, allowed in (
+                ("ARCHES", "arm64;arm64", "arm64;x86_64"), ("ARCHES", "arm64;arm64e", "x86_64;arm64"),
+                ("NEMI_FLEDGE_HEADLESS_KIT", intel, ""), ("NEMI_FLEDGE_SOURCE", self.checkout, ""),
+                ("NEMI_FLEDGE_RULES", "custom.fdg", ""), ("NEMI_NUMERIC_MODE", "deterministic", "float"),
+                ("NEMI_NATIVE_HOT_RELOAD", "ON", "OFF"), ("NEMI_PROTECT_CONTENT", "ON", "OFF")):
+            configure(False, f"-D{key}={blocked}")
+            configure(True, f"-D{key}={allowed}")
+        native = self.repo / "templates/skirmish/native"
+        native.mkdir(parents=True)
+        (native / "project_ai.fdg").write_text("policy")
+        configure(False)
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_distribution_target(self):
