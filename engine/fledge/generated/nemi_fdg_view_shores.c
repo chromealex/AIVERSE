@@ -1294,7 +1294,7 @@ S_road_shapes__Shape * v2;
 float v3;
 int32_t v4;
 int32_t v5;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5169, 121869697127);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5172, 121869697127);
 S_road_shapes__Shape * t_2 = tn_alloc(sizeof(S_road_shapes__Shape));
 t_2->f0 = v1;
 t_2->f1 = t_1;
@@ -1452,7 +1452,7 @@ static void f__shelter(S_road_shapes__Shape * v0) {
 float v1;
 float v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-tn_arr * t_1 = tn_del_arr_new(0, 2, 4, 5169, 121869697196);
+tn_arr * t_1 = tn_del_arr_new(0, 2, 4, 5172, 121869697196);
 ((float *)t_1->p)[0] = (-1.75f);
 ((float *)t_1->p)[1] = (1.75f);
 tn_arr * t_2 = t_1;
@@ -1461,7 +1461,7 @@ char *m_3 = tn_mark();
 int64_t dr_4 = tn_del_in();
 for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) { tn_release(m_3); tn_del_round(dr_4);
 v1 = ((float *)t_2->p)[it_2];
-tn_arr * t_5 = tn_del_arr_new(0, 2, 4, 5169, 121869697197);
+tn_arr * t_5 = tn_del_arr_new(0, 2, 4, 5172, 121869697197);
 ((float *)t_5->p)[0] = (0.05f);
 ((float *)t_5->p)[1] = (1.45f);
 tn_arr * t_6 = t_5;
@@ -1547,7 +1547,7 @@ return t_1;
 }
 static inline S_view_shore_mesh__Pile * f__pile(void) {
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_model_draft_DraftVertex), 16911433851);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5166, 16911433851);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5169, 16911433851);
 S_view_shore_mesh__Pile * t_3 = tn_alloc(sizeof(S_view_shore_mesh__Pile));
 t_3->f0 = t_1;
 t_3->f1 = t_2;
@@ -1629,9 +1629,9 @@ o_18[i_18] = t_19;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_20[] = { 0, 2, 8, 5, -1, 3, 16, 2, 0, 13, 8, 17, -1, 2, 60, 0, -1, 2, 4, 0, 5166 };
+static const int32_t D_20[] = { 0, 2, 8, 5, -1, 3, 16, 2, 0, 13, 8, 17, -1, 2, 60, 0, -1, 2, 4, 0, 5169 };
 #else
-static const int32_t D_20[] = { 0, 2, 4, 5, -1, 3, 8, 2, 0, 13, 4, 17, -1, 2, 60, 0, -1, 2, 4, 0, 5166 };
+static const int32_t D_20[] = { 0, 2, 4, 5, -1, 3, 8, 2, 0, 13, 4, 17, -1, 2, 60, 0, -1, 2, 4, 0, 5169 };
 #endif
 tn_arr * t_21 = tn_keep_made(t_18, ks, D_20);
 #if __SIZEOF_POINTER__ == 8
@@ -2068,7 +2068,7 @@ tn_ks = ks; tn_ksd = 0;
 f__quad_view_shore_mesh(v0, v1, v2, t_44, t_46, t_48, t_50, v14, v15, v16, v17);
 }
 static tn_arr * f__faces_view_shore_mesh(void) {
-tn_arr * t_1 = tn_del_arr_new(0, 60, 4, 5166, 16911433984);
+tn_arr * t_1 = tn_del_arr_new(0, 60, 4, 5169, 16911433984);
 ((int32_t *)t_1->p)[0] = 0;
 ((int32_t *)t_1->p)[1] = 11;
 ((int32_t *)t_1->p)[2] = 5;
@@ -2188,8 +2188,8 @@ float t_1 = sqrtf((5.0f));
 v0 = t_1;
 v1 = (((1.0f) + v0) * (0.5f));
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_vec3), 16911434001);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5166, 16911434001);
-tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5166, 16911434001);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5169, 16911434001);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5169, 16911434001);
 S_view_shore_mesh__Ball * t_5 = tn_alloc(sizeof(S_view_shore_mesh__Ball));
 t_5->f0 = t_2;
 t_5->f1 = t_3;
@@ -2260,7 +2260,7 @@ v11 = t_33;
 tn_ks = &sv0; tn_ksd = 0;
 int32_t t_34 = f__middle_view_shore_mesh(v2, v4, v9, v7);
 v12 = t_34;
-tn_arr * t_35 = tn_del_arr_new(0, 12, 4, 5166, 16911434015);
+tn_arr * t_35 = tn_del_arr_new(0, 12, 4, 5169, 16911434015);
 ((int32_t *)t_35->p)[0] = v7;
 ((int32_t *)t_35->p)[1] = v10;
 ((int32_t *)t_35->p)[2] = v12;
@@ -2297,7 +2297,7 @@ v14 = ((S_vec3 *)t_39->p)[it_39];
 float t_42 = v14.f0;
 float t_43 = v14.f1;
 float t_44 = v14.f2;
-tn_arr * t_45 = tn_del_arr_new(0, 3, 4, 5169, 16911434017);
+tn_arr * t_45 = tn_del_arr_new(0, 3, 4, 5172, 16911434017);
 ((float *)t_45->p)[0] = t_42;
 ((float *)t_45->p)[1] = t_43;
 ((float *)t_45->p)[2] = t_44;
@@ -2459,7 +2459,7 @@ S_vec3 t_74 = f_place_model_draft(t_73);
 S_vec3 t_75 = f_shader_sub_vec3_vec3(t_74, v24);
 S_vec3 t_76 = f_shader_fn_cross_vec3_vec3(t_71, t_75);
 v25 = t_76;
-tn_arr * t_77 = tn_del_arr_new(0, 3, 4, 5166, 16911434044);
+tn_arr * t_77 = tn_del_arr_new(0, 3, 4, 5169, 16911434044);
 ((int32_t *)t_77->p)[0] = v21;
 ((int32_t *)t_77->p)[1] = v22;
 ((int32_t *)t_77->p)[2] = v23;
@@ -2756,9 +2756,9 @@ float t_4 = tn_max_f32(t_1, (t_2 + ((0.05f) * t_3)));
 return t_4;
 }
 static inline S_view_shore_mesh__Cut * f__cut_view_shore_mesh(void) {
-tn_arr * t_1 = tn_del_arr_fill(10, &(float){ (0.0f) }, 4, 5169, 16911434120);
-tn_arr * t_2 = tn_del_arr_fill(10, &(float){ (0.0f) }, 4, 5169, 16911434120);
-tn_arr * t_3 = tn_del_arr_fill(10, &(int32_t){ 0 }, 4, 5166, 16911434120);
+tn_arr * t_1 = tn_del_arr_fill(10, &(float){ (0.0f) }, 4, 5172, 16911434120);
+tn_arr * t_2 = tn_del_arr_fill(10, &(float){ (0.0f) }, 4, 5172, 16911434120);
+tn_arr * t_3 = tn_del_arr_fill(10, &(int32_t){ 0 }, 4, 5169, 16911434120);
 S_view_shore_mesh__Cut * t_4 = tn_alloc(sizeof(S_view_shore_mesh__Cut));
 t_4->f0 = t_1;
 t_4->f1 = t_2;
@@ -2955,7 +2955,7 @@ f__add_view_shore_mesh(v1, ((-1.2f) * v5), (t_17 - ((0.15f) * v5)), t_18);
 float t_19 = v0->f2;
 int32_t t_20 = v2.f18;
 f__add_view_shore_mesh(v1, (0.0f), (t_19 + (0.004f)), t_20);
-tn_arr * t_21 = tn_del_arr_new(0, 3, 8, 5171, 16911434195);
+tn_arr * t_21 = tn_del_arr_new(0, 3, 8, 5174, 16911434195);
 ((double *)t_21->p)[0] = (0.15);
 ((double *)t_21->p)[1] = (0.4);
 ((double *)t_21->p)[2] = (0.7);
@@ -4546,12 +4546,12 @@ v2 = t_4;
 }
 
 
-tn_arr * t_5 = tn_del_arr_fill(v2, &(int64_t){ INT64_C(-1) }, 8, 5170, 16911434551);
+tn_arr * t_5 = tn_del_arr_fill(v2, &(int64_t){ INT64_C(-1) }, 8, 5173, 16911434551);
 v3 = t_5;
 S_vec3 t_6 = f_shader_new_vec3_float((0.0f));
 tn_arr * t_7 = f_shader_fill_vec3(v2, t_6);
 v4 = t_7;
-tn_arr * t_8 = tn_del_arr_fill(v1, &(int32_t){ 0 }, 4, 5166, 16911434553);
+tn_arr * t_8 = tn_del_arr_fill(v1, &(int32_t){ 0 }, 4, 5169, 16911434553);
 v5 = t_8;
 int32_t t_9 = v1;
 int64_t l_10 = v0->len; void *d_10 = (void *)v0->p;
@@ -4823,7 +4823,7 @@ int32_t v21;
 float t_1 = v0->f8;
 float t_2 = v0->f9;
 tn_map * t_3 = tn_map_new(0);
-tn_arr * t_4 = tn_del_arr_new(0, 0, 8, 5170, 16911434595);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 8, 5173, 16911434595);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_5 = tn_arr_new(0, 8, 16911434595);
 #else
@@ -5003,7 +5003,7 @@ t_76 = (t_78 != 1);
 }
 t_75 = t_76;
 }
-tn_arr * t_79 = tn_del_arr_new(0, 0, 4, 5169, 16911434614);
+tn_arr * t_79 = tn_del_arr_new(0, 0, 4, 5172, 16911434614);
 S_view_shore_mesh__Span * t_80 = tn_alloc(sizeof(S_view_shore_mesh__Span));
 t_80->f0 = t_65;
 t_80->f1 = v5;
@@ -5164,12 +5164,12 @@ if (!t_2) {
 t_2 = (v1 < 1);
 }
 if (t_2) {
-tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5161, 16911434658);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5164, 16911434658);
 return t_3;
 }
 int32_t t_4; if (__builtin_expect(__builtin_mul_overflow(v1, v1, &t_4), 0)) tn_panic(217, 16911434659, 0, 0);
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(t_4, 4, &t_5), 0)) tn_panic(217, 16911434659, 0, 0);
-tn_arr * t_6 = tn_del_arr_fill(t_5, &(uint8_t){ 255 }, 1, 5161, 16911434659);
+tn_arr * t_6 = tn_del_arr_fill(t_5, &(uint8_t){ 255 }, 1, 5164, 16911434659);
 v2 = t_6;
 int32_t t_7 = v1;
 int64_t l_8 = v2->len; void *d_8 = (void *)v2->p;
@@ -5951,9 +5951,9 @@ t_3 = (v1 == 3);
 v5 = t_3;
 int32_t t_4 = v0->len;
 v6 = t_4;
-tn_arr * t_5 = tn_del_arr_fill(v6, &(float){ (0.0f) }, 4, 5169, 16928211128);
+tn_arr * t_5 = tn_del_arr_fill(v6, &(float){ (0.0f) }, 4, 5172, 16928211128);
 v7 = t_5;
-tn_arr * t_6 = tn_del_arr_fill(v6, &(float){ (0.0f) }, 4, 5169, 16928211129);
+tn_arr * t_6 = tn_del_arr_fill(v6, &(float){ (0.0f) }, 4, 5172, 16928211129);
 v8 = t_6;
 int32_t t_7 = v6;
 int64_t l_8 = v7->len; void *d_8 = (void *)v7->p;
