@@ -506,6 +506,8 @@ The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-m
 - `engine/net/Rollback.cpp`: `match_peer.fdg`
 - `engine/net/authority/Commander.h`: `game/actor_commander.fdg`, `game/actor_authority.fdg`
 - `engine/net/authority/Commander.cpp`: `game/actor_commander.fdg`, `game/actor_authority.fdg`, `game/actor_wire.fdg`
+- `engine/net/replica/ReplicaServer.cpp`: `replica_authority.fdg`, `replica_host.fdg`, `replica_server.fdg`. The [standalone server](../agent-handoffs/fledge-media-replica-authority.md) shares the host with the native adapter.
+- `engine/net/replica/ReplicaSchema.cpp`: `replica_schema.fdg`, `replica_layout.fdg`
 - `engine/net/authority/Session.h`: `game/actor_authority.fdg`, `game/actor_wire.fdg`, `game/actor_persistence.fdg`
 - `engine/net/authority/Session.cpp`: `game/actor_authority.fdg`, `game/actor_wire.fdg`, `game/actor_prediction.fdg`, `game/actor_persistence.fdg`, `game/actor_commander.fdg`. [100-client comparison](../agent-handoffs/fledge-media-authority-stress.md). Native clients still use the original.
 - `engine/net/authority/Wire.h`: `game/actor_wire.fdg` (protocol 6)
