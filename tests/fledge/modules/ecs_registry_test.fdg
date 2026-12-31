@@ -1,0 +1,180 @@
+use ecs
+use ecs_world as world
+use ecs_registry as reg
+use change_journal as log
+use game/pairs
+
+// Expected order and values from compare/old_sums/ecs_registry.cpp.
+fn _visit(w: world.World, p: world.Pool[int], q: world.Pool[long], order: [int], e: ecs.Entity, rows: [int]) {
+	push(order, e.index)
+	p.data[rows[0]] += int(q.data[rows[1]])
+	if e.index==2 {
+		let d = world.create(w.entities)
+		world.put(p, d, 40)
+		world.put(q, d, 4)
+	}
+}
+
+fn _inventory() -> bool! {
+	let t = reg.types()
+	let r = reg.registry(t)
+	let i = reg.type_id(t, "int")
+	let s = reg.type_id(t, "State")
+	let x = reg.type_id(t, "Empty")
+	let l = reg.type_id(t, "long")
+	let empty: world.Pool[int] = reg.component[int](r, "Empty", none)?
+	let p: world.Pool[int] = reg.component[int](r, "int", none)?
+	let q: world.Pool[long] = reg.component[long](r, "long", none)?
+	let state: reg.Resource[[int]] = reg.resource[[int]](r, "State", v => copy(v))?
+	let scalar: reg.Resource[int] = reg.resource[int](r, "int", v => v)?
+	let w = r.scene
+	let a = world.create(w.entities)
+	let b = world.create(w.entities)
+	let c = world.create(w.entities)
+	world.put(p, c, 30)
+	world.put(p, a, 10)
+	world.put(p, b, 20)
+	world.put(q, b, 2)
+	world.put(q, c, 3)
+	reg.set_resource(state, [7])
+	reg.set_resource(scalar, 4)
+	assert i==0&&s==1&&x==2&&l==3&&len(r.columns)==3&&len(empty.data)==0
+	let components = reg.active_components(r)
+	let resources = reg.active_resources(r)
+	assert len(components)==2&&components[0]==0&&components[1]==3
+	assert len(resources)==2&&resources[0]==0&&resources[1]==1
+	let jp = reg.track(r, i)
+	let jq = reg.track(r, l)
+	let order: [int] = []
+	reg.each(r, [i,999], true, (e, rows) => push(order, e.index))
+	reg.each(r, [i,l], true, (e, rows) => _visit(w, p, q, order, e, rows))
+	assert len(order)==2&&order[0]==2&&order[1]==1
+	assert p.data[world.row(p, c)]==33&&p.data[world.row(p, b)]==22
+	assert len(jp.seen)==3&&len(jq.seen)==3&&!has(jp.seen, 0)
+	world.destroy_later(w, a)
+	let deep = reg.keep(r)
+	world.flush(w)
+	pairs.the(reg.write(state))[0] = 8
+	reg.erase(scalar)
+	log.drained(jp)
+	reg.restore(deep)?
+	assert world.alive(w.entities, a)&&pairs.the(reg.read(scalar))==4
+	assert pairs.the(reg.read(state))[0]==7&&len(jp.seen)==3
+	world.flush(w)
+	assert !world.alive(w.entities, a)&&world.create(w.entities).gen==1
+	reg.enable_cow(r, true)
+	let first = reg.keep(r)
+	assert reg.shared_resources(r)==2
+	pairs.the(reg.write(state))[0] = 9
+	assert reg.shared_resources(r)==1
+	reg.erase(scalar)
+	assert reg.shared_resources(r)==0&&len(reg.active_resources(r))==1
+	reg.restore(first)?
+	assert pairs.the(reg.read(state))[0]==7
+	reg.enable_cow(r, false)
+	pairs.the(reg.write(state))[0] = 10
+	assert reg.shared_resources(r)==0
+	reg.restore(first)?
+	assert pairs.the(reg.read(state))[0]==7&&r.cow
+	reg.restore(deep)?
+	assert !r.cow&&world.alive(w.entities, a)
+	reg.release(first)
+	reg.release(deep)
+	return true
+}
+
+test "ECS runtime inventory intersection and rollback match C++" {
+	if let ok = _inventory() { assert ok } else why { assert why=="" }
+}
+
+fn _increment(p: world.Pool[int], i: int) { p.data[i] += 1 }
+
+fn _lanes() -> bool! {
+	let r = reg.registry(reg.types())
+	let p: world.Pool[int] = reg.component[int](r, "int", none)?
+	for n in 0..600 { world.put(p, world.create(r.scene.entities), n) }
+	let j = reg.track(r, 0)
+	reg.enable_cow(r, true)
+	let before = reg.keep(r)
+	assert reg.shared_pages(r)==3
+	reg.prepare_writes(r, [2,0,0,999])
+	assert reg.shared_pages(r)==0&&len(r.columns)==1
+	world.column_touched(p, [])
+	let rows = p.data
+	parallel for i in 0..len(rows) { rows[i] = rows[i]+1 }
+	let after = reg.keep(r)
+	assert len(j.seen)==0&&reg.shared_pages(r)==3
+	reg.restore(before)?
+	assert p.data[599]==599&&p.data[6]==6&&p.data[7]==7
+	reg.restore(after)?
+	assert p.data[599]==600&&p.data[6]==7&&p.data[7]==8
+	reg.release(before)
+	reg.release(after)
+	reg.prepare_writes(r, [0])
+	reg.each_range(p, 0, 7, (e, i) => _increment(p, i))
+	reg.each_range(p, 7, 601, (e, i) => _increment(p, i))
+	assert p.data[6]==8&&p.data[7]==9&&p.data[599]==601&&len(j.seen)==0
+	assert reg.shared_pages(r)==0
+	return true
+}
+
+test "ECS prepare existing write ids before disjoint ranges" {
+	if let ok = _lanes() { assert ok } else why { assert why=="" }
+}
+
+fn _copies(count: [int], x: [int]) -> [int] {
+	count[0] += 1
+	return copy(x)
+}
+
+fn _mutable() -> bool! {
+	let r = reg.registry(reg.types())
+	let calls: [int] = [0]
+	let p = reg.component[[int]](r, "data", x => _copies(calls, x))?
+	let s = reg.resource[[int]](r, "data", x => copy(x))?
+	for i in 0..257 { world.put(p, world.create(r.scene.entities), [i]) }
+	reg.enable_cow(r, true)
+	let before = reg.keep(r)
+	assert calls[0]==257&&reg.shared_pages(r)==2
+	reg.set_resource(s, [12])
+	world.changes(p, 256)
+	p.data[256][0] = 900
+	let after = reg.keep(r)
+	assert calls[0]==258&&reg.shared_pages(r)==2
+	reg.restore(before)?
+	assert p.data[256][0]==256&&reg.read(s)==none&&calls[0]==259
+	reg.restore(after)?
+	assert p.data[256][0]==900&&pairs.the(reg.read(s))[0]==12&&calls[0]==260
+	reg.release(after)
+	reg.release(before)
+	assert reg.shared_resources(r)==0&&reg.shared_pages(r)==0
+	return true
+}
+
+test "ECS snapshots isolate mutable rows and copy only dirty pages" {
+	if let ok = _mutable() { assert ok } else why { assert why=="" }
+}
+
+fn _guards() -> bool! {
+	let r = reg.registry(reg.types())
+	let p = reg.component[int](r, "one", none)?
+	if let _ = reg.component[int](r, "one", none) { return false } else why { assert why=="ECS component registration: one" }
+	let e = world.create(r.scene.entities)
+	world.put(p, e, 8)
+	let j = reg.track(r, 0)
+	let visited: [int] = []
+	reg.each(r, [0], false, (entity, rows) => push(visited, entity.index))
+	assert len(visited)==1&&len(j.seen)==0
+	reg.each_range(p, 3, 10, (entity, row) => push(visited, row))
+	assert len(visited)==1
+	let k = reg.keep(r)
+	if let _ = reg.resource[int](r, "late", x => x) { return false } else why { assert why=="ECS setup complete" }
+	assert len(r.types.ids)==1&&len(r.scene.leave)==1
+	reg.release(k)
+	reg.release(k)
+	if let _ = reg.restore(k) { return false } else why { return why=="ECS snapshot already released" }
+}
+
+test "ECS setup guards, read-only traversal and retired snapshots" {
+	if let ok = _guards() { assert ok } else why { assert why=="" }
+}

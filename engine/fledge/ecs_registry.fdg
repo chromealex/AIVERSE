@@ -1,0 +1,298 @@
+// Runtime inventory of a World (engine/core/ECS.h). One table of names
+// per simulation setup. Handles and type IDs are local, never saved to disk.
+// Registration, snapshots and preparation run on the owner between ticks.
+use ecs
+use ecs_world as world
+use change_journal as log
+
+struct Types { ids: {str: int} }
+fn types() -> Types = Types { ids: {} }
+
+fn type_id(t: Types, name: str) -> int {
+	if !has(t.ids, name) { t.ids[name] = len(t.ids) }
+	return t.ids[name]
+}
+
+// A saved entry knows its typed owner. No untyped memory or serialized
+// intermediate form is involved.
+struct Saved { restore, release: fn() }
+struct Entry {
+	active: fn() -> bool
+	shared: fn() -> int
+	save: fn(bool) -> Saved
+	mode: fn(bool)
+}
+struct Column {
+	entry: Entry
+	size: fn() -> int
+	owner: fn(int) -> ecs.Entity
+	find: fn(ecs.Entity) -> int
+	touch: fn(int)
+	prepare: fn()
+	journal: log.Journal
+	track: fn()
+}
+struct Registry {
+	types: Types
+	scene: world.World
+	columns: {int: Column}
+	resources: {int: Entry}
+	cow: bool
+	sealed: bool
+}
+
+fn registry(t: Types) -> Registry =
+	Registry { types: t, scene: world.world(), columns: {}, resources: {}, cow: false, sealed: false }
+
+fn _ids(items: [int]) -> [int] {
+	sort(items)
+	return items
+}
+
+fn active_components(r: Registry) -> [int] =
+	filter(_ids(keys(r.columns)), id => r.columns[id].entry.active())
+
+fn active_resources(r: Registry) -> [int] =
+	filter(_ids(keys(r.resources)), id => r.resources[id].active())
+
+fn _pages[T](p: world.Pool[T]) -> int {
+	if len(p.last)==0 { return 0 }
+	let k = p.last[0]
+	var n = 0
+	for i in 0..len(p.clean) {
+		if p.clean[i]!=0&&(k.held>1||k.pages[i].held>1) { n++ }
+	}
+	return n
+}
+
+fn shared_resources(r: Registry) -> int {
+	var n = 0
+	for id in keys(r.resources) { n += r.resources[id].shared() }
+	return n
+}
+
+fn shared_pages(r: Registry) -> int {
+	var n = 0
+	for id in keys(r.columns) { n += r.columns[id].entry.shared() }
+	return n
+}
+
+fn _nothing() { return }
+
+fn _deep[T](p: world.Pool[T], clone: fn(T) -> T) -> Saved {
+	let slots = copy(p.slot)
+	let owners = copy(p.owner)
+	let values = map(p.data, clone)
+	return Saved { restore: () => _fill(p, slots, owners, values, clone), release: _nothing }
+}
+
+fn _fill[T](p: world.Pool[T], slots: [int], owners: [ecs.Entity], values: [T], clone: fn(T) -> T) {
+	world.unpaged(p)
+	p.slot = copy(slots)
+	p.owner = copy(owners)
+	p.data = map(values, clone)
+}
+
+fn _rows[T](p: world.Pool[T], cow: bool, clone: (fn(T) -> T)?) -> Saved {
+	if !cow {
+		if let f = clone { return _deep(p, f) }
+		return _deep(p, x => x)
+	}
+	let k = world.keep_with(p, clone)
+	return Saved { restore: () => world.restore_with(p, k, clone), release: () => world.release(p, k) }
+}
+
+fn _keep_pool[T](p: world.Pool[T], j: log.Journal, cow: bool, clone: (fn(T) -> T)?) -> Saved {
+	let saved = _rows(p, cow, clone)
+	let active = j.on
+	let overflow = j.overflow
+	let seen = keys(j.seen)
+	return Saved { restore: () => _restore_rows(p, j, saved, active, overflow, seen), release: saved.release }
+}
+
+fn _restore_rows[T](p: world.Pool[T], j: log.Journal, saved: Saved, active, overflow: bool, seen: [long]) {
+	saved.restore()
+	log.detach(p, j)
+	if active {
+		log.attach(p, j)
+		j.overflow = overflow
+		for key in seen { j.seen[key] = true }
+	}
+}
+
+fn _mode[T](p: world.Pool[T], on: bool) {
+	if on { world.paged(p) } else { world.unpaged(p) }
+}
+
+// Omit clone only for value components. A component containing mutable
+// references needs its own copy constructor, even for paged snapshots.
+fn component[T](r: Registry, name: str, clone: (fn(T) -> T)?) -> world.Pool[T]! {
+	if r.sealed { fail("ECS setup complete") }
+	let id = type_id(r.types, name)
+	if has(r.columns, id) { fail("ECS component registration: "+name) }
+	let p: world.Pool[T] = world.member(r.scene)
+	let j = log.journal()
+	let entry = Entry { active: () => len(p.data)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
+		mode: on => _mode(p, on) }
+	r.columns[id] = Column { entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
+		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
+	entry.mode(r.cow)
+	return p
+}
+
+fn track(r: Registry, id: int) -> log.Journal {
+	r.columns[id].track()
+	return r.columns[id].journal
+}
+
+// Prepare on the owner. Workers only mutate disjoint rows; change batches
+// are merged after the barrier and do not touch the registry concurrently.
+fn prepare_writes(r: Registry, ids: [int]) {
+	for id in ids {
+		if has(r.columns, id) { r.columns[id].prepare() }
+	}
+}
+
+fn each_range[T](p: world.Pool[T], begin, end: int, visit: fn(ecs.Entity, int)) {
+	if begin<0||begin>=end||begin>=len(p.owner) { return }
+	let stop = min(end, len(p.owner))
+	for i in begin..stop { visit(p.owner[i], i) }
+}
+
+// Dense order of the first component. Row numbers are borrowed only for
+// the call. A new component appended by a visitor waits until the next pass.
+fn each(r: Registry, ids: [int], write: bool, visit: fn(ecs.Entity, [int])) {
+	if len(ids)==0 { return }
+	let cols: [Column] = []
+	for id in ids {
+		if !has(r.columns, id) { return }
+		push(cols, r.columns[id])
+	}
+	let rows = array(len(ids), 0)
+	let first = cols[0]
+	let n = first.size()
+	for i in 0..n {
+		if i>=first.size() { break }
+		let e = first.owner(i)
+		rows[0] = i
+		var ok = true
+		for k in 1..len(cols) {
+			rows[k] = cols[k].find(e)
+			if rows[k]<0 { ok = false; break }
+		}
+		if !ok { continue }
+		if write {
+			for k in 0..len(cols) { cols[k].touch(rows[k]) }
+		}
+		visit(e, rows)
+	}
+}
+
+// A typed world handle and the storage currently held by it. References
+// returned for reading must not be used to mutate a snapshot.
+struct Box[T] { value: T, held: int }
+struct Resource[T] { cell: [Box[T]], clone: fn(T) -> T }
+
+fn erase[T](s: Resource[T]) {
+	if len(s.cell)>0 {
+		let old = pop(s.cell)
+		old.held -= 1
+	}
+}
+
+fn set_resource[T](s: Resource[T], value: T) {
+	erase(s)
+	push(s.cell, Box { value, held: 1 })
+}
+
+fn read[T](s: Resource[T]) -> T? {
+	if len(s.cell)==0 { return none }
+	return s.cell[0].value
+}
+
+fn _detach[T](s: Resource[T]) {
+	if len(s.cell)>0&&s.cell[0].held>1 { set_resource(s, s.clone(s.cell[0].value)) }
+}
+
+fn write[T](s: Resource[T]) -> T? {
+	_detach(s)
+	return read(s)
+}
+
+fn _save_resource[T](s: Resource[T], cow: bool) -> Saved {
+	if len(s.cell)==0 { return Saved { restore: () => erase(s), release: _nothing } }
+	let box = s.cell[0]
+	if !cow {
+		let value = s.clone(box.value)
+		return Saved { restore: () => set_resource(s, s.clone(value)), release: _nothing }
+	}
+	box.held += 1
+	return Saved { restore: () => _share(s, box), release: () => _release(box) }
+}
+
+fn _share[T](s: Resource[T], box: Box[T]) {
+	erase(s)
+	box.held += 1
+	push(s.cell, box)
+}
+fn _release[T](box: Box[T]) { box.held -= 1 }
+fn _resource_mode[T](s: Resource[T], on: bool) {
+	if !on { _detach(s) }
+}
+
+fn resource[T](r: Registry, name: str, clone: fn(T) -> T) -> Resource[T]! {
+	if r.sealed { fail("ECS setup complete") }
+	let id = type_id(r.types, name)
+	if has(r.resources, id) { fail("ECS resource registration: "+name) }
+	let s = Resource { cell: [], clone }
+	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, save: cow => _save_resource(s, cow),
+		mode: on => _resource_mode(s, on) }
+	return s
+}
+
+fn enable_cow(r: Registry, on: bool) {
+	if r.cow==on { return }
+	for id in _ids(keys(r.columns)) { r.columns[id].entry.mode(on) }
+	for id in _ids(keys(r.resources)) { r.resources[id].mode(on) }
+	r.cow = on
+}
+
+// A rollback snapshot belongs to its registry. Setup finishes before
+// the first snapshot. Resource values can still be set or erased at runtime.
+struct Snapshot { entries: [Saved], live: bool }
+
+fn _allocator(w: world.Entities) -> Saved {
+	let gens = copy(w.gens)
+	let alive = copy(w.alive)
+	let free = copy(w.free)
+	let later = copy(w.later)
+	return Saved { restore: () => _load(w, gens, alive, free, later), release: _nothing }
+}
+
+fn _load(w: world.Entities, gens: [int], alive: [u8], free: [int], later: [ecs.Entity]) {
+	w.gens = copy(gens)
+	w.alive = copy(alive)
+	w.free = copy(free)
+	w.later = copy(later)
+}
+
+fn keep(r: Registry) -> Snapshot {
+	r.sealed = true
+	let on = r.cow
+	let entries: [Saved] = [Saved { restore: () => enable_cow(r, on), release: _nothing }, _allocator(r.scene.entities)]
+	for id in _ids(keys(r.columns)) { push(entries, r.columns[id].entry.save(on)) }
+	for id in _ids(keys(r.resources)) { push(entries, r.resources[id].save(on)) }
+	return Snapshot { entries, live: true }
+}
+
+fn restore(s: Snapshot) -> ! {
+	if !s.live { fail("ECS snapshot already released") }
+	for entry in s.entries { entry.restore() }
+}
+
+fn release(s: Snapshot) {
+	if !s.live { return }
+	for entry in s.entries { entry.release() }
+	s.entries = []
+	s.live = false
+}
