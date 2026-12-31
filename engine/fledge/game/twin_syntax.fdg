@@ -84,7 +84,13 @@ fn _state(r: _Reader, depth: int) -> Node! {
 		}
 		return Node {line:0,op,text:"",args:[key]}
 	}
-	return Node {line:0,op,text:_key(r)?,args:[]}
+	let name=_key(r)?
+	if r.extended&&len(name)>128 {
+		// NativeLua checks even literal keys in the proxy metamethod.
+		// Defer the error so an assignment's RHS still runs first.
+		return Node {line:0,op,text:"",args:[Node {line:0,op:"string",text:name,args:[]}]}
+	}
+	return Node {line:0,op,text:name,args:[]}
 }
 
 // NativeLua.cpp pushCommand creates a fresh table. Units and args are
@@ -142,6 +148,9 @@ fn _access(r:_Reader,depth:int,size:bool) -> Node! {
 	if !state {
 		if !r.helper&&name!=r.command { fail("twin: expected state or command") }
 		return _proxy(r,name,"command",_command(r,depth,size)?)
+	}
+	if size&&r.extended&&name!=""&&name==r.state&&(r.tokens[r.at+1]!="."||r.tokens[r.at+2]=="id") {
+		return Node {line:0,op:"length",text:"",args:[_expr(r,12,depth+1)?]}
 	}
 	let st = _state(r,depth)?
 	if size {
@@ -563,6 +572,13 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 		return Node {line:0,op:_attribute(r)?,text:name,args:[]}
 	}
 	if r.project&&_peek(r)=="state"||_data_call(r) { return _project_edit(_atom(r,depth)?)? }
+	if r.extended&&r.state!=""&&_peek(r)==r.state&&r.tokens[r.at+1]=="[" {
+		// Retain the selected proxy and key before evaluating the RHS.
+		// Rebinding the state root would escape NativeState serialization.
+		let target=_atom(r,depth)?
+		if target.op!="index"||target.args[0].op!="index" { fail("twin: state proxy is read-only") }
+		return _project_edit(target)?
+	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
 		let owner = _peek(r)
 		let state = _state(r,depth)?

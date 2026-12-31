@@ -1081,6 +1081,7 @@ fn _fields(h:Hook,table:Value) -> {str:Value}! {
 }
 
 fn _length(h:Hook,table:Value) -> long! {
+	if table.kind==STATE { return 0 }
 	if table.kind==RECORD {
 		let seq = h.records[int(table.n)].sequence
 		// ltable.c luaH_getn: a constructor preallocates positional
@@ -1114,6 +1115,9 @@ fn _length(h:Hook,table:Value) -> long! {
 
 fn _index(h:Hook,table,key:Value) -> Value! {
 	if table.kind==STATE {
+		// NativeLua's root is a Lua table. The proxy userdata have
+		// internal names "v" and "a", but they are not string keys.
+		if key.kind!=STRING { return _nil() }
 		if key.text=="id" { return _text(h.module_id) }
 		if key.text=="a"||key.text=="v" { return Value {kind:USERDATA,n:0,text:key.text,items:none} }
 		return _nil()
@@ -1563,6 +1567,10 @@ fn _store(h:Hook,node:syntax.Node,index:Value?,value:Value) -> ! {
 		else { fail("s.v."+key+": integer expected (store fx values raw: fx.rawof(x))") }
 	} else if value.kind==NIL {
 		if has(h.arrays,key) { remove(h.arrays,key) }
+	} else if value.kind==STATE {
+		// LuaTwin::load creates a table with three named fields and no
+		// positional entries. arraysNewIndex copies only the raw sequence.
+		h.arrays[key]=[]
 	} else if value.kind==RECORD {
 		// NativeLua::arraysNewIndex commits only after validating the whole sequence.
 		let size = _length(h,value)?

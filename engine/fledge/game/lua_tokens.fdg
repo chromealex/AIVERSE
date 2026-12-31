@@ -189,7 +189,9 @@ fn located(s:str,extended:bool,lines:[int]) -> [str]! {
 		if len(out)>=(extended ? 4096 : 1024) { fail("twin: too many tokens") }
 		if _letter(c) {
 			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
-			if i-from>128 { fail("twin: identifier too long") }
+			// A dotted field is a string key. The state proxy checks its
+			// byte length when accessed, after any assignment RHS.
+			if i-from>128&&(!extended||len(out)==0||out[len(out)-1]!=".") { fail("twin: identifier too long") }
 		} else if _digit(c) {
 			if extended&&c=='0'&&i<len(s)&&(s[i]=='x'||s[i]=='X') {
 				i++
