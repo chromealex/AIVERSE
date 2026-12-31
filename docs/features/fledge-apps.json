@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-lab-callbacks.md",
     "docs/agent-handoffs/fledge-apps-lab-order.md",
     "docs/agent-handoffs/fledge-apps-only-templates.md",
     "docs/agent-handoffs/fledge-apps-client-hot.md",

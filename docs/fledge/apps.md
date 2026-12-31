@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Register unchanged Lab handlers in project order after complete source verification and restore all minute counters. See [checks](../agent-handoffs/fledge-apps-lab-callbacks.md).
+
 Verify changed Lab script order through project hooks against the old match, keeping explicit registrations strict. See [checks](../agent-handoffs/fledge-apps-lab-order.md).
 
 Allow custom template locations in C-only standalone builds, which never compile an installation path. See [checks](../agent-handoffs/fledge-apps-only-templates.md).
