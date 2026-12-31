@@ -23,7 +23,7 @@ struct Entry {
 	mode: fn(bool)
 	serial: long
 	expose: fn(bool)
-	discard: fn()
+	detach_storage: fn()
 	install: fn(Registry)
 	bind: fn(world.Audit?)
 }
@@ -215,7 +215,7 @@ fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T
 	let entry = Entry { active: () => len(p.data)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
 		bind: a => _bind_pool(p, a, id, k.name),
 		mode: on => _mode(p, on), serial: r.serial, expose: on => _expose(k, p, on),
-		discard: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone) }
+		detach_storage: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone) }
 	r.columns[id] = Column { name: k.name, entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
 		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
 	entry.mode(r.cow)
@@ -385,7 +385,7 @@ fn _resource[T](r: Registry, id: int, k: Key[Resource[T]], clone: fn(T) -> T) ->
 	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, save: cow => _save_resource(s, cow),
 		bind: a => _bind_resource(s, a, id, k.name),
 		mode: on => _resource_mode(s, on), serial: r.serial, expose: on => _expose(k, s, on),
-		discard: () => _erase(s), install: dst => _copy_resource(dst, id, k, s) }
+		detach_storage: () => _erase(s), install: dst => _copy_resource(dst, id, k, s) }
 	return s
 }
 
@@ -424,11 +424,11 @@ fn _load(w: world.Entities, gens: [int], alive: [u8], free: [int], later: [ecs.E
 fn _replace(r: Registry, t: Types, cols: {int: Column}, resources: {int: Entry}, leave: [fn(int)], cow: bool) {
 	for id in keys(r.columns) {
 		let old = r.columns[id].entry
-		if !has(cols, id)||cols[id].entry.serial!=old.serial { old.bind(none); old.discard() }
+		if !has(cols, id)||cols[id].entry.serial!=old.serial { old.bind(none); old.detach_storage() }
 	}
 	for id in keys(r.resources) {
 		let old = r.resources[id]
-		if !has(resources, id)||resources[id].serial!=old.serial { old.bind(none); old.discard() }
+		if !has(resources, id)||resources[id].serial!=old.serial { old.bind(none); old.detach_storage() }
 	}
 	r.types = t
 	r.columns = copy(cols)

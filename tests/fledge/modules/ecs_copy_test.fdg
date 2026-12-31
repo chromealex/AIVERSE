@@ -28,6 +28,9 @@ fn _copy(cow: bool) -> bool! {
 	world.destroy_later(src.scene, first)
 	let after = reg.keep(src)
 	reg.restore(before)?
+	// The snapshot still owns the late values. The detached registry
+	// must give up its own references, including the cached page list.
+	assert !col.paged&&len(col.last)==0&&reg.read(extra)==none
 	assert len(src.columns)==1&&len(reg.active_resources(src))==1
 	assert !world.alive(src.scene.entities, second)&&reg.column(src, late)==none&&reg.singleton(src, resource)==none
 	let next = reg.bind_component[int](src, late, none)?
@@ -36,6 +39,7 @@ fn _copy(cow: bool) -> bool! {
 	reg.set_resource(replacement, 44)
 	let replaced = reg.keep(src)
 	reg.restore(after)?
+	assert !next.paged&&len(next.last)==0&&reg.read(replacement)==none
 	assert pairs.the(reg.column(src, late)).data[0]==3&&pairs.the(reg.read(extra))==4
 	assert len(j.seen)==1&&len(src.scene.leave)==2
 	let dst = reg.registry(reg.types())
