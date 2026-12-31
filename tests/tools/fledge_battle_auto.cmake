@@ -4,9 +4,11 @@ if(NOT SOURCE OR NOT BUILD)
 endif()
 unset(ENV{NEMI_FLEDGE_SOURCE})
 set(ENV{FLEDGE} "${SOURCE}/target/release/fledge")
+set(arches "")
 function(configure expected)
     execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/fledge_network_targets"
-        -B "${BUILD}" "-DEXPECT_BATTLE=${expected}" ${ARGN} COMMAND_ERROR_IS_FATAL ANY)
+        -B "${BUILD}" "-DEXPECT_BATTLE=${expected}" "-DCMAKE_OSX_ARCHITECTURES=${arches}"
+        ${ARGN} COMMAND_ERROR_IS_FATAL ANY)
 endfunction()
 configure(ON -UNEMI_FLEDGE_BATTLE -DNEMI_BUILD_SERVER=ON -DNEMI_FLEDGE_SOURCE:PATH=
     -DNEMI_NUMERIC_MODE=deterministic -DNEMI_NATIVE_DIR= -DNEMI_PROTECT_CONTENT=)
@@ -17,6 +19,24 @@ configure(OFF -DNEMI_NATIVE_DIR= -DNEMI_PROTECT_CONTENT=enabled)
 configure(OFF -DNEMI_PROTECT_CONTENT= -DNEMI_FLEDGE_BATTLE=OFF)
 configure(OFF -UNEMI_FLEDGE_BATTLE "-DNEMI_FLEDGE_SOURCE:PATH=${BUILD}/missing")
 configure(ON "-DNEMI_FLEDGE_SOURCE:PATH=${SOURCE}")
+
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+    set(arches "arm64;x86_64")
+    configure(ON)
+    configure(OFF -DNEMI_PROTECT_CONTENT=ON)
+    configure(OFF -DNEMI_PROTECT_CONTENT= -DNEMI_FLEDGE_BATTLE=OFF)
+    set(arches "x86_64;arm64")
+    configure(ON -UNEMI_FLEDGE_BATTLE)
+    # Reject unsupported lists without asking a compiler to target them.
+    include("${CMAKE_CURRENT_LIST_DIR}/../../apps/headless/fledge/Runtime.cmake")
+    set(APPLE ON)
+    foreach(CMAKE_OSX_ARCHITECTURES "arm64;arm64" "arm64;x86_64;i386" "x86_64;i386")
+        nemi_fledge_arch_supported(accepted)
+        if(accepted)
+            message(FATAL_ERROR "Unexpected architecture selection")
+        endif()
+    endforeach()
+endif()
 
 # Reuse one cache so a stale decision cannot hide a change of project.
 file(MAKE_DIRECTORY "${BUILD}/templates/skirmish")

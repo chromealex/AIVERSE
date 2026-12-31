@@ -4,9 +4,9 @@ include("${PROJECT_SOURCE_DIR}/apps/headless/fledge/Default.cmake")
 function(nemi_select_battle result)
     set(${result} OFF PARENT_SCOPE)
     option(NEMI_FLEDGE_BATTLE "Use standalone battles when the pinned checkout is available" ON)
-    list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
+    nemi_fledge_arch_supported(arch_supported)
     if(NOT NEMI_FLEDGE_BATTLE OR NOT NEMI_DESKTOP OR CMAKE_CROSSCOMPILING OR MSVC
-       OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Linux)$" OR arch_count GREATER 1
+       OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Linux)$" OR NOT arch_supported
        OR NOT NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NOT Python3_EXECUTABLE
        OR NEMI_PROTECTED_KEY OR NEMI_PROTECT_CONTENT OR NEMI_PROTECT_SERVER_URL
        OR NEMI_NATIVE_HOT_RELOAD OR NEMI_NATIVE_DIR OR EXISTS "${_native_dir}/CMakeLists.txt")

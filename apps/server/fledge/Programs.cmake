@@ -11,6 +11,16 @@ foreach(_app IN ITEMS server netbot)
     nemi_fledge_standalone_program(nemi_${_app} ${_app} ${_app}/main ${_app})
 endforeach()
 if(NEMI_BUILD_TESTS)
+    if(_headless_arch STREQUAL "universal")
+        set(_reader)
+        if(TARGET nemi_headless AND _use_fledge_headless)
+            set(_reader --headless $<TARGET_FILE:nemi_headless>)
+        endif()
+        add_test(NAME fledge_network_universal COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_network_universal.py"
+            --network $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot> $<TARGET_FILE:nemi_battle> ${_reader})
+        set_tests_properties(fledge_network_universal PROPERTIES TIMEOUT 180)
+    endif()
     add_test(NAME fledge_server_netbot COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_server_netbot.py"
         $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot> --repeat)

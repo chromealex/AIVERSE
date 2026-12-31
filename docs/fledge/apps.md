@@ -3,6 +3,7 @@
 Reduce per-cell side lookups during city vision passes and check against the reference order. See [checks](../agent-handoffs/fledge-apps-city-vision.md).
 
 Move the city load loop, reconnects and simulation reporting to Fledge. See [checks](../agent-handoffs/fledge-apps-city-load.md).
+Use the common Darwin universal generator for server, netbot, battle and voxel server AUTO. Check target selection, transport ABI and both executable slices in [network checks](../agent-handoffs/fledge-apps-universal-network.md).
 
 Build macOS headless for both CPUs with per-slice replay identities. See [checks](../agent-handoffs/fledge-apps-universal.md).
 Build Gather from the pinned compiler for universal macOS targets and check each slice's spool and replay identity. See [checks](../agent-handoffs/fledge-apps-community-universal.md).

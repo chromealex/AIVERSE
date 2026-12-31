@@ -10,6 +10,8 @@
     "tests/tools/fledge_city_load.py",
     "tests/fledge/modules/city_load_run_test.fdg",
     "docs/agent-handoffs/fledge-apps-city-load.md",
+    "docs/agent-handoffs/fledge-apps-universal-network.md",
+    "tests/tools/fledge_network_universal.py",
     "docs/agent-handoffs/fledge-apps-universal.md",
     "tests/tools/fledge_community_universal.py",
     "docs/agent-handoffs/fledge-apps-community-universal.md",

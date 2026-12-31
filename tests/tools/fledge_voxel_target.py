@@ -60,10 +60,17 @@ def check(folder):
     exe.chmod(0o700)
     build = folder / "build"
     sub = build / "games/voxel-sandbox"
-    for mode, numeric, standalone in (("OFF", "deterministic", False), ("ON", "deterministic", True),
-                                      ("AUTO", "deterministic", True), ("AUTO", "float", False)):
+    cases = [("OFF", "deterministic", False, ""), ("ON", "deterministic", True, ""),
+             ("AUTO", "deterministic", True, ""), ("AUTO", "float", False, "")]
+    if sys.platform == "darwin":
+        cases += [("AUTO", "deterministic", True, "arm64;x86_64"),
+                  ("AUTO", "deterministic", True, "x86_64;arm64"),
+                  ("OFF", "deterministic", False, "x86_64;arm64"),
+                  ("AUTO", "float", False, "x86_64;arm64")]
+    for mode, numeric, standalone, arches in cases:
         result = subprocess.run(["cmake", "-G", "Unix Makefiles", "-S", folder, "-B", build,
                                  f"-DROOT={ROOT}", f"-DPython3_EXECUTABLE={sys.executable}",
+                                 f"-DCMAKE_OSX_ARCHITECTURES={arches}",
                                  f"-DNEMI_FLEDGE_NETWORK={mode}", f"-DNEMI_NUMERIC_MODE={numeric}"],
                                 capture_output=True)
         if result.returncode:
@@ -77,6 +84,15 @@ def check(folder):
         assert all(arg in line for arg in ("nemi_voxel_server", "--project", "voxel_sandbox",
                                            "--ticks", "100", "--loopback", "--port", "27290"))
         assert ("fledge_voxel_live" in tests) == standalone
+        universal = standalone and bool(arches)
+        assert ("fledge_voxel_universal" in tests) == universal
+        assert ("fledge_network_universal" in (build / "CTestTestfile.cmake").read_text()) == universal
+        if universal:
+            for app in ("server", "netbot", "battle", "voxel_server"):
+                base = sub if app == "voxel_server" else build
+                make = (base / f"CMakeFiles/nemi_{app}.dir/build.make").read_text()
+                for cpu in ("arm64", "x86_64"):
+                    assert f"--target-arch {cpu} " in make and f"/{cpu}/{app}.pending.c" in make
         if standalone:
             make = (sub / "CMakeFiles/nemi_voxel_server.dir/build.make").read_text()
             for source in ("SocketHost.c", "NativeCall.c", "AppleCalls.c"):
