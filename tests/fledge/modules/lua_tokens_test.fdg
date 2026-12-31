@@ -78,3 +78,12 @@ test "lua tokens float check runs independently of hook limits" {
 	let text = join(array(4096,"-- 0.1\n"),"")+"return 2e+9"
 	assert lex.float_error("large.lua",text)=="large.lua:4097: float literal 2e+9 - use fx(\"2e+9\") or an integer"
 }
+
+test "lua tokens literal scanner preserves the original unnamed diagnostic" {
+	let prefix = "--[==[\n]=]9.8\n]==]\r\nlocal x = '\\\n.3'\nlocal y = 0xFE .. var1e4\0"
+	let error = "6: float literal 0X2.P-7 - use fx(\"0X2.P-7\") or an integer"
+	assert lex.float_literal(prefix)==""
+	assert lex.float_literal(prefix+"0X2.P-7 + 4.5")=="line "+error
+	assert lex.float_error("",prefix+"0X2.P-7")==":"+error
+	assert lex.float_literal("[==[.1]=]==]1e-3")=="line 1: float literal 1e-3 - use fx(\"1e-3\") or an integer"
+}
