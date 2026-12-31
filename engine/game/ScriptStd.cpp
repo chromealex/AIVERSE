@@ -1,4 +1,4 @@
-// The `core` table: low-level access for engine/game/lua/triggers.lua and for scripts/std/*.lua, with which a game replaces
+// The `core` table: low-level access for scripts/std/*.lua, with which a game replaces
 // rules of StdRules.cpp (victory, waves, ...).
 // Hot loops stay here as aggregate queries; Lua decides the rules. Everything mirrors the former
 // C++ code exactly (same iteration order, same Fixed operations, same RNG calls), so matches are
@@ -233,7 +233,7 @@ int rWaveObjective(lua_State* L, Vm& vm) {
     return 3;
 }
 
-// ---------------------------------------------------------------- triggers (lua/triggers.lua)
+// ---------------------------------------------------------------- trigger operations for project scripts
 // Relations of TrigPlayer (rel: 0 triggering, 1 all, 2 enemies, 3 allies, 4 fixed slot, 5 hostile creeps).
 bool playerMatches(Simulation& sim, GameCore& m, const TrigPlayer& p, uint8_t slot, uint8_t triggering) {
     switch (p.rel) {

@@ -576,10 +576,10 @@ end)
 | `scripts/std/victory.lua` | `std.victory(tick)` | система «victory» | `engine/game/StdRules.cpp`, каждые 10 тиков |
 | `scripts/std/waves.lua` | `std.waves(tick)` | система «waves» | `StdRules.cpp`, только в играх с волнами |
 | `scripts/std/commands.lua` | `std.auto_build(tick, player, type)`, `std.sell(tick, player, unit)` | команды `kCmdAutoBuild`, `kCmdSell` | `StdRules.cpp` |
-| `scripts/std/triggers.lua` | `std.triggers(tick)` | система «triggers» | `engine/game/lua/triggers.lua`, только в играх с триггерами |
+| `scripts/std/triggers.lua` | `std.triggers(tick)` | система «triggers» | `engine/fledge/game/triggers.fdg`, только в играх с триггерами |
 
 `StdRules.cpp` читает мир и выполняет то, что решили правила. Сами правила написаны на Fledge (`engine/fledge/match_rules.fdg`).
-Триггеры пока на Lua, их встраивает в движок `embed.cmake`.
+Триггеры выполняются на Fledge. Прямой вызов `std.triggers(tick)` из Lua использует ту же реализацию, если игра не определила собственный обработчик.
 
 - Укажите файл в `"scripts"` правил игры. Он должен определить все функции своей строки. Его изменения становятся собственными
   правилами игры.

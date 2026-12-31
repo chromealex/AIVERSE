@@ -4431,14 +4431,6 @@ target_sources(nemi_game PRIVATE engine/game/TrafficRoads.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_roads)
 # water from splines: editor-time / presentation data (never read by the simulation; the editor bakes it into cells)
 target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/game/fledge/WaterFile.cpp)
-# the engine's standard Lua library (rule-level mechanics) is compiled in: engine/game/lua/*.lua
-file(GLOB NEMI_STD_LUA CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/*.lua)
-set(NEMI_STD_LUA_H ${CMAKE_CURRENT_BINARY_DIR}/gen/StdLua.h)
-add_custom_command(OUTPUT ${NEMI_STD_LUA_H}
-    COMMAND ${CMAKE_COMMAND} -DOUT=${NEMI_STD_LUA_H} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua -P ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/embed.cmake
-    DEPENDS ${NEMI_STD_LUA} ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/embed.cmake VERBATIM)
-target_sources(nemi_game PRIVATE ${NEMI_STD_LUA_H})
-target_include_directories(nemi_game PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_link_libraries(nemi_game PUBLIC nemi_lua)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ScriptOps.cpp)

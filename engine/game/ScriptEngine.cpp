@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <iterator>
 #include "Internal.h"
-#include "StdLua.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "StdRules.h"
 #include "UserScriptEvidence.h"
 #include <stdexcept>
@@ -76,7 +76,7 @@ struct ScriptEngine::Impl {
     int stdRefs[size_t(StdFn::Count)];
     uint32_t stdPeriod[size_t(StdFn::Count)] = {};   // std.period.<name>: call when tick % period == 0 (0: never)
     bool stdFailed[size_t(StdFn::Count)] = {};
-    bool stdNative[size_t(StdFn::Count)] = {};       // no script of the game: StdRules.cpp
+    bool stdNative[size_t(StdFn::Count)] = {};       // the project does not override this rule
 
     Impl(ScriptEngine& s, GameCore& mod) : self(s), m(mod) { for (int& r : stdRefs) r = LUA_NOREF; }
 
@@ -503,6 +503,15 @@ int addHandler(lua_State* L, Vm& vm, Ev ev, int fnIdx, uint32_t period, int area
     }
     return fail(vm, std::string("on: unknown event '") + name + "' (docs/scripting.md § Events)");
 }
+// Keep the direct Lua entry available independently of the scheduled system.
+int lStandardTriggers(lua_State* L, Vm& vm) {
+    int64_t tick;
+    if (!argInt(L, vm, 1, tick, "std.triggers")) return -1;
+    try { callMatch(*vm.sim, MatchCall::TriggerRules, MatchArgs().add(tick)); }
+    catch (const std::exception& e) { return fail(vm, e.what()); }
+    return 0;
+}
+
 // every(seconds, function(tick) ... end)
 [[maybe_unused]] int lEvery(lua_State* L, Vm& vm) {
     Real s;
@@ -639,19 +648,26 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
         }
     }
 
-    // the standard library first (engine code: no budget); scripts/std/<name>.lua of the game replaces a module. Those without a
-    // file in stdlua::kFiles are in StdRules.cpp
+    // Match systems run Fledge rules. Only explicit project overrides
+    // are chunks, loaded in the original order before the other scripts.
     vm.loading = true;
     lua_sethook(L, nullptr, 0, 0);
     for (const char* module : {"commands", "triggers", "victory", "waves"}) {
-        const std::string over = std::string("scripts/std/") + module + ".lua";
-        auto it = vm.sources.find(over);
-        const bool own = it != vm.sources.end();
-        const stdlua::File* f = stdlua::kFiles;
-        while (f->name && std::string_view(f->name) != module) ++f;
-        if (!own && !f->name) continue;
-        const std::string name = own ? over : std::string("std/") + module + ".lua";
-        const std::string text = own ? it->second : std::string(reinterpret_cast<const char*>(f->data), f->size);
+        const std::string name = std::string("scripts/std/") + module + ".lua";
+        const auto it = vm.sources.find(name);
+        if (it == vm.sources.end()) {
+            if (std::string_view(module) == "triggers") {
+                lua_getglobal(L, "std");
+                lua_pushcfunction(L, bind<lStandardTriggers>);
+                lua_setfield(L, -2, "triggers");
+                lua_getfield(L, -1, "period");
+                lua_pushinteger(L, im.m.triggers().defs.empty() ? 0 : 1);
+                lua_setfield(L, -2, "triggers");
+                lua_pop(L, 2);
+            }
+            continue;
+        }
+        const auto& text = it->second;
         std::string err;
         if (!loadChunk(vm, name, text, err) || lua_pcall(L, 0, 0, 0) != LUA_OK) {
             if (err.empty()) { err = lua_tostring(L, -1) ? lua_tostring(L, -1) : "error"; lua_pop(L, 1); }
@@ -666,7 +682,7 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
     lua_getfield(L, -1, "period");
     const bool hasPeriods = lua_istable(L, -1);
     for (size_t k = 0; k < size_t(StdFn::Count); ++k) {
-        im.stdNative[k] = StdFn(k) != StdFn::Triggers && !vm.sources.count(std::string("scripts/std/") + kStdModules[k] + ".lua");
+        im.stdNative[k] = !vm.sources.count(std::string("scripts/std/") + kStdModules[k] + ".lua");
         if (im.stdNative[k]) continue;
         im.stdPeriod[k] = 1;
         if (hasPeriods) {
@@ -873,6 +889,7 @@ void ScriptEngine::callStd(Simulation& sim, StdFn fn, std::initializer_list<int6
         switch (fn) {
             case StdFn::Victory: if (sim.tick() % kVictoryPeriod == 0) sysVictoryRules(sim); break;
             case StdFn::Waves: sysWaveRules(sim); break;
+            case StdFn::Triggers: if (!im.m.triggers().defs.empty()) runMatchSystem(sim, MatchSystem::Triggers); break;
             case StdFn::AutoBuild: autoBuild(sim, uint8_t(arg(0)), arg(1)); break;
             case StdFn::Sell: sellStructure(sim, uint8_t(arg(0)), Entity::fromPacked(uint64_t(arg(1)))); break;
             default: break;
@@ -932,7 +949,7 @@ void ScriptEngine::queueEffect(const std::string& fn, const Json* args, const Ef
 uint32_t ScriptEngine::ownStandard() const {
     uint32_t bits = 0;
     for (size_t i = 0; i < size_t(StdFn::Count); ++i)
-        if (impl_->stdNative[i] || (StdFn(i) == StdFn::Triggers && !impl_->vm.sources.count("scripts/std/triggers.lua"))) bits |= 1u << i;
+        if (impl_->stdNative[i]) bits |= 1u << i;
     return bits;
 }
 

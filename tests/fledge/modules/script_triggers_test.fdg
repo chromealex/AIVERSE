@@ -98,3 +98,18 @@ test "script triggers area changes reach standard actions only once" {
 	assert pools.get(g.unit,e).hp==after
 	assert len(script.area_update(g,1))==0
 }
+
+test "direct standard trigger calls use the supplied schedule without moving the world clock" {
+	let p = setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""triggers"":[{""id"":""once"",""event"":{""type"":""time"",""seconds"":3},
+			""actions"":[{""type"":""setVariable"",""name"":""phase"",""value"":7}]},
+		{""id"":""clock"",""event"":{""type"":""every"",""seconds"":1},
+			""conditions"":[{""type"":""time"",""<"":1}],
+			""actions"":[{""type"":""addVariable"",""name"":""calls"",""value"":1}]}]}"))?
+	let g = p.run.g
+	triggers.run_at(g,59)
+	assert triggers._var(g,"phase")==num.zero()&&triggers._var(g,"calls")==num.zero()
+	triggers.run_at(g,60)
+	assert triggers._var(g,"phase")==num.of(7)&&triggers._var(g,"calls")==num.one()
+	assert g.tick==0
+}

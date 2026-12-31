@@ -719,7 +719,11 @@ fn init_handlers(g: game.Game) {
 	}
 }
 
-fn sys_triggers(g: game.Game) {
+fn sys_triggers(g: game.Game) { run_at(g,g.tick) }
+
+// A project may invoke std.triggers(tick) directly. Only the time and edge
+// schedules use this argument. Conditions and durations use the world clock.
+fn run_at(g: game.Game, tick: long) {
 	init_handlers(g)
 	let defs = game_core.trigger_set(g).defs
 	let me = game_state.trigger_state(g)
@@ -727,8 +731,8 @@ fn sys_triggers(g: game.Game) {
 	for i in 0..len(defs) {
 		let d = defs[i]
 		if d.event==TrigEvent.Start&&!started { _fire_all(g, i) }
-		if d.event==TrigEvent.Time&&g.tick==_ticks(g, d.seconds) { _fire_all(g, i) }
-		if d.event==TrigEvent.Every&&g.tick>0&&g.tick%max(1, _ticks(g, d.seconds))==0 { _fire_all(g, i) }
+		if d.event==TrigEvent.Time&&tick==_ticks(g, d.seconds) { _fire_all(g, i) }
+		if d.event==TrigEvent.Every&&tick>0&&tick%max(1, _ticks(g, d.seconds))==0 { _fire_all(g, i) }
 	}
 	me.started = true
 	for ev in g.events[..] {
@@ -738,7 +742,7 @@ fn sys_triggers(g: game.Game) {
 			}
 		}
 	}
-	if g.tick%5!=0 { return }
+	if tick%5!=0 { return }
 	for i in 0..len(defs) {
 		let d = defs[i]
 		if d.event==TrigEvent.EnterArea||d.event==TrigEvent.LeaveArea { _ways_in(g, i) }

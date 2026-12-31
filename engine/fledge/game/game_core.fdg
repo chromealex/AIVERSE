@@ -356,7 +356,7 @@ fn sys_scripts(g: game.Game) {
 }
 
 fn sys_script_triggers(g: game.Game) {
-	// last: sees every event of the tick (lua/triggers.lua)
+	// Last system sees every event of the tick.
 	if len(trigger_set(g).defs)>0 {
 		outside.script_engine_call_std(g, pairs.the(scripts(g)), script.StdFn.Triggers, [])
 	}

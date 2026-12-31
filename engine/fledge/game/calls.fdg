@@ -25,6 +25,7 @@ use game/raid
 use game/skills
 use game/std_rules
 use game/traffic
+use game/triggers
 use game/units
 use game/vec
 
@@ -175,6 +176,7 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		crossing.give_str(out, reply.out)
 		return reply.code
 	}
+	if what==32 { triggers.run_at(g,crossing.next(r)); return 1 }
 	if what==31 {
 		let lines: [str] = []
 		if _yes(r) { roster.status(lines, g) }
