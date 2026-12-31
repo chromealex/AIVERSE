@@ -3,6 +3,12 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/json_compose.fdg",
+    "engine/fledge/actor_project.fdg",
+    "engine/fledge/project_texts.fdg",
+    "tests/fledge/modules/json_compose_test.fdg",
+    "tests/fledge/compare/old_sums/json_compose.cpp",
+    "docs/agent-handoffs/fledge-media-json-compose.md",
     "engine/fledge/best_first.fdg",
     "tests/fledge/modules/graph_search_test.fdg",
     "tests/fledge/compare/old_sums/graph_search.cpp",

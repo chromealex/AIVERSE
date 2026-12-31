@@ -1,0 +1,89 @@
+// Expected documents and diagnostics from tests/fledge/compare/old_sums/json_compose.cpp.
+use actor_project
+use game_data as data
+use json_compose as compose
+use map_info
+
+fn inputs() -> {str:str} = {
+	"g/r": @"{""include"":[""a/a"",""b""],""types"":{""a"":{""extends"":""base""},""b"":{""extends"":""base""}}}",
+	"g/a/a": @"{""include"":""../lib"",""cards"":[{""id"":""one""}]}",
+	"g/lib": @"{""types"":{""base"":{""abstract"":true,""move"":{""speed"":2}}}}",
+	"g/b": " // keep original\n{\"cards\":[{\"id\":\"two\"}]}",
+}
+
+fn load(files: {str:str}, seen: [str], path: str) -> str! {
+	push(seen,path)
+	if has(files,path) { return files[path] }
+	fail("missing file")
+}
+
+fn move_of(doc: data.Node, id: str) -> data.Node = data.member(data.member(data.member(doc,"types"),id),"move")
+
+test "origin preserves original bytes and depth first paths for replay and editor splits" {
+	let files = inputs()
+	let seen: [str] = []
+	let read: fn(str) -> str! = name => load(files,seen,name)
+	let c = actor_project.composed("g/./r",read)?
+	let source = compose.origin(c)
+	// The current C++ bridge prefetches siblings before grandchildren.
+	assert join(seen,",")=="g/r,g/a/a,g/b,g/lib"
+	assert join(source.files,",")=="g/r,g/a/a,g/lib,g/b"&&source.text[3]==files["g/b"]
+	assert join(compose.files("g/r",read)?,",")==join(source.files,",")
+	push(data.member(c.doc,"cards").items,data.parse(@"{""id"":""three""}")?)
+	let parts = compose.split_composed(c.doc,source)?
+	assert len(parts)==4&&parts[3].path=="g/b"
+	assert data.write(parts[3].doc)==@"{""cards"":[{""id"":""two""},{""id"":""three""}]}"
+	assert data.member(parts[1].doc,"include").text=="../lib"
+	data.put(data.member(parts[3].doc,"cards").items[0],"id",data.text_of("changed"))
+	assert data.member(data.member(c.doc,"cards").items[1],"id").text=="two"
+	let blank = compose.split_composed(c.doc,compose.Origin {files:[],text:[],pieces:""})?
+	assert len(blank)==1&&blank[0].path==""&&data.write(blank[0].doc)==data.write(c.doc)
+}
+
+test "resolved data owns every inherited object even when two entries share a base" {
+	let files = inputs()
+	let read: fn(str) -> str! = name => load(files,[],name)
+	let c = compose.composed("g/r",read)?
+	assert compose.needs_extends(c.doc)
+	let resolved = compose.resolve_extends(c.doc)?
+	assert !compose.needs_extends(resolved)
+	let rules = actor_project.rules_of("g/r",read)?
+	assert data.write(resolved)==data.write(rules)
+	for doc in [resolved,rules] {
+		data.put(move_of(doc,"a"),"speed",data.number_of(9))
+		assert data.write(doc)==@"{""types"":{""a"":{""move"":{""speed"":9}},""b"":{""move"":{""speed"":2}}},""cards"":[{""id"":""one""},{""id"":""two""}]}"
+	}
+	assert data.member(move_of(c.doc,"base"),"speed").text=="2"
+	assert compose.needs_extends(data.parse(@"{""items"":[{""abstract"":false}]}")?)
+	assert !compose.needs_extends(data.parse(@"{""items"":[{""child"":{""extends"":""data""}}]}")?)
+}
+
+fn deferred(seen: [str], path: str) -> str! {
+	push(seen,path)
+	if path=="r" { return @"{""include"":[""part"",""part"",""part""]}" }
+	if len(seen)==2 { fail("missing file") }
+	return "{}"
+}
+
+test "native diagnostic order and deferred host reads" {
+	let files = inputs()
+	let read: fn(str) -> str! = name => load(files,[],name)
+	let bad = [@"{""include"":""missing""}",@"{""include"":""../bad""}",@"{""include"":""r""}",
+		@"{""cards"":[{""id"":""one""}]}",@"{""types"":{""other"":{""extends"":""other""}}}"]
+	let errors = ["g/b: include 'g/missing' not found","g/b: include '../bad' points outside the game folder",
+		"g/r: included from itself (g/b)","g/b: 'cards.#one' is already defined in g/a/a","types: extends cycle 'other' -> 'other'"]
+	for i in 0..len(bad) {
+		files["g/b"] = bad[i]
+		if let _ = compose.read_composed("g/r",read) { assert false } else why { assert why==errors[i] }
+	}
+	let seen: [str] = []
+	let all = compose.composed("r", name => deferred(seen,name))?
+	assert join(seen,",")=="r,part,part"&&join(all.files,",")=="r,part,part,part"
+	assert len(map_info.files_of("missing-rules-for-json-compose-test.json"))==1
+}
+
+test "the disk reader accepts the path as supplied" {
+	assert contains(compose.file_reader("./fledge.toml")?,"[package]")
+	if let _ = compose.composed("missing-rules-for-json-compose-test.json",compose.file_reader) { assert false }
+	else why { assert why=="cannot open missing-rules-for-json-compose-test.json" }
+}

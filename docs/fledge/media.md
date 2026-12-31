@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Unify project JSON loading across headless, map hashes and project text readers. Preserve include order, original file bytes, detached inheritance and edited sections on split. See [checks](../agent-handoffs/fledge-media-json-compose.md).
+
 Verify seeded integer Dijkstra, checked graph searches and reverse flow budgets against the original native loops. See [checks](../agent-handoffs/fledge-media-graph-search.md).
 
 Verify graph region cache ownership, bounded rebuilds, hierarchy fallback and incomplete route costs against the native graph search. See [checks](../agent-handoffs/fledge-media-graph-regions.md).
@@ -443,6 +445,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
 ## Ready, waits for its callers
+
+- `engine/data/JsonCompose.h`: `json_compose.fdg` (reader, ordered source bytes and split documents)
+- `engine/data/JsonCompose.cpp`: `json_compose.fdg`, `game_data.fdg` (read queue, composition, inheritance and origin-aware splitting)
 
 - `engine/nav/BestFirstSearch.h`: `best_first.fdg` (seeded integer Dijkstra with forward relaxation and custom infinity)
 - `engine/nav/GraphSearch.h`: `graph_ways.fdg` (checked A*, Dijkstra and multi-goal reverse flow over directed graphs)

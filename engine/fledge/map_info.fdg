@@ -4,6 +4,7 @@
 // SIMD: exempt — the same.
 use data_fields as fields
 use fs
+use json_compose
 use game_data as data
 use hashes
 use match_bytes as bytes
@@ -37,24 +38,7 @@ fn sum_of(paths: [str]) -> u64 {
 }
 
 // The rules and what they include, in the order in which they count; the rules alone if they cannot be put together.
-fn files_of(rules: str) -> [str] {
-	let paths: [str] = []
-	let texts: [str] = []
-	let wanted = data.wanted("", "", rules)
-	var i = 0
-	while i<len(wanted) {
-		let path = wanted[i]
-		i += 1
-		if contains(paths, path) { continue }
-		if let text = _read(path) {
-			push(paths, path)
-			push(texts, text)
-			for next in data.wanted(path, text, rules) { push(wanted, next) }
-		}
-	}
-	if let c = data.compose(rules, paths, texts) { return c.files }
-	return [rules]
-}
+fn files_of(rules: str) -> [str] = json_compose.files(rules, _read)??[rules]
 
 fn sum_of_game(rules, map_path: str) -> u64 {
 	let files = files_of(rules)
