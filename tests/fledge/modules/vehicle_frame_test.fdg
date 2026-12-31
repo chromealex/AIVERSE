@@ -1,0 +1,104 @@
+// ActorVehicles.cpp and VehicleSystems.h, with a second driver using the racing line.
+use fs
+use game/actor_host as host
+use game/actor_people as people
+use game/actor_vehicles as cars
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vehicle_host as step
+use game/vehicles
+use game_data as data
+use match_people as m
+use process
+
+fn _open() -> arena.Match! {
+	let path = (process.env("CPATH")??"../..")+"/examples/libraries/mechanics/vehicles-sports/vehicles.json"
+	let all = data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	pop(data.member(data.member(all,"vehicles").items[0],"seats").items)
+	let spec = data.parse(@"{""vehicles"":[]}")?
+	push(data.member(spec,"vehicles").items,data.member(all,"vehicles").items[0])
+	let cfg = data.parse(@"{""race"":{""countdownTicks"":0},""actor"":{""tickRate"":20,""mode"":""deathmatch"",""mechanics"":{""enabled"":true}}}")?
+	data.put(data.member(cfg,"actor"),"vehicleTypes",spec)
+	let map_ = @"{""players"":[{""team"":1},{""team"":2,""bot"":true}],""spawns"":[[4,0.01,4],[8,0.01,4]],""vehicles"":[{""pos"":[6,0.01,4],""type"":1},{""pos"":[10,0.01,4],""type"":1}],""race"":{""checkpoints"":[{""x"":8,""z"":8,""width"":6},{""x"":8,""z"":12,""width"":6}],""grid"":[{""x"":6,""z"":4},{""x"":10,""z"":4}],""line"":[[8,4],[8,12],[3,12],[3,4]]},""colliders"":[{""id"":1,""min"":[-8,-2,-8],""max"":[64,0,64]}]}"
+	let w = setup.Wish {rules:data.write(cfg),map_,seed:7,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Offline}
+	return arena.arena(w,data.parse(map_)?,name=>"")?
+}
+
+test "vehicle frame keeps the native pedals, seats, sweep and standings order" {
+	let a = _open()?
+	let b = _open()?
+	let race = pairs.the(a.h.rides.race)
+	let other = pairs.the(b.h.rides.race)
+	let h = b.h
+	let e = h.cars.owner[1]
+	let initial = host.car_pos(h.cars,1)
+	for i in 0..24 {
+		a.h.g.tick = i
+		h.g.tick = i
+		cars.tick_race(a.h,race)
+		let frames = step.pedals(h.g,other,cars._binding(h),i)
+		assert len(frames.owner)==2
+		for row in host.rows_of_cars(h) {
+			let car = h.cars.owner[row]
+			cars._seats(h,car,pairs.the(vehicles.drive_of(h.g,car)))
+		}
+		step.step_vehicles(h.g,cars._binding(h),h.rides.rules,i,h.g.dt,frames,h.rides.race)
+		step.after(h.g,other,cars._binding(h),h.rides.rules,i)
+		assert run.checksum(a.r)==run.checksum(b.r)
+		assert host.car_pos(a.h.cars,1)==host.car_pos(h.cars,1)
+		assert pairs.the(vehicles.drive_of(h.g,e)).seats.last_tick==i
+		assert host.car_driver(a.h.cars,1)==2
+	}
+	assert host.car_pos(h.cars,1)!=initial
+}
+
+test "vehicle frame ignores old generation and samples current contacts separately" {
+	let h = _open()?.h
+	let a = h.cars.owner[0]
+	let b = h.cars.owner[1]
+	let stale = pools.Entity {index:a.index,gen:a.gen+1}
+	let frames = cars.no_frames()
+	let old = vehicles.new_vehicle_frame()
+	old.input.throttle = num.one()
+	pools.place(frames,stale,old)
+	let live = vehicles.new_vehicle_frame()
+	live.input.steer = num.one()
+	pools.place(frames,b,live)
+	cars.tick(h,frames)
+	assert !pools.has(frames,stale)&&pools.has(frames,a)
+	let fresh = pools.get(frames,a)
+	assert fresh.input.throttle==num.zero()&&live.input.steer==num.one()
+	fresh.contacts.grip = num.zero()
+	assert live.contacts.grip==num.one()&&old.input.throttle==num.one()
+}
+
+test "vehicle frame validates a single seat and handles an unsorted car table" {
+	let h = _open()?.h
+	let d = pairs.the(vehicles.drive_of(h.g,h.cars.owner[0]))
+	let def = h.rides.rules.vehicles[0].seats
+	assert len(def.seats)==1
+	let id = def.seats[0].id
+	for who in [long(-1),0] {
+		d.seats.occupants[id] = who
+		assert !cars._idle_seats(def,d,0)
+	}
+	remove(d.seats.occupants,id)
+	d.seats.occupants[id+1] = 1
+	assert !cars._idle_seats(def,d,0)
+	remove(d.seats.occupants,id+1)
+	d.seats.occupants[id] = 1
+	assert !d.seats.initialized
+	let first = h.cars.w[0]
+	h.cars.w[0] = h.cars.w[m.CAR4]
+	h.cars.w[m.CAR4] = first
+	people.set_vehicle(h.people,1,h.cars.w[0])
+	people.set_vehicle(h.people,2,first)
+	people.set_downed(h.people,1,true)
+	cars.tick(h,cars.no_frames())
+	assert len(d.seats.occupants)==0&&d.seats.last_request==1
+	assert host.car_driver(h.cars,0)==0&&host.car_driver(h.cars,1)==2
+}

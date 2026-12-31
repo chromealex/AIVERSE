@@ -178,8 +178,7 @@ fn pedals(g: game.Game, me: vehicle_race.VehicleRace, on: Binding, tick: long) -
 	let in_: [race_session.RaceSessionInput]? = race_session.race_session_inputs(me.config, me.line!=none ? pairs.the(me.line) : none, pairs.the(rs).session, tick, drivers)
 	if in_!=none {
 		for x in pairs.the(in_) {
-			let frame = vehicles.new_vehicle_frame()
-			frame.input = x.input
+			let frame = vehicles.VehicleFrame { input: x.input, contacts: vehicle_controllers.new_vehicle_contacts() }
 			pools.place(out, pairs.the(rs).racers[int(x.racer-1)], frame)
 		}
 	}

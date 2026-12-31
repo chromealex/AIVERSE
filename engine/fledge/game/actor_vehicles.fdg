@@ -95,7 +95,11 @@ fn _add(h: host.Host, row: int, id: long, yaw: num.Num) {
 
 // ---- rows ----
 
-fn _row(h: host.Host, e: pools.Entity) -> int = pairs.place_where(h.cars.owner, o => o==e)
+fn _row(h: host.Host, e: pools.Entity) -> int {
+	let owner = h.cars.owner
+	for i in 0..len(owner) { if owner[i]==e { return i } }
+	return len(owner)
+}
 fn _health(h: host.Host, e: pools.Entity) -> int = host.car_health(h.cars, _row(h, e))
 fn _drive(h: host.Host, row: int) -> vehicles.VehicleDrive? = row>=0 ? vehicles.drive_of(h.g, h.cars.owner[row]) : none
 fn _of(h: host.Host, d: vehicles.VehicleDrive) -> vehicles.VehicleType = pairs.the(vehicle_rules.type_(h.rides.rules, d.type_))
@@ -129,19 +133,30 @@ fn _driver(d: seats.VehicleSeatsDef, s: seats.VehicleSeatState) -> int {
 	return 0
 }
 
+// A single known seat needs no sorted key list. Unknown keys still take
+// the general path, including ejection and the usual validity checks.
+fn _single(def: seats.VehicleSeatsDef, s: seats.VehicleSeatState) -> bool =
+	len(def.seats)==1&&len(s.occupants)==1&&has(s.occupants,def.seats[0].id)
+
 // Those in the car go with it.
 fn _carry(h: host.Host, d: vehicles.VehicleDrive, velocity: vec.V3, stands: bool) {
-	let p = h.people
-	let t = _of(h, d)
-	for seat in pairs.in_order_of_keys(d.seats.occupants) {
-		let who = d.seats.occupants[seat]
-		if who<=0||who>p.count { continue }
-		let k = int(who)
-		for s in t.seats.seats { if s.id==seat { actor_people.set_pos(p, k, at_car(d.controller, s.entry)+host.up(num.ratio(1, 2))) } }
-		actor_people.set_velocity(p, k, velocity)
-		if stands { actor_people.set_mark(p, k, m.GROUNDED, true) }
-		actor_regions.person_moved(h, k)
+	let def = _of(h, d).seats
+	if _single(def,d.seats) {
+		_carry_one(h,d,def,def.seats[0].id,velocity,stands)
+		return
 	}
+	for seat in pairs.in_order_of_keys(d.seats.occupants) { _carry_one(h,d,def,seat,velocity,stands) }
+}
+
+fn _carry_one(h: host.Host, d: vehicles.VehicleDrive, def: seats.VehicleSeatsDef, seat: long, velocity: vec.V3, stands: bool) {
+	let p = h.people
+	let who = d.seats.occupants[seat]
+	if who<=0||who>p.count { return }
+	let k = int(who)
+	for s in def.seats { if s.id==seat { actor_people.set_pos(p, k, at_car(d.controller, s.entry)+host.up(num.ratio(1, 2))) } }
+	actor_people.set_velocity(p, k, velocity)
+	if stands { actor_people.set_mark(p, k, m.GROUNDED, true) }
+	actor_regions.person_moved(h, k)
 }
 
 // Sent somewhere else with all in it: it looks where it looked, and stands.
@@ -321,8 +336,9 @@ fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicl
 }
 
 fn _placed(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
-	_move(h, _row(h, e), d)
-	actor_regions.car_moved(h, _row(h, e))
+	let row = _row(h,e)
+	_move(h, row, d)
+	actor_regions.car_moved(h, row)
 	_carry(h, d, d.controller.velocity, true)
 }
 
@@ -425,7 +441,10 @@ fn _idle_seats(def:seats.VehicleSeatsDef,d:vehicles.VehicleDrive,tick:long) -> b
 	}
 	let s = d.seats
 	if !engine_seats.sound_identity(s.team,s.last_request) { return false }
-	if len(s.occupants)>0 {
+	if len(def.seats)==1&&len(s.occupants)==1 {
+		// Exactly one positive occupant at the declared id cannot duplicate another.
+		if get(s.occupants,def.seats[0].id,long(0))<=0 { return false }
+	} else if len(s.occupants)>0 {
 		if let who = _occupants(def,s) {
 			if !engine_seats.sound_occupants(who) { return false }
 		} else { return false }
@@ -472,21 +491,27 @@ fn step_seats(def: seats.VehicleSeatsDef, d: vehicles.VehicleDrive, asks: [seats
 }
 
 fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
-	let p = h.people
-	let row = _row(h, e)
+	_seats_at(h,_row(h,e),d)
+}
+
+fn _check_exit(h: host.Host, d: vehicles.VehicleDrive, seat: long, id: int, wreck: bool) {
+	let k = int(d.seats.occupants[seat])
+	if !wreck&&actor_people.health(h.people,k)>0&&!actor_people.downed(h.people,k)&&actor_people.vehicle(h.people,k)==id { return }
+	push(d.requests, seats.VehicleSeatRequest {
+		id: d.seats.last_request+1+len(d.requests), actor: k, action: seats.VehicleSeatAction.Eject, seat, preferred: seats.VehicleSeatRole.Driver, actor_position: vec.new_v3(), team: 0
+	})
+}
+
+fn _seats_at(h: host.Host, row: int, d: vehicles.VehicleDrive) {
 	let id = h.cars.w[row*m.CAR4]
 	let wreck = host.car_health(h.cars, row)<=0
 	let def = _of(h, d).seats
-	let asks = d.requests
-	if len(d.seats.occupants)>0 {
-		for seat in pairs.in_order_of_keys(d.seats.occupants) {
-			let k = int(d.seats.occupants[seat])
-			if !wreck&&actor_people.health(p, k)>0&&!actor_people.downed(p, k)&&actor_people.vehicle(p, k)==id { continue }
-			push(asks, seats.VehicleSeatRequest {
-				id: d.seats.last_request+1+len(asks), actor: k, action: seats.VehicleSeatAction.Eject, seat, preferred: seats.VehicleSeatRole.Driver, actor_position: vec.new_v3(), team: 0
-			})
-		}
+	if _single(def,d.seats) {
+		_check_exit(h,d,def.seats[0].id,id,wreck)
+	} else if len(d.seats.occupants)>0 {
+		for seat in pairs.in_order_of_keys(d.seats.occupants) { _check_exit(h,d,seat,id,wreck) }
 	}
+	let asks = d.requests
 	if len(asks)==0 {
 		_idle_seats(def,d,h.g.tick)
 	} else {
@@ -526,6 +551,10 @@ fn _seat_requests(h:host.Host,d:vehicles.VehicleDrive,def:seats.VehicleSeatsDef,
 // ---- the tick ----
 
 fn tick(h: host.Host, frames: pools.Pool[vehicles.VehicleFrame]) {
+	_tick(h,frames,none)
+}
+
+fn _tick(h: host.Host, frames: pools.Pool[vehicles.VehicleFrame], binding: vehicle_host.Binding?) {
 	// ActorHost::tickVehicles discards view data from the old timeline
 	// even when no cars remain after a restore.
 	if h.rides.telemetry_revision!=h.g.restored {
@@ -533,8 +562,21 @@ fn tick(h: host.Host, frames: pools.Pool[vehicles.VehicleFrame]) {
 		h.rides.telemetry_revision = h.g.restored
 	}
 	if len(h.g.vehicle_drive.owner)==0 { return }
-	for r in host.rows_of_cars(h) { if let d = _drive(h, r) { _seats(h, h.cars.owner[r], d) } }
-	vehicle_host.step_vehicles(h.g, _binding(h), h.rides.rules, h.g.tick, h.g.dt, frames, h.rides.race)
+	_tick_seats(h)
+	let on = binding!=none ? pairs.the(binding) : _binding(h)
+	vehicle_host.step_vehicles(h.g, on, h.rides.rules, h.g.tick, h.g.dt, frames, h.rides.race)
+}
+
+fn _tick_seats(h: host.Host) {
+	// Keep car id order after slot reuse or restore. Check before dispatch
+	// so no seat is processed twice when the packed rows need sorting.
+	for i in 1..len(h.cars.owner) {
+		if host.car_id(h.cars,i)<=host.car_id(h.cars,i-1) {
+			for r in host.rows_of_cars(h) { if let d = _drive(h,r) { _seats_at(h,r,d) } }
+			return
+		}
+	}
+	for r in 0..len(h.cars.owner) { if let d = _drive(h,r) { _seats_at(h,r,d) } }
 }
 
 fn no_frames() -> pools.Pool[vehicles.VehicleFrame] = pools.pool(() => vehicles.new_vehicle_frame())
@@ -606,8 +648,10 @@ fn _over(h: host.Host, who: long) -> int {
 
 // Pedals (brakes while it is counted down, bots, keys), the cars, then gates, laps and places; at the end of the round the first one wins.
 fn tick_race(h: host.Host, race: vehicle_race.VehicleRace) {
-	tick(h, vehicle_host.pedals(h.g, race, _binding(h), h.g.tick))
-	vehicle_host.after(h.g, race, _binding(h), h.rides.rules, h.g.tick)
+	let on = _binding(h)
+	let frames = vehicle_host.pedals(h.g, race, on, h.g.tick)
+	_tick(h,frames,on)
+	vehicle_host.after(h.g, race, on, h.rides.rules, h.g.tick)
 	if h.state[1]!=0||h.g.tick+1<h.rules.round { return }
 	if let rs = vehicle_race.state(h.g) { h.state[1] = len(rs.session.standings)==0 ? -1 : _team(h, rs.session.standings[0].racer) }
 }
