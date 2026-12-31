@@ -58,3 +58,21 @@ throttle followed by 20 of braking. Eight paired runs alternated order.
 Regenerate exports and verify C++ calls and integrated racing performance
 during landing. The timings above measure the batch including all four
 steps, excluding the rest of the racing game.
+
+## Release integration at 381af12e1b
+
+Apple arm64 Release, workers 0, seed 1, 120 seconds, rotating program
+order, one warmup plus 15 samples. Median simulation milliseconds in
+original C++ (257968fad3), Fledge fixed and Fledge float respectively:
+
+- racing 56 / 53 / 51. Fixed checksum 8736642723110005139.
+- road_race 24 / 22 / 20. Fixed checksum 06bbb4b8f58a824c.
+
+Both fixed runs matched the original. Each float checksum remained stable.
+With seed 3 road_race verified 600 ticks each for snapshot, serialized
+and fresh serialized restores in both modes. Racing printed the result
+and checksum only, so this run does not establish per-tick restoration.
+All 13 selected modules passed, as did 23 fixed and 13 float headless
+CTest cases. After regeneration ecs_vehicle_systems and
+library_vehicles_sports both passed against the rebuilt native library.
+Progress remains 31.4% switched and 58.6% written.
