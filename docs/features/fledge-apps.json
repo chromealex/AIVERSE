@@ -4,6 +4,8 @@
   "owner": "engine",
   "changed_paths": [
     "docs/agent-handoffs/fledge-apps-helper-scope.md",
+    "tests/tools/fledge_project_helpers.py",
+    "docs/agent-handoffs/fledge-apps-project-helpers.md",
     "engine/fledge/game/project_guards.fdg",
     "engine/fledge/game/rule_scripts.fdg",
     "tests/fledge/modules/project_guards_test.fdg",

@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Bind immutable file-local Lua functions to their project callbacks in declaration order. See [checks](../agent-handoffs/fledge-apps-helper-scope.md).
+Verify top-level local functions in project scripts, including recursion, shadowing, multiple returns and persistent tables. See [checks](../agent-handoffs/fledge-apps-project-helpers.md).
 
 Share writable script tables during synchronous nested game calls and publish changes at the outer return. See [checks](../agent-handoffs/fledge-apps-project-guards.md).
 
