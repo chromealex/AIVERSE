@@ -1,0 +1,75 @@
+use ecs
+use ecs_world as world
+use change_journal as log
+
+// Rows and order from tests/fledge/compare/old_sums/ecs_journal.cpp.
+test "ECS journal follows pool membership, recycled slots and touched columns" {
+	let w = world.world()
+	let p: world.Pool[int] = world.member(w)
+	let a = world.create(w.entities)
+	let b = world.create(w.entities)
+	let c = world.create(w.entities)
+	world.put(p, a, 1)
+	world.put(p, b, 2)
+	let j = log.journal()
+	log.attach(p, j)
+	world.put(p, c, 3)
+	world.put(p, b, 4)
+	log.track(j)
+	assert world.row(p, a)==0
+	let first = log.drain(j)
+	assert !first.overflow&&len(first.seen)==2&&has(first.seen, 1)&&has(first.seen, 2)
+	world.drop(p, a)
+	world.drop(p, a)
+	world.destroy_later(w, b)
+	world.destroy_later(w, b)
+	assert len(j.seen)==1
+	world.flush(w)
+	let again = world.create(w.entities)
+	world.put(p, again, 5)
+	assert world.write_row(p, b)== -1
+	let second = log.drain(j)
+	assert !second.overflow&&len(second.seen)==3&&has(second.seen, 0)&&has(second.seen, 1)&&has(second.seen, 4294967297)
+	assert len(first.seen)==2&&len(j.seen)==0
+	let saved = world.keep(p)
+	p.data[0] = 42
+	world.column_touched(p, [0,0])
+	let touched = log.drain(j)
+	assert len(touched.seen)==1&&has(touched.seen, 2)
+	assert saved.pages[0].rows[0]==3&&p.data[0]==42
+	world.restore(p, saved)
+	world.release(p, saved)
+	assert p.data[0]==3&&len(j.seen)==0
+	assert world.write_row(p, again)==1
+	let batch = log.journal()
+	log.track(batch)
+	log.note(batch, ecs.Entity { index: 7, gen: -1 })
+	log.note(batch, ecs.Entity { index: -2, gen: 0 })
+	log.note(batch, ecs.Entity { index: 9, gen: (-2147483647-1) })
+	log.note(batch, ecs.nobody())
+	log.merge(j, batch)
+	let ordered = log.peek(j)
+	assert len(ordered)==4&&ordered[0].index== -2&&ordered[0].gen==0
+	assert ecs.same(ordered[1], again)&&ordered[2].index==9&&ordered[2].gen==(-2147483647-1)
+	assert ordered[3].index==7&&ordered[3].gen== -1
+	if let keys = log.take(j) { assert len(keys)==4 } else _ { assert false }
+	assert len(j.seen)==0&&j.on
+	log.detach(p, j)
+	world.put(p, c, 6)
+	assert !j.on&&len(j.seen)==0
+}
+
+test "ECS journal preserves overflow after a failed legacy take" {
+	let batch = log.journal()
+	log.track(batch)
+	for i in 0..65536 { log.note(batch, ecs.Entity { index: i, gen: 0 }) }
+	log.note(batch, ecs.Entity { index: 2, gen: 0 })
+	assert len(batch.seen)==65536&&!batch.overflow
+	log.note(batch, ecs.Entity { index: 65536, gen: 0 })
+	let j = log.journal()
+	log.track(j)
+	log.merge(j, batch)
+	if let _ = log.take(j) { assert false } else why { assert why=="ECS change journal requires full scan" }
+	let taken = log.drain(j)
+	assert taken.overflow&&len(taken.seen)==0&&!j.overflow&&j.on
+}

@@ -22,6 +22,7 @@ struct Pool[T] {
 	still: bool // slots and owners are as in `last`
 	last: [Kept[T]] // one, or none before the first snapshot
 	spare: [Page[T]] // pages that no snapshot holds
+	notify: (fn(ecs.Entity))? // optional change journal, owned by the live world
 	made: long // pages and links so far
 }
 
@@ -47,7 +48,7 @@ struct Kept[T] {
 
 fn entities() -> Entities = Entities { gens: [], alive: [], free: [], later: [] }
 
-fn pool[T]() -> Pool[T] = Pool { slot: [], owner: [], data: [], paged: false, clean: [], still: false, last: [], spare: [], made: 0 }
+fn pool[T]() -> Pool[T] = Pool { slot: [], owner: [], data: [], paged: false, clean: [], still: false, last: [], spare: [], notify: none, made: 0 }
 
 fn create(w: Entities) -> ecs.Entity {
 	if len(w.free)>0 {
@@ -82,6 +83,20 @@ fn has[T](p: Pool[T], e: ecs.Entity) -> bool = row(p, e)>=0
 // A row that is about to change. Say it before every change while snapshots are taken.
 fn changes[T](p: Pool[T], r: int) {
 	if p.paged { p.clean[r/PAGE] = 0 }
+	if let notify = p.notify { notify(p.owner[r]) }
+}
+
+// Called at the worker barrier after a column was edited in place.
+fn column_touched[T](p: Pool[T], rows: [int]) {
+	if !p.paged&&p.notify==none { return }
+	for r in rows { changes(p, r) }
+}
+
+// Mutable access counts even if the caller leaves the value untouched.
+fn write_row[T](p: Pool[T], e: ecs.Entity) -> int {
+	let r = row(p, e)
+	if r>=0 { changes(p, r) }
+	return r
 }
 
 // Gives the entity a component, or another value to the one it has. Its row.
@@ -101,6 +116,7 @@ fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
 	push(p.data, value)
 	push(p.owner, e)
 	p.slot[e.index] = r
+	if let notify = p.notify { notify(e) }
 	return r
 }
 
@@ -109,6 +125,7 @@ fn drop_at[T](p: Pool[T], index: int) {
 	if index>=len(p.slot) { return }
 	let r = p.slot[index]
 	if r<0 { return }
+	if let notify = p.notify { notify(p.owner[r]) }
 	let last = len(p.owner)-1
 	if p.paged {
 		p.still = false
