@@ -1,0 +1,60 @@
+// Fields from libraryProgressionConsumerExample. Reopen all three records
+// through the match serializers to verify the choice and landing tick.
+use game/archive
+use game/library_progression as consumer
+use game/native_fields as saved
+use game/num
+use game/perks
+use game/perks_persistence as io
+use game/summons
+use game/xp_pickups as xp
+use stored_bytes
+
+fn _open(row:[long],kind:int)->archive.Archive {
+	let a=archive.reader(stored_bytes.loaded(row)??[])
+	assert archive.half(a,0)==1&&archive.small(a,0,2)==kind
+	return a
+}
+
+test "library progression uses native deck offer, landing and summon records" {
+	for tuned in [false,true] {
+		let x=saved.empty()
+		let doc=tuned ? @"{""schemaVersion"":1,""perks"":{""offerChoices"":1,""offerRerolls"":2,""pickupLandingTicks"":7,""summonCharges"":3}}" : @"{""schemaVersion"":1}"
+		consumer.initialize(x,doc)?
+		assert len(x.fields)==2&&len(x.arrays)==3
+		let config=x.fields["mechanics.progression.config"]
+		let hash=x.fields["mechanics.progression_hash"]
+		if tuned {
+			assert config==(num.FLOAT ? 6222716873337174190 : 7744376857013638291)
+			assert hash==8672868650470792704
+		} else {
+			assert config==(num.FLOAT ? 7030279306379035018 : 7614803345429858783)
+			assert hash==5687353287425097330
+		}
+		let a=_open(x.arrays["mechanics.perks"],104)
+		let b=_open(x.arrays["mechanics.pickups"],105)
+		let c=_open(x.arrays["mechanics.summons"],106)
+		let state=perks.PerkState {players:{},rng_state:0,rng_inc:0,seeded:false}
+		let orbs=xp.PickupState {orbs:[],next_id:1,last_tick:0,initialized:false}
+		let allies=summons.SummonState {points:{},allies:{},players:{},last_tick:0,initialized:false}
+		io.io(a,state)
+		io.io2(b,orbs)
+		io.io3(c,allies)
+		for r in [a,b,c] { assert r.ok&&archive.left(r)==0 }
+		assert state.seeded&&state.players[1].level==1&&!state.players[1].offer.open
+		assert orbs.initialized&&len(orbs.orbs)==0&&orbs.next_id==2
+		if tuned { assert orbs.last_tick==9&&allies.players[1].charges==3 }
+	}
+}
+
+test "library progression rejects expired XP and invalid settings atomically" {
+	let x=saved.empty()
+	x.fields["before"]=9
+	x.arrays["existing"]=[1,7]
+	for body in [@"""pickupLifetimeTicks"":1,""pickupLandingTicks"":7",@"""pickupAttractSpeedMilli"":100,""pickupGrabRadiusMilli"":0",
+		@"""summonChargeRechargeTicks"":10,""summonCharges"":0",@"""pickupMaxSpeedMilli"":1000001",
+		@"""pickupRadiusMilli"":100000001",@"""pickupAttractSpeedMilli"":1000,""pickupMaxSpeedMilli"":999"] {
+		if let _=consumer.initialize(x,@"{""schemaVersion"":1,""perks"":{" +body+"}}") { assert false } else e { assert e!="" }
+		assert len(x.fields)==1&&x.fields["before"]==9&&len(x.arrays)==1&&x.arrays["existing"][1]==7
+	}
+}
