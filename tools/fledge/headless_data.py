@@ -35,7 +35,7 @@ def _view_dependencies(root, declared, files, names):
         raise ValueError("unreferenced or missing views")
 
 
-def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False):
+def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None):
     if view_only and (bound or root.resolve(strict=True) != root):
         raise ValueError("unexpected view project")
     root = root.resolve(strict=True)
@@ -227,7 +227,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         if catalog:
             if lab:
                 raise ValueError("conflicting registrations")
-            check_catalog(root, names, sequences, view_sources)
+            check_catalog(root, names, sequences, view_sources, wizard)
         else:
             check_lab(root, names, sequences)
     return list(names)
@@ -239,20 +239,29 @@ if __name__ == "__main__":
     parser.add_argument("--rules-map")
     parser.add_argument("--index", type=Path)
     parser.add_argument("--index-hash")
+    parser.add_argument("--wizard-compiler", type=Path)
+    parser.add_argument("--wizard-work", type=Path)
+    parser.add_argument("--wizard-digest")
+    parser.add_argument("--wizard-float", action="store_true")
     for flag in ("bound", "check", "installer", "ai", "view-only", "lab", "catalog"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     try:
         project = args.project
+        if args.wizard_digest and not args.check:
+            raise ValueError("unexpected wizard digest")
         if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
             raise ValueError("rule index changed")
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
-                       view_only=args.view_only, lab=args.lab, catalog=args.catalog)
+                       view_only=args.view_only, lab=args.lab, catalog=args.catalog,
+                       wizard=args if args.wizard_compiler else None)
         if args.check:
             for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:
                     raise ValueError("project binding changed")
         if not args.check:
+            if args.wizard_digest:
+                print("wizard:" + args.wizard_digest + ";", end="")
             print(";".join(names))
     except (OSError, ValueError, RecursionError, RuntimeError):
         if args.check:

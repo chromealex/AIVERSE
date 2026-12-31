@@ -120,6 +120,9 @@ if(NEMI_BUILD_TESTS)
            EXISTS "${NEMI_TEMPLATES_DIR}/boss_arena/game.json" AND
            EXISTS "${NEMI_TEMPLATES_DIR}/extraction/game.json" AND
            EXISTS "${NEMI_TEMPLATES_DIR}/perk_arena/game.json")
+            add_test(NAME fledge_wizard_auto COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_wizard_auto.py"
+                "${NEMI_FLEDGE_SOURCE}" "${NEMI_TEMPLATES_DIR}")
             add_test(NAME fledge_headless_catalog_auto COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_auto.py"
                 "${NEMI_FLEDGE_SOURCE}" "${NEMI_TEMPLATES_DIR}")

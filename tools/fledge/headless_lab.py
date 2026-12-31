@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 
 
 def _registrations():
@@ -35,11 +37,47 @@ def _lab_pins(text, sequence):
     return hashes
 
 
-def check_catalog(root, names, sequences, views):
+def _wizard(root, names, sequences, wizard):
+    # All maps share one interpreter launch. Pass only data to a fixed entry
+    # point in the engine package. Never compile or run project files.
+    sources = {name: (root / name).read_bytes().decode("utf-8")
+               for name in sorted(names) if name.endswith(".lua")}
+    payload = json.dumps({"sources": sources, "sequences": sorted(set(sequences.values()))},
+                         ensure_ascii=False).encode("utf-8")
+    # CMake carries the digest of the accepted input in the generated build
+    # rule. Rebuilding unchanged data does not require compiling the checker.
+    digest = hashlib.sha256(payload).hexdigest()
+    if wizard.check:
+        if digest != wizard.wizard_digest:
+            raise ValueError("wizard scripts or map registrations changed")
+        return
+    engine = Path(__file__).resolve().parents[2] / "engine/fledge"
+    command = [wizard.wizard_compiler, "run", "--interpret"]
+    if wizard.wizard_float:
+        command.extend(["--feature", "float"])
+    with tempfile.TemporaryDirectory(dir=wizard.wizard_work) as folder:
+        path = Path(folder).absolute() / "catalog.json"
+        path.write_bytes(payload)
+        try:
+            result = subprocess.run([*command, "tools/wizard_catalog.fdg", path], cwd=engine,
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("wizard validation timed out") from exc
+    if result.returncode or result.stdout.strip() != b"ok":
+        raise ValueError("invalid wizard registration")
+    wizard.wizard_digest = digest
+
+
+def check_catalog(root, names, sequences, views, wizard=None):
     """Match the built-in simulation, never the project directory name."""
-    text = _registrations()
     if not any(sequences.values()):
         raise ValueError("missing catalog entries")
+    if wizard and any(entry.startswith("scripts/wizard/")
+                      for row in sequences.values() for entry in row):
+        return _wizard(root, set(names) - views, sequences, wizard)
+    if wizard and wizard.wizard_digest:
+        raise ValueError("wizard registration removed")
+    text = _registrations()
     # Match the binding for each map independently. A helper shared by
     # multiple registrations must satisfy every pin, even across CRLF variants.
     hashes = {}

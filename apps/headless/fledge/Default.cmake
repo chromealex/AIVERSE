@@ -269,12 +269,29 @@ function(nemi_headless_default result)
         file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts")
         file(GLOB actor_pack CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/content.rpak")
         set(binding)
+        set(check_timeout 15)
         file(GLOB script_dirs CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts/*")
         if(NOT NEMI_FLEDGE_RULES AND script_dirs STREQUAL "${NEMI_CONTENT_DIR}/scripts/view")
             # Validate every view and map again at build time.
             set(binding --view-only)
         elseif(extensions AND NOT NEMI_FLEDGE_RULES)
             set(binding --bound --catalog)
+            # A prebuilt kit cannot run the engine's wizard table reader at
+            # configure time. Only offer this extension with a pinned checkout.
+            if(NOT _kit_candidate AND NEMI_FLEDGE_SOURCE AND IS_DIRECTORY "${NEMI_CONTENT_DIR}/scripts/wizard")
+                set(check_timeout 75)
+                list(APPEND binding "--wizard-compiler=${NEMI_FLEDGE_SOURCE}/target/release/fledge${CMAKE_EXECUTABLE_SUFFIX}"
+                    "--wizard-work=${CMAKE_CURRENT_BINARY_DIR}")
+                if(NEMI_NUMERIC_MODE STREQUAL "float")
+                    list(APPEND binding --wizard-float)
+                endif()
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/tools/wizard_catalog.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_binding.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_data.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_bonus.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_tutorial.fdg")
+            endif()
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                 "${PROJECT_SOURCE_DIR}/tools/fledge/headless_lab.py"
                 "${PROJECT_SOURCE_DIR}/engine/fledge/game/headless_rules.fdg")
@@ -293,8 +310,12 @@ function(nemi_headless_default result)
         if(binding OR (NOT NEMI_FLEDGE_RULES AND NOT extensions))
             execute_process(COMMAND "${Python3_EXECUTABLE}" -B -m tools.fledge.headless_data "${NEMI_CONTENT_DIR}" ${binding}
                 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RESULT_VARIABLE status
-                OUTPUT_VARIABLE inputs OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT 15 ERROR_QUIET)
+                OUTPUT_VARIABLE inputs OUTPUT_STRIP_TRAILING_WHITESPACE TIMEOUT ${check_timeout} ERROR_QUIET)
             if(status STREQUAL "0" AND inputs)
+                if(inputs MATCHES "^wizard:([a-f0-9]+);")
+                    list(APPEND binding "--wizard-digest=${CMAKE_MATCH_1}")
+                    list(REMOVE_AT inputs 0)
+                endif()
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT TRUE)
                 set_property(DIRECTORY PROPERTY NEMI_HEADLESS_BOUND "${binding}")
                 list(TRANSFORM inputs PREPEND "${NEMI_CONTENT_DIR}/")
