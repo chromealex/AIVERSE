@@ -7914,3 +7914,22 @@ against both current web builds, linked Studio and MCP on both heads
 and the nine Mac cases. docs/evidence/vivid-living-face-camera-native.json
 supersedes the old report in the active set. The previous report stays
 in the evidence history. Next check light response on the nose and chin.
+
+### 2026-12-31 · Catalog skin surface · b82f7414fc
+
+tools/vivid-creator/transfer_surface.py reorients slopes with the
+orthogonal part of the face chart Jacobian and adds them to the
+catalog normals. Multiplying both roughness maps initially made the
+nose too glossy. Blend squared GGX widths instead. Only the two
+existing textures change. The field stays attached to the surface
+as the shared runtime adjusts age, light, pressure and moisture.
+
+tests/vivid/portrait_surface.py checks the fitted directions, oil
+distribution, protected islands and identical non-surface files.
+At 2x in Chrome all eight patches gained local contrast. Mean patch
+brightness moved by at most 4.2 display levels. This measures detail,
+not perceptual parity. docs/evidence/vivid-living-face-catalog-surface.json
+also covers cold and warm visits, signed Studio and MCP persistence,
+lid closure and nine Mac tests. Next inspect highlights on the
+measured head and strand density. New frames remain local.
+The full release and platform checks remain open.
