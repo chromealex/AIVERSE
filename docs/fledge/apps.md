@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Allow custom template locations in C-only standalone builds, which never compile an installation path. See [checks](../agent-handoffs/fledge-apps-only-templates.md).
+
 Keep standalone headless in full desktop builds with client hot reload and no native project, including offline distributions. See [checks](../agent-handoffs/fledge-apps-client-hot.md).
 
 Avoid scratch route allocations during BW bot updates and check Bishop continuation across hosts. See [checks](../agent-handoffs/fledge-apps-bw-routes.md).
