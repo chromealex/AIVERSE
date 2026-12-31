@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Prepare project hook arguments for damage, orders, named checks and build, train and cast admission. See [checks](../agent-handoffs/fledge-core-project-inputs.md).
+
 Deliver named conditions, actions, ability effects and game.after arguments through the shared script scheduler. See [checks](../agent-handoffs/fledge-core-project-calls.md).
 
 Convert project callback state and game.data between VM records and match tables with the original key order, scalar types and omission diagnostics. See [checks](../agent-handoffs/fledge-core-project-tables.md).
