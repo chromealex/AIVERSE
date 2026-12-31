@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Measure dense shard queries and preserve exact neighbour order in both numeric modes. See [checks](../agent-handoffs/fledge-media-shard-density.md).
+
 Compare packet loss, reordering and recoveries against one authoritative server over 70 ticks. See [checks](../agent-handoffs/fledge-media-shard-cluster.md).
 
 Run the distributed ECS server on the shared journal and packet layer with restart tests. See [checks](../agent-handoffs/fledge-media-shard-server.md).

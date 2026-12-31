@@ -123,7 +123,8 @@ fn _step(o:CrowdOptions,t:w.Tick[Crowd]) {
 		while cursor<len(t.list)&&t.list[cursor].id<id { cursor++ }
 		if cursor==len(t.list)||t.list[cursor].id!=id { t.fault="missing visible walker"; return }
 		var person=_at(t.seen,t.list[cursor].entity)
-		person.goal=_at(t.world,e).goal
+		let position=world.row(walkers,e)
+		person.goal=walkers.data[position].goal
 		let row=world.row(purses,e)
 		var purse=purses.data[row]
 		var way=person.goal-person.at
@@ -133,6 +134,10 @@ fn _step(o:CrowdOptions,t:w.Tick[Crowd]) {
 			person.goal=_place(_draw(id,unchecked(o.seed+2+u64(person.stage))),o,o.gather)
 			way=vec.new_v3()
 		} else { way=way*(num.of(3)/far) }
+		let luck=_draw(id,unchecked(t.tick*4+1000))
+		// Looking up a recipient only matters on a gift or the last step
+		// before retirement. The draw is stateless and the seen pool frozen.
+		let recipient=person.leaving>=3||luck%40==0
 		var friendly=-1
 		let count=w.nearby(t,person.at,num.of(2))
 		for k in 0..count {
@@ -142,11 +147,10 @@ fn _step(o:CrowdOptions,t:w.Tick[Crowd]) {
 			let d2=vec.square(off)
 			if d2>near_limit { way=way+off*(force/(d2+soft)) }
 			else { way.x=way.x+(id<n.id ? num.one() : -num.one()) }
-			if friendly<0&&_at(t.seen,n.entity).leaving==0 { friendly=t.found[k] }
+			if recipient&&friendly<0&&_at(t.seen,n.entity).leaving==0 { friendly=t.found[k] }
 		}
 		person.speed=person.speed+(way-person.speed)*smooth
 		person.at=person.at+person.speed*dt
-		let luck=_draw(id,unchecked(t.tick*4+1000))
 		if friendly>=0 {
 			if purse.coins!=0&&luck%40==0 {
 				purse.coins-=1
@@ -167,7 +171,7 @@ fn _step(o:CrowdOptions,t:w.Tick[Crowd]) {
 		}
 		if person.leaving>0||luck%6000==99 { person.leaving=(person.leaving+1)&0xffffffff }
 		purses.data[row]=purse
-		walkers.data[world.row(walkers,e)]=person
+		walkers.data[position]=person
 		if person.leaving>3 {
 			if friendly>=0 {
 				w.emit(t,id,t.list[friendly].id,COIN,_coins(purse.coins))

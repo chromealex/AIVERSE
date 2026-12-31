@@ -141,6 +141,7 @@ struct Rules[T] {
 struct Neighbour { id:u64, at:vec.V3, entity:ecs.Entity }
 
 struct Tick[T] {
+	bins:NeighbourBins?
 	tick:u64
 	world, seen:T
 	entities:ew.Entities
@@ -167,7 +168,7 @@ fn begin[T](tick:u64,world,seen:T,entities:ew.Entities,owned:{u64:ecs.Entity},id
 	let squares = array(size,regions.ShardSquare{x:0,z:0,first:-1})
 	let next = array(len(list),0)
 	regions.squares(places,halo,squares,next)
-	return Tick{tick,world,seen,entities,owned,ids,list,halo,places,squares,next,found:array(len(list),0),
+	return Tick{bins:_bins(places,halo),tick,world,seen,entities,owned,ids,list,halo,places,squares,next,found:array(len(list),0),
 		fresh:{},removed:[],emitted:{},born:{},effects:[],fault:""}
 }
 
@@ -177,8 +178,104 @@ fn find[T](t:Tick[T],id:u64) -> Neighbour? {
 	return none
 }
 
+// For compact worlds, build the nine adjoining lists in ID order once.
+// A pitch of 11/16 of the halo fits queries up to 2/3 of the halo
+// with room for rounding. A query stays at least 1/64 of a pitch inside
+// the three-cell span. For halo >= 1 this exceeds division truncation
+// and squared-distance rounding, including at the origin. Coordinate
+// limits keep all three squared differences in the signed fixed range.
+// Outside these bounds retain the original wrapping grid.
+struct NeighbourBins {
+	x,z,width,height:int
+	limit:num.Num
+	ends,entries:[int]
+}
+
+fn _bounded(x,y,z:num.Num) -> bool {
+	let edge=num.of(100000)
+	return x>= -edge&&x<=edge&&y>= -edge&&y<=edge&&z>= -edge&&z<=edge
+}
+
+fn _bins(places:[space.Three[num.Num]],halo:num.Num) -> NeighbourBins? {
+	let n=len(places)
+	if n<64||n>0x7fffffff/16||halo<num.one()||halo>num.of(100000) { return none }
+	let pitch=halo*num.ratio(11,16)
+	let slots=array(n,0)
+	let rows=array(n,0)
+	var low_x=0
+	var high_x=0
+	var low_z=0
+	var high_z=0
+	for i in 0..n {
+		let p=places[i]
+		if !_bounded(p.x,p.y,p.z) { return none }
+		let x=regions._square(p.x,pitch)
+		let z=regions._square(p.z,pitch)
+		if i==0 { low_x=x; high_x=x; low_z=z; high_z=z }
+		low_x=min(low_x,x)
+		high_x=max(high_x,x)
+		low_z=min(low_z,z)
+		high_z=max(high_z,z)
+		if long(high_x-low_x+1)*(high_z-low_z+1)>4*n { return none }
+		slots[i]=x
+		rows[i]=z
+	}
+	let width=high_x-low_x+3
+	let height=high_z-low_z+3
+	let ends=array(width*height+1,0)
+	// Prefix ranges keep the per-cell storage contiguous, including
+	// when most cells are empty. Each visible ID occurs in nine ranges.
+	for i in 0..n {
+		let at=(rows[i]-low_z+1)*width+slots[i]-low_x+1
+		slots[i]=at
+		for j in -1..2 {
+			let row=at+j*width
+			ends[row]+=1
+			ends[row+1]+=1
+			ends[row+2]+=1
+		}
+	}
+	for i in 1..len(ends) { ends[i]+=ends[i-1] }
+	let entries=array(9*n,0)
+	for i in 0..n {
+		for j in -1..2 {
+			let row=slots[i]+j*width
+			for cell in row-1..row+2 {
+				entries[ends[cell]]=i
+				ends[cell]+=1
+			}
+		}
+	}
+	return NeighbourBins{x:low_x,z:low_z,width,height,limit:pitch,ends,entries}
+}
+
+fn _local[T](t:Tick[T],b:NeighbourBins,at:vec.V3,radius:num.Num)->int {
+	if !(radius>=num.zero()&&radius<=b.limit*num.ratio(63,64))||!_bounded(at.x,at.y,at.z) { return -1 }
+	let x=regions._square(at.x,b.limit)-b.x+1
+	let z=regions._square(at.z,b.limit)-b.z+1
+	if x<0||z<0||x>=b.width||z>=b.height { return 0 }
+	let most=radius*radius
+	var count=0
+	let cell=z*b.width+x
+	let first=cell==0 ? 0 : b.ends[cell-1]
+	for j in first..b.ends[cell] {
+		let i=b.entries[j]
+		let d=t.list[i].at-at
+		let far=vec.square(d)
+		// The output is a scratch buffer of list length. Only the prefix
+		// through count is observable by the caller.
+		t.found[count]=i
+		count+=most<far ? 0 : 1
+	}
+	return count
+}
+
 fn nearby[T](t:Tick[T],at:vec.V3,radius:num.Num) -> int {
 	if radius>t.halo { t.fault="a step looked farther than the halo" }
+	if let b=t.bins {
+		let n=_local(t,b,at,radius)
+		if n>=0 { return n }
+	}
 	return regions.near(t.places,t.squares,t.next,_place(at),t.halo,radius,t.found)
 }
 
