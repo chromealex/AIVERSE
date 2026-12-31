@@ -1,0 +1,66 @@
+use game/lua_tokens as lex
+use game/match_setup as setup
+use game/num
+use game/script_triggers as script
+use game/triggers
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+
+fn _body(source,parameter:str) -> vm.Hook! {
+	let lines:[int]=[]
+	let tokens=lex.located("function() "+source+" end)",true,lines)?
+	let p=syntax.project_body(tokens,lines,3,parameter)?
+	assert tokens[p.next]==")"
+	return vm.prepare_project(p.body)?
+}
+
+test "project Lua runs the requested trigger schedule and reads the real tick parameter" {
+	let p=setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""triggers"":[{""id"":""once"",""event"":{""type"":""time"",""seconds"":3},
+			""actions"":[{""type"":""setVariable"",""name"":""phase"",""value"":7}]},
+		{""id"":""clock"",""event"":{""type"":""every"",""seconds"":1},
+			""conditions"":[{""type"":""time"",""<"":1}],
+			""actions"":[{""type"":""addVariable"",""name"":""calls"",""value"":1}]}]}"))?
+	let g=p.run.g
+	g.tick=9
+	let h=_body(@"assert(tick == game.tick())
+		if tick == 9 then
+			assert(select('#', std.triggers(fx.raw(60*65536+1))) == 0)
+			assert(core.trig_started())
+		end
+		game.set_var('observed', tick)","tick")?
+	vm.tick(h,g)
+	assert h.errors==0&&script.started(g,none)&&g.tick==9
+	assert triggers._var(g,"phase")==num.of(7)&&triggers._var(g,"calls")==num.one()
+	g.tick=10
+	vm.tick(h,g)
+	assert h.errors==0&&triggers._var(g,"observed")==num.of(10)&&triggers._var(g,"calls")==num.one()
+}
+
+test "project Lua distinguishes omitted arguments from nil and zero" {
+	let p=setup.begin(setup._small(@"{""size"":[12,12]}"))?
+	let g=p.run.g
+	let h=_body(@"assert(core.trig_started(0))
+		assert(core.trig_started())
+		assert(not core.trig_started(nil))
+		assert(core.trig_started('', false))
+		assert(not core.trig_started(false))
+		std.triggers(1)
+		assert(core.trig_started())","")?
+	vm.tick(h,g)
+	assert h.errors==0&&script.started(g,none)
+	for arg in ["","nil","false","'1'"] {
+		let bad=_body("std.triggers("+arg+")","")?
+		vm.tick(bad,g)
+		assert bad.errors==1&&bad.last=="tick: std.triggers: integer expected"
+	}
+}
+
+test "project and native Lua do not inherit each other's globals" {
+	for code in ["core.trig_started(true)","std.triggers(60)"] {
+		if let _=vm.prepare_module("function tick(s) "+code+" end","income",{}) { assert false }
+	}
+	for code in ["twin.type_name(1)","local f=twin.resource_name","s.v.foo=1","return s","core.unknown()","std.other()"] {
+		if let _=_body(code,"") { assert false }
+	}
+}
