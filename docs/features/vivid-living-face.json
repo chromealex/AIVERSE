@@ -94,7 +94,9 @@
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/tests/pluginWindows.test.mjs",
     "tests/vivid/portrait_studio.py",
-    "tests/vivid/portrait_bench.cjs"
+    "tests/vivid/portrait_bench.cjs",
+    "tests/vivid/portrait_surface.py",
+    "tools/vivid-creator/transfer_surface.py"
   ],
   "traits": {
     "editable": true,

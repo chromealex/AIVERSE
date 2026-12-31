@@ -280,3 +280,10 @@ Preserve Nobody's interactive home pose. Allow comparisons at other
 angles with the camera, direct key and eye target moving together.
 Check zoom, bilateral cheek picking, off-centre inspection and reset
 through InputFlow in Chrome with measured and catalog assets.
+
+### Measured surface transfer
+
+Reproject the measured pore slopes and oil response into each signed
+catalog face. Preserve the underlying authored normals and other islands.
+Compare the same home and close-up poses, wet response, eyelid motion
+and Studio persistence using the existing GLTF material channels.

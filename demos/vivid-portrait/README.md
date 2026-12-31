@@ -453,3 +453,35 @@ The overlay decodes the signed age offsets about the 34-year catalog
 bind with the Fledge curve. The measured portrait retains its 58-year
 bind. Both previews use the shared GPU morph pipeline. The eyelid
 control stays hidden on assets without the complete blink targets.
+
+### Measured surface on catalog heads
+
+Export the source with `--skin --pores`. After the lid pass, fit the
+two surface maps to a fresh copy of the pack. The offline tool uses
+NumPy, Pillow and SciPy, the same dependencies as pigment transfer.
+
+```sh
+python3 -B tools/vivid-creator/transfer_surface.py "$ANCHORS/live" "$IRIS_LIDS" "$IRIS_SURFACE"
+python3 -B tools/vivid-creator/transfer_surface.py "$ANCHORS/live" "$OMAR_LIDS" "$OMAR_SURFACE"
+```
+
+The catalog UV island swaps the forehead-to-chin axis and the lateral
+axis. The transfer rotates and reflects pore slopes using the local
+chart orientation, then adds them to the existing normal map. The
+green roughness channel blends the squared GGX widths. Neither map
+adds a sampler. The resting pattern follows the skin through age and
+expression. Runtime controls still supply the age and wetness response.
+This calibration covers Iris and Omar and assumes the original map
+sizes and the same UV layout as the pigment pass.
+
+Build both the previous and fitted portraits using NEMI_VIVID_DEMO_ASSETS.
+Record each with portrait_bench.cjs at DPR 1 and the same viewport.
+
+```sh
+VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs "$WEB/portrait" "$SURFACE_FRAMES"
+python3 -B tests/vivid/portrait_surface.py "$ANCHORS/live" "$LID_PACK" "$SURFACE_PACK" "$LID_FRAMES" "$SURFACE_FRAMES"
+```
+
+The test compares tangent directions, oil distribution, protected areas
+and local contrast at 2×. The contrast measurement includes fine shadows
+and does not establish perceptual similarity to the age montage.
