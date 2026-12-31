@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Compare native and Fledge project command callbacks using recorded replay commands, state and costs. See [checks](../agent-handoffs/fledge-apps-project-orders.md).
+
 Compare script output before an in-progress save with the native executable on POSIX. See [checks](../agent-handoffs/fledge-apps-live-pipe.md).
 
 Deliver match progress and script diagnostics during the standalone run while preserving collected replies for library callers. See [checks](../agent-handoffs/fledge-apps-live-output.md).
