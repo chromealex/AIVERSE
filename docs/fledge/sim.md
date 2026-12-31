@@ -424,6 +424,11 @@ plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/app/Binding.h`: `app_screens.fdg`
+- `libraries/include/nemilib/app/Screens.h`: `app_screens.fdg`
+- `libraries/include/nemilib/app/Theme.h`: `app_screens.fdg`
+- `libraries/include/nemilib/app/Lifecycle.h`: `app_screens.fdg`
+
 - `engine/sim/SystemRegistration.h`: `game/system_registration.fdg`, `game/match_run.fdg`, `game/match_setup.fdg`, `game/actor_run.fdg`, `game/field_permissions.fdg`, `game/battle_duel.fdg`, `game/timeline.fdg`
 - `examples/native/strategy/Strategy.cpp`: `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg`, `examples/native/strategy/project_native.fdg`
 - `examples/native/strategy/Definitions.h`: `game/strategy_state.fdg`, `game/strategy_wire.fdg`

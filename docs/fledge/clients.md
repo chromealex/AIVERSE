@@ -115,6 +115,10 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+The [standalone presentation example](../agent-handoffs/fledge-world-library-app.md) runs outside the match.
+
+- `examples/native/libraries/AppConsumer.cpp`: `game/library_app.fdg`, `app_screens.fdg`.
+
 The [v8 headless installer](../agent-handoffs/fledge-apps-library-demo.md) uses these ports. Native consumers and the C++ fallback still need the example sources.
 
 - `examples/native/libraries/LibraryDemo.cpp`: `game/library_demo.fdg`, `game/library_startup.fdg`.
