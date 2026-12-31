@@ -129,7 +129,7 @@ fn main() {
 '''
 
 
-def comparable(raw):
+def comparable(raw, reports):
     rows = []
     times = {}
     for line in raw.decode().splitlines():
@@ -140,7 +140,7 @@ def comparable(raw):
         else:
             rows.append(line)
     assert len(times) == 3 and all(len(v) == 6 for v in times.values())
-    assert sum(line.startswith("{") for line in rows) == 18
+    assert sum(line.startswith("{") for line in rows) == reports
     assert sum(line.startswith("1005 ") for line in rows) == 102
     return rows, [statistics.median(v[1:]) / 1e6 for v in times.values()]
 
@@ -149,6 +149,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--mirror", action="store_true")
     args = parser.parse_args()
     build = args.build.resolve()
     cache = (build / "CMakeCache.txt").read_text()
@@ -166,7 +167,7 @@ def main():
         (d / "first.json").write_text(json.dumps(level))
         source = (ROOT / "apps/city/main.cpp").read_text()
         # Keep the actual client, load, wander and reporting code. Inject only
-        # transport, deterministic clocks and sleep. No local mirror requested.
+        # transport, deterministic clocks and sleep. Optionally attach the full mirror.
         driver = source[:source.index("double rssMb()")] + source[source.index("bool wander("):source.index("double ms(")]
         bots = source[source.index("int runBots("):source.index("int main(")]
         for old, new in (("net::connectUdp(host, port)", "dial(host, port)"),
@@ -174,16 +175,21 @@ def main():
                          ("std::this_thread::sleep_for(std::chrono::milliseconds(5));", "advance(5);")):
             assert old in bots
             bots = bots.replace(old, new)
-        (d / "run.cpp").write_text(driver + HOST + bots + CPP)
-        (d / "probe.fdg").write_text(FDG)
+        main_cpp, main_fdg = CPP, FDG
+        if args.mirror:
+            main_cpp = CPP.replace("Args a;", "Args a; a.mirror=true;")
+            main_fdg = "use game/city_mirror as view\n" + FDG.replace("mirror:none", "mirror:view.bot_view")
+        (d / "run.cpp").write_text(driver + HOST + bots + main_cpp)
+        (d / "probe.fdg").write_text(main_fdg)
         old, new, _ = pair(build, cache, floating, d, env, [Path("engine/net/city/CityMirror.cpp")],
                            release=args.release)
-        expected, native_ms = comparable(old)
-        actual, fledge_ms = comparable(new)
+        reports = 36 if args.mirror else 18
+        expected, native_ms = comparable(old, reports)
+        actual, fledge_ms = comparable(new, reports)
         assert len(expected) == len(actual)
         for i, (a, b) in enumerate(zip(expected, actual)):
             assert a == b, (i, a, b)
-        print("float" if floating else "deterministic", len(expected)-18, "matching packets and 18 reports")
+        print("float" if floating else "deterministic", len(expected)-reports, "matching packets and", reports, "reports")
         print("median ms for 1, 4 and 12 players, native", native_ms, "Fledge", fledge_ms)
 
 

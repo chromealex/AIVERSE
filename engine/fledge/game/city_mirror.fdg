@@ -2,6 +2,7 @@
 // are serial. The server alone advances the world. GPU-TWIN and SIMD exempt.
 use city
 use game/carrying_over as carry
+use game/city_bots as bots
 use game/city_client as client
 use game/city_load_run as load
 use game/command
@@ -304,4 +305,17 @@ fn report(m:Mirror) -> str {
 	let cash=places.fixed(num.float(num.from_steps(m.c.account.cash)),0)
 	return "{\"mirror\": true, \"shown\": "+str(len(m.units))+", \"told\": "+str(len(m.c.entities))+
 		", \"localUnits\": "+str(count)+", \"moving\": "+str(moving)+", \"hero\": ["+x+", "+z+"], \"cash\": "+cash+", \"localTick\": "+str(g.tick)+"}"
+}
+
+// runBots gives the local world SimConfig defaults. The bot seed controls
+// only its input sequence. Release the session on the final report.
+fn _finish(m:Mirror) -> str {
+	let out=report(m)
+	detach(m)
+	return out
+}
+
+fn bot_view(p:load.Prepared,c:client.Client,seed:u64) -> bots.Mirror! {
+	let m=open(p,c,1)?
+	return bots.Mirror {update:seconds=>update(m,seconds),report:()=>_finish(m)}
 }
