@@ -816,74 +816,9 @@ size_t deserialize(lua_State* L, const std::string& in, size_t pos, int depth) {
 // ================================================================= loading
 
 std::string findFloatLiteral(const std::string& s) {
-    const size_t n = s.size();
-    int line = 1;
-    auto isId = [](char c) { return std::isalnum(uint8_t(c)) || c == '_'; };
-    auto longBracket = [&](size_t i, int& level) {   // at '[': returns true for [[ / [==[
-        size_t j = i + 1;
-        level = 0;
-        while (j < n && s[j] == '=') { ++level; ++j; }
-        return j < n && s[j] == '[';
-    };
-    auto skipLong = [&](size_t i, int level) {         // i after the opening bracket
-        std::string close = "]" + std::string(size_t(level), '=') + "]";
-        size_t e = s.find(close, i);
-        if (e == std::string::npos) e = n;
-        for (size_t k = i; k < e; ++k) if (s[k] == '\n') ++line;
-        return e == n ? n : e + close.size();
-    };
-    size_t i = 0;
-    while (i < n) {
-        char c = s[i];
-        if (c == '\n') { ++line; ++i; continue; }
-        if (c == '-' && i + 1 < n && s[i + 1] == '-') {
-            i += 2;
-            int level = 0;
-            if (i < n && s[i] == '[' && longBracket(i, level)) { i = skipLong(i + size_t(level) + 2, level); continue; }
-            while (i < n && s[i] != '\n') ++i;
-            continue;
-        }
-        if (c == '[') {
-            int level = 0;
-            if (longBracket(i, level)) { i = skipLong(i + size_t(level) + 2, level); continue; }
-            ++i;
-            continue;
-        }
-        if (c == '"' || c == '\'') {
-            ++i;
-            while (i < n && s[i] != c) {
-                if (s[i] == '\\' && i + 1 < n) { if (s[i + 1] == '\n') ++line; i += 2; continue; }
-                if (s[i] == '\n') ++line;
-                ++i;
-            }
-            ++i;
-            continue;
-        }
-        if (isId(c) && !std::isdigit(uint8_t(c))) { while (i < n && isId(s[i])) ++i; continue; }
-        if (c == '.' && i + 1 < n && s[i + 1] == '.') { i += 2; if (i < n && s[i] == '.') ++i; continue; }
-        if (std::isdigit(uint8_t(c)) || (c == '.' && i + 1 < n && std::isdigit(uint8_t(s[i + 1])))) {
-            size_t b = i;
-            bool hex = c == '0' && i + 1 < n && (s[i + 1] == 'x' || s[i + 1] == 'X');
-            if (hex) i += 2;
-            const char e1 = hex ? 'p' : 'e', e2 = hex ? 'P' : 'E';
-            bool isFloat = false;
-            while (i < n) {
-                char d = s[i];
-                if ((d == e1 || d == e2) && i + 1 < n && (s[i + 1] == '+' || s[i + 1] == '-')) { isFloat = true; i += 2; continue; }
-                if (d == e1 || d == e2) isFloat = true;
-                if (d == '.') isFloat = true;
-                if (!(std::isxdigit(uint8_t(d)) || d == '.' || isId(d))) break;
-                ++i;
-            }
-            if (isFloat) {
-                std::string lit = s.substr(b, i - b);
-                return "line " + std::to_string(line) + ": float literal " + lit + " - use fx(\"" + lit + "\") or an integer";
-            }
-            continue;
-        }
-        ++i;
-    }
-    return "";
+    // Lua chunks can contain embedded NUL bytes. Pass the explicit byte count.
+    const auto error = nemi_game_fdg_float_literal({s.data(), int64_t(s.size())});
+    return error.len ? std::string(error.ptr, size_t(error.len)) : std::string{};
 }
 
 bool loadChunk(Vm& vm, const std::string& name, const std::string& text, std::string& error) {
