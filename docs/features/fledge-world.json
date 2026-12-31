@@ -3,6 +3,7 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_script_numbers.py",
     "engine/fledge/script_numbers.fdg",
     "engine/fledge/game/twin_tick.fdg",
     "engine/fledge/game/twin_base.fdg",
