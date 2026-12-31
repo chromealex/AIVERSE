@@ -170,10 +170,7 @@ fn race_line_progress(l: RaceLine, p: vec.V3, hint: [long], window: long) -> num
 // Preserve the same unsigned hint bits as the RaceBot.h boundary.
 fn progress(line: engine_driver.Line[num.Num], p: vec.V3, hint: [long], window: long) -> num.Num {
 	let n = long(len(line.far))
-	let part = [unchecked(int(hint[0]))]
-	let far = engine_driver.along(line, p.x, p.z, part, int(min(n, window)))
-	hint[0] = part[0]
-	return far
+	return engine_driver.progress(line, p.x, p.z, hint, int(min(n,window)))
 }
 
 struct Placement { point: vec.V3, side: vec.V2 }
@@ -220,7 +217,8 @@ fn step_prepared(p: Prepared, s: RaceBotState, tick: long, view: RaceBotView) ->
 		others[7*i+5] = x.velocity.y
 		others[7*i+6] = x.velocity.z
 	}
-	let told = array(7, num.zero())
+	// The driver consumes the whole car row before returning its seven outputs.
+	let told = car
 	let did = engine_driver.drive(p.settings, p.skill, p.band, p.line, words, lane, car, view.place, view.racers, ids, others, told)
 	if did==0 { return none }
 	s.segment = words[0]
