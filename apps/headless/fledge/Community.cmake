@@ -15,6 +15,31 @@ function(nemi_add_community_kit)
     endif()
     list(LENGTH CMAKE_OSX_ARCHITECTURES count)
     if(count GREATER 1)
+        include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/UniversalKit.cmake")
+        nemi_universal_kit(community_pair community)
+        if(NOT community_pair)
+            return()
+        endif()
+        add_custom_target(nemi_community_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
+        nemi_add_paired_kit(nemi_community_llm_host community ${community_pair})
+        add_dependencies(nemi_community_llm_host nemi_community_kit_check)
+        if(NEMI_BUILD_TESTS)
+            add_test(NAME fledge_community_kit_verify COMMAND ${_nemi_kit_verify})
+            add_test(NAME fledge_community_host COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_host.py" $<TARGET_FILE:nemi_community_llm_host>
+                --numeric-mode "${NEMI_NUMERIC_MODE}")
+            add_test(NAME fledge_community_universal COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_universal.py"
+                $<TARGET_FILE:nemi_community_llm_host> --numeric-mode "${NEMI_NUMERIC_MODE}")
+            # This fixture installs a generic Skirmish pair. A planet
+            # installer must never be treated as that generic runner.
+            nemi_planet_distribution(bound)
+            if(NOT bound)
+                add_test(NAME fledge_community_pair COMMAND "${Python3_EXECUTABLE}" -B
+                    "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_pair.py"
+                    ${_nemi_headless_kit} ${community_pair} --mode "${NEMI_NUMERIC_MODE}")
+            endif()
+        endif()
         return()
     endif()
     nemi_fledge_target_arch(arch)
@@ -97,7 +122,7 @@ function(nemi_add_community checkout)
         include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Standalone.cmake")
     endif()
     # The compiler emits a separate Darwin spool ABI and replay identity per slice.
-    # A verified community kit above is still bound to exactly one architecture.
+    # Each source kit above is likewise bound to exactly one architecture.
     set(_community_arch OFF)
     if(_headless_arch MATCHES "^(arm64|x86_64)$" OR (APPLE AND _headless_arch STREQUAL "universal"))
         set(_community_arch ON)
