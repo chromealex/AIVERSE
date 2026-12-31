@@ -100,10 +100,27 @@ def build_settings(cache):
     required = ("NEMI_NUMERIC_MODE", "CMAKE_C_COMPILER", "CMAKE_C_FLAGS_RELEASE")
     if any(not settings.get(k) for k in required):
         raise ValueError("missing numeric mode or C compiler configuration")
-    if settings.get("CMAKE_CXX_FLAGS_RELEASE") != settings["CMAKE_C_FLAGS_RELEASE"]:
+    # The C-only entry returns before enabling C++ or declaring the
+    # desktop release-size option. Compare the effective driver flags.
+    only = settings.get("NEMI_HEADLESS_ONLY", "").upper() in ("ON", "TRUE", "YES", "1")
+    if only:
+        settings.setdefault("NEMI_RELEASE_SIZE", "OFF")
+        settings["CMAKE_CXX_FLAGS"] = settings.get("CMAKE_C_FLAGS", "")
+    elif settings.get("CMAKE_CXX_FLAGS_RELEASE") != settings["CMAKE_C_FLAGS_RELEASE"]:
         raise ValueError("C and C++ Release flags differ")
-    return {k: settings.get(k, "") for k in (*required, "CMAKE_OSX_ARCHITECTURES",
-            "CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS", "CMAKE_CXX_COMPILER", "NEMI_RELEASE_SIZE")}
+    result = {k: settings.get(k, "") for k in (*required, "CMAKE_OSX_ARCHITECTURES",
+              "CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS", "NEMI_RELEASE_SIZE")}
+    if not only:
+        result["CMAKE_CXX_COMPILER"] = settings.get("CMAKE_CXX_COMPILER", "")
+    return result
+
+
+def differences(left, right):
+    # A C++ compiler identity is comparable only between two desktop builds.
+    keys = left.keys() | right.keys()
+    if "CMAKE_CXX_COMPILER" not in left or "CMAKE_CXX_COMPILER" not in right:
+        keys.discard("CMAKE_CXX_COMPILER")
+    return sorted(k for k in keys if left.get(k) != right.get(k))
 
 
 def main():
@@ -124,8 +141,9 @@ def main():
     if runners[0].samefile(runners[1]):
         parser.error("two distinct binaries required")
     configs = [build_settings((path.parent / "CMakeCache.txt").read_text()) for path in runners]
-    if configs[0] != configs[1]:
-        parser.error("build settings differ: " + ", ".join(k for k in configs[0] if configs[0][k] != configs[1][k]))
+    mismatch = differences(*configs)
+    if mismatch:
+        parser.error("build settings differ: " + ", ".join(mismatch))
     project = args.project.resolve(strict=True)
     failed = False
     for name in args.maps or [None]:
