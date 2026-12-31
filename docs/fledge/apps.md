@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Load read-only Lua library tables with shared module identity and test the original grid and utility sources. See [checks](../agent-handoffs/fledge-apps-module-tables.md).
+Verify table exports, aliases and unmodified Lua Lab grid and unit libraries across headless runners. See [checks](../agent-handoffs/fledge-apps-project-library.md).
 
 Load project registration modules and scalar or function exports through the embedded source inventory. See [checks](../agent-handoffs/fledge-apps-module-loader.md).
 Verify nested Lua module registrations, require aliases and cached return values across save and replay. See [checks](../agent-handoffs/fledge-apps-project-require.md).
