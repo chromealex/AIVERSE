@@ -14,6 +14,8 @@ of the compiler that made the files; another one may write other C, so the scrip
 import argparse
 import concurrent.futures
 import difflib
+import errno
+from contextlib import contextmanager
 import itertools
 import json
 import multiprocessing
@@ -264,6 +266,23 @@ def ordered(workers, function, inputs):
         return list(pool.map(function, inputs))
 
 
+@contextmanager
+def scratch(parent=None):
+    work = tempfile.TemporaryDirectory(prefix=".nemi-generate-", dir=parent)
+    folder = Path(work.name)
+    try:
+        yield folder
+    finally:
+        try:
+            work.cleanup()
+        except OSError as error:
+            # Finder can recreate its index between the directory scan and
+            # rmdir on a removable volume. Never hide a leftover build input
+            # or an exception raised by the compiler inside this context.
+            if error.errno != errno.ENOTEMPTY or [p.name for p in folder.iterdir()] != [".DS_Store"]:
+                raise
+
+
 def make(name, compiler, folder, made_by=""):
     if name in BY_NUMBERS:
         feature, macro = BY_NUMBERS[name]
@@ -271,8 +290,8 @@ def make(name, compiler, folder, made_by=""):
         def variant(features):
             # Release the compiler output of each mode as soon as its text
             # has been read. The combined library needs only the two texts.
-            with tempfile.TemporaryDirectory(dir=folder) as work:
-                return make_one(name, compiler, Path(work), made_by, features)
+            with scratch(folder) as work:
+                return make_one(name, compiler, work, made_by, features)
 
         fixed, floating = ordered(2, variant, [[], ["--feature", feature]])
         if fixed[f"{name}.h"] != floating[f"{name}.h"]:
@@ -292,8 +311,24 @@ def make_one(name, compiler, folder, made_by, features):
     small = folder / "32"
     small.mkdir()
     target = ["--target", "aarch64-apple-ios"] if name in FOR_APPLE else []
-    builds = [lambda: fledge(source, compiler, "build", "--release", *target, *features, "--lib", "static", f"{name}.fdg", "-o", folder / f"lib{name}.a",
-                             "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")]
+    def native():
+        # This compiler only stages C. Keep stub objects out of the system cache.
+        # Fledge keys its precompiled header by the path of the compiler. If
+        # writing repeated headers filled the volume, the compiler has since
+        # released its unit files. Retry once with the same private SDK and
+        # header. --emit-c always generates fresh C, including on a cache hit.
+        for attempt in range(2):
+            try:
+                fledge(source, compiler, "build", "--release", *target, *features, "--lib", "static",
+                       f"{name}.fdg", "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c",
+                       FLEDGE_CACHE=folder / "objects", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
+                return
+            except SystemExit as error:
+                if attempt or "os error 28)" not in str(error) or os.environ.get("FLEDGE_GENERATE_SERIAL") != "1":
+                    raise
+                print(f"{name}: temporary storage exhausted, retrying with the same compiler cache", file=sys.stderr)
+
+    builds = [native]
     if name not in ONLY_64_BITS:
         builds.append(lambda: fledge(source, compiler, "build", "--target", "wasm32-browser", *features, "--lib", "static", f"{name}.fdg",
                                      "-o", small / f"lib{name}.a", "--emit-c", small / f"{name}.c", WASI_SDK_PATH=tools))
@@ -378,8 +413,8 @@ def main():
             sys.exit(f"{version.relative_to(ROOT).as_posix()} says {last}, this compiler is {this}: build that one, or add --raise")
 
     def made(library):
-        with tempfile.TemporaryDirectory() as folder:
-            return make(library, compiler, Path(folder))
+        with scratch() as folder:
+            return make(library, compiler, folder)
 
     libraries = options.library or list(LIBRARIES)
     results = ordered(4, made, libraries)
