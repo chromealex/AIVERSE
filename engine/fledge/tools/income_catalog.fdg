@@ -37,8 +37,22 @@ fn _slots(n:syntax.Node, active:int) -> ! {
 	}
 }
 
-// Use the module parser for local helpers, aliases and replacement
-// ticks. No scalar initializer may reach the load-time evaluator.
+// A simultaneous declaration stores every RHS on its first slot.
+// Inspect surplus expressions too, even when Lua discards their values.
+fn _literals(d:syntax.Node, active:int) -> ! {
+	for init in d.args {
+		if init.op!="initializers" { fail("expected local values") }
+		// Even discarded RHS values occupy registers during evaluation.
+		if active+len(init.args)>254 { fail("too many initializer values") }
+		for v in init.args {
+			if contains(["nil","bool","int","string"],v.op) { continue }
+			if v.op=="neg"&&v.args[0].op=="int" { continue }
+			fail("unsupported module initializer")
+		}
+	}
+}
+
+// Validate the whole module before prepare_module evaluates any values.
 fn _check(source:str) -> ! {
 	if let body = syntax.parse(source) {
 		_slots(body,1)?
@@ -46,14 +60,15 @@ fn _check(source:str) -> ! {
 	} else _ {}
 	let file = syntax.module_chunk(source,"income")?
 	if len(file.bodies)!=1||!has(file.bodies,"tick") { fail("expected only tick") }
-	var helpers = 0
+	var locals = 0
 	for d in file.declarations {
 		if d.op=="reserved" { continue }
-		if !contains(["function","lambda","reuse"],d.op) { fail("unsupported module initializer") }
-		helpers++
-		_slots(d,0)?
+		locals++
+		if d.op=="constant" { _literals(d,locals-1)? }
+		else if contains(["function","lambda","reuse"],d.op) { _slots(d,0)? }
+		else { fail("unsupported module initializer") }
 	}
-	if helpers==0||helpers>200 { fail("expected local helpers") }
+	if locals==0||locals>200 { fail("expected 1 to 200 locals") }
 	for prior in file.previous {
 		if prior.name!="tick" { fail("unexpected hook") }
 		_slots(prior.body,1)?

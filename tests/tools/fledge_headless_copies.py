@@ -95,7 +95,11 @@ def exercise(d, source, runners, income_runners):
     # A wrapper must keep its original callback and its local bindings.
     helper = original.replace("function tick(s)", "local function pay(s)") + "\ntick=pay\n"
     wrapper = original + "\nlocal previous=tick\nfunction tick(s) previous(s) end\n"
-    for script in (helper, wrapper):
+    literals = """local enabled <const>, offset, label, missing = true, -2, "pay", nil
+local step <const> = 0x2
+""" + original.replace("fx.raw(s.v.amount)", "fx.raw(s.v.amount + offset + step)").replace(
+        "if game.player_alive(p)", "if enabled and missing == nil and label == 'pay' and game.player_alive(p)")
+    for script in (helper, wrapper, literals, "local extra = 1, false\n" + helper):
         twin.write_text(script)
         configure("ON", income)
         verify("factory")
@@ -110,6 +114,10 @@ def exercise(d, source, runners, income_runners):
                 reports.append((data, result.stderr))
             assert reports[0] == reports[1], reports
     for extra in ("local init=pay()", "function command(s,c) end",
+                  "local a,b=1,pay()", "local a=1,pay()", "local a=-pay()",
+                  "local a=1,fx.raw(0)", "local a=1,game.tick()", "local a=1,2+3",
+                  "local a=" + ",".join(["0"] * 255),
+                  "local a <close> = nil", "local a=1 global_value=1",
                   "local function overflow() " + "local a,b=1,2 " * 101 + "end"):
         twin.write_text(helper + extra)
         configure("OFF", income)
