@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Admit literal integer and string formats in deterministic project scripts and twins. Check the original Lua sandbox, project selection and hook output. See [checks](../agent-handoffs/fledge-world-twin-format.md).
+
 Test a renamed project with the two-file world_processes factory against native and generic headless. See [checks](../agent-handoffs/fledge-world-process-copy-runtime.md).
 
 Verify save-version selection and reject incomplete command cooldown rows in native and scripted matches. See [checks](../agent-handoffs/fledge-world-native-cooldowns.md).

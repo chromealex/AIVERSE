@@ -29,6 +29,7 @@ use game/twin_base as base
 use game/twin_pairs
 use game/twin_sequence
 use game/twin_sort
+use game/twin_format
 
 const NIL = 0
 const INTEGER = 1
@@ -176,6 +177,18 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		_check(node.args[end],names,depth+1,id)?
 		while len(names)>mark { pop(names) }
 		return
+	}
+	if node.op=="apply"&&node.text=="string.format"&&node.args[0].op=="var" {
+		let callee=node.args[0]
+		if _resolve(names,"string")!="" {
+			callee.op="index"
+			callee.text=""
+			callee.args=[syntax.Node {line:0,op:"var",text:"string",args:[]},syntax.Node {line:0,op:"string",text:"format",args:[]}]
+		} else {
+			if len(node.args)<2||node.args[1].op!="string" { fail("string.format needs a literal format") }
+			callee.op="format"
+			callee.args=twin_format.compile(node.args[1].text)?
+		}
 	}
 	if node.op=="var"&&syntax.table_call(node.text)&&_resolve(names,"table")!="" {
 		// An ordinary local named table still owns its fields.
@@ -1086,6 +1099,9 @@ fn _select(values:[Value]) -> [Value]! {
 
 fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
+	if node.args[0].op=="format" {
+		return [twin_format.render(h,g,node.args[0].args,_values(h,g,node.args,2)?)?]
+	}
 	let callee = _expr(h,g,node.args[0])?
 	let arguments = _values(h,g,node.args,1)?
 	return _call_value(h,g,callee,arguments,node.text)?

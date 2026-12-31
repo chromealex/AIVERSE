@@ -14,6 +14,8 @@ struct _Reader {
 	state, command, definition: str
 }
 
+fn _format(r:_Reader) -> bool = r.tokens[r.at]=="string"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="format"&&r.tokens[r.at+3]=="("
+
 fn _project_table(r:_Reader,name:str) -> bool = r.project&&(name=="std"||name=="core")
 fn _parameter(r: _Reader, name: str) -> bool = name==r.state||name==r.command||name==r.definition
 
@@ -393,9 +395,10 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		if _take(r,r.definition) { return Node {line:0,op:"var",text:"id",args:[] } }
 		if word=="id" { fail("twin: unbound id") }
 	}
+	let formatting=r.extended&&_format(r)
 	var name = _name(r)?
 	if r.project&&name=="twin" { fail("twin: unavailable in a project") }
-	if r.extended&&_peek(r)=="."&&!_project_table(r,name)&&!(name=="table"&&_table_method(r.tokens[r.at+1]))&&!contains(["fx","game","twin","math","f32","f64"],name) {
+	if r.extended&&!formatting&&_peek(r)=="."&&!_project_table(r,name)&&!(name=="table"&&_table_method(r.tokens[r.at+1]))&&!contains(["fx","game","twin","math","f32","f64"],name) {
 		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
@@ -434,7 +437,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	var count = 0
 	if name=="game.give" { count = 3 }
 	else if contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
-	else if r.extended&&(!contains(name,".")||numeric(name)||table_call(name)) {
+	else if r.extended&&(!contains(name,".")||numeric(name)||table_call(name)||formatting) {
 		// The binder must resolve this variable before installation.
 		let parts = [Node {line:0,op:"var",text:name,args:[]}]
 		if !_take(r,")") {
@@ -739,7 +742,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if first.op=="query"||first.op=="apply"||first.op=="method"||first.op=="call" { return first }
 		return _assignment_from(r,depth,false,_project_edit(first)?)?
 	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!_project_table(r,_peek(r))&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
+	if r.extended&&!_format(r)&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!_project_table(r,_peek(r))&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
 		return _assignment(r,depth,false)?
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||
