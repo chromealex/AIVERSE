@@ -5,6 +5,8 @@
   "changed_paths": [
     "tests/fledge/modules/headless_playtest_admission_test.fdg",
     "docs/agent-handoffs/fledge-apps-playtest-errors.md",
+    "tests/tools/fledge_project_playtest_errors.py",
+    "docs/agent-handoffs/fledge-apps-project-playtest-errors.md",
     "docs/agent-handoffs/fledge-apps-universal-catalog.md",
     "docs/agent-handoffs/fledge-apps-offline-catalog.md",
     "tests/tools/fledge_project_kit_auto.py",
