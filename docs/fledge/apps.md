@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Use the Fledge softlock analysis and artifacts for native project headless as well as standalone. See [checks](../agent-handoffs/fledge-apps-softlock-match.md).
+Use the generic offline headless kit for the pinned Skirmish library example. Verify the complete factory and project installer precedence, compare replay and restore with the original host and time both executables. See [checks](../agent-handoffs/fledge-apps-library-auto.md).
 
 Reduce per-cell side lookups during city vision passes and check against the reference order. See [checks](../agent-handoffs/fledge-apps-city-vision.md).
 
