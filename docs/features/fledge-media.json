@@ -3,6 +3,9 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/city_meta.fdg",
+    "tests/fledge/modules/city_meta_test.fdg",
+    "docs/agent-handoffs/fledge-media-city-meta.md",
     "engine/fledge/game/city_client.fdg",
     "tests/fledge/modules/city_client_test.fdg",
     "docs/agent-handoffs/fledge-media-city-client.md",

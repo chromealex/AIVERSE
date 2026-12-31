@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Connect the city authority to account store callbacks and verify meta persistence. See [checks](../agent-handoffs/fledge-media-city-meta.md).
+
 Compare client admission and snapshot updates against the city network implementation. See [checks](../agent-handoffs/fledge-media-city-client.md).
 
 Compare city events and snapshots from the server with native transport output. See [checks](../agent-handoffs/fledge-media-city-broadcast.md).
