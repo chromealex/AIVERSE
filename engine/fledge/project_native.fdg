@@ -1,16 +1,18 @@
 // The standalone builder can replace this file in its temporary package.
-// An explicit installer replaces the whole selection, including library_demo.
+// An explicit installer replaces the whole selection, including both Skirmish examples.
 // The generic factory is consulted only for ids requested by nativeModules.
-use game/library_startup as demo
+use game/library_startup as library
+use game/strategy_demo as strategy
 use game/match_run as run
 use game/native
 use game/pools
 use game/rule_scripts
 use game_data as data
 
-fn handles(id: str) -> bool = id==demo.ID
+fn handles(id: str) -> bool = id==library.ID||id==strategy.ID
 
 fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed: [pools.Entity],command: int) -> native.Entry! {
-	if !handles(id) { fail("no compiled project installer for "+id) }
-	return demo.install(r,cfg,command)?
+	if id==library.ID { return library.install(r,cfg,command)? }
+	if id==strategy.ID { return strategy.install(r,cfg,command)? }
+	fail("no compiled project installer for "+id)
 }

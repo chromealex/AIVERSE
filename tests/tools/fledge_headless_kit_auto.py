@@ -109,9 +109,14 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
     # Exercise the explicit kit even in a source distribution which also
     # supplies a generic kit. A configured checkout disables discovery.
     configure("ON", f"-DNEMI_FLEDGE_SOURCE:PATH={work / 'missing checkout'}")
+    for name in ("strategy", "libraries"):
+        configure("ON", f"-DNEMI_NATIVE_DIR={ROOT / 'examples/native' / name}")
+        configure("OFF", "-DNEMI_CONTENT_DIR=other/skirmish")
+        configure("ON", "-DNEMI_CONTENT_DIR=templates/skirmish")
+    configure("ON", "-DNEMI_NATIVE_DIR=")
     for option, blocked, restored in (
         ("NEMI_CONTENT_DIR", ROOT / "tests/fledge/pulse", "templates/skirmish"),
-        ("NEMI_NATIVE_DIR", ROOT / "examples/native/strategy", ""),
+        ("NEMI_NATIVE_DIR", ROOT / "examples/native/world_processes/planet-demo/native", ""),
         ("NEMI_FLEDGE_RULES", ROOT / "tests/fledge/rules/lab_rules.fdg", ""),
         ("NEMI_FLEDGE_RULES_MAP", "maps/a.json", ""),
         ("NEMI_PROTECTED_KEY", "fixture", ""),

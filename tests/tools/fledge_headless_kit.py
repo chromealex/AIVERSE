@@ -169,17 +169,18 @@ endif()
                        env=env, check=True, capture_output=True, timeout=90)
         slices = subprocess.check_output(["lipo", "-archs", build / "nemi_headless"], text=True)
         self.assertEqual(sorted(slices.split()), ["arm64", "x86_64"])
-        libraries = self.repo / "examples/native/libraries"
-        shutil.copytree(REPO / "examples/native/libraries", libraries)
-        configure(True, f"-DNEMI_NATIVE_DIR:PATH={libraries}")
-        check()
-        source = libraries / "LibraryDemo.cpp"
-        saved = source.read_bytes()
-        rewrite(source, saved + b" ")
-        check("Sample factory changed")
-        configure(False)
-        rewrite(source, saved)
-        configure(True, "-DNEMI_NATIVE_DIR=")
+        for name, file in (("libraries", "LibraryDemo.cpp"), ("strategy", "Strategy.cpp")):
+            native = self.repo / "examples/native" / name
+            shutil.copytree(REPO / "examples/native" / name, native)
+            configure(True, f"-DNEMI_NATIVE_DIR:PATH={native}")
+            check()
+            source = native / file
+            saved = source.read_bytes()
+            rewrite(source, saved + b" ")
+            check("Sample factory changed")
+            configure(False)
+            rewrite(source, saved)
+            configure(True, "-DNEMI_NATIVE_DIR=")
         for kit in (arm, intel):
             for name, why in (("program.c", "kit file mismatch"), ("manifest.json", "distribution manifest mismatch"),
                               (None, "distribution pin")):
@@ -290,7 +291,11 @@ endif()
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_library_distribution(self):
-        self.distribution("library")
+        self.distribution("libraries")
+
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_strategy_distribution(self):
+        self.distribution("strategy")
 
     def distribution(self, factories=None):
         fixture = "tests/tools/fledge_headless_targets"
@@ -304,11 +309,13 @@ endif()
         manifest = kit / "manifest.json"
         original = manifest.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
-        if factories == "library":
-            native = self.repo / "examples/native/libraries"
-            shutil.copytree(REPO / "examples/native/libraries", native)
+        if factories in ("libraries", "strategy"):
+            native = self.repo / "examples/native" / factories
+            shutil.copytree(REPO / "examples/native" / factories, native)
+            pinned = ("LibraryDemo.cpp", "Workshop.h") if factories == "libraries" else (
+                "Strategy.cpp", "AdmissionConsumer.cpp", "Definitions.h", "CMakeLists.txt")
             generic = self.kit
-            self.kit = bound = self.root / "bound-library"
+            self.kit = bound = self.root / ("bound-" + factories)
             self.call("create", flags=["--native-dir", native])
             self.kit = generic
         self.checkout.rename(self.root / "compiler unavailable")
@@ -344,7 +351,7 @@ endif()
                 if not ok:
                     self.assertIn(expected, output)
 
-            if factories == "library":
+            if factories in ("libraries", "strategy"):
                 for choice in ("", self.kit, bound):
                     configure("ON", f"-DNEMI_NATIVE_DIR:PATH={native}", f"-DNEMI_FLEDGE_HEADLESS_KIT={choice}")
                     check(True)
@@ -352,7 +359,7 @@ endif()
                     configure("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
                     configure("OFF", "-DNEMI_CONTENT_DIR=templates/road_race")
                     configure("ON", "-DNEMI_CONTENT_DIR=templates/skirmish")
-                    for name in ("LibraryDemo.cpp", "project_native.fdg", "Workshop.h"):
+                    for name in ("project_native.fdg", *pinned):
                         path = native / name
                         original_source = path.read_bytes()
                         saved = path.stat()
@@ -362,7 +369,7 @@ endif()
                         configure("OFF")
                         path.write_bytes(original_source)
                         configure("ON")
-                    # An older generic inventory predating the library registration
+                    # An older generic inventory predating the example registration
                     # must not be used, even when the distribution pin still matches.
                     entry = self.engine / "project_native.fdg"
                     original_source = entry.read_bytes()
@@ -371,8 +378,14 @@ endif()
                     configure("OFF")
                     entry.write_bytes(original_source)
                     configure("ON")
-                configure("OFF", "-DNEMI_NATIVE_DIR=")
-                configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=")
+                other = self.root / "same factory outside the example"
+                shutil.copytree(native, other)
+                configure("OFF", "-DNEMI_FLEDGE_HEADLESS_KIT=", f"-DNEMI_NATIVE_DIR={other}")
+                configure("ON", f"-DNEMI_NATIVE_DIR={native}")
+                (native / "project_ai.fdg").touch()
+                configure("OFF")
+                configure("ON", "-DNEMI_NATIVE_DIR=")
+                configure("OFF", f"-DNEMI_FLEDGE_HEADLESS_KIT={bound}")
                 return
 
             if factories == "samples":

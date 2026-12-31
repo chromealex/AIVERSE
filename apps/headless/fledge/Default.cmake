@@ -87,6 +87,9 @@ function(nemi_headless_sample_factory result directory)
     endforeach()
     if(directory STREQUAL "${root}/examples/native/world_processes")
         set(expected "41c3ad6c3f900e00166655eaba4a26e2197206296ca3e1df3bcc7372ac7d0795")
+    elseif(directory STREQUAL "${root}/examples/native/strategy")
+        set(expected_count 7)
+        set(expected "20e4315b31b432f6910044c2a3ba3356b1f31096d020f9b49052bfb03394cd62")
     elseif(directory STREQUAL "${root}/examples/native/libraries")
         set(expected_count 16)
         set(expected "ae1068ac7d2e55fcaefe8a31052214f5c6cefd35ac8d91032b1d90a07667332f")
@@ -200,6 +203,7 @@ function(nemi_headless_default result)
         nemi_headless_sample_factory(sample "${_native_dir}")
     elseif(NOT NEMI_TEMPLATES_DIR STREQUAL "" AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
            AND (_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/libraries"
+                OR _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"
                 OR _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes")
            AND NEMI_NATIVE_DIR STREQUAL _native_dir)
         nemi_headless_sample_factory(sample "${_native_dir}")
@@ -226,10 +230,7 @@ function(nemi_headless_default result)
                 # A linked physics library does not grant that permission. Keep the
                 # ordinary project_native installer and its rejection of forest physics.
                 OR (NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo"
-                    AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
-                OR (NOT NEMI_TEMPLATES_DIR STREQUAL "" AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
-                    AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"
-                    AND NEMI_NATIVE_DIR STREQUAL _native_dir)))
+                    AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")))
         set(supported ON)
     elseif(NOT NEMI_TEMPLATES_DIR STREQUAL "" AND name IN_LIST templates
            AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
@@ -359,11 +360,13 @@ function(nemi_distribution_kit result pin)
     endif()
 endfunction()
 
-# A generic kit carries the same v8 installer as this particular Skirmish
-# factory. The sample check covers all sixteen files, including its installer.
-function(nemi_generic_library result factory installers)
+# Only these Skirmish factories share their complete installer with generic
+# headless. The sample check pins every source including the project installer.
+function(nemi_generic_skirmish result factory installers)
     set(${result} OFF PARENT_SCOPE)
-    if(factory STREQUAL "sample" AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/libraries"
+    if(factory STREQUAL "sample"
+       AND (_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/libraries"
+            OR _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy")
        AND installers STREQUAL "${_native_dir}/project_native.fdg" AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP)
         set(${result} ON PARENT_SCOPE)
     endif()
@@ -399,8 +402,8 @@ function(nemi_headless_kit result)
     endif()
     set(_kit_candidate ON)
     nemi_headless_default(eligible factory)
-    nemi_generic_library(library "${factory}" "${installers}")
-    if(NOT eligible OR (pin AND installers AND NOT library) OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory))
+    nemi_generic_skirmish(builtin "${factory}" "${installers}")
+    if(NOT eligible OR (pin AND installers AND NOT builtin) OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory))
         return()
     endif()
     nemi_fledge_target_arch(arch)
@@ -411,17 +414,17 @@ function(nemi_headless_kit result)
         list(APPEND verify --manifest-sha256 "${pin}")
     endif()
     set(verified OFF)
-    if(library AND NOT pin)
+    if(builtin AND NOT pin)
         # Explicit kits may be bound to this installer. Only omit the
         # binding if the complete unbound inventory matches current sources.
         execute_process(COMMAND ${verify} RESULT_VARIABLE generic TIMEOUT 90 OUTPUT_QUIET ERROR_QUIET)
         if(generic STREQUAL "0")
             set(verified ON)
         else()
-            set(library OFF)
+            set(builtin OFF)
         endif()
     endif()
-    if(installers AND NOT library)
+    if(installers AND NOT builtin)
         list(APPEND verify --native-dir "${_native_dir}")
         if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native" AND NEMI_TEST_PULSE_V2)
             list(APPEND verify --pulse-v2)

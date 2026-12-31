@@ -1,4 +1,4 @@
-// Project registration only. The generic headless host has no strategy_demo.
+// Project registration only. The generic and project runners share the v4 installer.
 use game/match_run as run
 use game/native
 use game/pools
