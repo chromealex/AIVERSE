@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-universal.md",
     "docs/agent-handoffs/fledge-apps-community-zip.md",
     "docs/agent-handoffs/fledge-apps-example-kits.md",
     "tests/tools/fledge_community_distribution.py",

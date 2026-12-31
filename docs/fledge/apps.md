@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Build macOS headless for both CPUs with per-slice replay identities. See [checks](../agent-handoffs/fledge-apps-universal.md).
+
 Ship an optional matched Gather host alongside the generic headless program in a source distribution. See [checks](../agent-handoffs/fledge-apps-community-zip.md).
 
 Allow the two checked-in example installers in explicit headless kits and verify a compiler-free build. See [checks](../agent-handoffs/fledge-apps-example-kits.md).
