@@ -767,7 +767,7 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	if name=="x" { return _fx(c.point.x) }
 	if name=="y" { return _fx(c.point.y) }
 	if name=="z" { return _fx(c.point.z) }
-	if name!="args"&&name!="units" { fail("unknown command field "+name) }
+	if name!="args"&&name!="units" { return _nil() }
 	let units = name=="units"
 	let cached = units ? h.units : h.args
 	if let table = cached {
@@ -778,9 +778,12 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	let n = units ? len(c.units) : len(c.args_)
 	if node.op=="cmd_size" { return _number(n) }
 	if node.op=="cmd_item" {
-		let i = _integer(_expr(h,g,node.args[0])?)?
-		if i<1||i>n { return _nil() }
-		let at = int(i-1)
+		let key = _expr(h,g,node.args[0])?
+		// The key can edit or replace c.args/c.units. The expression
+		// indexes the original row, including any edits made to it.
+		if let original = units ? h.units : h.args { return _index(h,original,key)? }
+		if key.kind!=INTEGER||key.n<1||key.n>n { return _nil() }
+		let at = int(key.n-1)
 		return _number(units ? unchecked(long(pools.packed(c.units[at]))) : c.args_[at])
 	}
 	// The command table holds one list for each field throughout the call.

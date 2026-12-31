@@ -70,7 +70,7 @@ test "twin redefine checks earlier code and initializer errors before admitting 
 		"function tick(s) s.v.x=later end local later=1 function tick(s) end",
 		"function tick(s) s.v.x=missing end tick=nil",
 		"local function f() end function tick(s) f=1 end tick=nil",
-		"function command(s,c) s.v.x=c.unknown end command=nil"] {
+		"function command(s,c) s.v.x=c.unknown[missing] end command=nil"] {
 		assert run.apply_data(r,"lua:income",data.bytes_of(source))==run.EditResult.Refused
 		assert run.data_state(r,"lua:income")==previous
 	}

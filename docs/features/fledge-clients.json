@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/compare/old_sums/twin_command_tables.cpp",
+    "tests/fledge/modules/twin_command_tables_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-command-tables.md",
     "docs/agent-handoffs/fledge-clients-battle-reader.md",
     "tests/fledge/modules/mod_tick_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-refusal.md",

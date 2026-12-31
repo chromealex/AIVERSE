@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[NativeLua command tables](../agent-handoffs/fledge-clients-twin-command-tables.md) preserve ordinary Lua indexing, edits and per-hook truth defaults. Compare an actual C++ twin and both numerical modes.
+
 [Battle project files](../agent-handoffs/fledge-clients-battle-reader.md) separate project reads from match state folds during Fledge thread checking. Recheck bindings and the standalone entry point.
 
 [Shared headless Lua parity](../agent-handoffs/fledge-clients-twin-parity.md) moves project selection, source selection and command acceptance into Fledge. Preserve the compatibility host for native setup, bot ownership and native module execution. Compare the CLI with native Income, including refusals and timing.

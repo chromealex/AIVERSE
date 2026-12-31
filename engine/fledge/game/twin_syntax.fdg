@@ -100,9 +100,9 @@ fn _command(r: _Reader, depth: int, size: bool) -> Node! {
 			_need(r,"]")?
 			return Node {line:0,op:"cmd_item",text:key,args:[index] }
 		}
-	} else if size||!contains(["type","player","param","flags","tick","seq","target","x","y","z"],key) {
-		fail("twin: unsupported command field or length "+key)
 	}
+	// The command is an ordinary table. Optional and user-added fields
+	// are resolved at runtime, including fields written through aliases.
 	return Node {line:0,op:"cmd",text:key,args:[] }
 }
 
@@ -200,7 +200,8 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			node=Node {line,op:"apply",text:"",args}
 			continue
 		}
-		if !contains(["call","apply","query","index","var","reference","project_state","project_require"],node.op) { break }
+		if !contains(["call","apply","query","index","var","reference","project_state","project_require","cmd","cmd_item"],node.op)&&
+			!(node.op=="proxy"&&node.text=="command") { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
 		if nested>_DEPTH { fail("twin: field chain too deep") }
@@ -327,6 +328,15 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		return Node {line:0,op:"list",text:"",args:list}
 	}
 	if _take(r,"#") {
+		let member = _member(r)
+		let direct = r.command!=""&&_peek(r)==r.command
+		if r.extended&&(direct||!contains(["","id","a","v"],member)) {
+			// #c.args[i] measures the item. Keep the allocation-free
+			// length shortcut only for a complete row expression.
+			if direct&&r.tokens[r.at+1]=="."&&contains(["units","args"],r.tokens[r.at+2])&&
+				!contains(["[",".",":"],r.tokens[r.at+3]) { return _command(r,depth,true)? }
+			return Node {line:0,op:"length",text:"",args:[_expr(r,12,depth+1)?]}
+		}
 		if r.extended&&_peek(r)!=r.state&&_peek(r)!=r.command&&_member(r)=="" {
 			return Node {line:0,op:"length",text:"",args:[_expr(r,12,depth+1)?]}
 		}
