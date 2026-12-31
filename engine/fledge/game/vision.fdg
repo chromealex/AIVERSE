@@ -246,13 +246,16 @@ fn vision_pass(g: game.Game, rules: game_data.Rules) {
 			sides.clear(g, g.side_visible_cells)
 		}
 	}
-	for p in 1..np {
-		for i in sides.of(g, g.side_visible_cells, p).cells {
-			sides.of(g, g.side_vision, p).cells[i] = 1
-		}
-		pairs.clear(sides.of(g, g.side_visible_cells, p).cells)
-	}
 	let dbg = game_core.vision_reference(g) ? 1 : g.core.vision_debug
+	// The flat pass overwrites the old ordered lists and trims only the tail.
+	// The reference and sphere paths append, so they still start empty.
+	let reuse = dbg==0&&gs.grid.surf==none
+	for p in 1..np {
+		let cells = sides.of(g, g.side_vision, p).cells
+		let lit = sides.of(g, g.side_visible_cells, p).cells
+		for i in lit { cells[i] = 1 }
+		if !reuse { pairs.clear(lit) }
+	}
 	if dbg==1 {
 		if gs.grid.surf!=none {
 			vision_sphere_ref(g, rules)
@@ -503,22 +506,33 @@ fn _step_vision_sphere_fast(g: game.Game, vc: VisionCache, en: Entry) {
 	}
 }
 
+// simulation_allied compares team IDs. Each team therefore has one ordered
+// list of recipients. Rebuild it every pass so team changes are immediate.
+fn _recipients(g: game.Game, np: int, share: bool) -> [[u8]] {
+	let lists: [[u8]] = []
+	for _ in 0..np { push(lists, []) }
+	for p in 1..np {
+		if len(lists[p])!=0 { continue }
+		let team = lists[p]
+		push(team, p)
+		if !share { continue }
+		for q in p+1..np {
+			if len(lists[q])==0&&outside.simulation_allied(g, p, q) {
+				push(team, q)
+				lists[q] = team
+			}
+		}
+	}
+	return lists
+}
+
 fn vision_sphere_fast(g: game.Game, rules: game_data.Rules) {
 	let gs = pairs.the(g.state)
 	let g_ = gs.grid
 	let s = pairs.the(gs.grid.surf)
 	let np = sides.sides_of(g, g.side_vision)
 	let n = len(g_.flags)
-	let each_empty: [[u8]] = []
-	for _ in 0..np { push(each_empty, []) }
-	let sharers = each_empty
-	for p in 1..np {
-		for q in 1..np {
-			if q==p||rules.fog.share_allies&&outside.simulation_allied(g, p, q) {
-				push(sharers[p], q)
-			}
-		}
-	}
+	let sharers = _recipients(g, np, rules.fog.share_allies)
 	let los = g_.hf&&rules.heights.block_vision||rules.fog.line_of_sight
 	var scratch = g.vision_scratch
 	if scratch==none {
@@ -670,23 +684,29 @@ fn _step_vision_flat_fast2(g: game.Game, rows: [Row], stale_rows: [int], rules: 
 	}
 }
 
-fn _step_vision_flat_fast3(g: game.Game, sides_: [pairs.Pair[game_state.SideVision?, game_state.SideVisibleCells?]], rows: [Row], sharers: [[u8]], from: int, to: int) {
-	for q in max(from, 1)..to {
-		let it = pairs.the(sides_[q].a)
-		let cells = 0
-		let lit = pairs.the(sides_[q].b).cells
-		for row in rows {
-			let seen_by = sharers[row.owner]
-			if pairs.place(seen_by, q)==len(seen_by) {
-				continue
-			}
-			for i in pairs.the(row.entry).cells {
-				if it.cells[cells+i]!=2 {
-					it.cells[cells+i] = 2
-					push(lit, i)
+fn _step_vision_flat_fast3(used: [int], sides_: [pairs.Pair[game_state.SideVision?, game_state.SideVisibleCells?]], rows: [Row], sharers: [[u8]], from: int, to: int) {
+	// Keep the encounter order of units and cells for each side. Walking
+	// the owner's recipients avoids searching every list once per side.
+	for row in rows {
+		let visible = pairs.the(row.entry).cells
+		for q in sharers[row.owner] {
+			if q<from||q>=to { continue }
+			let cells = pairs.the(sides_[q].a).cells
+			let lit = pairs.the(sides_[q].b).cells
+			var n = used[q]
+			for i in visible {
+				if cells[i]!=2 {
+					cells[i] = 2
+					if n<len(lit) { lit[n] = i } else { push(lit, i) }
+					n++
 				}
 			}
+			used[q] = n
 		}
+	}
+	for q in max(from, 1)..to {
+		let lit = pairs.the(sides_[q].b).cells
+		while len(lit)>used[q] { pop(lit) }
 	}
 }
 
@@ -697,16 +717,7 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 	let h = g_.h
 	let n = w*h
 	let np = sides.sides_of(g, g.side_vision)
-	let each_empty: [[u8]] = []
-	for _ in 0..np { push(each_empty, []) }
-	let sharers = each_empty
-	for p in 1..np {
-		for q in 1..np {
-			if q==p||rules.fog.share_allies&&outside.simulation_allied(g, p, q) {
-				push(sharers[p], q)
-			}
-		}
-	}
+	let sharers = _recipients(g, np, rules.fog.share_allies)
 	let cliffs = rules.heights.block_vision
 	let los = g_.hf&&cliffs
 	let eye_up = sum_units(rules.terrain.eye_height)
@@ -770,14 +781,14 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 			continue
 		}
 		let r = int(num.cut(game_core.stat(g, e, game_data.Stat.Sight)))
-		let cx: [int] = [0]
-		let cy: [int] = [0]
-		map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
+		let pos = g.transform.data[tr].pos
+		let cx = map_grid.cell_x(g_, pos.x)
+		let cy = map_grid.cell_y(g_, pos.z)
 		let en = entry(vc, e)
-		let stale = !(en.state==2&&en.cx==cx[0]&&en.cy==cy[0]&&en.r==r&&en.type_==g.unit.data[i].type_)
+		let stale = !(en.state==2&&en.cx==cx&&en.cy==cy&&en.r==r&&en.type_==g.unit.data[i].type_)
 		if stale {
-			en.cx = cx[0]
-			en.cy = cy[0]
+			en.cx = cx
+			en.cy = cy
 			en.r = r
 			en.type_ = g.unit.data[i].type_
 			en.state = 2
@@ -800,7 +811,8 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 	for q in 1..np {
 		sides_[q] = pairs.Pair { a: sides.of(g, g.side_vision, q), b: sides.of(g, g.side_visible_cells, q) }
 	}
-	outside.worker_pool_for_ranges2(len(rows)>=64 ? pool : none, np, 1, (p1, p2) => _step_vision_flat_fast3(g, sides_, rows, sharers, p1, p2))
+	let used = array(np, 0)
+	outside.worker_pool_for_ranges2(len(rows)>=64 ? pool : none, np, 1, (p1, p2) => _step_vision_flat_fast3(used, sides_, rows, sharers, p1, p2))
 	if rules.advanced_effects {
 		// reveal areas (spy, scouting flares)
 		for i in 0..len(g.area.owner) {
