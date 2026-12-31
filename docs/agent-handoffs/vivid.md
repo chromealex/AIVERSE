@@ -8251,3 +8251,31 @@ Remaining differences include the window reflection and lower lids.
 Next interpolate upstream eye profiles with the same age weights as
 the skin, retain recipient colour edits and test the old UV fallback.
 The current map uses 58 for all poses and direct-light cavity weighting.
+
+### Age-dependent eyes · a04e01b086
+
+With skin and eyes, the bridge packs four 512-square anchors in each
+tagged 1024-square glTF image. HumanMaterials shares the skin weights.
+The live eye graph uses the flipbook node and reconstructs the pupil
+slope from its current radius. Existing untagged maps keep their UVs.
+Tests cover the bake, age 41 between anchors, constant GLSL and MSL,
+recipient colour preservation through transfer_eyes and the untagged
+fallback. The standalone Creator rebuilt. A separate diagnostic Chrome
+launch hit ENOSPC. The running capture and subsequent full cold/warm
+benchmark passed. Consolidated identical intermediate clay exports.
+
+Chrome at DPR 2 changed 3115, 3458 and 2332 pixels by over one byte
+level at 8, 24 and 90, confined to both eye regions. Age 58 kept the
+prior maps byte-for-byte and the frame within one level. Cold/warm
+ready 1766/1122 ms, first blink submit 9.1/6.5 ms, zero links.
+On Iris the first Studio run timed out after resetting and loading
+the profile. Probe-only commit 6e31c6000a reveals Apply separately,
+checks all draft fields first and reports the last state on timeout.
+No timeout increase. The rerun exercised Nobody, Iris and Omar with
+four confirmed submissions each. Nine Mac tests passed. The original
+intermittent failure has no confirmed root cause.
+See docs/evidence/vivid-living-face-ageiris-{native,web}.log.txt.
+The local eye-age.html gallery shows the comparison. Bright sclera
+at 24 and a broad key reflection remain visible. Next compare the
+age-varying upper lid contact response and reflection with gzUst and
+gzYansiL, with separate blink and gaze checks.

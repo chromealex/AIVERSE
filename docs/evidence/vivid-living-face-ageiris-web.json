@@ -1,0 +1,11 @@
+{
+  "sha": "a04e01b086207fadf6df3bce149c76f8634f167e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-ageiris build/output/playwright/nobody-ageiris-check; python3 -B tests/vivid/portrait_eye_age.py build/nb-ageiris1/live build/nb-preview-v5/nobody-vessel build/nb-preview-v5/nobody-ageiris build/output/playwright/nobody-ageiris-check build/neck5-iris build/neck5-omar;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-ageiris-web.log.txt",
+  "sha256": "6915ae254dbb2dd6e64c38e122f3d8d7289a3a5a81d43603261c2276dc7f2108"
+}
