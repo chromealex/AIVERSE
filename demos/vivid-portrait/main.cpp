@@ -306,10 +306,12 @@ int nemiMain(int,char**){
         // Match the broad HEYKEL box with a directional source. The
         // fitted direction is 6 degrees farther out and 1 degree lower.
         // Rotate first by camera pitch, then camera yaw.
-        const float azimuth=camera.yaw*.8f+current.keyDegrees*degree;
+        // Preserve the home key direction when the orbit changes and returns.
+        const float home=16.f*degree*.8f;
+        const float azimuth=home+current.keyDegrees*degree+(current.orbit-16.f)*(.8f*degree);
         const float x=-std::sin(50*degree)*std::cos(42*degree);
         const float y=std::sin(42*degree),z=std::cos(50*degree)*std::cos(42*degree);
-        const float pitch=camera.pitch*.2f;
+        const float pitch=(3.f*degree)*.2f;
         const float forward=z*std::cos(pitch)-y*std::sin(pitch);
         renderer.lighting.sunDir={x*std::cos(azimuth)+forward*std::sin(azimuth),
             y*std::cos(pitch)+z*std::sin(pitch),forward*std::cos(azimuth)-x*std::sin(azimuth)};
