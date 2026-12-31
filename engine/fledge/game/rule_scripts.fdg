@@ -60,7 +60,11 @@ struct Event {
 }
 
 // With what a function is called that the rules know by its name.
+enum CallKind { Action, Condition, Effect, Timer }
+
 struct Call {
+	kind: CallKind
+	payload: tables.Value // JSON arguments can be scalar or nil
 	player: int // whose trigger, ability or area
 	unit: pools.Entity // who set it off, who cast
 	target: pools.Entity
@@ -273,10 +277,11 @@ fn after(g: game.Game, seconds: num.Num, name: str, arg: tables.Value) {
 		if let bytes = tables.strict_bytes(arg) { encoded = bytes }
 		else why { mistake(g,"after: argument can't be stored: "+why); return }
 	}
-	let t = Timer { tick: g.tick+max(1, num.cut(num.times(seconds, g.tick_rate))), seq: s.next_seq, name, arg: encoded }
-	s.next_seq += 1
+	let delay = max(1, num.cut(num.times(seconds, g.tick_rate)))
+	let t = Timer { tick: (g.tick+delay)&4294967295, seq: s.next_seq, name, arg: encoded }
+	s.next_seq = (s.next_seq+1)&4294967295
 	var i = 0
-	while i<len(s.timers)&&s.timers[i].tick<=t.tick { i += 1 }
+	while i<len(s.timers)&&(s.timers[i].tick<t.tick||(s.timers[i].tick==t.tick&&s.timers[i].seq<=t.seq)) { i += 1 }
 	pairs.put_in(s.timers, i, [t])
 }
 
@@ -463,8 +468,9 @@ fn tick(g: game.Game, s: Scripts) {
 		let t = s.timers[0]
 		remove(s.timers, 0)
 		let c = new_call(g)
+		c.kind = CallKind.Timer
 		c.arg = t.arg=="" ? tables.Nothing : _value(t.arg)
-		c.args = tables.table_of(t.arg)
+		match c.arg { Group(t_) => c.args=t_, _ => {} }
 		run(g, s, t.name, c)
 	}
 	if g.tick>0 {
@@ -582,27 +588,25 @@ fn _crossings(g: game.Game, s: Scripts) {
 
 fn new_call(g: game.Game) -> Call {
 	return Call {
+		kind:CallKind.Action, payload:tables.Nothing,
 		player: 0, unit: pools.nobody(), target: pools.nobody(), at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, tick: g.tick, trigger: "",
 		args: tables.table(), arg: tables.Nothing, scale: num.one(), source_type: "", targets: []
 	}
 }
 fn call_with(g: game.Game, args: json_tree.Tree, player: int, unit: pools.Entity, at: vec.V3, trigger: str) -> Call {
 	let c = new_call(g)
-	c.args = _args(g,args)
+	_args(g,c,args)
 	c.player = player
 	c.unit = pools.alive(g.living, unit) ? unit : pools.nobody()
 	c.at = at
 	c.trigger = trigger
 	return c
 }
-fn _args(g:game.Game,j:json_tree.Tree) -> tables.Table {
+fn _args(g:game.Game,c:Call,j:json_tree.Tree) {
 	if let v = tables.push_json(j) {
-		match v {
-			Group(t) => return t
-			_ => {}
-		}
+		c.payload = v
+		match v { Group(t) => c.args=t, _ => {} }
 	} else why { mistake(g,why) }
-	return tables.table()
 }
 
 fn _unknown(s: Scripts, name: str, tick: long) {
@@ -623,6 +627,7 @@ fn run(g: game.Game, s: Scripts, name: str, c: Call) {
 fn holds(g: game.Game, s: Scripts, name: str, c: Call) -> bool {
 	if has(s.conditions, name) {
 		s.state_dirty = true
+		c.kind = CallKind.Condition
 		let f = s.conditions[name]
 		return f(g, c)
 	}
@@ -634,13 +639,14 @@ fn holds(g: game.Game, s: Scripts, name: str, c: Call) -> bool {
 fn queue_effect(g: game.Game, s: Scripts, name: str, args: json_tree.Tree, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
 	let c = new_call(g)
 	let types = pairs.the(g.core.rules).types
+	c.kind = CallKind.Effect
 	c.player = ctx.owner
 	c.unit = ctx.caster
 	c.target = ctx.target_
 	c.at = ctx.point
-	c.args = _args(g,args)
+	_args(g,c,args)
 	c.scale = ctx.scale
-	c.source_type = ctx.source_type<len(types) ? types[ctx.source_type].id : ""
+	c.source_type = ctx.source_type>=0&&ctx.source_type<len(types) ? types[ctx.source_type].id : ""
 	c.targets = targets
 	push(s.effects, _Pending { name, call: c })
 }
