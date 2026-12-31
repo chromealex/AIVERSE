@@ -1,6 +1,6 @@
 # Checked local NativeLua callback factories
 
-Base 427493c334. Registration d497d9ef65. Implementation eae00d1019.
+Base 427493c334. Registration 582da62b0f. Implementation db48aaab8f.
 Shared progress 31.4% switched, 59.2% written. No Ready credit added.
 
 LuaTwin::load in engine/game/NativeLua.cpp runs top-level assignments

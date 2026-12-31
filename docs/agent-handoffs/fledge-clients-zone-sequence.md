@@ -1,6 +1,6 @@
 # Directed zone commands and softlock proofs
 
-Base 427493c334, implementation 5ead172c58. Last coordinated progress.py
+Base 427493c334, implementation 90189d8c33. Last coordinated progress.py
 measurement before integration was 31.4% switched and 59.2% written.
 
 ## Scope
