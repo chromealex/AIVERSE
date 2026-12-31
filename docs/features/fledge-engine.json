@@ -5,9 +5,13 @@
   "changed_paths": [
     "engine/fledge/game/twin_map.fdg",
     "engine/fledge/game/project_tables.fdg",
+    "engine/fledge/game/project_calls.fdg",
     "tests/fledge/modules/project_tables_test.fdg",
+    "tests/fledge/modules/project_calls_test.fdg",
     "tests/fledge/compare/old_sums/project_tables.cpp",
+    "tests/fledge/compare/old_sums/project_calls.cpp",
     "docs/agent-handoffs/fledge-core-project-tables.md",
+    "docs/agent-handoffs/fledge-core-project-calls.md",
     "engine/fledge/game/twin_sandbox.fdg",
     "engine/fledge/game/project_log.fdg",
     "engine/fledge/game/rule_scripts.fdg",
