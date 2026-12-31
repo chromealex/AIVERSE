@@ -9,6 +9,7 @@ use game/match_setup
 use game/replay
 use game_data as data
 use game/headless_json
+use game/headless_paths as paths
 use headless_binding
 use headless_options as cli
 use game/game_core
@@ -37,7 +38,7 @@ fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u
 	let asset: fn(str) -> str! = name => read(root+name)
 	// Only the initial Json::parseFile failure carries the map path.
 	let m = battle_map.prepare_loaded(headless_json.parse_text_file(map_path,read)?, asset)?
-	let rules = actor_project.rules_of(rules_path, read)?
+	let rules = actor_project.rules_of(paths.generic(rules_path,target.os=="windows"), read)?
 	let script = headless_rules.load(rules, m, asset, headless_binding.compiled())?.script
 	if flow>=0 { _flow(rules, flow) }
 	return match_setup.Wish {
@@ -120,8 +121,8 @@ fn restore_diagnostic(rep: replay.Replay, read: fn(str) -> str!, workers, ways, 
 	restore_role(rep,read,workers,ways,debug,match_run.Role.Replay)
 
 fn restore_role(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int, role: match_run.Role) -> match_run.Run! {
-	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, role, -1, ways)?
-	let root = data.folder_of(rep.rules_path)
+	let root = paths.assets(rep.rules_path,target.os=="windows")
+	let wish = _wish(rep.module, rep.rules_path, rep.map_path, root, read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, role, -1, ways)?
 	let run = start(wish,name=>read(root+name))?
 	run.g.core.vision_debug = debug
 	match_run.set_path_workers(run, workers)

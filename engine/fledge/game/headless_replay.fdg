@@ -2,6 +2,7 @@
 // GPU-TWIN and SIMD exempt for file orchestration and the serial playback loop.
 use actor_project
 use game/headless_sums as sums
+use game/headless_paths as paths
 use game/match_run
 use game/replay
 use game_data as data
@@ -19,7 +20,7 @@ fn composed_sum(doc: data.Composed, raw_map: str) -> long {
 }
 
 fn data_sum(rules, map_file: str, read: fn(str) -> str!) -> long {
-	if let doc = actor_project.composed(rules, read) {
+	if let doc = actor_project.composed(paths.generic(rules,target.os=="windows"), read) {
 		return composed_sum(doc, read(map_file)??"")
 	}
 	let raw = match_bytes.letters(read(rules)??"")

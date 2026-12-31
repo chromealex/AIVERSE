@@ -17,6 +17,7 @@ use game/match_start
 use game/nature_setup
 use game_data as data
 use game/headless_json
+use game/headless_paths as paths
 use headless_binding
 use rules_doc
 use headless_options as options
@@ -173,25 +174,13 @@ fn _play(a: options.Args, p: actor_project.Project, r: run.Run, asset,world: fn(
 
 // ActorRunner.h uses filesystem::path(project) / map for an explicit
 // override. This does not change how project-relative assets are read.
-fn _slash(path:str, at:int) -> bool = at<len(path)&&(path[at]=='/'||path[at]==92)
-
-fn _root(path:str) -> str {
-	if len(path)>=2&&path[1]==':'&&(path[0]|32)>='a'&&(path[0]|32)<='z' { return path[0..2] }
-	if _slash(path,0)&&_slash(path,1) {
-		var end = 2
-		while end<len(path)&&!_slash(path,end) { end += 1 }
-		return path[0..end]
-	}
-	return ""
-}
-
 fn _windows_map(project,file:str) -> str {
-	let root = _root(project)
-	let other = _root(file)
-	if other!=""&&(other!=root||_slash(file,len(other))) { return file }
-	if _slash(file,0) { return root+file }
+	let root = paths.windows_root(project)
+	let other = paths.windows_root(file)
+	if other!=""&&(other!=root||paths.slash(file,len(other))) { return file }
+	if paths.slash(file,0) { return root+file }
 	let tail = file[len(other)..len(file)]
-	if (project==root&&len(root)==2)||(len(project)>0&&_slash(project,len(project)-1)) { return project+tail }
+	if (project==root&&len(root)==2)||(len(project)>0&&paths.slash(project,len(project)-1)) { return project+tail }
 	return fs.join(project,tail)
 }
 

@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_paths.fdg",
+    "tests/fledge/modules/headless_replay_paths_test.fdg",
+    "docs/agent-handoffs/fledge-world-replay-paths.md",
     "tests/fledge/modules/headless_restore_log_test.fdg",
     "docs/agent-handoffs/fledge-world-restore-error-count.md",
     "tests/fledge/modules/twin_project_require_test.fdg",

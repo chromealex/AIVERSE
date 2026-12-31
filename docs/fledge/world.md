@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Preserve platform filename semantics for recorded generation templates, replay assets and desync report labels. See [checks](../agent-handoffs/fledge-world-replay-paths.md).
+
 Reject restore verification after script errors leave the visible log. See [checks](../agent-handoffs/fledge-world-restore-error-count.md).
 
 Parse literal require expressions and standalone calls in project callbacks. See [checks](../agent-handoffs/fledge-world-project-require.md).
