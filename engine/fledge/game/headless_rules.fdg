@@ -32,6 +32,13 @@ fn fresh(b: Binding) -> rule_scripts.Scripts {
 	return s
 }
 
+fn _hash(source:str) -> str = str(digests.hex(digests.sha256(data.bytes_of(source)),false))
+
+fn _check_chunk(name,text:str) -> ! {
+	let problem=lua_tokens.float_error(name,text)
+	if problem!="" { fail(problem) }
+}
+
 fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
 	if len(b.names)!=len(scripts) { fail("headless: rule script list changed") }
 	for i in 0..len(scripts) {
@@ -44,16 +51,14 @@ fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
 		i++
 		if has(seen, name) { continue }
 		seen[name] = true
-		if !has(b.hashes, name)||!data.has_name(sources, name) { fail("headless: missing rule script: "+name) }
-		let text = data.text_in(sources, name, "")
-		let hash = str(digests.hex(digests.sha256(data.bytes_of(text)), false))
+		let source=data.member(sources,name)
+		if !has(b.hashes, name)||source.kind!=data.TEXT { fail("headless: missing rule script: "+name) }
+		let text = source.text
+		let hash = _hash(text)
 		if !contains(split(b.hashes[name],"|"),hash) { fail("headless: changed rule script: "+name) }
 		// Only the listed chunks are guaranteed to execute. The native
 		// embedding scan also discovers requires in comments and dead code.
-		if i<=len(b.names) {
-			let problem = lua_tokens.float_error(name,text)
-			if problem!="" { fail(problem) }
-		}
+		if i<=len(b.names) { _check_chunk(name,text)? }
 		battle_project._required(text, scripts)
 	}
 }
@@ -155,22 +160,68 @@ fn make(f:Factory) -> rule_scripts.Scripts {
 
 fn _prefix(names:[str],binding:Binding?) -> int = binding==none ? wizard.prefix(names) : len(names)
 
+// Script.cpp embedScripts also finds references in comments and strings.
+// Restrict the dynamic reader to the transitive inventory of this map's
+// simulation roots. A replay can additionally carry view or other sources.
+fn _inventory(initial:[str],sources:data.Node) -> data.Node! {
+	let allowed=data.new_object()
+	let todo=initial[..]
+	let seen:{str:bool}={}
+	var i=0
+	while i<len(todo) {
+		let name=todo[i]
+		i++
+		if has(seen,name) { continue }
+		seen[name]=true
+		let listed=i<=len(initial)
+		if contains(name,"\0")||starts_with(name,"scripts/view/")||
+			!project_hooks.candidate([name])||!listed&&starts_with(name,"scripts/std/") {
+			if listed { fail("headless: unsupported rule script: "+name) }
+			continue
+		}
+		let source=data.member(sources,name)
+		if source.kind!=data.TEXT {
+			// A missing optional reference matters only if require runs.
+			if listed { fail("headless: missing rule script: "+name) }
+			continue
+		}
+		data.put(allowed,name,source)
+		if listed { _check_chunk(name,source.text)? }
+		battle_project._required(source.text,todo)
+	}
+	return allowed
+}
+
+fn _loaded(imports:[str],allowed:data.Node) -> ! {
+	for name in imports {
+		let source=data.member(allowed,name)
+		if source.kind!=data.TEXT { fail("headless: missing rule script: "+name) }
+		_check_chunk(name,source.text)?
+	}
+}
+
+fn _dynamic(initial:[str],sources:data.Node,host:str) -> Binding! {
+	if !project_hooks.candidate(initial) { fail(host+": the project needs compiled rule scripts") }
+	let allowed=_inventory(initial,sources)?
+	let imports:[str]=[]
+	if let plan=project_hooks.read_with_imports(initial,allowed,imports) {
+		_loaded(imports,allowed)?
+		let hashes:{str:str}={}
+		for i in 0..len(allowed.names) { hashes[allowed.names[i]]=_hash(allowed.items[i].text) }
+		return Binding {alternatives:[],names:initial,hashes,register:s=>project_hooks.install(s,plan)}
+	}
+	// A syntax rejection can itself be due to a loaded chunk's float.
+	_loaded(imports,allowed)?
+	fail(host+": the project needs compiled rule scripts")
+}
+
 fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! {
 	let n = _prefix(names,binding)
 	let initial = names[..n]
 	var base = select_binding(initial,binding)
-	if n>0&&base==none&&binding==none {
-		if let plan=project_hooks.read(initial,sources) {
-			let hashes:{str:str}={}
-			for name in initial {
-				hashes[name]=str(digests.hex(digests.sha256(data.bytes_of(data.text_in(sources,name,""))),false))
-			}
-			base=Binding {alternatives:[],names:initial,hashes,register:s=>project_hooks.install(s,plan)}
-		}
-	}
 	if n>0 {
-		if let b = base { _verify(b,initial[..],sources)? }
-		else { fail(host+": the project needs compiled rule scripts") }
+		if let b=base { _verify(b,initial[..],sources)? }
+		else { base=_dynamic(initial,sources,host)? }
 	}
 	let layers:[wizard.Layer] = []
 	for i in n..len(names) { push(layers,wizard.read(names[i],sources)?) }
