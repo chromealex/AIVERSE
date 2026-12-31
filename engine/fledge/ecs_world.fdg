@@ -5,7 +5,39 @@ use ecs
 
 const PAGE = 256 // components of one page of a snapshot
 
+// Owner-thread diagnostics. Parallel jobs use previously resolved ranges
+// and private change batches. No lane mutates these vectors.
+struct Audit {
+	components, resources, reads, resource_reads: [int]
+	names: {int: str}
+	structural: bool
+	dropping: [int]
+}
+
+fn audit() -> Audit = Audit { components: [], resources: [], reads: [], resource_reads: [], names: {}, structural: false, dropping: [] }
+
+fn clear_audit(a: Audit) {
+	a.components = []
+	a.resources = []
+	a.reads = []
+	a.resource_reads = []
+	a.structural = false
+}
+
+struct Access { id: int, name: str, owner: Audit }
+
+fn _append(items: [int], id: int) {
+	let n = len(items)
+	if n==0||items[n-1]!=id { push(items, id) }
+}
+
+fn note(a: Access, ids: [int]) {
+	_append(ids, a.id)
+	if get(a.owner.names, a.id, "")=="" { a.owner.names[a.id] = a.name }
+}
+
 struct Entities {
+	audit: Audit?
 	gens: [int]
 	alive: [u8]
 	free: [int]
@@ -14,6 +46,7 @@ struct Entities {
 
 // `slot[index]` is the row of an entity or -1, `owner[row]` whose it is, `data[row]` the component.
 struct Pool[T] {
+	access: Access?
 	slot: [int]
 	owner: [ecs.Entity]
 	data: [T]
@@ -46,11 +79,12 @@ struct Kept[T] {
 	held: int
 }
 
-fn entities() -> Entities = Entities { gens: [], alive: [], free: [], later: [] }
+fn entities() -> Entities = Entities { audit: none, gens: [], alive: [], free: [], later: [] }
 
-fn pool[T]() -> Pool[T] = Pool { slot: [], owner: [], data: [], paged: false, clean: [], still: false, last: [], spare: [], notify: none, made: 0 }
+fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], paged: false, clean: [], still: false, last: [], spare: [], notify: none, made: 0 }
 
 fn create(w: Entities) -> ecs.Entity {
+	if let a = w.audit { a.structural = true }
 	if len(w.free)>0 {
 		let i = pop(w.free)
 		w.alive[i] = 1
@@ -78,10 +112,22 @@ fn row[T](p: Pool[T], e: ecs.Entity) -> int {
 	return r>=0&&p.owner[r].gen==e.gen ? r : -1
 }
 
-fn has[T](p: Pool[T], e: ecs.Entity) -> bool = row(p, e)>=0
+// World reads, unlike a raw slot lookup inside a borrowed pool, count even
+// for a missing row.
+fn read_row[T](p: Pool[T], e: ecs.Entity) -> int {
+	if let a = p.access { note(a, a.owner.reads) }
+	return row(p, e)
+}
+
+fn has[T](p: Pool[T], e: ecs.Entity) -> bool = read_row(p, e)>=0
 
 // A row that is about to change. Say it before every change while snapshots are taken.
 fn changes[T](p: Pool[T], r: int) {
+	if let a = p.access { note(a, a.owner.components) }
+	_dirty(p, r)
+}
+
+fn _dirty[T](p: Pool[T], r: int) {
 	if p.paged { p.clean[r/PAGE] = 0 }
 	if let notify = p.notify { notify(p.owner[r]) }
 }
@@ -89,7 +135,10 @@ fn changes[T](p: Pool[T], r: int) {
 // Called at the worker barrier after a column was edited in place.
 fn column_touched[T](p: Pool[T], rows: [int]) {
 	if !p.paged&&p.notify==none { return }
-	for r in rows { changes(p, r) }
+	if p.notify!=none&&len(rows)>0 {
+		if let a = p.access { _append(a.owner.components, a.id) }
+	}
+	for r in rows { _dirty(p, r) }
 }
 
 // Mutable access counts even if the caller leaves the value untouched.
@@ -101,10 +150,14 @@ fn write_row[T](p: Pool[T], e: ecs.Entity) -> int {
 
 // Gives the entity a component, or another value to the one it has. Its row.
 fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
+	if let a = p.access {
+		a.owner.structural = true
+		note(a, a.owner.components)
+	}
 	while len(p.slot)<=e.index { push(p.slot, -1) }
 	let old = p.slot[e.index]
 	if old>=0 {
-		changes(p, old)
+		_dirty(p, old)
 		p.data[old] = value
 		return old
 	}
@@ -144,7 +197,12 @@ fn drop_at[T](p: Pool[T], index: int) {
 }
 
 fn drop[T](p: Pool[T], e: ecs.Entity) {
-	if row(p, e)>=0 { drop_at(p, e.index) }
+	if read_row(p, e)<0 { return }
+	if let a = p.access {
+		a.owner.structural = true
+		note(a, a.owner.components)
+	}
+	drop_at(p, e.index)
 }
 
 // ---- a world: entities, and what has to go with one
@@ -161,18 +219,36 @@ fn world() -> World = World { entities: entities(), leave: [] }
 // A pool whose components go when their entity goes.
 fn member[T](w: World) -> Pool[T] {
 	let p: Pool[T] = pool()
-	push(w.leave, index => drop_at(p, index))
+	push(w.leave, index => _leave(p, index))
 	return p
+}
+
+fn _leave[T](p: Pool[T], index: int) {
+	if let a = p.access {
+		if p.notify!=none&&index<len(p.slot)&&p.slot[index]>=0 { push(a.owner.dropping, a.id) }
+	}
+	drop_at(p, index)
 }
 
 // Takes the entity and all its components at once. Inside a loop over a pool use `destroy_later`.
 fn destroy(w: World, e: ecs.Entity) {
 	if !alive(w.entities, e) { return }
 	for f in w.leave { f(e.index) }
+	if let a = w.entities.audit {
+		a.structural = true
+		// Native trackedChanges_ is ordered by type ID, even when pools
+		// were first populated in another order.
+		sort(a.dropping)
+		for id in a.dropping { _append(a.components, id) }
+		while len(a.dropping)>0 { pop(a.dropping) }
+	}
 	gone(w.entities, e)
 }
 
-fn destroy_later(w: World, e: ecs.Entity) { push(w.entities.later, e) }
+fn destroy_later(w: World, e: ecs.Entity) {
+	if let a = w.entities.audit { a.structural = true }
+	push(w.entities.later, e)
+}
 
 // After each system: what it wanted to be gone, in the order in which it said so. One that is told twice goes once.
 fn flush(w: World) {

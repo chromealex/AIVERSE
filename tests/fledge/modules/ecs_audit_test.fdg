@@ -1,0 +1,108 @@
+use ecs_world as world
+use ecs_registry as reg
+use game/pairs
+
+// Expected traces from compare/old_sums/ecs_audit.cpp. IDs are assigned
+// before adding pools in reverse order. A clear preserves known type names.
+fn _ids(items: [int]) -> str {
+	var result = ""
+	for id in items { result += $"{id}" }
+	return result
+}
+fn _trace(a: world.Audit) -> str =
+	_ids(a.components)+"/"+_ids(a.reads)+"/"+_ids(a.resources)+"/"+_ids(a.resource_reads)+"/"+
+	(a.structural ? "1" : "0")+"/"+$"{len(a.names)}"
+
+fn _exercise() -> bool! {
+	let t = reg.types()
+	let a = reg.registry(t)
+	let b = reg.registry(t)
+	let slots = [a,b]
+	let first = world.audit()
+	let second = world.audit()
+	let i = reg.type_id(t, "int")
+	let l = reg.type_id(t, "long")
+	let m = reg.type_id(t, "Missing")
+	let ic = reg.key[world.Pool[int]]("int")
+	let lc = reg.key[world.Pool[long]]("long")
+	let missing = reg.key[world.Pool[int]]("Missing")
+	let ir = reg.key[reg.Resource[int]]("int")
+	reg.set_audit(a, first)
+	let e = world.create(a.scene.entities)
+	let q = reg.bind_component[long](a, lc, none)?
+	let p = reg.bind_component[int](a, ic, none)?
+	let r = reg.bind_resource[int](a, ir, x => x)?
+	let s = reg.resource[long](a, "long", x => x)?
+	world.put(q, e, 11)
+	world.put(p, e, 22)
+	assert world.write_row(p, e)==0
+	assert world.read_row(q, e)==0&&world.has(q, e)
+	assert reg.column(a, missing)==none&&reg.write_column(a, missing)==none
+	assert reg.prepare_write(a, missing)==none&&reg.prepare_write(a, lc)!=none
+	reg.prepare_writes(a, [i,m])
+	assert reg.read(s)==none&&reg.write(s)==none
+	reg.set_resource(r, 4)
+	assert pairs.the(reg.write(r))==4&&pairs.the(reg.read(r))==4
+	reg.erase(s)
+	reg.set_resource(r, 5)
+	assert _trace(first)=="1021/12/010/10/1/3"
+	assert first.names[i]=="int"&&first.names[l]=="long"&&first.names[m]=="Missing"
+	world.clear_audit(first)
+	reg.track(a, i)
+	reg.track(a, l)
+	world.destroy_later(a.scene, e)
+	world.flush(a.scene)
+	world.destroy(a.scene, e)
+	assert _trace(first)=="01////1/3"
+	world.clear_audit(first)
+	let next = world.create(a.scene.entities)
+	world.put(p, next, 44)
+	reg.enable_cow(a, true)
+	world.clear_audit(first)
+	let saved = reg.keep(a)
+	reg.set_audit(b, second)
+	reg.copy_from(b, a)
+	let p2 = pairs.the(reg.column(b, ic))
+	let r2 = pairs.the(reg.singleton(b, ir))
+	assert world.read_row(p2, next)==0&&pairs.the(reg.write(r2))==5
+	assert _trace(first)=="////0/3"&&_trace(second)=="/0/0//0/1"
+	world.clear_audit(second)
+	reg.erase(r2)
+	world.destroy_later(b.scene, next)
+	world.clear_audit(second)
+	reg.swap(slots, 0, 1)
+	world.flush(slots[0].scene)
+	assert reg.read(r2)==none
+	assert world.write_row(p, next)==0&&pairs.the(reg.read(r))==5
+	assert _trace(first)=="0///0/0/3"&&_trace(second)=="0///0/1/1"
+	assert !world.alive(slots[0].scene.entities,next)&&world.alive(slots[1].scene.entities,next)
+	world.clear_audit(first)
+	reg.restore(saved)?
+	assert _trace(first)=="////0/3"
+	world.drop(q, next)
+	world.drop(p, next)
+	assert _trace(first)=="0/10///1/3"
+	world.put(p, next, 20)
+	world.put(q, next, 30)
+	world.clear_audit(first)
+	let order: [int] = []
+	reg.each(slots[1], [l], false, (item, rows) => push(order, item.index))
+	let out = pairs.the(reg.prepare_write(slots[1], ic))
+	let values = out.data
+	parallel for i in 0..len(values) { values[i] = values[i]+1 }
+	assert reg.write_column(slots[1], lc)!=none
+	world.column_touched(out, [0,0])
+	assert _trace(first)=="010/1///0/3"
+	assert len(order)==1&&p.data[0]==21
+	reg.set_audit(slots[0], none)
+	world.clear_audit(second)
+	world.create(slots[0].scene.entities)
+	reg.set_resource(r2, 7)
+	assert _trace(second)=="////0/1"
+	reg.release(saved)
+	return true
+}
+
+test "ECS audit matches native access order across copy, swap and restore" {
+	if let ok = _exercise() { assert ok } else why { assert why=="" }
+}

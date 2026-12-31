@@ -25,8 +25,10 @@ struct Entry {
 	expose: fn(bool)
 	discard: fn()
 	install: fn(Registry)
+	bind: fn(world.Audit?)
 }
 struct Column {
+	name: str
 	entry: Entry
 	size: fn() -> int
 	owner: fn(int) -> ecs.Entity
@@ -49,6 +51,33 @@ struct Registry {
 fn registry(t: Types) -> Registry =
 	Registry { types: t, scene: world.world(), columns: {}, resources: {}, cow: false, serial: 0, assigning: false }
 
+// A handoff between quiescent owner slots exchanges all world storage,
+// including diagnostic bindings, allocator and live snapshot targets.
+fn swap(slots: [Registry], a, b: int) {
+	let value = slots[a]
+	slots[a] = slots[b]
+	slots[b] = value
+}
+
+fn set_audit(r: Registry, audit: world.Audit?) {
+	r.scene.entities.audit = audit
+	for id in keys(r.columns) { r.columns[id].entry.bind(audit) }
+	for id in keys(r.resources) { r.resources[id].bind(audit) }
+}
+
+fn _access(audit: world.Audit?, id: int, name: str) -> world.Access? {
+	if let owner = audit { return world.Access { owner, id, name } }
+	return none
+}
+
+fn _bind_pool[T](p: world.Pool[T], audit: world.Audit?, id: int, name: str) {
+	p.access = _access(audit, id, name)
+}
+
+fn _bind_resource[T](s: Resource[T], audit: world.Audit?, id: int, name: str) {
+	s.access = _access(audit, id, name)
+}
+
 // A module that needs typed access in another world keeps the registration
 // key. Only the exact key used to register that type can receive a handle.
 // Resolve on the owner, before dispatching jobs. No global pointer table.
@@ -67,9 +96,15 @@ fn _lookup[T](entry: Entry, k: Key[T]) -> T? {
 	return result
 }
 
-fn column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? {
-	if !has(r.types.ids, k.name) { return none }
-	let id = r.types.ids[k.name]
+fn column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, false)
+fn write_column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? = _borrow(r, k, true)
+
+fn _borrow[T](r: Registry, k: Key[world.Pool[T]], write: bool) -> world.Pool[T]? {
+	let id = type_id(r.types, k.name)
+	if let owner = r.scene.entities.audit {
+		let a = world.Access { owner, id, name: k.name }
+		world.note(a, write ? owner.components : owner.reads)
+	}
 	if !has(r.columns, id) { return none }
 	return _lookup(r.columns[id].entry, k)
 }
@@ -178,11 +213,13 @@ fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T
 	let p: world.Pool[T] = world.member(r.scene)
 	let j = log.journal()
 	let entry = Entry { active: () => len(p.data)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
+		bind: a => _bind_pool(p, a, id, k.name),
 		mode: on => _mode(p, on), serial: r.serial, expose: on => _expose(k, p, on),
 		discard: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone) }
-	r.columns[id] = Column { entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
+	r.columns[id] = Column { name: k.name, entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
 		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
 	entry.mode(r.cow)
+	entry.bind(r.scene.entities.audit)
 	return p
 }
 
@@ -209,6 +246,17 @@ fn track(r: Registry, id: int) -> log.Journal {
 
 // Prepare on the owner. Workers only mutate disjoint rows; change batches
 // are merged after the barrier and do not touch the registry concurrently.
+fn prepare_write[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? {
+	if !has(r.types.ids, k.name) { return none }
+	let id = r.types.ids[k.name]
+	if !has(r.columns, id) { return none }
+	if let p = write_column(r, k) {
+		world.prepare_parallel_write(p)
+		return p
+	}
+	return none
+}
+
 fn prepare_writes(r: Registry, ids: [int]) {
 	for id in ids {
 		if has(r.columns, id) { r.columns[id].prepare() }
@@ -228,7 +276,13 @@ fn each(r: Registry, ids: [int], write: bool, visit: fn(ecs.Entity, [int])) {
 	let cols: [Column] = []
 	for id in ids {
 		if !has(r.columns, id) { return }
-		push(cols, r.columns[id])
+		let c = r.columns[id]
+		if !write {
+			if let owner = r.scene.entities.audit {
+				world.note(world.Access { owner, id, name: c.name }, owner.reads)
+			}
+		}
+		push(cols, c)
 	}
 	let rows = array(len(ids), 0)
 	let first = cols[0]
@@ -253,9 +307,14 @@ fn each(r: Registry, ids: [int], write: bool, visit: fn(ecs.Entity, [int])) {
 // A typed world handle and the storage currently held by it. References
 // returned for reading must not be used to mutate a snapshot.
 struct Box[T] { value: T, held: int }
-struct Resource[T] { cell: [Box[T]], clone: fn(T) -> T }
+struct Resource[T] { cell: [Box[T]], clone: fn(T) -> T, access: world.Access? }
 
 fn erase[T](s: Resource[T]) {
+	if let a = s.access { world.note(a, a.owner.resources) }
+	_erase(s)
+}
+
+fn _erase[T](s: Resource[T]) {
 	if len(s.cell)>0 {
 		let old = pop(s.cell)
 		old.held -= 1
@@ -263,37 +322,45 @@ fn erase[T](s: Resource[T]) {
 }
 
 fn set_resource[T](s: Resource[T], value: T) {
-	erase(s)
+	if let a = s.access { world.note(a, a.owner.resources) }
+	_set(s, value)
+}
+
+fn _set[T](s: Resource[T], value: T) {
+	_erase(s)
 	push(s.cell, Box { value, held: 1 })
 }
 
 fn read[T](s: Resource[T]) -> T? {
+	if let a = s.access { world.note(a, a.owner.resource_reads) }
 	if len(s.cell)==0 { return none }
 	return s.cell[0].value
 }
 
 fn _detach[T](s: Resource[T]) {
-	if len(s.cell)>0&&s.cell[0].held>1 { set_resource(s, s.clone(s.cell[0].value)) }
+	if len(s.cell)>0&&s.cell[0].held>1 { _set(s, s.clone(s.cell[0].value)) }
 }
 
 fn write[T](s: Resource[T]) -> T? {
+	if len(s.cell)==0 { return none }
+	if let a = s.access { world.note(a, a.owner.resources) }
 	_detach(s)
-	return read(s)
+	return s.cell[0].value
 }
 
 fn _save_resource[T](s: Resource[T], cow: bool) -> Saved {
-	if len(s.cell)==0 { return Saved { restore: () => erase(s), release: _nothing } }
+	if len(s.cell)==0 { return Saved { restore: () => _erase(s), release: _nothing } }
 	let box = s.cell[0]
 	if !cow {
 		let value = s.clone(box.value)
-		return Saved { restore: () => set_resource(s, s.clone(value)), release: _nothing }
+		return Saved { restore: () => _set(s, s.clone(value)), release: _nothing }
 	}
 	box.held += 1
 	return Saved { restore: () => _share(s, box), release: () => _release(box) }
 }
 
 fn _share[T](s: Resource[T], box: Box[T]) {
-	erase(s)
+	_erase(s)
 	box.held += 1
 	push(s.cell, box)
 }
@@ -314,17 +381,18 @@ fn bind_resource[T](r: Registry, k: Key[Resource[T]], clone: fn(T) -> T) -> Reso
 
 fn _resource[T](r: Registry, id: int, k: Key[Resource[T]], clone: fn(T) -> T) -> Resource[T] {
 	r.serial += 1
-	let s = Resource { cell: [], clone }
+	let s = Resource { cell: [], clone, access: _access(r.scene.entities.audit, id, k.name) }
 	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, save: cow => _save_resource(s, cow),
+		bind: a => _bind_resource(s, a, id, k.name),
 		mode: on => _resource_mode(s, on), serial: r.serial, expose: on => _expose(k, s, on),
-		discard: () => erase(s), install: dst => _copy_resource(dst, id, k, s) }
+		discard: () => _erase(s), install: dst => _copy_resource(dst, id, k, s) }
 	return s
 }
 
 fn _copy_resource[T](dst: Registry, id: int, k: Key[Resource[T]], src: Resource[T]) {
 	let s = _resource(dst, id, k, src.clone)
 	if len(src.cell)==0 { return }
-	if dst.cow { _share(s, src.cell[0]) } else { set_resource(s, s.clone(src.cell[0].value)) }
+	if dst.cow { _share(s, src.cell[0]) } else { _set(s, s.clone(src.cell[0].value)) }
 }
 
 fn enable_cow(r: Registry, on: bool) {
@@ -356,16 +424,17 @@ fn _load(w: world.Entities, gens: [int], alive: [u8], free: [int], later: [ecs.E
 fn _replace(r: Registry, t: Types, cols: {int: Column}, resources: {int: Entry}, leave: [fn(int)], cow: bool) {
 	for id in keys(r.columns) {
 		let old = r.columns[id].entry
-		if !has(cols, id)||cols[id].entry.serial!=old.serial { old.discard() }
+		if !has(cols, id)||cols[id].entry.serial!=old.serial { old.bind(none); old.discard() }
 	}
 	for id in keys(r.resources) {
 		let old = r.resources[id]
-		if !has(resources, id)||resources[id].serial!=old.serial { old.discard() }
+		if !has(resources, id)||resources[id].serial!=old.serial { old.bind(none); old.discard() }
 	}
 	r.types = t
 	r.columns = copy(cols)
 	r.resources = copy(resources)
 	r.scene.leave = copy(leave)
+	set_audit(r, r.scene.entities.audit)
 	enable_cow(r, cow)
 }
 
