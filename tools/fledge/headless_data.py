@@ -219,7 +219,10 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         raise ValueError("missing script entries")
     if lab or catalog:
         from tools.fledge.headless_lab import check_lab, check_catalog
-        if not bound or rules_map is not None or index is not None or native.exists():
+        # Program.cmake stages project installers independently of the
+        # built-in script registrations. The native directory allowlist
+        # above still rejects CMake factories and mixed C++ sources.
+        if not bound or rules_map is not None or index is not None or (lab and native.exists()):
             raise ValueError("unexpected lab binding")
         if catalog:
             if lab:

@@ -113,11 +113,85 @@ def exercise(base, compiler, templates):
     rules.write_bytes(raw)
     configure("ON")
     (project / "native").mkdir()
+    installer = project / "native/project_native.fdg"
+    policy = project / "native/project_ai.fdg"
+    shutil.copyfile(repo / "tests/fledge/pulse/native/project_native.fdg", installer)
+    configure("ON")
+    verify(True)
+    shutil.copyfile(repo / "engine/fledge/project_ai.fdg", policy)
+    configure("ON", "float")
+    verify(True)
+    # Catalog pins still apply when both optional modules are present.
+    helper.write_bytes(original + b" -- modified")
+    os.utime(helper, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify(False)
+    helper.write_bytes(original)
+    installer.unlink()
+    configure("ON")
+    verify(True)
+    # A declared native module requires the installer, even with AI.
+    (project / "maps/other.json").write_text('{"nativeModules":[{"id":"pulse"}]}')
+    configure("OFF")
+    shutil.copyfile(repo / "tests/fledge/pulse/native/project_native.fdg", installer)
+    configure("ON")
+    verify(True)
     (project / "native/CMakeLists.txt").write_text("# custom factory")
     configure("OFF")
 
 
+def match(base, templates):
+    repo = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repo))
+    from tools.fledge.build_battle import ENGINE, stage, stage_sources
+    from tools.fledge.headless_data import inputs
+
+    pulse = repo / "tests/fledge/pulse"
+    project = base / "mixed"
+    (project / "native").mkdir(parents=True)
+    (project / "scripts").mkdir()
+    for name in ("game.json", "map.json", "native/project_native.fdg"):
+        shutil.copyfile(pulse / name, project / name)
+    shutil.copyfile(ENGINE / "project_ai.fdg", project / "native/project_ai.fdg")
+    shutil.copyfile(templates / "boss_arena/scripts/boss.lua", project / "scripts/boss.lua")
+    rules = json.loads((pulse / "rules.json").read_text())
+    rules["scripts"] = ["scripts/boss.lua"]
+    (project / "rules.json").write_text(json.dumps(rules))
+    assert "scripts/boss.lua" in inputs(project, bound=True, catalog=True)
+    stage_sources(base, native=project / "native/project_native.fdg", ai=project / "native/project_ai.fdg")
+    for name in ("fledge.toml", "fledge.lock"):
+        stage(ENGINE / name, base)
+    case = base / "mixed_test.fdg"
+    case.write_text("""
+use game/headless_project as projects
+use game/match_run as run
+use game/rule_scripts
+use headless_options as options
+use map_info
+
+test "mixed catalog and project installer survive a save" {
+    let a = options.usual("mixed")
+    a.seed = 5
+    let r = projects.open(a,map_info._read)?.run
+    if let scripts = rule_scripts.of(r.g) { assert len(scripts.handlers)==9 } else { assert false }
+    for _ in 0..22 { assert run.step(r) }
+    assert r.g.core.native.entries[0].fields["pulse"]==4*98304
+    let other = projects.open(a,map_info._read)?.run
+    assert run.read(other,run.write(r))==""
+    for _ in 0..8 {
+        assert run.step(r)&&run.step(other)
+        assert run.checksum(r)==run.checksum(other)
+    }
+}
+""")
+    for flags in ([], ["--feature", "float"]):
+        subprocess.run([os.environ.get("FLEDGE", "fledge"), "test", "--filter", "mixed catalog",
+                        *flags, case.name], cwd=base, check=True)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp), sys.argv[1], Path(sys.argv[2]))
+        if sys.argv[1] == "--match":
+            match(Path(temp), Path(sys.argv[2]))
+        else:
+            exercise(Path(temp), sys.argv[1], Path(sys.argv[2]))
     print("Copied catalog registrations, map dependencies and build recheck OK")
