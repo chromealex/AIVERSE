@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "examples/native/libraries/project_native.fdg",
+    "engine/fledge/game/library_startup.fdg",
+    "tests/tools/fledge_headless_libraries.py",
+    "tests/fledge/modules/library_startup_test.fdg",
+    "docs/agent-handoffs/fledge-apps-library-demo.md",
     "tests/fledge/modules/hash_sections_test.fdg",
     "engine/fledge/game/offline_reports.fdg",
     "engine/fledge/game/lockstep_capture.fdg",

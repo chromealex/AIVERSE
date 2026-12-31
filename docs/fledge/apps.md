@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Install the complete version 8 library example in standalone headless and compare checkpoints, saves and replays against the original. See [checks](../agent-handoffs/fledge-apps-library-demo.md).
+
 Keep hash section and map diagnostics tests on the shared report codec. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
 
 Separate match capture from the offline codecs to avoid pulling simulation state into the report library. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
