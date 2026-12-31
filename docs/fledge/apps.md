@@ -334,6 +334,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `apps/city/main.cpp`: `apps/city/fledge/main.fdg`, `game/city_cli.fdg`, `game/city_load_run.fdg`, `game/city_serve.fdg`, `game/city_bots.fdg` and `game/city_mirror.fdg` serve the standalone network configuration. Other builds keep the C++ host. See [UDP checks](../agent-handoffs/fledge-apps-city-udp.md).
 - `apps/server/GameData.h`: `game/server_data.fdg`, `game/match_judge.fdg` expose match data, the project host and game arbiter. Native network tests still include this header.
 - `apps/server/GameData.cpp`: `game/server_data.fdg`, `game/match_judge.fdg`, `game/headless_project.fdg` handle composed rules, tiles, script bindings, replay and checkpoint verdicts.
 - `apps/server/main.cpp`: `apps/server/fledge/main.fdg`, `server_options.fdg`, `game/server_session.fdg` and `engine/system/fledge/match_ports.fdg` run the dedicated server on supported POSIX desktops. Other platforms and unported extensions retain the native server. See [server checks](../agent-handoffs/fledge-world-server-extension.md).

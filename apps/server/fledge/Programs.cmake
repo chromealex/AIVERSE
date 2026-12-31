@@ -7,7 +7,7 @@ set(NEMI_FLEDGE_SERVER_EXTENSIONS "" CACHE FILEPATH "Fledge project_server modul
 if(NEMI_FLEDGE_SERVER_EXTENSIONS AND NOT EXISTS "${NEMI_FLEDGE_SERVER_EXTENSIONS}")
     message(FATAL_ERROR "NEMI_FLEDGE_SERVER_EXTENSIONS must name a Fledge file")
 endif()
-foreach(_app IN ITEMS server netbot)
+foreach(_app IN ITEMS server netbot city)
     nemi_fledge_standalone_program(nemi_${_app} ${_app} ${_app}/main ${_app})
 endforeach()
 if(NEMI_BUILD_TESTS)
@@ -21,6 +21,9 @@ if(NEMI_BUILD_TESTS)
             --network $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot> $<TARGET_FILE:nemi_battle> ${_reader})
         set_tests_properties(fledge_network_universal PROPERTIES TIMEOUT 180)
     endif()
+    add_test(NAME fledge_city_udp COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_city_udp.py" $<TARGET_FILE:nemi_city>)
+    set_tests_properties(fledge_city_udp PROPERTIES TIMEOUT 60)
     add_test(NAME fledge_server_netbot COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_server_netbot.py"
         $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot> --repeat)
