@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-live-output.md",
     "tests/fledge/modules/headless_playtest_admission_test.fdg",
     "docs/agent-handoffs/fledge-apps-playtest-errors.md",
     "tests/tools/fledge_project_playtest_errors.py",
