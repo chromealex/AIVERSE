@@ -97,6 +97,8 @@
     "tests/vivid/portrait_wind.cjs",
     "tests/vivid/portrait_wind.py",
     "tests/vivid/portrait_sclera.py",
+    "tests/vivid/portrait_arcs.cjs",
+    "tests/vivid/portrait_arcs.py",
     "tests/vivid/portrait_lash_coverage.cjs",
     "tests/vivid/human_import.cpp",
     "engine/render/Renderer3DModelDetails.h",

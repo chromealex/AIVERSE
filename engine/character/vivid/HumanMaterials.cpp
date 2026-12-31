@@ -700,9 +700,17 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 dynamicFolds=(portrait || ageAtlas) && !bakeSize;
 #endif
                 if(const float gain=(ageAtlas || transferred)?source.get("skin.wrinkles"):value("skin.wrinkles");(portrait || ageAtlas) && (gain>0 || dynamicFolds)) {
-                    const auto mid=g.vec(.893f,.033f,0,0),span=g.vec(.028f,.021f,.057f,.049f);
-                    const auto center=g.vec(.024f,.850f,.786f,.778f),slope=g.vec(.008f,-.002f,0,0);
-                    const auto bend=g.vec(-.004f,-.009f,-.004f,-.005f),width=g.vec(.0028f,.003f,.0019f,.0017f);
+                    // The measured atlas has different local stretch around
+                    // the lids, lips and scalp. Fit the arcs on the rest mesh
+                    // in mm relative to eye level. Mouth -39 to -75, lower
+                    // rim -13 at its centre, forehead +43 and +52. Share
+                    // these anchors between the live and baked expressions.
+                    const auto mid=ageAtlas?g.vec(.879f,.043f,0,0):g.vec(.893f,.033f,0,0);
+                    const auto span=ageAtlas?g.vec(.016f,.018f,.045f,.039f):g.vec(.028f,.021f,.057f,.049f);
+                    const auto center=ageAtlas?g.vec(.029f,.846f,.805f,.799f):g.vec(.024f,.850f,.786f,.778f);
+                    const auto slope=ageAtlas?g.vec(.007f,-.002f,0,0):g.vec(.008f,-.002f,0,0);
+                    const auto bend=ageAtlas?g.vec(-.002f,-.003f,.002f,.002f):g.vec(-.004f,-.009f,-.004f,-.005f);
+                    const auto width=ageAtlas?g.vec(.002f,.0015f,.0011f,.001f):g.vec(.0028f,.003f,.0019f,.0017f);
                     std::string arcs,strength=c(gain);
                     if(dynamicFolds) {
                         // Bounded graph expressions fuse lane packing and arc math.
@@ -713,7 +721,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                         };
                         const auto t=expr("(vec4(a.x,abs(a.y-0.51684),abs(a.y-0.51684),abs(a.y-0.51684))-b)/c",{faceUV,mid,span});
                         const auto line=expr("b+a*(c+a*d)",{t,center,slope,bend});
-                        const auto dist=expr("(vec4(abs(a.y-0.51684),a.x,a.x,a.x)-b)/c",{uv,line,width});
+                        const auto dist=expr("(vec4(abs(a.y-0.51684),a.x,a.x,a.x)-b)/c",{faceUV,line,width});
                         arcs=expr("1-smoothstep(0,1,a*a+b*b)",{t,dist});
                         strength=expr("c+(1-0.7*c)*vec4(mix(a.x,a.y,smoothstep(0.514,0.520,b.y)),a.z,a.w,a.w)",
                                       {g.add("materialDetail"),faceUV,strength});

@@ -648,3 +648,11 @@ Metal playback, not a Metal pixel comparison.
 See docs/evidence/vivid-living-face-sclera-{web,catalog,native}.log.txt.
 Local sclera.html contains paired crops. Next address the heavy skin
 folds and lid geometry. In the measured live expression path, the arc\nparameter uses faceUV but the distance uses raw UV. Compare smile and\nbrow localization against the baked path before adjusting normals.
+
+### Measured dynamic crease alignment
+
+Validate smile, anger and surprise independently at ages 8, 34 and 90
+in HTML5. Compare their screen regions with the measured eye and mouth
+positions and the two library heads. Use the same calibrated coordinates
+as the bake for both directions of the live crease distance. Preserve
+texture, makeup and catalog coordinates. Check native material tests.
