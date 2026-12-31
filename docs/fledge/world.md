@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Share script execution limits across callbacks per tick and isolate command work by player, including rewinds. See [checks](../agent-handoffs/fledge-world-project-limits.md).
+
 Preserve platform filename semantics for recorded generation templates, replay assets and desync report labels. See [checks](../agent-handoffs/fledge-world-replay-paths.md).
 
 Reject restore verification after script errors leave the visible log. See [checks](../agent-handoffs/fledge-world-restore-error-count.md).

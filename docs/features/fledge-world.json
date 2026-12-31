@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/project_hooks.fdg",
+    "engine/fledge/game/project_guards.fdg",
+    "tests/fledge/modules/project_limits_test.fdg",
+    "docs/agent-handoffs/fledge-world-project-limits.md",
     "engine/fledge/game/headless_paths.fdg",
     "tests/fledge/modules/headless_replay_paths_test.fdg",
     "docs/agent-handoffs/fledge-world-replay-paths.md",
