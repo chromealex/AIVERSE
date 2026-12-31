@@ -15,6 +15,7 @@ use game_data as data
 use game_rows as doc
 use rule_fights
 use rule_rows as rows
+use stored_bytes
 
 const SOURCE = "{\"statuses\":[{\"id\":1,\"kind\":\"burn\",\"duration\":20,\"interval\":10,\"damagePerTick\":5}],\"attacks\":[{\"id\":1,\"shape\":\"cone\",\"radiusMilli\":5000,\"halfAngleMilli\":167,\"windup\":4,\"active\":1,\"recovery\":4,\"damage\":30,\"statuses\":[1]}],\"bosses\":[{\"id\":1,\"phases\":[{\"id\":1,\"pattern\":[{\"attack\":1,\"maxRangeMilli\":3000}]}]}]}"
 
@@ -73,15 +74,14 @@ fn _status(a:ar.Archive,s:effects.ActorStatuses) {
 
 // NativeBytes prepends a word. The record carries uint32 version then
 // uint16 kind. EncounterPersistence hashes only kind and body.
-fn _record(x:saved.Projection,key:str,kind:int,write:fn(ar.Archive)) -> long {
+fn _record(x:saved.Projection,key:str,kind:int,write:fn(ar.Archive)) -> long! {
 	let a = ar.writer()
 	ar.half(a,1)
 	ar.small(a,kind,2)
 	write(a)
 	let h = digest.new_hasher()
 	digest.written(h,a.data[4..])
-	let words:[long] = [1]
-	for b in a.data { push(words,long(b)) }
+	let words = _require(stored_bytes.stored(a.data))?
 	x.arrays["mechanics.encounter."+key] = words
 	return digest.value_of(h)
 }
@@ -134,9 +134,9 @@ fn _run(x:saved.Projection) -> bool! {
 		}
 	}
 	if damage!=30||len(actor.active)!=1 { return false }
-	let h1 = _record(x,"boss",114,a1=>io.io(a1,state))
-	let h2 = _record(x,"telegraph",112,a2=>io.io6(a2,run))
-	let h3 = _record(x,"status",113,a3=>_status(a3,actor))
+	let h1 = _record(x,"boss",114,a1=>io.io(a1,state))?
+	let h2 = _record(x,"telegraph",112,a2=>io.io6(a2,run))?
+	let h3 = _record(x,"status",113,a3=>_status(a3,actor))?
 	let data_hash = digest.new_hasher()
 	digest.text(data_hash,SOURCE)
 	x.fields["mechanics.encounter.hash"] = (h1^h2^h3)&9223372036854775807
