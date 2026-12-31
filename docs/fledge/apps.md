@@ -1,8 +1,8 @@
 # Fledge in the engine: apps
 
-Preserve the native save layout for standard overrides without user events. See [checks](../agent-handoffs/fledge-apps-project-hooks.md).
+Preserve the native save layout for standard overrides without user events. See [checks](../agent-handoffs/fledge-apps-hook-loader.md).
 
-Run project event handlers and standard trigger overrides in standalone headless with the Fledge script runtime. See [checks](../agent-handoffs/fledge-apps-project-hooks.md).
+Run project event handlers and standard trigger overrides in standalone headless with the Fledge script runtime. See [checks](../agent-handoffs/fledge-apps-hook-loader.md).
 
 Remove the unused Lua trigger implementation and embedding command after comparing the compiled match and project overrides. See [checks](../agent-handoffs/fledge-apps-retire-lua.md).
 Compare project trigger overrides, direct calls, tick handlers and recurring timers in both headless runners. Cover logs, checkpoints, restore and replay in the [project hook checks](../agent-handoffs/fledge-apps-project-hooks.md).

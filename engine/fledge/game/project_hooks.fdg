@@ -42,6 +42,19 @@ fn _period(r:Reader) -> long! {
 	return long(word)
 }
 
+// VM preparation resolves locals and rewrites iterator nodes in place.
+fn _copy(n:syntax.Node) -> syntax.Node {
+	let args:[syntax.Node]=[]
+	for child in n.args { push(args,_copy(child)) }
+	return syntax.Node {line:n.line,op:n.op,text:n.text,args}
+}
+
+fn _direct(n:syntax.Node) -> bool {
+	if n.op=="query"&&n.text=="std.triggers" { return true }
+	for child in n.args { if _direct(child) { return true } }
+	return false
+}
+
 fn _body(r:Reader,kind:str,period:long) -> Callback! {
 	_need(r,"(")?
 	var param=""
@@ -49,7 +62,7 @@ fn _body(r:Reader,kind:str,period:long) -> Callback! {
 	_need(r,")")?
 	let parsed=syntax.project_body(r.tokens,r.lines,r.at,param)?
 	r.at=parsed.next
-	let checked=vm.prepare_project(parsed.body)?
+	let checked=vm.prepare_project(_copy(parsed.body))?
 	return Callback {kind,period,body:parsed.body}
 }
 
@@ -94,6 +107,8 @@ fn read(names:[str],sources:data.Node) -> [Callback]! {
 	if !candidate(names) { fail("unsupported script path") }
 	let out:[Callback]=[]
 	for name in names { _file(data.text_in(sources,name,""),name==STANDARD,out)? }
+	// A direct call must never bypass the project's replacement function.
+	if contains(names,STANDARD)&&any(out,c=>_direct(c.body)) { fail("custom trigger dispatch requires Lua") }
 	return out
 }
 
@@ -114,7 +129,7 @@ fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
 
 fn install(s:rules.Scripts,plan:[Callback]) {
 	for c in plan {
-		if let h=vm.prepare_project(c.body) { _add(s,c,h) }
+		if let h=vm.prepare_project(_copy(c.body)) { _add(s,c,h) }
 		else why { rules.wrong(s,0,why) }
 	}
 }
