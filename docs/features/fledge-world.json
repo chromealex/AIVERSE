@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_project_require_test.fdg",
+    "docs/agent-handoffs/fledge-world-project-require.md",
     "tests/fledge/modules/twin_project_methods_test.fdg",
     "docs/agent-handoffs/fledge-world-project-methods.md",
     "tests/fledge/modules/twin_project_constant_test.fdg",

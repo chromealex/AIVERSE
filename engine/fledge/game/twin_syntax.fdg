@@ -46,7 +46,7 @@ fn _name(r: _Reader) -> str! {
 fn _local(r: _Reader) -> str! {
 	let name = _name(r)?
 	if r.project&&name=="tick" { return name }
-	if r.project&&name=="state"||_project_table(r,name)||_parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
+	if r.project&&(name=="state"||name=="require")||_project_table(r,name)||_parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
 		fail("twin: reserved name "+name)
 	}
 	return name
@@ -200,7 +200,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			node=Node {line,op:"apply",text:"",args}
 			continue
 		}
-		if !contains(["call","apply","query","index","var","reference","project_state"],node.op) { break }
+		if !contains(["call","apply","query","index","var","reference","project_state","project_require"],node.op) { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
 		if nested>_DEPTH { fail("twin: field chain too deep") }
@@ -249,6 +249,16 @@ fn unit_control(name:str) -> bool = contains([
 
 fn _primary(r: _Reader, depth: int) -> Node! {
 	let word = _peek(r)
+	// Script.cpp sbRequire accepts both Lua call spellings. Only a
+	// literal can be resolved against the project's embedded sources.
+	if r.project&&_take(r,"require") {
+		let parens=_take(r,"(")
+		let token=_peek(r)
+		if !_quoted(token) { fail("project: expected literal module name") }
+		r.at++
+		if parens { _need(r,")")? }
+		return Node {line:0,op:"project_require",text:token[1..len(token)-1],args:[]}
+	}
 	if r.project&&_take(r,"state") { return Node {line:0,op:"project_state",text:"",args:[]} }
 	if r.extended&&_take(r,"function") {
 		let fn_ = _function_body(r,depth,true,"",r.lines[r.at-1])?
@@ -682,7 +692,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	}
 	if _peek(r)=="(" { fail("twin: unsupported statement") }
 	let n = _atom(r,depth)?
-	if n.op!="call"&&n.op!="apply"&&n.op!="method"&&n.op!="query" { fail("twin: expected a call or assignment") }
+	if n.op!="call"&&n.op!="apply"&&n.op!="method"&&n.op!="query"&&n.op!="project_require" { fail("twin: expected a call or assignment") }
 	return n
 }
 
