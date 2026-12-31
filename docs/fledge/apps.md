@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Run named actions, trigger conditions, simulation events and persistent game.after timers in standalone matches. See [checks](../agent-handoffs/fledge-apps-named-project.md).
+Verify timer ordering, callback arguments and named trigger functions across both headless runners. See [checks](../agent-handoffs/fledge-apps-project-timers.md).
 
 Preserve child table identity across project callbacks and split it at archive boundaries like the Lua host. See [checks](../agent-handoffs/fledge-apps-state-alias.md).
 

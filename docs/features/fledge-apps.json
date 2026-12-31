@@ -5,6 +5,8 @@
   "changed_paths": [
     "tests/fledge/modules/project_callbacks_test.fdg",
     "docs/agent-handoffs/fledge-apps-named-project.md",
+    "tests/tools/fledge_project_timers.py",
+    "docs/agent-handoffs/fledge-apps-project-timers.md",
     "engine/fledge/game/project_tables.fdg",
     "engine/fledge/game/twin_map.fdg",
     "engine/fledge/game/tables.fdg",
