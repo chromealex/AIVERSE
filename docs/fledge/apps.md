@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Reduce per-cell side lookups during city vision passes and check against the reference order. See [checks](../agent-handoffs/fledge-apps-city-vision.md).
+
 Move the city load loop, reconnects and simulation reporting to Fledge. See [checks](../agent-handoffs/fledge-apps-city-load.md).
 
 Build macOS headless for both CPUs with per-slice replay identities. See [checks](../agent-handoffs/fledge-apps-universal.md).
