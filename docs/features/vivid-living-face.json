@@ -140,7 +140,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. Closed lid folds and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open.",
+      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -389,12 +389,14 @@
         "docs/evidence/vivid-living-face-ageiris-web-recheck.json",
         "docs/evidence/vivid-living-face-lidglass-native.json",
         "docs/evidence/vivid-living-face-lidglass-web.json",
-        "docs/evidence/vivid-living-face-lidglass-catalog.json"
+        "docs/evidence/vivid-living-face-lidglass-catalog.json",
+        "docs/evidence/vivid-living-face-lidmesh-native.json",
+        "docs/evidence/vivid-living-face-lidmesh-web.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "5cfa9b14a9 checked three Chrome portraits, a separate corneal pass, 12 linked applications and nine Mac tests.",
+      "note": "5ce41bc423 checked dense lids at five ages, cold and warm Chrome, linked Studio and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -471,7 +473,9 @@
         "docs/evidence/vivid-living-face-ageiris-web-recheck.json",
         "docs/evidence/vivid-living-face-lidglass-native.json",
         "docs/evidence/vivid-living-face-lidglass-web.json",
-        "docs/evidence/vivid-living-face-lidglass-catalog.json"
+        "docs/evidence/vivid-living-face-lidglass-catalog.json",
+        "docs/evidence/vivid-living-face-lidmesh-native.json",
+        "docs/evidence/vivid-living-face-lidmesh-web.json"
       ]
     },
     "handoff": {
@@ -514,8 +518,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-lidglass-native.json",
-    "docs/evidence/vivid-living-face-lidglass-web.json",
-    "docs/evidence/vivid-living-face-lidglass-catalog.json"
+    "docs/evidence/vivid-living-face-lidmesh-native.json",
+    "docs/evidence/vivid-living-face-lidmesh-web.json"
   ]
 }

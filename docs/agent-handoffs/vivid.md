@@ -8318,3 +8318,31 @@ twelve temporarily compressed scratch exports were restored.
 See local eye-lids.html#motion for a bright crease during closure.
 Next check the blink normals, relief and upper lid silhouette before
 changing skin or eyelash shading. Visual parity remains open.
+
+### Dense measured lids · 5ce41bc423
+
+tools/vivid-creator/eyelid-patch.mjs bakes Nobody yama topology and
+PN curvature at the age anchors. 167427 vertices and 333392 triangles
+replace 19987 covered triangles. The initial single mesh needed more
+than 2^24 morph texels and failed HTML5 upload. A rigid child groom
+without empty blink layers uses 11304050 total texels. Its initial
+brush capture failed the standalone head constraint. HumanFaceShape
+and HumanImport now recognize co-bound groom fibres. Offset children
+are rejected by the brush test. Studio packing split the primary buffer.
+
+Subdivision alone barely changed the bright ridge. Relaxing upper
+lid normals at closure lowered the mean column peak luminance step
+in the screen-right band at age 34 from 28.85 to 21.47 halfway
+and 26.95 to 19.39 shut. A bright seam still shows in some poses.
+Chrome DPR2 cold/warm ready 2004/1172 ms, first blink submissions
+15.3/0.8 ms with zero new shader links. Five ages reset exactly.
+Warm median age submission rose from 101.8 to 116.7 ms and the
+34-year pressure sample from 25.5 to 44.0 ms across these runs.
+Measured, Iris and Omar passed twelve linked applications in total.
+Nine Mac tests passed. See the lidmesh-native and lidmesh-web logs
+under docs/evidence. Local gallery entry opens ages.html, with a
+link to lid-mesh.html. No generated faces or new captures published.
+
+Next compare matching reference lighting and the hairline, then
+revisit the moving crease and lower lash contact. Catalog heads
+still use their own topology. Release checks remain outstanding.
