@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Bind immutable file-local Lua functions to their project callbacks in declaration order. See [checks](../agent-handoffs/fledge-apps-helper-scope.md).
+
 Share writable script tables during synchronous nested game calls and publish changes at the outer return. See [checks](../agent-handoffs/fledge-apps-project-guards.md).
 
 Execute project damage modifiers, veto hooks and script commands with the match VM and native payment rules. See [checks](../agent-handoffs/fledge-apps-project-guards.md).

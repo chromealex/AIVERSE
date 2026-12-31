@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-helper-scope.md",
     "engine/fledge/game/project_guards.fdg",
     "engine/fledge/game/rule_scripts.fdg",
     "tests/fledge/modules/project_guards_test.fdg",
