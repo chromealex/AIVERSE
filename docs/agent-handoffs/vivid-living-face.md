@@ -471,3 +471,10 @@ Comparison captures stay local. The original and VIVID home cameras
 share yaw, pitch and distance. Match framing before comparing portraits.
 Next inspect sclera exposure, lid shape and iris colour in the four ages.
 Hairline density, skin relief and overall resemblance still need work.
+
+### Iris under the moving lid
+
+Port Nobody gzIrisLos to the paired Renderer3D paths using the posed
+upper and lower lid clearances and continuous age phase. Isolate diffuse
+iris transmission from the wet reflection. Compare open, partial and
+closed lids and the four age anchors against the previous build.

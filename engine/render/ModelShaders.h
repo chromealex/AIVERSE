@@ -631,6 +631,26 @@ void main() {
     float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
     socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
     vec3 transmission = socket*mix(vec3(1.0),upperLight,taggedEye);
+    // Nobody gzIrisLos. Approximate socket height relative to the
+    // midpoint of the two posed rims, in mm. Fade into the limbus.
+    // Apply this only to pigment, leaving the tear reflection intact.
+    if (taggedEye > 0.0 && eyeR >= 0.0 && eyeR < 1.0) {
+        float childWeight = max(0.0,1.0-ocularPhase);
+        float youngWeight = max(0.0,1.0-abs(ocularPhase-1.0));
+        float depthSq = lidDistance*lidDistance/9.0;
+        float below = 0.5*(gap.x-gap.y);
+        float lowerLoss = mix(0.45*youngWeight+0.06*elder,0.33*youngWeight,step(0.0,v_opos.x));
+        vec3 irisLight = vec3(0.875,0.87,0.855)
+            * (1.0-vec3(0.44,0.48,0.48)*youngWeight*exp(-0.85*depthSq))
+            * (1.0-vec3(0.14,0.26,0.26)*(1.0-0.95*childWeight)*exp(-depthSq))
+            * (1.0+1.7*youngWeight*exp(-11.0*depthSq))
+            * (1.0-vec3(0.12,0.12,0.03)*smoothstep(-0.5,4.0,below))
+            * (1.0-lowerLoss*smoothstep(1.4,3.8,below));
+        // At young ages gzUst uses a softer falloff on the iris.
+        vec3 irisUpper = pow(upperLight,vec3(1.0-0.45*(childWeight+youngWeight)));
+        transmission = mix(transmission,socket*irisUpper*irisLight,
+                           1.0-smoothstep(0.90,1.0,eyeR));
+    }
     base.rgb *= mix(vec3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);
 #endif
@@ -1807,6 +1827,26 @@ fragment float4 fs_main(
     float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
     socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
     float3 transmission = socket*mix(float3(1.0),upperLight,taggedEye);
+    // Nobody gzIrisLos. Approximate socket height relative to the
+    // midpoint of the two posed rims, in mm. Fade into the limbus.
+    // Apply this only to pigment, leaving the tear reflection intact.
+    if (taggedEye > 0.0 && eyeR >= 0.0 && eyeR < 1.0) {
+        float childWeight = max(0.0,1.0-ocularPhase);
+        float youngWeight = max(0.0,1.0-abs(ocularPhase-1.0));
+        float depthSq = lidDistance*lidDistance/9.0;
+        float below = 0.5*(gap.x-gap.y);
+        float lowerLoss = mix(0.45*youngWeight+0.06*elder,0.33*youngWeight,step(0.0,in.opos.x));
+        float3 irisLight = float3(0.875,0.87,0.855)
+            * (1.0-float3(0.44,0.48,0.48)*youngWeight*exp(-0.85*depthSq))
+            * (1.0-float3(0.14,0.26,0.26)*(1.0-0.95*childWeight)*exp(-depthSq))
+            * (1.0+1.7*youngWeight*exp(-11.0*depthSq))
+            * (1.0-float3(0.12,0.12,0.03)*smoothstep(-0.5,4.0,below))
+            * (1.0-lowerLoss*smoothstep(1.4,3.8,below));
+        // At young ages gzUst uses a softer falloff on the iris.
+        float3 irisUpper = pow(upperLight,float3(1.0-0.45*(childWeight+youngWeight)));
+        transmission = mix(transmission,socket*irisUpper*irisLight,
+                           1.0-smoothstep(0.90,1.0,eyeR));
+    }
     base.rgb *= mix(float3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);
 #endif
