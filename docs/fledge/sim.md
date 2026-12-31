@@ -514,6 +514,8 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
 - `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/physics/Character.h`: `capsule_walk.fdg` and `rigid_walker.fdg` expose capsule settings, packets, state, pushes and oriented movement.
+- `engine/physics/Character.cpp`: `rigid_walker.fdg` answers the motor through the Box3D package on a live `rigid_scene`. Native callers stay on the faster bridge.
 - `engine/physics/MeshPairCompute.h`: `mesh_pair_gpu.fdg`
 - `engine/physics/StaticBoxBatch.h`: `rigid_boxes.fdg`
 - `engine/physics/StaticBoxBindings.h`: `rigid_boxes.fdg`
@@ -741,6 +743,9 @@ See [comparison with the native executable](../agent-handoffs/fledge-sim-headles
 See [native report checks](../agent-handoffs/fledge-sim-headless-desync.md).
 
 ## Slow places left for the end of the move
+
+- [Rigid walker](../agent-handoffs/fledge-sim-rigid-walker.md) still takes 1.98 to 3.56 times the original C++ per tick in nine arm64 Release scenes. Keep native callers on their current path. Profile query traversal and shape casts in the package before changing that choice.
+- [Application sessions](../agent-handoffs/fledge-world-app-session.md) took 3.83 ms versus 1.67 ms for 100000 short scenarios and 0.438 ms versus 0.429 ms for a long session. [Staged values](../agent-handoffs/fledge-sim-staged-value.md) took 0.246 ms versus 0.214 ms for 200000 updates. These are isolated measurements.
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
   the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.

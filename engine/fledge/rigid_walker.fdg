@@ -1,0 +1,254 @@
+// Character.cpp queries against rigid_scene's pre-step world. One scratch
+// buffer per active call. GPU-TWIN and SIMD exempt for serial scene queries.
+use box3d/bodies
+use box3d/lanes
+use box3d/maths
+use box3d/movers
+use box3d/shapes
+use box3d/types
+use box3d/worlds
+use capsule_walk as walk
+use rigid_scene as sc
+
+const MASK:u64 = sc.STILL_ONES|sc.FREE_ONES|sc.LED_ONES|sc.WALKERS
+
+fn defaults() -> [f32] = [0.35,1.8,4.0,7.0,40.0,0.3,6.0,20.0,0.8726646,0.35,20.0,60.0]
+
+struct State {
+	// Position of feet, velocity, yaw and ground turn in world coordinates.
+	row:[f32]
+	ground:long
+	grounded:bool
+}
+
+fn state(feet:vec3) -> State = State {row:[feet.x,feet.y,feet.z,0.0,0.0,0.0,0.0,0.0],ground:sc.NO_BODY,grounded:false}
+
+struct Motor {
+	scene:sc.Solids
+	filter:types.QueryFilter
+	self:long
+	talk:[f32]
+	ids:[long]
+	touched:[walk.WalkTouch]
+	planes:[walk.WalkPlane]
+	solver:[types.CollisionPlane]
+	list:[walk.WalkPush]
+	count:[int]
+	nearby:[types.ShapeId]
+	region:types.AABB
+	valid:bool
+	buffer:[types.PlaneResult]
+	found:int
+	nearest:f32
+	normal:vec3
+}
+
+fn motor(scene:sc.Solids,mask:u64,self:long) -> Motor {
+	let filter = types.QueryFilter {category_bits:sc.ASKS,mask_bits:mask,id:0,name:""}
+	return Motor {scene,filter,self,talk:array(24,0.0),ids:[0],
+		nearby:[],region:types.new_aabb(),valid:false,buffer:array(64,types.new_plane_result()),
+		touched:array(256,walk.WalkTouch {body:0,nx:0.0,ny:0.0,nz:0.0,depth:0.0,x:0.0,y:0.0,z:0.0,bx:0.0,by:0.0,bz:0.0,kind:0}),
+		planes:array(64,walk.WalkPlane {x:0.0,y:0.0,z:0.0,depth:0.0,limit:0.0,push:0.0,clips:false}),
+		solver:array(64,types.new_collision_plane()),
+		list:array(320,walk.WalkPush {body:0,x:0.0,y:0.0,z:0.0,dx:0.0,dy:0.0,dz:0.0,speed:0.0,most:0.0}),
+		count:[0],found:0,nearest:2.0,normal:vec3(0.0,0.0,0.0)}
+}
+
+fn pushes(m:Motor) -> [walk.WalkPush] = m.list[..m.count[0]]
+
+fn _get(m:Motor,i:int) -> vec3 = vec3(m.talk[i],m.talk[i+1],m.talk[i+2])
+fn _put(m:Motor,i:int,v:vec3) {
+	m.talk[i] = v.x
+	m.talk[i+1] = v.y
+	m.talk[i+2] = v.z
+}
+fn _shape(m:Motor) -> types.Capsule = types.Capsule {center1:_get(m,16),center2:_get(m,19),radius:m.talk[22]}
+
+fn _accept(m:Motor,shape:types.ShapeId) -> bool {
+	let w = m.scene.world
+	return !shapes.shape_is_sensor(w,shape)&&(m.self==sc.NO_BODY||sc.handle_of(m.scene,shapes.shape_get_body(w,shape))!=m.self)
+}
+
+fn _touch(m:Motor,shape:types.ShapeId,rows:[types.PlaneResult],n:int) -> bool {
+	if !_accept(m,shape) { return true }
+	let w = m.scene.world
+	let id = shapes.shape_get_body(w,shape)
+	let handle = sc.handle_of(m.scene,id)
+	// Prediction proxies carry the dynamic category even when kinematic.
+	let category = shapes.shape_get_filter(w,shape).category_bits
+	let kind = (category&sc.FREE_ONES!=0 ? 1 : 0)|(category&sc.WALKERS!=0 ? 2 : 0)
+	let at:vec3 = kind&2!=0 ? bodies.body_get_position(w,id) : vec3(0.0,0.0,0.0)
+	for i in 0..min(n,len(m.touched)-m.found) {
+		let p = rows[i].plane
+		let v = rows[i].point
+		m.touched[m.found] = walk.WalkTouch {body:handle,nx:p.normal.x,ny:p.normal.y,nz:p.normal.z,depth:p.offset,
+			x:v.x,y:v.y,z:v.z,bx:at.x,by:at.y,bz:at.z,kind}
+		m.found += 1
+	}
+	return m.found<len(m.touched)
+}
+
+fn _ray(m:Motor,shape:types.ShapeId,normal:vec3,fraction:f32) -> f32 {
+	if !_accept(m,shape) { return -1.0 }
+	if fraction<m.nearest { m.nearest = fraction; m.normal = normal }
+	return fraction
+}
+
+// The scene cannot change during a motor call. Keep Box3D traversal
+// order while reusing nearby leaves for successive ground and wall probes.
+// Outside the cached bounds or while recording, use the regular mover.
+fn _remember(m:Motor,id:types.ShapeId) -> bool {
+	if _accept(m,id) { push(m.nearby,id) }
+	return len(m.nearby)<64
+}
+
+fn _bounds(v:vec3,c:types.Capsule) -> types.AABB {
+	let r = vec3(c.radius,c.radius,c.radius)
+	return maths.offset_aabb(types.AABB {lower_bound:maths.min3(c.center1,c.center2)-r,
+		upper_bound:maths.max3(c.center1,c.center2)+r},v)
+}
+
+// One accepted leaf needs no traversal ordering. Preserve the package
+// box sweep test and fall back for ambiguous hits and long movements.
+fn _cast(m:Motor,v:vec3,c:types.Capsule,d:vec3) -> f32 {
+	let w = m.scene.world
+	let box = _bounds(v,c)
+	let total = types.AABB {lower_bound:maths.min3(box.lower_bound,box.lower_bound+d),
+		upper_bound:maths.max3(box.upper_bound,box.upper_bound+d)}
+	if m.valid&&len(m.nearby)<64&&maths.aabb_contains(m.region,total) {
+		var index = -1
+		for id in m.nearby {
+			let a = w.fat_aabbs[id.index1-1]
+			if !maths.aabb_overlaps(total,a) { continue }
+			let ext = maths.aabb_extents(box)
+			if !lanes.test_bounds_ray_overlap(a.lower_bound-ext,a.upper_bound+ext,maths.aabb_center(box),d) { continue }
+			if index>=0 { index = -2; break }
+			index = id.index1-1
+		}
+		if index== -1 { return 1.0 }
+		if index>=0 {
+			let shape = w.shapes[index]
+			let frame = bodies.get_body_transform_quick(w,w.bodies[shape.body_id])
+			let input = types.ShapeCastInput {proxy:types.ShapeProxy {points:[c.center1,c.center2],count:2,radius:c.radius},
+				translation:d,max_fraction:1.0,can_encroach:c.radius>0.0}
+			let hit = shapes.shape_cast_shape(shape,maths.to_relative_transform(frame,v),input)
+			return hit.fraction==0.0 ? 1.0 : hit.fraction
+		}
+	}
+	return worlds.world_cast_mover(w,v,c,d,m.filter,shape=>_accept(m,shape))
+}
+
+fn _contacts(m:Motor,v:vec3,c:types.Capsule) -> int {
+	m.found = 0
+	let w = m.scene.world
+	let bounds = _bounds(v,c)
+	if !m.valid&&!w.recording.on&&!w.locked {
+		m.region = maths.aabb_inflate(bounds,0.5)
+		worlds.world_overlap_aabb(w,m.region,m.filter,id=>_remember(m,id))
+		m.valid = true
+	}
+	if !m.valid||len(m.nearby)>=64||!maths.aabb_contains(m.region,bounds) {
+		worlds.world_collide_mover(w,v,c,m.filter,(shape,rows,n)=>_touch(m,shape,rows,n))
+		return m.found
+	}
+	for id in m.nearby {
+		let index = id.index1-1
+		if !maths.aabb_overlaps(bounds,w.fat_aabbs[index]) { continue }
+		let shape = w.shapes[index]
+		let frame = bodies.get_body_transform_quick(w,w.bodies[shape.body_id])
+		let n = shapes.collide_mover(m.buffer,64,shape,maths.to_relative_transform(frame,v),c)
+		if n>0&&!_touch(m,id,m.buffer,n) { break }
+	}
+	return m.found
+}
+
+fn _ask(m:Motor,what:int) -> int {
+	let w = m.scene.world
+	let v = _get(m,0)
+	if what==walk._TOUCH {
+		return _contacts(m,v,_shape(m))
+	}
+	if what==walk._CAST {
+		m.talk[0] = _cast(m,v,_shape(m),_get(m,3))
+	} else if what==walk._RAY {
+		m.nearest = 2.0
+		worlds.world_cast_ray(w,v,_get(m,3),m.filter,(shape,point,normal,fraction,material,triangle,child)=>_ray(m,shape,normal,fraction))
+		if m.nearest==2.0 { return 0 }
+		_put(m,0,m.normal)
+		return 1
+	} else if what==walk._MOTION {
+		let id = sc.native(m.scene,m.ids[0])
+		if id.index1==0||bodies.body_get_type(w,id)==types.STATIC_BODY { return 0 }
+		_put(m,0,bodies.body_get_world_point_velocity(w,id,v))
+		_put(m,3,bodies.body_get_angular_velocity(w,id))
+		_put(m,6,bodies.body_get_world_center(w,id))
+		_put(m,9,bodies.body_get_linear_velocity(w,id))
+		return 1
+	} else if what==walk._SPIN {
+		_put(m,0,maths.rotate_vector(maths.make_quat_from_axis_angle(v,m.talk[3]),_get(m,4)))
+	} else if what==walk._SOLVE||what==walk._CLIP {
+		let n = int(m.talk[3])
+		for i in 0..n {
+			let p = m.planes[i]
+			m.solver[i] = types.CollisionPlane {plane:types.Plane {normal:vec3(p.x,p.y,p.z),offset:p.depth},push_limit:p.limit,push_:p.push,clip_velocity:p.clips}
+		}
+		if what==walk._SOLVE {
+			_put(m,0,movers.solve_planes(v,m.solver,n).delta)
+			for i in 0..n { m.planes[i].push = m.solver[i].push_ }
+		} else { _put(m,0,movers.clip_vector(v,m.solver,n)) }
+	}
+	// _NAME is already a scene handle, never a package pointer.
+	return 0
+}
+
+fn _host(m:Motor,p:[f32],q:types.Quat,origin:vec3,free,ground:bool) -> walk.Host {
+	m.valid = false
+	while len(m.nearby)>0 { pop(m.nearby) }
+	let turn = [q.v.x,q.v.y,q.v.z,q.s,origin.x,origin.y,origin.z]
+	return walk.host(p,m.talk,m.ids,m.touched,m.planes,what=>_ask(m,what),m.self,turn,free,ground)
+}
+
+fn _finish(m:Motor,s:State,result:int) -> bool {
+	if result==walk.BAD { m.count[0] = 0; return false }
+	s.grounded = result==walk.STANDS
+	s.ground = s.grounded ? m.ids[0] : sc.NO_BODY
+	return true
+}
+
+fn step(m:Motor,p:[f32],s:State,wish:[f32],keys:int,dt:f32,collect:bool) -> bool {
+	let h = _host(m,p,maths.make_quat_identity(),vec3(0.0,0.0,0.0),false,true)
+	return _finish(m,s,walk.step(h,p,s.row,wish,keys,dt,m.list,m.count,collect))
+}
+
+fn feet(s:State) -> vec3 = vec3(s.row[0],s.row[1],s.row[2])
+
+fn oriented(m:Motor,p:[f32],s:State,wish:[f32],keys:int,dt:f32,q:types.Quat,ground,collect:bool) -> bool {
+	m.count[0] = 0
+	if !sc.upright(q) { return false }
+	let h = _host(m,p,maths.normalize_quat(q),feet(s),false,ground)
+	return _finish(m,s,walk.step_turned(h,p,s.row,wish,keys,dt,m.list,m.count,collect))
+}
+
+fn sweep(m:Motor,p:[f32],s:State,speed:[f32],dt:f32,q:types.Quat) -> bool {
+	m.count[0] = 0
+	if !maths.is_valid_quat(q) { return false }
+	let h = _host(m,p,q,feet(s),true,true)
+	if !walk.sweep(h,p,s.row,speed,dt,m.list,m.count) { return false }
+	s.row[7] = 0.0
+	return _finish(m,s,0)
+}
+
+// CharacterInput's five-byte packet. A truncated packet is neutral as a
+// whole, including the two axes that might already have arrived.
+fn pack(wish:[f32],keys:int) -> [u8] {
+	let word = walk.pack(wish[0],wish[1],wish[2],keys&(walk.JUMPS|walk.RUNS))
+	let out:[u8] = []
+	for i in 0..5 { push(out,int(word>>(8*i)&255)) }
+	return out
+}
+
+fn unpack(bytes:[u8],wish:[f32]) -> int {
+	var word:long = 0
+	if len(bytes)>=5 { for i in 0..5 { word |= long(bytes[i])<<(8*i) } }
+	return walk.unpack(word,wish)
+}
