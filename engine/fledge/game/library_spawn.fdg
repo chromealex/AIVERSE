@@ -1,0 +1,41 @@
+// Initial story and grounded actor in libraryActionBotsConsumerExample.
+// Only the existing movement owner advances this body.
+use game/native_fields as saved
+use game/num
+use gameplay_settings
+use keyed
+use locomotion as moves
+use locomotion_states as body
+use small_stories as tale
+use story_states as story
+use stored_bytes
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	let row = array(gameplay_settings.how_many(),long(0))
+	let errors = gameplay_settings.read(document,row)
+	if len(errors)>0 { fail(errors[0]) }
+	let cfg = body.of_settings(row,num.zero())
+	if body.wrong(cfg)!="" { fail(body.wrong(cfg)) }
+	let graph = tale.Tale {
+		places:[tale.TalePlace {key:1,id:1,text:true,choices:1}],
+		choices:[tale.TaleChoice {id:1,next:0,text:true,conditions:0,changes:0}],facts:[]
+	}
+	let facts = keyed.empty()
+	keyed.put(facts,1,0,1)
+	let env = array(25,num.zero())
+	env[moves.GROUND_NORMAL+1] = num.one()
+	let before = body.standing(num.zero())
+	if let start = story.begin(graph,1,facts) {
+		if let spawn = body.step(cfg,before,array(5,num.zero()),env,moves.ON_GROUND|moves.RUNNABLE,0,0,num.ratio(1,60),false,_=>true) {
+			let names = ["mechanics.story","mechanics.motion","mechanics.locomotion"]
+			let records = [story.save(start),body.save_motion(before),body.save(spawn.body)]
+			for i in 0..3 {
+				if let bytes = stored_bytes.stored(records[i]) { x.arrays[names[i]] = bytes }
+				else { fail("unable to save "+names[i]) }
+			}
+			x.fields["mechanics.locomotion.config"] = long(body.sum_of_settings(cfg)&0x7fffffffffffffff)
+			return
+		}
+	}
+	fail("action bots initialization failed")
+}
