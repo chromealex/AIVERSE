@@ -3,6 +3,8 @@ use game/headless_generate as gen
 use game/headless_project as projects
 use game/headless_replay as files
 use game/match_run
+use game/match_setup
+use rules_doc
 use game_data as data
 use headless_options as cli
 
@@ -32,6 +34,11 @@ test "generated headless request, export and replay" {
 	assert data.write(request)=="{\"preset\":\"field\",\"seed\":\"match\",\"players\":2,\"symmetry\":\"auto\",\"params\":{\"size\":[36,24]},\"template\":\"maps/base.json\"}"
 	let p = projects.open(a, text)?
 	assert p.map_path==a.generated_path&&p.generated!=""
+	// Independent traversal used by the original reporter.
+	let prepared = projects.prepare(a, text)?
+	let w = prepared.wish
+	let played = match_setup.begin_loaded(w,data.parse(w.rules)?,data.parse(w.map_)?)?
+	assert p.generated==rules_doc.json(played.s.r.b,played.s.map_)
 	let message = gen.report(a, p.generated, write)?
 	// Json::parseFile, dump(-1) and Hasher::bytes on out.json in C++.
 	assert message=="Generated: preset=field seed=7 players=2 symmetry=point size=36x24 objects=2 hash=5c60962bee7424b2\n  paths [[1,2,26.43909]]  connected=1\nGenerated map written: out.json"

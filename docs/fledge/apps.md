@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Generated map reuse](../agent-handoffs/fledge-apps-generation-reuse.md) compares retained source with the original document traversal before timing the two runners.
+
 [Generation CLI](../agent-handoffs/fledge-apps-generation-cli.md) shares map options and reporting across hosts. Keep original hash bytes, paths and quiet output under parity checks.
 
 [Community catalogue descriptions](../agent-handoffs/fledge-apps-community-describe.md) share the same Fledge lookup in standalone and native hosts. Compare known identifiers, unknown catalogues and option selection with the original host.

@@ -11,7 +11,7 @@ use game_data as data
 use game/headless_json
 use headless_binding
 use headless_options as cli
-use rules_doc
+use game/game_core
 
 struct Prepared { wish: match_setup.Wish, module, rules_path, map_path: str }
 struct Project { run: match_run.Run, module, rules_path, map_path, generated: str }
@@ -80,7 +80,7 @@ fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> hosts.Started! {
 fn _from_nodes(w:match_setup.Wish,m,rules:data.Node,asset:fn(str)->str!) -> hosts.Started! {
 	if let found = hosts.make(hosts.registry(true,true),w,rules,m,asset)?.found { return found }
 	let played = match_setup.begin_loaded(w,rules,m)?
-	let generated = map_made.wanted(m) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
+	let generated = map_made.wanted(m) ? game_core.match_map(played.g) : ""
 	return hosts.Started {run:played.run,generated,actor:none}
 }
 

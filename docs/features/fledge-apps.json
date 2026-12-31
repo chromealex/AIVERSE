@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/headless_generate_test.fdg",
+    "docs/agent-handoffs/fledge-apps-generation-reuse.md",
     "engine/fledge/generation_cli.fdg",
     "tests/fledge/modules/generation_cli_test.fdg",
     "tests/tools/fledge_headless_generation_cli.py",
