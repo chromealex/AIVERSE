@@ -116,6 +116,22 @@ function(nemi_add_community checkout)
             message(FATAL_ERROR "The Fledge job spool requires macOS or Linux on arm64/x86_64")
         endif()
         nemi_fledge_standalone_program(nemi_community_llm_host community headless/community community)
+        # Independent from project bindings, just like the live host. Recheck
+        # any pre-existing directory on each explicit distribution build.
+        set(cpus "${_headless_arch}")
+        if(_headless_arch STREQUAL "universal")
+            set(cpus arm64 x86_64)
+        endif()
+        set(commands)
+        foreach(cpu IN LISTS cpus)
+            list(APPEND commands COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+                "${CMAKE_COMMAND}" -DKIND=generic -DAPP=community "-DPYTHON=${Python3_EXECUTABLE}"
+                "-DARCH=${cpu}" "-DMODE=${NEMI_NUMERIC_MODE}"
+                "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Distribution.cmake")
+        endforeach()
+        add_custom_target(nemi_community_distribution ${commands}
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
         if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_community_host COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_host.py" $<TARGET_FILE:nemi_community_llm_host>
