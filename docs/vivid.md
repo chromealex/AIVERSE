@@ -2436,7 +2436,15 @@ preview frame to the expression morphs and the material override.
 Keep FaceWeather on the presentation entity and call stepFaceWeather at
 120 Hz with local air and liquid samples. Its FaceRunoff is a visual proxy
 for the surface film. Each of three beads follows a separate cheek path.
-Moisture above the adhesion threshold allows sliding. Crosswind displaces
+Supply the same portrait age (8–90, default 34) as the last argument to
+stepFaceWeather and advanceFaceRunoff. Fledge adapts Nobody's su/deri.wgsl
+65° cap volume and contact-line force balance. It approximates the depth
+ahead of a drop as 0.14 mm times the local unfrozen film fraction. The
+three catchments have maximum radii of 1.72, 1.55 and 1.39 mm. The juvenile
+anchor limits volume to 2 mm³ and increases adhesion fourfold. A moving
+drop needs 60% of the starting force to keep sliding above 4 mm/s.
+The renderer uses the same radii, projected onto the 400 mm atlas.
+Crosswind displaces
 the path continuously, and shedding delays the next bead. Dry or fully
 frozen skin clears the paths. No mass is added to the particle simulation.
 The cosmetic paths assume an upright head and the shared VividHead atlas.

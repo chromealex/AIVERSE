@@ -713,7 +713,28 @@ void test() {
         advanceFaceRunoff(continuous,.85f,0,-8,1.);
         for(int i=0;i<60;++i)advanceFaceRunoff(split,.85f,0,-8,1./60.);
         expect(continuous.progress==split.progress && continuous.drift==split.drift &&
-               split.drift[2]<0,"frame-rate dependent runoff");
+               continuous.speed==split.speed && split.drift[2]<0,"frame-rate dependent runoff");
+        FaceRunoff juvenile{},adult{},damp{},other{};
+        advanceFaceRunoff(juvenile,.95f,0,0,.5,8);
+        advanceFaceRunoff(adult,.95f,0,0,.5,24);
+        advanceFaceRunoff(damp,.45f,0,0,.5,58);
+        expect(juvenile.speed[0]==0 && juvenile.progress[0]==0 && adult.speed[0]>.05f &&
+               adult.progress[0]>adult.progress[1] && damp.progress[0]==0,"cap adhesion or age limit");
+        advanceFaceRunoff(other,.85f,0,8,1.);
+        expect(other.progress==split.progress && other.drift[2]==-split.drift[2],"wind sign changed gravity");
+        FaceRunoff pinned{},sliding=adult;
+        advanceFaceRunoff(pinned,.5f,0,0,.1);
+        advanceFaceRunoff(sliding,.5f,0,0,.1);
+        expect(pinned.speed[0]==0 && sliding.speed[0]>.004f && sliding.progress[0]>adult.progress[0],
+               "equal film lost static and sliding threshold difference");
+        const auto moving=adult;
+        advanceFaceRunoff(adult,.45f,0,0,1./120.);
+        expect(adult.speed[0]>0 && adult.speed[0]<moving.speed[0],"missing velocity relaxation");
+        advanceFaceRunoff(adult,.95f,1,0,.01);
+        expect(adult.speed[0]==0 && adult.drift[0]==0 && adult.progress[0]==0,"ice retained momentum");
+        bool badAge=false;
+        try{advanceFaceRunoff(split,.85f,0,-8,.1,91);}catch(const std::invalid_argument&){badAge=true;}
+        expect(badAge && split.speed==continuous.speed,"bad age changed runoff");
         const auto intact=split;
         bool invalidStep=false;
         try{advanceFaceRunoff(split,.85f,0,-8,-.01);}catch(const std::invalid_argument&){invalidStep=true;}

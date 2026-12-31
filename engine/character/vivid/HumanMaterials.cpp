@@ -1066,10 +1066,16 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
 #endif
             const auto drops=g.add("expression",{g.add("skinRunoff")},Json::string(
                 "a-floor(a/1024/1024)*1024*1024"));
-            const auto dx=g.add("expression",{faceUV,drops},Json::string(
-                "(a.x-0.84-floor(b/1024)*0.0001)/(0.0014+0.0026*b.w)"));
-            const auto dy=g.add("expression",{faceUV,drops},Json::string(
-                "(a.y-0.44-(b-floor(b/1024)*1024)/7500)/(0.001+0.0019*b.w)"));
+            // Contact radius in mm. The shared cheek chart spans .27 by
+            // .39 UV per 400 mm. Keep a finite divisor on frozen lanes.
+            const auto cap=[&](int lane){
+                return std::max(.01f,float(vivid_cap_radius(lane,wetness*(1.0-value("portrait.frost")),age)));
+            };
+            const auto radii=g.vec(cap(0),cap(1),cap(2),1);
+            const auto dx=g.add("expression",{faceUV,drops,radii},Json::string(
+                "(a.x-0.84-floor(b/1024)*0.0001)/(0.000675*c)"));
+            const auto dy=g.add("expression",{faceUV,drops,radii},Json::string(
+                "(a.y-0.44-(b-floor(b/1024)*1024)/7500)/(0.000975*c)"));
             const auto mask=g.add("expression",{dx,dy,drops},Json::string(
                 "(1-smoothstep(0.62,1,a*a+b*b))*step(1,c)*vec4(1,1,1,0)"));
             const auto shine=g.add("expression",{dx,dy,mask},Json::string(

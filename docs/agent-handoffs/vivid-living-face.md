@@ -377,3 +377,10 @@ Compare native brow and beard coverage on all three close portraits with
 the 9a01644949 captures. Use PRISMA's existing bounded raster sampling,
 retain the original Studio pass for unsupported targets, and check
 camera commands and skin values after resolve.
+
+### Surface cap adhesion
+
+Replace prescribed lane speeds with Nobody's contact-line threshold and
+velocity relaxation in Fledge. Share cap size between motion and material.
+Keep three local presentation tracks, separate from authoritative PHYSIS
+and LIQUA, and test fixed ticks, freeze, wind and age in native and HTML5.

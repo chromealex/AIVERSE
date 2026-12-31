@@ -358,24 +358,65 @@ test "fixed portrait touch misses eyes, nose, mouth and background" {
 // a waiting interval below zero, one downward pass and a new nucleation delay.
 // GPU-TWIN: exempt — three scalar distances per actor, no particle simulation.
 // SIMD: exempt — three heterogeneous paths feed one vector material operation.
-@export fn vivid_bead_step(lane: i32, progress, film, frost: f64) -> f64 {
-	let load = math.clamp(film, 0.0, 1.0)*(1.0-math.clamp(frost, 0.0, 1.0))
-	if load<=0.06 { return 0.0 }
-	let speed = match lane {
-		0 => 0.71
-		1 => 0.47
-		_ => 0.35
+// Nobody su/deri.wgsl: 65 degree cap, V = 1.136 r^3 in mm.
+// The three catchments approximate the upstream 1024-square film field.
+// At the juvenile anchor a cap cannot exceed 2 cubic millimetres.
+@export fn vivid_cap_radius(lane: i32, load, age: f64) -> f64 {
+	let limit = _blend(1.2074, 1.99, (age-8.0)/16.0)
+	let size = match lane {
+		0 => 1.72
+		1 => 1.55
+		_ => 1.39
 	}
-	let slide = _blend(0.0, 1.0, (load-0.09)/0.55)
-	let next = progress+slide*speed/120.0
-	if next>=1.0 { return next-1.28 }
-	return next
+	return min(limit, size*math.clamp(load, 0.0, 1.0))
 }
 
-@export fn vivid_bead_drift(old, progress, crosswind, film: f64) -> f64 {
-	if progress<=0.0||film<=0.06 { return 0.0 }
-	let push = math.clamp(crosswind/14.0, -1.0, 1.0)
-	return math.clamp(old+(push*film-old*0.55)/120.0, -1.0, 1.0)
+// Force balance in microNewtons. Approximate a vertical cheek, with
+// a signed tangential wind. The work of pinning is lower in motion.
+@export fn vivid_cap_speed(lane: i32, old, load, age, wind: f64) -> f64 {
+	if load<=0.06 { return 0.0 }
+	let r = vivid_cap_radius(lane, load, age)
+	let film = 0.14*load
+	let trail = _blend(0.0, 1.0, (film-0.03)/0.06)
+	let damp = 1.0-0.5*math.clamp(film/0.008, 0.0, 1.0)
+	let tension = 144.0*r
+	let child = _blend(4.0, 1.0, (age-8.0)/16.0)
+	let pin = tension*0.25*(damp+(0.2-damp)*trail)*child
+	let w = math.clamp(wind, -35.0, 35.0)
+	let lateral = w*w*0.225/max(r, 0.3)
+	let gravity = math.sqrt(9.81*9.81+lateral*lateral)
+	let drive = 1.136*r*r*r*gravity
+	let sliding = drive>pin*(old>0.004 ? 0.6 : 1.0)
+	let target = sliding ? min((0.16+0.24*trail)*(drive-0.6*pin)/tension, 0.5) : 0.0
+	// Exact exponential response for a 120 Hz tick at 18 or 60 per second.
+	let speed = old+(target-old)*(sliding ? 0.139292023575 : 0.393469340287)
+	return speed<0.002 ? 0.0 : speed
+}
+
+@export fn vivid_bead_step(lane: i32, progress, speed, wind, load, age: f64) -> f64 {
+	if load<=0.06 { return 0.0 }
+	if progress<0.0 { return min(0.0, progress+load/120.0) }
+	if speed<=0.0 { return progress }
+	let r = vivid_cap_radius(lane, load, age)
+	let w = math.clamp(wind, -35.0, 35.0)
+	let lateral = w*w*0.225/max(r, 0.3)
+	let down = 9.81/math.sqrt(9.81*9.81+lateral*lateral)
+	// Atlas height 400 mm, face U scale 0.27.
+	let path = match lane {
+		0 => 0.078
+		1 => 0.071
+		_ => 0.049
+	}
+	let next = progress+speed*down*0.27/(120.0*0.4*path)
+	return next>=1.0 ? -0.28 : next
+}
+
+@export fn vivid_bead_drift(old, progress, crosswind, speed, radius: f64) -> f64 {
+	if progress<=0.0 { return 0.0 }
+	let w = math.clamp(crosswind, -35.0, 35.0)
+	let lateral = w*math.abs(w)*0.225/max(radius, 0.3)
+	let across = lateral/math.sqrt(9.81*9.81+lateral*lateral)
+	return math.clamp(old+speed*across*0.39/(120.0*0.4*0.011), -1.0, 1.0)
 }
 
 // A wet surface uses the high four bits of each exact f32 integer for
@@ -423,20 +464,25 @@ test "wet contact preserves the other cheek and leaves twenty UV bits" {
 test "beads dry, adhere, slide, turn in wind and shed" {
 	assert vivid_bead_uv(0, 0.2, 0.0, 0.02, 0.0)==0.0
 	assert vivid_bead_uv(0, 0.2, 0.0, 0.95, 1.0)==0.0
-	assert vivid_bead_step(1, 0.22, 0.08, 0.0)==0.22
-	assert vivid_bead_step(2, 0.88, 0.0, 0.0)==0.0
+	assert vivid_cap_speed(1, 0.0, 0.08, 34.0, 0.0)==0.0
+	assert vivid_cap_speed(0, 0.0, 1.0, 8.0, 0.0)==0.0
+	assert vivid_bead_step(2, 0.88, 0.03, 0.0, 0.0, 34.0)==0.0
 	var a = 0.0
 	var b = 0.0
+	var va = 0.0
+	var vb = 0.0
 	var drift = 0.0
 	for _ in 0..120 {
-		a = vivid_bead_step(0, a, 0.9, 0.0)
-		b = vivid_bead_step(1, b, 0.9, 0.0)
-		drift = vivid_bead_drift(drift, a, 7.0, 0.9)
+		va = vivid_cap_speed(0, va, 0.9, 34.0, 7.0)
+		vb = vivid_cap_speed(1, vb, 0.9, 34.0, 7.0)
+		a = vivid_bead_step(0, a, va, 7.0, 0.9, 34.0)
+		b = vivid_bead_step(1, b, vb, 7.0, 0.9, 34.0)
+		drift = vivid_bead_drift(drift, a, 7.0, va, vivid_cap_radius(0, 0.9, 34.0))
 	}
 	assert a>b&&b>0.4&&drift>0.2
 	assert vivid_bead_uv(0, a, drift, 0.9, 0.0)<vivid_bead_uv(0, a, -drift, 0.9, 0.0)
-	assert vivid_bead_step(0, 0.999, 1.0, 0.0)<0.0
-	assert vivid_bead_drift(drift, -0.01, 7.0, 0.9)==0.0
+	assert vivid_bead_step(0, 0.999, 0.06, 0.0, 1.0, 34.0)<0.0
+	assert vivid_bead_drift(drift, -0.01, 7.0, va, 1.0)==0.0
 	for lane in 0..3 {
 		for i in 0..100 {
 			let pos = vivid_bead_uv(i32(lane), f64(i)/100.0, -1.0, 1.0, 0.0)

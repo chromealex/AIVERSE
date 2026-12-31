@@ -117,7 +117,8 @@
     "tests/vivid/portrait_key.py",
     "apps/studio-native/StudioScene.h",
     "engine/character/vivid/HumanPortraitCamera.h",
-    "tests/vivid/portrait_sampling.py"
+    "tests/vivid/portrait_sampling.py",
+    "tests/vivid/portrait_runoff.cjs"
   ],
   "traits": {
     "editable": true,
@@ -128,7 +129,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Per-actor contact and wet colour, moving cheek paths and freeze checked. Youthful chin, cheek and lower lid controls and local skin filtering compared on Iris and Omar. Perceived age remains approximate. Free droplets and wider review pending. The optional Nobody import now carries measured age shapes, pigments and surface detail for one identity. Source lighting, hair dynamics and visual parity remain open.",
+      "note": "Per-actor contact and wet colour, moving cheek paths and freeze checked. Youthful chin, cheek and lower lid controls and local skin filtering compared on Iris and Omar. Perceived age remains approximate. Free droplets and wider review pending. The optional Nobody import now carries measured age shapes, pigments and surface detail for one identity. Source lighting, hair dynamics and visual parity remain open. Check adhesion, slide hysteresis and age limits on three paths against Nobody su/deri.wgsl.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",

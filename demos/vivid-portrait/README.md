@@ -594,3 +594,15 @@ Compare two matching portrait_bench.cjs runs with
 Substitute iris or omar for the catalog packs. The test samples fixed
 upper-lid and forehead patches at the home view, checks clipping and
 compares clear pixels. It does not measure source-image similarity.
+
+### Cheek runoff
+
+On a lit bust set orbit to 0°, zoom to 175%, age to 58, initial moisture
+to 100% and temperature to 20 °C. Watch both cheeks. At 25% moisture or
+age 8 the drops stay pinned in still air. At −20 °C the film freezes.
+The demo replays three seconds of exposure when age or weather changes.
+The three cap tracks use local film estimates. They do not spawn LIQUA
+particles. To check a locally served build, run
+`node tests/vivid/portrait_runoff.cjs http://127.0.0.1:8000/` with
+Playwright, Chrome and Python Pillow. An optional second argument saves
+two stills from the wet adult preview.

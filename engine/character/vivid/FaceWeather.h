@@ -9,9 +9,10 @@ namespace nemi::vivid {
 struct FaceRunoff {
     std::array<float,3> progress{},drift{};
     double remainder=0;
+    std::array<float,3> speed{}; // tangential metres per second
 };
 // Authored (fixed moisture) previews and sampled weather use the same clock.
-void advanceFaceRunoff(FaceRunoff&,float film,float frost,float crosswind,double seconds);
+void advanceFaceRunoff(FaceRunoff&,float film,float frost,float crosswind,double seconds,float age=34);
 render::float3 faceBeadCoordinates(const FaceRunoff&,float film,float frost);
 // Combine dry or wet blanching with the authored row, before adding UVs.
 // A value of -1 retains the saved pressure on that side.
@@ -23,6 +24,6 @@ struct FaceWeather {
     FaceRunoff runoff;
 };
 FaceWeather stepFaceWeather(const FaceWeather&,const physis::EnvironmentalResponse&,
-                            const fluid::LiquaMeshSample&,float iso);
+                            const fluid::LiquaMeshSample&,float iso,float age=34);
 HumanAppearance weatherLook(const HumanAppearance&,const FaceWeather&);
 }

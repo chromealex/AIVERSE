@@ -108,8 +108,8 @@ void refresh(render::float3 viewer){
     air.humidity=Real::fromRatio(1,2);
     vivid::FaceWeather surface;
     surface.film=settings.wetness;
-    for(int tick=0;tick<360;++tick)surface=vivid::stepFaceWeather(surface,air,{},1);
-    if(!visible || applied.wetness!=settings.wetness || applied.celsius!=settings.celsius)
+    for(int tick=0;tick<360;++tick)surface=vivid::stepFaceWeather(surface,air,{},1,settings.age);
+    if(!visible || applied.wetness!=settings.wetness || applied.celsius!=settings.celsius || applied.age!=settings.age)
         scene.get<vivid::FaceWeather>(subject)=surface;
     look.values["skin.wetness"]=0;
     look=vivid::weatherLook(look,surface);
@@ -314,7 +314,7 @@ int nemiMain(int,char**){
         draw.pose=contact.lids.sample(blink);
         draw.world=render::mat4::identity();
         auto& weather=scene.get<vivid::FaceWeather>(subject);
-        vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1));
+        vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1),current.age);
         const auto& left=contact.cheeks[0];
         const auto& right=contact.cheeks[1];
         const render::float2 blanch{left.remaining?left.sample.blanch:-1.f,
