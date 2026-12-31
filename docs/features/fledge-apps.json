@@ -7,6 +7,8 @@
     "engine/fledge/game/rule_scripts.fdg",
     "tests/fledge/modules/project_guards_test.fdg",
     "docs/agent-handoffs/fledge-apps-project-guards.md",
+    "tests/tools/fledge_project_veto.py",
+    "docs/agent-handoffs/fledge-apps-project-veto.md",
     "tests/fledge/modules/project_callbacks_test.fdg",
     "docs/agent-handoffs/fledge-apps-named-project.md",
     "tests/tools/fledge_project_timers.py",
