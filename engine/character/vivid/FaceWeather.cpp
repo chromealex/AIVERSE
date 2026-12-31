@@ -14,7 +14,8 @@ void validateRunoff(const FaceRunoff& state,float film,float frost){
             throw std::invalid_argument("Invalid surface bead");
 }
 }
-void advanceFaceRunoff(FaceRunoff& state,float film,float frost,float crosswind,double seconds,float age){
+void advanceFaceRunoff(FaceRunoff& state,float film,float frost,float crosswind,double seconds,float age,
+                       std::vector<FaceDeparture>* releases){
     validateRunoff(state,film,frost);
     if(!(seconds>=0 && seconds<=1 && std::isfinite(crosswind) && age>=8 && age<=90))
         throw std::invalid_argument("Invalid runoff sample");
@@ -27,6 +28,8 @@ void advanceFaceRunoff(FaceRunoff& state,float film,float frost,float crosswind,
         const double speed=state.progress[i]<0 ? 0 :
             vivid_cap_speed(i,state.speed[i],load,age,crosswind);
         state.progress[i]=float(vivid_bead_step(i,state.progress[i],speed,crosswind,load,age));
+        if(releases && speed>0 && state.progress[i]<0)
+            releases->push_back({i,state.drift[i],float(vivid_cap_radius(i,load,age)),float(speed)});
         state.speed[i]=state.progress[i]<0 ? 0.f : float(speed);
         state.drift[i]=float(vivid_bead_drift(state.drift[i],state.progress[i],crosswind,
                                               speed,vivid_cap_radius(i,load,age)));
@@ -41,13 +44,20 @@ render::float3 faceContactRow(render::float3 authored,render::float2 blanch,floa
     auto lane=[&](int i,float base){return float(vivid_wet_contact(i,blanch.x,blanch.y,base));};
     return {lane(0,authored.x),lane(1,authored.y),lane(2,authored.z)};
 }
-render::float3 faceBeadCoordinates(const FaceRunoff& state,float film,float frost){
+float jawTrackU(bool catalog){ return float(vivid_jaw_u(catalog)); }
+float jawTrackV(const FaceDeparture& drop){
+    // Use the last representable position so wind and UV quantization match.
+    const auto code=int(vivid_bead_uv(drop.lane,0,.99999999,drop.drift,1,0));
+    return .44f+float(code%1024)/7500.f;
+}
+render::float3 faceBeadCoordinates(const FaceRunoff& state,float film,float frost,bool catalog){
     validateRunoff(state,film,frost);
-    auto packed=[&](int i){return float(vivid_bead_uv(i,state.progress[i],state.drift[i],film,frost));};
+    auto packed=[&](int i){return float(vivid_bead_uv(i,catalog,state.progress[i],state.drift[i],film,frost));};
     return {packed(0),packed(1),packed(2)};
 }
 FaceWeather stepFaceWeather(const FaceWeather& previous,const physis::EnvironmentalResponse& air,
-                            const fluid::LiquaMeshSample& water,float iso,float age){
+                            const fluid::LiquaMeshSample& water,float iso,float age,
+                            std::vector<FaceDeparture>* releases){
     if(!(previous.film>=0 && previous.film<=1 && previous.frost>=0 && previous.frost<=1 &&
          previous.film+previous.frost<=1.000001f && iso>0 && std::isfinite(iso) &&
          water.density>=0 && std::isfinite(water.density)))
@@ -66,7 +76,7 @@ FaceWeather stepFaceWeather(const FaceWeather& previous,const physis::Environmen
     next.film=float(liquid-transfer);
     next.frost=float(ice+transfer);
     next.runoff=previous.runoff;
-    advanceFaceRunoff(next.runoff,next.film,next.frost,next.wind.x,1.0/120.0,age);
+    advanceFaceRunoff(next.runoff,next.film,next.frost,next.wind.x,1.0/120.0,age,releases);
     return next;
 }
 HumanAppearance weatherLook(const HumanAppearance& source,const FaceWeather& sample){

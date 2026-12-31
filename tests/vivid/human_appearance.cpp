@@ -1,6 +1,7 @@
 #include "engine/character/vivid/HumanPreview.h"
 #if NEMI_VIVID_AGE
 #include "engine/character/vivid/FaceWeather.h"
+#include "engine/character/vivid/FaceDrips.h"
 #include "engine/physis/PhysisEnvironment.h"
 #include "engine/fluid/LiquaMesh.h"
 #endif
@@ -704,6 +705,48 @@ void test() {
         air.wind.x=Real::fromInt(3);
         fluid::LiquaMeshSample splash{};
         splash.density=.3f;
+        FaceRunoff jaw;
+        jaw.progress[0]=.99999f;
+        jaw.drift[0]=.4f;
+        const auto measuredUV=faceBeadCoordinates(jaw,1,0);
+        const auto catalogUV=faceBeadCoordinates(jaw,1,0,true);
+        std::vector<FaceDeparture> releases;
+        advanceFaceRunoff(jaw,1,0,0,1./120.,58,&releases);
+        expect(releases.size()==1 && releases[0].lane==0 && releases[0].drift==.4f &&
+               releases[0].speed>0 && std::abs(releases[0].radiusMm-1.72f)<1e-5f,"missing cap departure");
+        advanceFaceRunoff(jaw,1,0,0,.1,58,&releases);
+        advanceFaceRunoff(jaw,0,1,0,.1,58,&releases);
+        expect(releases.size()==1,"doubled cap during delay or freeze");
+        for(bool transferred:{false,true}){
+            const auto code=unsigned(transferred?catalogUV.x:measuredUV.x);
+            const float u=jawTrackU(transferred), v=jawTrackV(releases[0]);
+            expect(std::abs(.84f+(code/1024)*.000125f-u)<.00001f &&
+                   std::abs(.44f+(code%1024)/7500.f-v)<.00001f,"cap UV and jaw disagree");
+            render::Model head;
+            head.materials.resize(1);
+            head.materials[0].name=transferred?"VIVID_TRANSFER_Skin":"VIVID_AGE_Skin";
+            auto& mesh=head.meshes.emplace_back();
+            mesh.name="VividHead";
+            mesh.primitives.emplace_back().indexCount=3;
+            head.indices={0,1,2};
+            for(auto uv:{render::float2{u-.01f,v-.01f},render::float2{u+.03f,v-.01f},
+                         render::float2{u-.01f,v+.03f}}){
+                auto& vertex=head.vertices.emplace_back();
+                vertex.uv=transferred?uv:render::float2{.5f-(uv.y-.51684f)/.39f,.47f-(uv.x-.893f)/.27f};
+                vertex.pos={uv.x,-.12f,uv.y};
+                vertex.nrm={0,-1,0};
+            }
+            FaceDrips anchors;
+            expect(anchors.bind(head),"no jaw strip");
+            auto point=anchors.origin(releases[0]);
+            expect(point && render::length(*point-render::float3{u,-.12172f,v})<1e-5f,"wrong jaw projection");
+            head.vertices[0].pos.x+=.01f;
+            anchors.pose(head.vertices);
+            point=anchors.origin(releases[0]);
+            expect(point && std::abs(point->x-u-.005f)<1e-5f,"stale jaw after edit");
+            head.indices[2]=42;
+            expect(!anchors.bind(head) && !anchors.origin(releases[0]),"stale jaw on invalid mesh");
+        }
         FaceWeather exposure;
         for(int i=0;i<60;++i)exposure=stepFaceWeather(exposure,air,splash,.3f);
         const auto wet=weatherLook({},exposure);

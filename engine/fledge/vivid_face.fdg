@@ -443,7 +443,11 @@ test "wet contact preserves the other cheek and leaves twenty UV bits" {
 
 // Pack UV within a small face rectangle into one exactly representable f32
 // integer per lane (two 10-bit components). Zero means no visible bead.
-@export fn vivid_bead_uv(lane: i32, progress, drift, film, frost: f64) -> f64 {
+@export fn vivid_jaw_u(catalog: i32) -> f64 {
+	return catalog==1 ? 0.953 : 0.927
+}
+
+@export fn vivid_bead_uv(lane, catalog: i32, progress, drift, film, frost: f64) -> f64 {
 	if film*(1.0-frost)<=0.06||progress<0.0||progress>=1.0 { return 0.0 }
 	let start = match lane {
 		0 => 0.849
@@ -455,15 +459,17 @@ test "wet contact preserves the other cheek and leaves twenty UV bits" {
 		1 => 0.553
 		_ => 0.466
 	}
-	let u = start+(0.927-start)*progress
+	// Both islands begin on the cheek. The catalog jaw lies further
+	// down its UV island. Ease the extra distance in below the lower lid.
+	let u = start+(0.927-start)*progress+_blend(0.0,vivid_jaw_u(catalog)-0.927,(progress-0.35)/0.65)
 	let bend = progress*(1.0-progress)*0.024
 	let v = side+(lane==1 ? bend : -bend)-0.011*math.clamp(drift, -1.0, 1.0)
-	return math.floor((u-0.84)*10000.0+0.5)*1024.0+math.floor((v-0.44)*7500.0+0.5)
+	return math.floor((u-0.84)*8000.0+0.5)*1024.0+math.floor((v-0.44)*7500.0+0.5)
 }
 
 test "beads dry, adhere, slide, turn in wind and shed" {
-	assert vivid_bead_uv(0, 0.2, 0.0, 0.02, 0.0)==0.0
-	assert vivid_bead_uv(0, 0.2, 0.0, 0.95, 1.0)==0.0
+	assert vivid_bead_uv(0, 0, 0.2, 0.0, 0.02, 0.0)==0.0
+	assert vivid_bead_uv(0, 0, 0.2, 0.0, 0.95, 1.0)==0.0
 	assert vivid_cap_speed(1, 0.0, 0.08, 34.0, 0.0)==0.0
 	assert vivid_cap_speed(0, 0.0, 1.0, 8.0, 0.0)==0.0
 	assert vivid_bead_step(2, 0.88, 0.03, 0.0, 0.0, 34.0)==0.0
@@ -480,12 +486,12 @@ test "beads dry, adhere, slide, turn in wind and shed" {
 		drift = vivid_bead_drift(drift, a, 7.0, va, vivid_cap_radius(0, 0.9, 34.0))
 	}
 	assert a>b&&b>0.4&&drift>0.2
-	assert vivid_bead_uv(0, a, drift, 0.9, 0.0)<vivid_bead_uv(0, a, -drift, 0.9, 0.0)
+	assert vivid_bead_uv(0, 0, a, drift, 0.9, 0.0)<vivid_bead_uv(0, 0, a, -drift, 0.9, 0.0)
 	assert vivid_bead_step(0, 0.999, 0.06, 0.0, 1.0, 34.0)<0.0
 	assert vivid_bead_drift(drift, -0.01, 7.0, va, 1.0)==0.0
 	for lane in 0..3 {
 		for i in 0..100 {
-			let pos = vivid_bead_uv(i32(lane), f64(i)/100.0, -1.0, 1.0, 0.0)
+			let pos = vivid_bead_uv(i32(lane), 1, f64(i)/100.0, -1.0, 1.0, 0.0)
 			assert pos>0.0&&pos<1048576.0
 		}
 	}

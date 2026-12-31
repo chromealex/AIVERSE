@@ -606,3 +606,13 @@ particles. To check a locally served build, run
 `node tests/vivid/portrait_runoff.cjs http://127.0.0.1:8000/` with
 Playwright, Chrome and Python Pillow. An optional second argument saves
 two stills from the wet adult preview.
+
+### Chin detachment
+
+On the measured and transferred busts, use the same wet adult settings
+at 100% zoom. Leave the portrait running for a few seconds. A small drop
+leaves the jaw and falls across the neck. Switching age, humidity or
+temperature clears the detached particles. To test, run
+`node tests/vivid/portrait_drips.cjs http://127.0.0.1:8000/`.
+The observer compares actual framebuffer pixels around SpectraFX draws
+and checks downward travel and exact restoration of the dry image.

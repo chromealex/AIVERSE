@@ -2436,7 +2436,7 @@ preview frame to the expression morphs and the material override.
 Keep FaceWeather on the presentation entity and call stepFaceWeather at
 120 Hz with local air and liquid samples. Its FaceRunoff is a visual proxy
 for the surface film. Each of three beads follows a separate cheek path.
-Supply the same portrait age (8–90, default 34) as the last argument to
+Supply the same portrait age (8–90, default 34) to
 stepFaceWeather and advanceFaceRunoff. Fledge adapts Nobody's su/deri.wgsl
 65° cap volume and contact-line force balance. It approximates the depth
 ahead of a drop as 0.14 mm times the local unfrozen film fraction. The
@@ -2444,11 +2444,25 @@ three catchments have maximum radii of 1.72, 1.55 and 1.39 mm. The juvenile
 anchor limits volume to 2 mm³ and increases adhesion fourfold. A moving
 drop needs 60% of the starting force to keep sliding above 4 mm/s.
 The renderer uses the same radii, projected onto the 400 mm atlas.
-Crosswind displaces
-the path continuously, and shedding delays the next bead. Dry or fully
+Crosswind displaces the path continuously. Shedding delays the next bead. Dry or fully
 frozen skin clears the paths. No mass is added to the particle simulation.
 The cosmetic paths assume an upright head and the shared VividHead atlas.
-They do not model free-falling particles, arbitrary gravity or collisions.
+The optional final argument to either step function appends FaceDeparture
+events to a caller-owned vector. Clear the vector once before advancing
+the presentation frame, including when paused. Discard prewarm events.
+The event includes the lane, lateral drift, contact radius in millimetres
+and speed in metres per second. It never writes a particle into LIQUA.
+
+For a measured or transferred VividHead, bind FaceDrips before upload.
+Call pose after CPU geometry edits and origin for each release. The UV
+strip uses jaw U = 0.927 on the measured portrait and 0.953 on the
+catalog atlas. Both endpoints fit ten bits at 8000 units per U. The same
+packed V locates the last surface pixel and the release triangle. Invalid
+anchors yield no position. The result is in local metres. Apply the same
+model transform as the head in a scaled scene. HTML5 draws free drops
+with one SpectraFX BatchWorld in the depth-tested scene pass. The current
+billboard has a fixed launch speed and size. Collision, arbitrary head
+gravity and detached particles in Studio remain open.
 
 Pass the sampled FaceWeather to ActorMouth::overrideFor. Studio and Creator
 use the same fixed-step advanceFaceRunoff with authored humidity on the skin

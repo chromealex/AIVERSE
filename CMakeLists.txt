@@ -11215,7 +11215,7 @@ if(EMSCRIPTEN AND NEMI_VIVID_DEMO_ASSETS)
         message(FATAL_ERROR "VIVID portrait needs NEMI_VIVID_FLEDGE and NEMI_ENABLE_CLOTH")
     endif()
     add_executable(nemi_vivid_portrait demos/vivid-portrait/main.cpp)
-    target_link_libraries(nemi_vivid_portrait PRIVATE nemi_vivid_human nemi_runtime)
+    target_link_libraries(nemi_vivid_portrait PRIVATE nemi_vivid_human nemi_runtime NEMI::spectrafx)
     set_target_properties(nemi_vivid_portrait PROPERTIES OUTPUT_NAME portrait SUFFIX ".js"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/portrait")
     if(EXISTS "${NEMI_VIVID_DEMO_ASSETS}/head.gltf")

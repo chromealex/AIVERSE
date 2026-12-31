@@ -384,3 +384,10 @@ Replace prescribed lane speeds with Nobody's contact-line threshold and
 velocity relaxation in Fledge. Share cap size between motion and material.
 Keep three local presentation tracks, separate from authoritative PHYSIS
 and LIQUA, and test fixed ticks, freeze, wind and age in native and HTML5.
+
+### Chin release into SpectraFX
+
+Transfer the final portion of each track to the lower jaw on catalog
+portraits. Capture release events from the existing 120 Hz clock, resolve
+them on the live mesh and submit cosmetic drops to one shared SpectraFX
+world. Verify native interpolation and actual HTML5 falling pixels.

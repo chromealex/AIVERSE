@@ -1073,7 +1073,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             };
             const auto radii=g.vec(cap(0),cap(1),cap(2),1);
             const auto dx=g.add("expression",{faceUV,drops,radii},Json::string(
-                "(a.x-0.84-floor(b/1024)*0.0001)/(0.000675*c)"));
+                "(a.x-0.84-floor(b/1024)*0.000125)/(0.000675*c)"));
             const auto dy=g.add("expression",{faceUV,drops,radii},Json::string(
                 "(a.y-0.44-(b-floor(b/1024)*1024)/7500)/(0.000975*c)"));
             const auto mask=g.add("expression",{dx,dy,drops},Json::string(

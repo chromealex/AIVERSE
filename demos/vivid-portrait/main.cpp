@@ -14,6 +14,8 @@
 #include "engine/platform/Platform.h"
 #include "engine/render/Renderer3D.h"
 #include "PortraitCamera.h"
+#include "engine/character/vivid/FaceDrips.h"
+#include "engine/fx/SpectraBatchWorld.h"
 #include "engine/character/vivid/HumanStudioLighting.h"
 #include <emscripten.h>
 #include <cmath>
@@ -43,6 +45,8 @@ struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expr
 };
 struct Contact {
     vivid::HumanPortraitBlink lids;
+    vivid::FaceDrips jaw;
+    std::vector<vivid::FaceDeparture> releases;
     bool bust=false, fitted=studioPortrait;
     double elapsed=0;
     vivid::HumanFaceBrushPreview brushes;
@@ -65,6 +69,29 @@ struct Contact {
 World scene;
 Entity subject;
 render::Renderer3D renderer;
+spectra::BatchWorld spray;
+int dropFx=-1;
+
+// A small translucent body with a specular core. SpectraFX owns all
+// motion after release. Scene units are metres and gravity is unscaled.
+fx::EffectDef fallingDrop(){
+    fx::EffectDef effect;
+    for(bool glint:{false,true}){
+        auto& e=effect.emitters.emplace_back();
+        e.burst=1;
+        e.spread=0;
+        e.speed={.035f,.035f};
+        e.gravity={0,-9.81f,0};
+        e.life={.18f,.18f};
+        const float size=glint?.0017f:.0033f;
+        e.size={size,size};
+        e.blend=glint?fx::FxBlend::Additive:fx::FxBlend::Alpha;
+        const render::float4 tint=glint?render::float4{.88f,.94f,1,.85f}:render::float4{.09f,.14f,.22f,.65f};
+        e.color={{0,tint},{.72f,tint},{1,{tint.x,tint.y,tint.z,0}}};
+        if(glint)e.offset={-.00035f,.00038f,.0004f};
+    }
+    return effect;
+}
 gfx::Device* device=nullptr;
 std::unique_ptr<render::Model> original,visible;
 vivid::HumanAppearance profile;
@@ -110,7 +137,10 @@ void refresh(render::float3 viewer){
     surface.film=settings.wetness;
     for(int tick=0;tick<360;++tick)surface=vivid::stepFaceWeather(surface,air,{},1,settings.age);
     if(!visible || applied.wetness!=settings.wetness || applied.celsius!=settings.celsius || applied.age!=settings.age)
+    {
         scene.get<vivid::FaceWeather>(subject)=surface;
+        if(dropFx>=0)spray.clear();
+    }
     look.values["skin.wetness"]=0;
     look=vivid::weatherLook(look,surface);
     look.values["portrait.light"]=settings.light;
@@ -131,6 +161,7 @@ void refresh(render::float3 viewer){
         contact.lids.fitEyeMargins(*visible);
         vivid::applyHumanAppearance(*visible,look);
         overrides.bind(*visible);
+        if(contact.fitted && !contact.jaw.bind(*visible))throw std::runtime_error("Portrait jaw strip missing");
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
             throw std::runtime_error("Dedicated portrait upload failed");
     }else{
@@ -161,6 +192,7 @@ void refresh(render::float3 viewer){
             }
             if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
             contact.lids.fitEyeMargins(*visible);
+            contact.jaw.pose(visible->vertices);
             if(!device->waitForResourceIdle())device->waitIdle();
             device->updateBuffer(visible->vb,visible->vertices.data(),
                                  visible->vertices.size()*sizeof(render::ModelVertex));
@@ -314,7 +346,24 @@ int nemiMain(int,char**){
         draw.pose=contact.lids.sample(blink);
         draw.world=render::mat4::identity();
         auto& weather=scene.get<vivid::FaceWeather>(subject);
-        vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1),current.age);
+        const auto elapsed=std::clamp(dt,0.,.1);
+        contact.releases.clear();
+        vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,elapsed,
+                                 current.age,contact.fitted?&contact.releases:nullptr);
+        if(!contact.releases.empty() && dropFx<0){
+            if(!spray.init(&dev) || (dropFx=spray.defineEffect(fallingDrop()))<0)
+                throw std::runtime_error("Portrait drop initialization failed");
+        }
+        if(dropFx>=0){
+            const int w=platform::framebufferWidth(),h=platform::framebufferHeight();
+            const auto projection=camera.proj(float(w)/std::max(1,h),dev.info().clipDepthZeroToOne);
+            spray.setView(camera,projection*camera.view(),w,h);
+            for(const auto& drop:contact.releases){
+                if(const auto point=contact.jaw.origin(drop))
+                    spray.play(dropFx,*point,{0,-1,.1f});
+            }
+            spray.update(float(elapsed));
+        }
         const auto& left=contact.cheeks[0];
         const auto& right=contact.cheeks[1];
         const render::float2 blanch{left.remaining?left.sample.blanch:-1.f,
@@ -329,6 +378,7 @@ int nemiMain(int,char**){
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
 #endif
         renderer.render(pass);
+        if(dropFx>=0)spray.draw();
         dev.endPass();
         if(changed || current.idle)EM_ASM({
             const canvas=document.getElementById("canvas");
@@ -339,6 +389,8 @@ int nemiMain(int,char**){
             current.age,current.side,contact.cheeks[0].remaining || contact.cheeks[1].remaining);
     };
     cb.shutdown=[]{
+        spray.shutdown();
+        dropFx=-1;
         renderer.shutdown();
         if(visible)render::releaseModel(*device,*visible);
         visible.reset();original.reset();device=nullptr;

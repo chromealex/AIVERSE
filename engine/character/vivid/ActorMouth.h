@@ -108,7 +108,8 @@ public:
             coordinates=(blanch?faceContactRow(authored,*blanch,wet):authored);
             if(!sampled)advanceFaceRunoff(runoff_,wet,frost,look.get("portrait.wind"),seconds,look.get("portrait.age"));
             if(wet>.06f) {
-                const auto beads=faceBeadCoordinates(sampled?sampled->runoff:runoff_,wet,frost);
+                const auto beads=faceBeadCoordinates(sampled?sampled->runoff:runoff_,wet,frost,
+                    model.materials[skin_].name=="VIVID_TRANSFER_Skin");
                 surface=beads.x>0 || beads.y>0 || beads.z>0;
                 coordinates=coordinates+beads;
             }

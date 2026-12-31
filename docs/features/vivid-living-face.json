@@ -118,7 +118,9 @@
     "apps/studio-native/StudioScene.h",
     "engine/character/vivid/HumanPortraitCamera.h",
     "tests/vivid/portrait_sampling.py",
-    "tests/vivid/portrait_runoff.cjs"
+    "tests/vivid/portrait_runoff.cjs",
+    "engine/character/vivid/FaceDrips.h",
+    "tests/vivid/portrait_drips.cjs"
   ],
   "traits": {
     "editable": true,
@@ -129,7 +131,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Three presentation tracks now use cap adhesion and velocity relaxation. Wet, pinned, frozen and restored Chrome frames checked for Nobody, Iris and Omar. Free flight, arbitrary head motion, full hair dynamics and visual parity remain open.",
+      "note": "Three presentation tracks now use cap adhesion and velocity relaxation. Wet, pinned, frozen and restored Chrome frames checked for Nobody, Iris and Omar. Free flight, arbitrary head motion, full hair dynamics and visual parity remain open. Track chin releases into shared SpectraFX on lit HTML5 heads.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
