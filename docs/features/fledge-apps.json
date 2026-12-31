@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-handler-imports.md",
     "docs/agent-handoffs/fledge-apps-module-tables.md",
     "tests/tools/fledge_project_library.py",
     "docs/agent-handoffs/fledge-apps-project-library.md",
