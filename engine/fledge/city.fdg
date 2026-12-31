@@ -545,14 +545,23 @@ fn read_premises(b: [u8], out: [CityPremise]) {
 	}
 }
 
-fn _units(b: [u8], from, n: int, out: [CityUnit]) {
-	for i in 0..n {
-		let at = from+i*UNIT
-		out[i] = CityUnit {
-			id: _as_u32(b, at), kind: _as_u16(b, at+4), owner: b[at+6], x: _as_u16(b, at+7), z: _as_u16(b, at+9), yaw: b[at+11],
-			hp: b[at+12], flags: b[at+13],
-		}
+// A row from a validated moving or standing packet.
+fn unit_at(b: [u8], at: int) -> CityUnit = unit_fields(b, at, _as_u32(b, at))
+
+// Once the caller knows the row ID, three little-endian reads cover the
+// remaining ten bytes. The unaligned Z coordinate spans both 32-bit words.
+fn unit_fields(b: [u8], at, id: int) -> CityUnit {
+	let kind = _as_u16(b, at+4)
+	let pos = _as_u32(b, at+6)
+	let tail = _as_u32(b, at+10)
+	return CityUnit {
+		id, kind, owner: pos&255, x: (pos>>8)&65535, z: (pos>>24&255)|((tail&255)<<8),
+		yaw: tail>>8&255, hp: tail>>16&255, flags: tail>>24&255,
 	}
+}
+
+fn _units(b: [u8], from, n: int, out: [CityUnit]) {
+	for i in 0..n { out[i] = unit_at(b, from+i*UNIT) }
 }
 
 value struct CityHead {
@@ -564,13 +573,20 @@ value struct CityHead {
 
 // A snapshot; no units and no shots with tick -1 if it is broken or older than `newest`.
 fn read_snapshot(b: [u8], newest: int, units: [CityUnit], shots: [CityFlying]) -> CityHead {
+	let h = snapshot_head(b, newest, shots)
+	if h.units>0 { _units(b, 11, h.units, units) }
+	return h
+}
+
+// Validate both variable-length parts first. The client can then decode each
+// unit straight into its entity row while the host ABI still receives an array.
+fn snapshot_head(b: [u8], newest: int, shots: [CityFlying]) -> CityHead {
 	let no = CityHead { tick: -1, hero: 0, units: 0, shots: 0 }
 	if len(b)<12 { return no }
 	let n = _as_u16(b, 9)
 	let tick = _as_u32(b, 1)
 	let from = 11+n*UNIT
 	if len(b)<from+1||tick<newest||len(b)!=from+1+b[from]*SHOT { return no }
-	_units(b, 11, n, units)
 	for i in 0..b[from] {
 		let at = from+1+i*SHOT
 		shots[i] = CityFlying { id: _as_u32(b, at), source: _as_u32(b, at+4), x: _as_u16(b, at+8), z: _as_u16(b, at+10), y: b[at+12] }

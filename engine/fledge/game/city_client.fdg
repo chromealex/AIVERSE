@@ -79,26 +79,46 @@ fn submit(c:Client,x:command.Command) -> bool {
 	return true
 }
 
+// Keep packet-order runs free of map lookups and row allocations. Stop on
+// the first changed ID so that even duplicate IDs retain last-write ordering.
+fn _matched(rows:[Seen],b:[u8],tick:long,start,count:int) -> int {
+	var i=start
+	let end=min(count,len(rows))
+	while i<end {
+		let row=rows[i]
+		let at=11+i*city.UNIT
+		let id=city._as_u32(b,at)
+		if row.state.id!=id { break }
+		row.state=city.unit_fields(b,at,id)
+		row.tick=tick
+		row.fixed=false
+		i+=1
+	}
+	return i
+}
+
 fn _snapshot(c:Client,b:[u8]) {
 	if len(c.flying)==0 { c.flying=array(256,SHOT) }
-	let head=city.read_snapshot(b,int(c.tick),c.units,c.flying)
+	let head=city.snapshot_head(b,int(c.tick),c.flying)
 	if head.tick<0 { return }
 	c.tick=head.tick
 	c.hero=long(head.hero)&0xffffffff
 	// Adjacent snapshots often have the same ordering. Cache the row references
 	// and verify each ID. Removals invalidate the cache, fixed updates edit in place.
 	let rows=c.rows
-	for i in 0..head.units {
-		let u=c.units[i]
-		if i>=len(rows)||rows[i].state.id!=u.id {
-			if !has(c.entities,u.id) { c.entities[u.id]=Seen {state:u,tick:c.tick,fixed:false} }
-			if i==len(rows) { push(rows,c.entities[u.id]) }
-			else { rows[i]=c.entities[u.id] }
-		}
-		let row=rows[i]
+	var i=0
+	while i<head.units {
+		i=_matched(rows,b,c.tick,i,head.units)
+		if i>=head.units { break }
+		let u=city.unit_at(b,11+i*city.UNIT)
+		if !has(c.entities,u.id) { c.entities[u.id]=Seen {state:u,tick:c.tick,fixed:false} }
+		let row=c.entities[u.id]
+		if i==len(rows) { push(rows,row) }
+		else { rows[i]=row }
 		row.state=u
 		row.tick=c.tick
 		row.fixed=false
+		i+=1
 	}
 	pairs.resize(c.shots,head.shots,SHOT)
 	for i in 0..head.shots { c.shots[i]=c.flying[i] }
@@ -171,9 +191,10 @@ fn receive(c:Client,b:[u8]) {
 		c.hero=v[1]
 		c.tick_rate=v[2]
 		c.expire=max(v[2],(v[4]*v[2]*5/2000)&0xffffffff)
-	} else if kind==city.SNAPSHOT||kind==city.FIXED {
+	} else if kind==city.SNAPSHOT { _snapshot(c,b) }
+	else if kind==city.FIXED {
 		if len(c.units)<len(b)/city.UNIT { c.units=array(len(b)/city.UNIT,UNIT) }
-		if kind==city.SNAPSHOT { _snapshot(c,b) } else { _fixed(c,b) }
+		_fixed(c,b)
 	} else if kind==city.GONE { _gone(c,b) }
 	else if kind==city.NEWS { _news(c,b) }
 	else if kind==city.PREMISES {

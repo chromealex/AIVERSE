@@ -143,3 +143,60 @@ test "city client resolves reordered snapshot rows and re-enters a forgotten uni
 	client.receive(c,b)
 	assert c.entities[9].state.hp==17&&len(c.entities)==2
 }
+
+test "city moving snapshots decode directly with the same rows as the native array API" {
+	let c=_view()
+	let units=array(250,client.UNIT)
+	let shots=array(256,client.SHOT)
+	let b:[u8]=array(12+250*city.UNIT+city.SHOT,0)
+	b[0]=city.SNAPSHOT
+	b[9]=250
+	b[11+250*city.UNIT]=1
+	city._u32(b,len(b)-city.SHOT,4455)
+	for tick in 1..13 {
+		city._u32(b,1,tick)
+		for i in 0..250 {
+			let at=11+i*city.UNIT
+			let id=(i*17+tick/3)%250
+			city._u32(b,at,id)
+			for k in 4..city.UNIT { b[at+k]=(tick*41+i*31+k*11)&255 }
+		}
+		let head=city.read_snapshot(b,int(c.tick),units,shots)
+		client.receive(c,b)
+		assert head.units==250&&len(c.entities)==250&&head.shots==1&&c.shots[0].id==4455
+		for i in 0..len(units) {
+			let u=units[i]
+			let at=11+i*city.UNIT
+			// Compare against the original per-field layout as well as read_snapshot.
+			assert u.id==city._as_u32(b,at)&&u.kind==city._as_u16(b,at+4)&&u.owner==b[at+6]
+			assert u.x==city._as_u16(b,at+7)&&u.z==city._as_u16(b,at+9)
+			assert u.yaw==b[at+11]&&u.hp==b[at+12]&&u.flags==b[at+13]
+			let seen=c.entities[u.id]
+			let got=seen.state
+			assert seen.tick==tick&&!seen.fixed&&got.id==u.id&&got.kind==u.kind&&got.owner==u.owner
+			assert got.hp==u.hp&&got.x==u.x&&got.z==u.z&&got.yaw==u.yaw&&got.flags==u.flags
+		}
+	}
+	assert len(c.units)==0
+	city._u32(b,1,13)
+	client.receive(c,b[..len(b)-1])
+	assert c.tick==12&&c.entities[0].tick==12&&c.shots[0].id==4455
+}
+
+test "city packet order breaks ties for duplicate entity numbers in reused rows" {
+	let c=_view()
+	let b:[u8]=array(12+3*city.UNIT,0)
+	b[0]=city.SNAPSHOT
+	b[9]=3
+	for tick in 1..5 {
+		city._u32(b,1,tick)
+		for i in 0..3 {
+			let offset=11+i*city.UNIT
+			city._u32(b,offset,i==1&&tick==2 ? 18 : 17)
+			b[offset+12]=i+tick
+		}
+		client.receive(c,b)
+		assert c.entities[17].state.hp==tick+2
+	}
+	assert c.entities[18].state.hp==3&&c.entities[18].tick==2
+}
