@@ -5,6 +5,8 @@ Allow equivalent LF and CRLF terminators on the single compiler pin line when ve
 Run copied games with the verified built-in Fledge factory and check that native registration and all project inputs still match. See [checks](../agent-handoffs/fledge-apps-sample-copies.md).
 
 Admit the exact voxel sandbox host for headless AUTO with an explicit native directory. Verify one registration in the full build, changed inputs, checksums and runtime against C++. See [checks](../agent-handoffs/fledge-apps-voxel-headless.md).
+Produce the generic headless source kits with the SDK ZIP for a compiler-equipped producer. Verify the extracted package on a C-only build and compare the ordinary runner with native Skirmish. See [checks](../agent-handoffs/fledge-apps-sdk-kits.md).
+
 Build the city tool with the standalone network programs and compare mixed C++ and Fledge sessions over loopback UDP. See [checks](../agent-handoffs/fledge-apps-city-udp.md).
 Bind the city CLI to the virtual load test, loopback UDP server, bots, tickets and client mirror. Compare reports, process status and real UDP sessions with native. See [checks](../agent-handoffs/fledge-apps-city-cli.md).
 Select a separately pinned planet-demo installer for compiler-free builds. Verify both architectures, distinguish the flat factory with the same ID and compare saved state and speed with native gravity. See [checks](../agent-handoffs/fledge-apps-planet-distribution.md).

@@ -6,6 +6,7 @@
     "docs/agent-handoffs/fledge-apps-kit-pin-lines.md",
     "tests/tools/fledge_headless_copies.py",
     "docs/agent-handoffs/fledge-apps-sample-copies.md",
+    "docs/agent-handoffs/fledge-apps-sdk-kits.md",
     "tests/tools/fledge_city_udp.py",
     "docs/agent-handoffs/fledge-apps-city-udp.md",
     "engine/fledge/game/city_cli.fdg",
