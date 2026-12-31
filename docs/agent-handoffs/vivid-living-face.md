@@ -754,3 +754,29 @@ on measured and transferred portrait eyelids. Preserve full closure,
 wet lash attachment and authored clips. Compare against the previous
 expression frames on all three heads at 8, 34 and 90 in HTML5.
 Verify preview weights through Studio and the shared native owner.
+
+### Expression aperture · 744381e465
+
+engine/character/vivid/HumanPortraitMotion.h projects the Nobody AU6,
+AU7 and AU12 mix onto the four measured eyelid channels. AU5 uses
+limited signed extrapolation of the same shapes. HumanPortraitGaze.h
+keeps lash roots and wet correction aligned. Full closure suppresses
+both offsets. Studio bypasses the overlay on imported clips.
+
+An initial texture correlation picked stationary skin on 90-year Omar.
+The revised test follows the vertical gradient across the upper rim.
+In the pilot, a maximum two-level luminance difference affected small
+areas of the lower face outside the mouth. The check allows two levels
+on less than 0.1% of the lower frame and requires the mouth patch
+to match exactly. HTML5 recorded 27 bilateral measurements at 8, 34
+and 90. Fully closed frames in three poses at 34 matched the earlier
+build byte for byte for each head. Local squint.html presents both
+renders. The four reference links still match their manual captures.
+Generated assets and images remain local.
+
+Three signed Studio sessions reached the raised and narrowed pose
+thresholds and restored rest. These are native weight checks. Nine
+native tests passed. See docs/evidence/vivid-living-face-squint-{native,web,catalog}.log.txt.
+The rigid eyelid response remains bilateral. The two rims share a
+single measured blink arc, so independent lower lid lift is still
+approximate. Next fit the oral cavity behind the open central seam.

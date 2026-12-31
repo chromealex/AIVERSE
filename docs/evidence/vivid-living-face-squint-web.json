@@ -1,0 +1,11 @@
+{
+  "sha": "744381e465f9f9c5cf5c9639f07eb8ffad9ce9f0",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_SQUINT=1 node tests/vivid/portrait_arcs.cjs http://127.0.0.1:58094/ build/output/playwright/squint nobody iris omar; python3 -B tests/vivid/portrait_squint.py build/output/playwright/squint nobody iris omar; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-squint build/output/playwright/nobody-squint-check;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-squint-web.log.txt",
+  "sha256": "fa195ba9e0f418e2f74b63051da1cfc52562bfca4047d5370b4585e155959130"
+}
