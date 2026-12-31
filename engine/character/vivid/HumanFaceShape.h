@@ -2,6 +2,8 @@
 #include "HumanAppearance.h"
 #include <memory>
 namespace nemi::vivid {
+// An optional rigid groom inherits the portrait bind frame and age.
+bool isPortraitGroom(const render::Model&,size_t node);
 // Topology-preserving identity edits in the selected head's world bind frame.
 // Landmarks use normalized head bounds; photo XY landmarks preserve depth.
 struct HumanFaceShape {

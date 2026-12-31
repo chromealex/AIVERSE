@@ -13,6 +13,23 @@
 #include <limits>
 namespace nemi::vivid {
 using namespace render;
+bool isPortraitGroom(const Model& m,size_t i){
+ if(i>=m.nodes.size() || i>=m.bindWorld.size())return false;
+ const auto& g=m.nodes[i];
+ if(g.name!="Groom" || g.skin>=0 || g.mesh<0 || g.parent<0 ||
+    size_t(g.parent)>=m.nodes.size() || size_t(g.parent)>=m.bindWorld.size())return false;
+ const auto& h=m.nodes[g.parent];
+ if(h.skin>=0 || h.mesh<0 || h.mesh==g.mesh || m.meshes.at(h.mesh).name!="VividHead")return false;
+ const auto& mesh=m.meshes.at(g.mesh);
+ if(mesh.name!="VividHead" || mesh.primitives.empty())return false;
+ for(const auto& part:mesh.primitives){
+  if(part.material<0 || size_t(part.material)>=m.materials.size())return false;
+  const auto& name=m.materials[part.material].name;
+  if(name!="VIVID_AGE_Chestnut" && name!="VIVID_AGE_Ash")return false;
+ }
+ for(int j=0;j<16;++j)if(m.bindWorld[i].m[j]!=m.bindWorld[g.parent].m[j])return false;
+ return true;
+}
 
 float portraitCatalogMatureWeight() {
 #if NEMI_VIVID_AGE
@@ -58,12 +75,13 @@ Surface surface(const Model& m,const std::vector<std::string>& names,bool includ
  const auto& vertices=rigid?rigid->vertices:m.vertices;
  Surface out;std::set<std::string> found;std::vector<bool> seen(m.vertices.size());
  for(size_t ni=0;ni<m.nodes.size();++ni){const auto& n=m.nodes[ni];if(n.mesh<0)continue;const auto& mesh=m.meshes.at(size_t(n.mesh));if(!names.empty()&&std::find(names.begin(),names.end(),mesh.name)==names.end())continue;found.insert(mesh.name);
+  const bool groom=isPortraitGroom(m,ni);
   std::vector<int> levels{n.mesh};if(includeLods)for(const auto& lod:mesh.lods)levels.push_back(lod.mesh);
   for(int level:levels){for(const auto& p:m.meshes.at(size_t(level)).primitives)for(uint32_t ii=0;ii<p.indexCount;++ii){const auto id=m.indices.at(p.firstIndex+ii);if(seen.at(id))continue;seen[id]=true;const auto& v=vertices[id];auto bind=m.bindWorld.at(ni);
    if(n.skin>=0&&!p.jointPalette.empty()){for(auto& x:bind.m)x=0;const auto& skin=m.skins.at(size_t(n.skin));const float total=float(v.weights[0])+v.weights[1]+v.weights[2]+v.weights[3];require(total>0,"Unweighted face vertex");for(int k=0;k<4;++k)if(v.weights[k]){const auto j=p.jointPalette.at(v.joints[k]);auto b=m.bindWorld.at(size_t(skin.joints.at(j)))*skin.inverseBind.at(j);for(int c=0;c<16;++c)bind.m[c]+=b.m[c]*v.weights[k]/total;}}
    // The portrait library stores the skin first. Fitted hair follows edits
    // without changing the frame used to locate the mouth, eyes and nose.
-   if(mesh.name!="VividHead" || (level==n.mesh && &p==&mesh.primitives.front())){
+   if(mesh.name!="VividHead" || (!groom && level==n.mesh && &p==&mesh.primitives.front())){
     const auto world=bind.transformPoint(v.pos);
     out.lo=min3(out.lo,world);out.hi=max3(out.hi,world);
    }
@@ -73,7 +91,7 @@ Surface surface(const Model& m,const std::vector<std::string>& names,bool includ
   // The fitted shirt culls covered skin triangles on unskinned age
   // meshes. Their bind span still defines the normalized sculpt frame.
   // Never put those hidden triangles back into the pick surface.
-  if(n.skin<0 && mesh.name=="VividHead" && !mesh.primitives.empty() &&
+  if(!groom && n.skin<0 && mesh.name=="VividHead" && !mesh.primitives.empty() &&
      std::find(mesh.morphTargetNames.begin(),mesh.morphTargetNames.end(),"VIVID_AGE_8")!=mesh.morphTargetNames.end()){
    const auto& skin=mesh.primitives.front();
    for(size_t i=0;i<skin.vertexCount;++i){
@@ -504,6 +522,7 @@ void HumanFaceBrushPreview::capture(const Model& model,const HumanFaceShape& reg
         const auto& node=model.nodes[i];
         if(node.mesh<0)continue;
         require(model.meshes.at(node.mesh).name=="VividHead","Expected standalone head");
+        if(isPortraitGroom(model,i))continue;
         require(!bind && node.skin<0,"Preview requires one unskinned portrait");
         bind=&model.bindWorld.at(i);
     }

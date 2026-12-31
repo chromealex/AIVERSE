@@ -241,6 +241,27 @@ int main(){try{
    region.landmarks={{center,center,.15f,1},{edge,edge,.01f,1}};
    vivid::HumanFaceBrushPreview preview;
    preview.capture(source,region);
+   {
+    auto split=source;
+    size_t parent=0;
+    while(split.nodes.at(parent).mesh!=0)++parent;
+    render::Node hair;
+    hair.parent=int(parent);hair.mesh=int(split.meshes.size());hair.name="Groom";
+    split.nodes.push_back(hair);
+    split.meshes.push_back(source.meshes.front());
+    split.materials.emplace_back();
+    split.materials.back().name="VIVID_AGE_Ash";
+    for(auto& p:split.meshes.back().primitives)p.material=int(split.materials.size()-1);
+    split.finalize();
+    const auto index=split.nodes.size()-1;
+    vivid::HumanFaceBrushPreview coupled;
+    check(vivid::isPortraitGroom(split,index),"lost groom child");
+    coupled.capture(split,region);
+    split.bindWorld[index].m[12]+=.1f;
+    bool rejected=false;
+    try{coupled.capture(split,region);}catch(const std::invalid_argument&){rejected=true;}
+    check(rejected,"accepted an offset groom");
+   }
    std::vector<render::ModelVertex> output;
    for(int mask:{1,2,3,0}){
     auto sample=portrait;

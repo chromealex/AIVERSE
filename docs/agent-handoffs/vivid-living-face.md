@@ -418,3 +418,11 @@ Adapt the upstream two-scale upper lid contact response and reflected
 lash coverage in both model shaders. Use the existing posed aperture
 and interpolated eye age. Verify gaze, blink, light rotation, socket
 isolation and visible reflection energy against the age atlas frames.
+
+### Measured eyelid patch
+
+Use the original Nobody eyelid subdivision and curvature weights.
+Replace covered skin triangles on the measured portrait, retaining
+the existing morph channels, identity bindings and separate lashes.
+Compare real open, partially closed and shut eyes. Catalog topology
+requires a separate fit. Verify Studio packing and the Chrome host.

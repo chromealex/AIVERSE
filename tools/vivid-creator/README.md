@@ -1677,6 +1677,28 @@ Intermediate closures approximate the trajectory with a straight line.
 Creator opens at rest. For regression, run the full export twice in fresh
 directories, omitting `--blink` on the first run. Compare with
 `node tests/vivid/nobody_blink.mjs build/open build/blinking`.
+
+For the measured, unsplit, shirted live export with age groom and blink,
+bake the pinned Nobody lid patch before Studio packing. Use a fresh folder.
+
+```sh
+node --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/eyelid-patch.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-read="$PWD/build/nb-portrait/live" \
+  --allow-fs-write="$PWD/build/nb-patch*" tools/vivid-creator/eyelid-patch.mjs \
+  "$NOBODY_SOURCE" build/nb-portrait/live build/nb-patch
+```
+
+This replaces covered skin triangles with the upstream adaptive patch.
+The cubic position and quadratic normal surfaces are baked at open and
+closed age anchors. Upper lid normals relax along the closed surface.
+Intermediate blinks interpolate those deltas. Dynamic crease textures
+and per-frame arc length reconstruction remain open. The rigid Groom
+child shares the Head bind transform and age channels. Removing four
+empty blink layers from its fibres keeps the atlas below 2^24 texels.
+Catalog heads retain their own topology. Run
+`python3 tests/vivid/portrait_lid_mesh.py build/nb-patch "$BASE_FRAMES" "$PATCH_FRAMES"`
+on matched DPR2 portrait benchmarks.
 Run the separate relief comparison without eyelid targets.
 
 Add `--pores` with `--skin` to sample the source UV metric, groove
