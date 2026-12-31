@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Convert project callback state and game.data between VM records and match tables with the original key order, scalar types and omission diagnostics. See [checks](../agent-handoffs/fledge-core-project-tables.md).
+
 Route project callback print and game.log output through the match script log with native tick labels and history limits. See [checks](../agent-handoffs/fledge-core-project-log.md).
 
 Record reversible relaunch traces on the paused Fledge match, compare the restored build and sample native fields by module ID. See [checks](../agent-handoffs/fledge-core-match-relaunch.md).
