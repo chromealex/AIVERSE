@@ -373,28 +373,32 @@ async function eyesForExport() {
   function eyeTexture(left) {
     const seed = ADAM.tohum + (left ? 11 : 23);
     const side = left ? 1 : -1;
-    const pigment = makeEyePigment(yasSayi(profile, 58), {
-      side, radius: OLCU.R, halfExtent: DAMAR.yari, vessels: damarKur(seed, side)
-    });
+    const globe = {side, radius: OLCU.R, halfExtent: DAMAR.yari, vessels: damarKur(seed, side)};
     const iris = irisKur(seed, {
       lekeli: !left, iris: profile.iris
     }).renk[0];
-    const w = 512, stride = w*3+1;
+    const tile = 512, w = skin ? 2*tile : tile, stride = w*3+1;
     const pixels = Buffer.alloc(w*stride);
-    for (let j = 0; j < w; ++j) for (let i = 0; i < w; ++i) {
-      const x = ((i+0.5)/w-0.5)*2*OLCU.R;
-      const y = (0.5-(j+0.5)/w)*2*OLCU.R/OLCU.dikey;
-      const radius = Math.hypot(x, y);
-      const off = j*stride+1+3*i;
-      if (radius < IRIS.rp0) {
-        pixels.set([7,5,4], off);
-      } else if (radius < OLCU.iris) {
-        const col = Math.floor((Math.atan2(y,x)/(2*Math.PI)+1)%1 * iris.w);
-        const row = Math.floor((radius-IRIS.rp0)/(OLCU.iris-IRIS.rp0)*iris.h);
-        const idx = (row*iris.w+col)*4;
-        pigment.iris(pixels, off, iris.v, idx, radius);
-      } else {
-        pigment.sclera(pixels, off, x, y*OLCU.dikey);
+    // Keep eyes-only PBR exports usable by ordinary glTF viewers.
+    const ages = skin ? [8,24,58,90] : [58];
+    for (const [index,age] of ages.entries()) {
+      const pigment = makeEyePigment(yasSayi(profile, age), globe, age);
+      const ox = (index%2)*tile, oy = Math.floor(index/2)*tile;
+      for (let j = 0; j < tile; ++j) for (let i = 0; i < tile; ++i) {
+        const x = ((i+0.5)/tile-0.5)*2*OLCU.R;
+        const y = (0.5-(j+0.5)/tile)*2*OLCU.R/OLCU.dikey;
+        const radius = Math.hypot(x, y);
+        const off = (oy+j)*stride+1+3*(ox+i);
+        if (radius < IRIS.rp0) {
+          pixels.set([7,5,4], off);
+        } else if (radius < OLCU.iris) {
+          const col = Math.floor((Math.atan2(y,x)/(2*Math.PI)+1)%1 * iris.w);
+          const row = Math.floor((radius-IRIS.rp0)/(OLCU.iris-IRIS.rp0)*iris.h);
+          const idx = (row*iris.w+col)*4;
+          pigment.iris(pixels, off, iris.v, idx, radius);
+        } else {
+          pigment.sclera(pixels, off, x, y*OLCU.dikey);
+        }
       }
     }
     return rgbPng(w,pixels);
@@ -972,7 +976,7 @@ for (const age of [8, 24, 90, 58]) {
         const name = index === 0 ? 'LeftEye' : 'RightEye';
         const uri = name + '.png';
         writeFileSync(join(live, uri), eye.png);
-        gltf.images.push({uri});
+        gltf.images.push(skin ? {uri, name:'VIVID_AGE_'+name} : {uri});
         gltf.textures.push({source: index});
         const material = gltf.materials.length;
         gltf.materials.push({name, pbrMetallicRoughness: {

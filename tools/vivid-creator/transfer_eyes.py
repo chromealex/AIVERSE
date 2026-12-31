@@ -93,7 +93,12 @@ def bake(live, pack, output):
         material = copy.deepcopy(body.doc['materials'][source['material']])
         material['pbrMetallicRoughness']['baseColorTexture']['index'] = len(doc['textures'])
         doc['textures'].append(dict(source=len(doc['images'])))
-        doc['images'].append(dict(uri=name+'.png'))
+        image = dict(uri=name+'.png')
+        texture = body.doc['materials'][source['material']]['pbrMetallicRoughness']['baseColorTexture']['index']
+        src_image = body.doc['images'][body.doc['textures'][texture]['source']]
+        if src_image.get('name') == 'VIVID_AGE_'+name:
+            image['name'] = src_image['name']
+        doc['images'].append(image)
         parts.insert(where+j, dict(attributes=attrs, material=len(doc['materials']),
                                    indices=append(body.read(source['indices']), True), targets=targets))
         doc['materials'].append(material)

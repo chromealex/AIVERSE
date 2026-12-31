@@ -1,5 +1,5 @@
 // Adapted from Nobody goz/goz.wgsl and goz/kisilik.ts (MIT).
-// The export uses the neutral 58-year anchor. No pose-dependent light
+// Each tile uses the matching age profile. No pose-dependent light
 // belongs here: the live VIVID material owns the lids and reflection.
 const linear = Array.from({length: 256}, (_, i) => {
   const v = i / 255;
@@ -31,7 +31,11 @@ function sample(map,u,v,stride,k) {
 const yellow = [.02,.07,.16], deep = [.22,.34,.20], mid = [.15,.85,.82];
 const sharp = [.20,1.35,1.28], inner = [.08,.42,.44];
 
-export function makeEyePigment(profile, globe) {
+export function makeEyePigment(profile, globe, age=58) {
+  const anchor = [8,24,58,90].indexOf(age);
+  if (anchor < 0) throw new Error('Expected a portrait age anchor');
+  const mature = age >= 58 ? 1 : 0;
+  const vesselGain = 1+.45*mature;
   if (profile.length < 13 || !profile.slice(0,13).every(Number.isFinite))
     throw new Error('Invalid Nobody eye profile');
   return {
@@ -40,7 +44,8 @@ export function makeEyePigment(profile, globe) {
       // The fourth channel is cavity visibility, not transparency.
       const ao = (rgba[i+3]/255)**2;
       const direct = .55 + .45*ao;
-      const limbus = profile[12]*1.22*smooth(4.2, 5.45, radiusMm);
+      const limbus = profile[12]*(1+.22*mature)*(age===8 ? .72 : 1)
+                   * smooth(4.2,5.45,radiusMm-(age===24 ? .18 : 0));
       for (let k=0; k<3; ++k) {
         const c = grey + profile[11]*(linear[rgba[i+k]] - grey);
         dst[off+k] = encode(c*profile[8+k]*direct*(1-limbus*rim[k]));
@@ -60,16 +65,18 @@ export function makeEyePigment(profile, globe) {
       const corner = smooth(7.5,14.5,Math.hypot(x,.8*y)*scale)
                    * (1-.28*smooth(-2,4,temporal));
       const tint = Math.max(0,Math.min(1,corner+.95*spots));
-      const edge = 1-smooth(5.5,7.6+1.2*(1-smooth(-4,2,temporal)),arc);
+      const nasal = age===58 ? 1-smooth(-4,2,temporal) : 0;
+      const edge = 1-smooth(5.5,7.6+1.2*nasal,arc);
+      const relief = (side>0 ? [.42,.34,.10,0] : [.06,.12,0,0])[anchor];
       const medial = corner*corner*(1-.7*smooth(-4,4,temporal));
       for (let k=0; k<3; ++k) {
         const c = profile[k]+(profile[4+k]-profile[k])*tint;
-        const grey = (k===2 ? .53 : .52)+(side>0 ? .035 : 0);
+        const grey = (k===2 ? .53 : .52)+relief*.35;
         const base = c*(.885+.4*spots)*(1+(grey-1)*edge);
         // Use the mean fine-vessel contrast. Procedural noise and the
         // live shader's own capillaries are independent of this atlas.
-        const depth = blue*deep[k]+corner*yellow[k]+1.45*green*mid[k]
-                    +1.45*red*1.15*(1-.40*corner)*sharp[k]+inner[k]*medial;
+        const depth = blue*deep[k]+mature*corner*yellow[k]+vesselGain*green*mid[k]
+                    +vesselGain*red*1.15*(1-.40*corner)*sharp[k]+inner[k]*medial;
         dst[off+k] = encode(base*(1+profile[3]*(Math.exp(-depth)-1)));
       }
     }

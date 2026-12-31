@@ -343,6 +343,46 @@ void test() {
                        a[0]==b[0] && a[2]==b[2] && a[4*(32*64+32)]==b[4*(32*64+32)],
                        "Transferred pigment lost iris isolation");
             }
+#if NEMI_VIVID_AGE
+            if(!strength) {
+                auto tagged=m;
+                tagged.imageAliases["VIVID_AGE_LeftEye"]=0;
+                // Four grey tiles make pupil and sclera independently testable.
+                auto& bytes=tagged.images[0].rgba;
+                for(int y=0;y<64;y++)for(int x=0;x<64;x++)
+                    for(int k=0;k<3;k++)bytes[4*(64*y+x)+k]=40+55*(2*(y/32)+x/32);
+                auto sample=[&](float years,bool atlas){
+                    auto test=tagged;
+                    if(!atlas)test.imageAliases.clear();
+                    auto profile=look;
+                    profile.values["portrait.age"]=years;
+                    bakeHumanAppearance(test,profile,64);
+                    const auto& pixels=test.images.at(test.materials[0].baseTex).rgba;
+                    return std::array<int,3>{pixels[4*(32*64+32)],pixels[4*(32*64+43)],pixels[4*(32*64+54)]};
+                };
+                const auto child=sample(8,true),adult=sample(24,true),middle=sample(41,true);
+                const auto mature=sample(58,true),elder=sample(90,true);
+                for(int i:{1,2})expect(child[i]<adult[i] && adult[i]<middle[i] &&
+                    middle[i]<mature[i] && mature[i]<elder[i],"Atlas eye pigment anchor or interpolation failed");
+                expect(child[0]==elder[0] && sample(8,false)==sample(90,false),
+                       "Eye age changed pupil or untagged UV fallback");
+                std::string glsl,msl;
+                for(float years:{8.f,24.f,41.f,58.f,90.f}){
+                    auto test=tagged;
+                    auto profile=look;
+                    profile.values["portrait.age"]=years;
+                    applyHumanAppearance(test,profile);
+                    const auto& eyeMat=test.materials[0];
+                    const float phase=eyeMat.fixedLight.y;
+                    expect((years==41 ? phase>1 && phase<2 : phase==(years==8?0:years==24?1:years==58?2:3)),
+                           "Live eye atlas phase disagrees with age");
+                    const auto& graph=*eyeMat.shaderGraph;
+                    if(glsl.empty()){glsl=graph.glsl;msl=graph.msl;}
+                    expect(!glsl.empty() && !msl.empty() && graph.glsl==glsl && graph.msl==msl,
+                           "Age transition rebuilt the live eye shader");
+                }
+            }
+#endif
             auto catalog=m;
             catalog.materials[0].name="Eyes";
             auto other=look;

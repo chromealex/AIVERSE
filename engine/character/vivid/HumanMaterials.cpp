@@ -484,6 +484,23 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         auto mix=[&](std::string a,std::string b,std::string t){return g.ternary("mix",a,b,t);};
         auto rgb=[&](const char* a,const char* b,const char* d){return g.color({value(a),value(b),value(d)});};
         auto smooth=[&](float a,float b,std::string x){return g.ternary("smoothstep",c(a),c(b),x);};
+        // Row-major portrait anchors shared by skin and tagged ocular atlases.
+        // Legacy builds without the age evaluator use the neutral tile.
+#if NEMI_VIVID_AGE
+        constexpr int anchors[]={8,24,58,90};
+        const int lo=age<24?0:age<58?1:2;
+        const float fraction=float(vivid_age_weight(anchors[lo+1],age));
+#else
+        constexpr int lo=2;
+        constexpr float fraction=0;
+#endif
+        auto anchorSample=[&](const std::string& coords){
+            auto tile=[&](int i){
+                const auto origin=g.vec(.5f*(i%2),.5f*(i/2),0,0);
+                return g.scalarOp("texture",add(mul(coords,c(.5f)),origin));
+            };
+            return mix(tile(lo),tile(lo+1),c(fraction));
+        };
         // Keep the live catalog shader source independent of the Fledge gray
         // controls. The Hair BRDF leaves the materialDetail row available.
         auto strandsWithGray=[&](const std::string& base,const std::string& seed,float gray,float lightness){
@@ -512,15 +529,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             // adjacent tiles. The original UV stays available for detail.
             if(ageAtlas || transferred) {
                 if(m.baseTex<0)throw std::invalid_argument("Age atlas needs a base texture");
-                constexpr int anchors[]={8,24,58,90};
-                auto tile=[&](int i){
-                    const auto origin=g.vec(.5f*(i%2),.5f*(i/2),0,0);
-                    const auto coords=add(mul(uv,c(.5f)),origin);
-                    return g.scalarOp("texture",coords);
-                };
-                const int lo=age<24?0:age<58?1:2;
-                const auto t=c(float(vivid_age_weight(anchors[lo+1],age)));
-                color=mix(tile(lo),tile(lo+1),t);
+                color=anchorSample(uv);
                 // Opaque age atlases reserve alpha for root transmittance.
                 // RGB-only packs read one. Keep opacity independent of age
                 // and leave the portable colour bake at ambient response.
@@ -988,12 +997,35 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     // Negative z opts into the HEYKEL key half-width / range.
                     m.fixedLight.z=-.625f/1.3f;
                 }
-                const auto slope=liveEye?g.scalarOp("green",optics):c(ratio);
+                const auto alias=model.imageAliases.find("VIVID_AGE_"+name);
+                const bool atlas=m.baseTex>=0 && alias!=model.imageAliases.end() && alias->second==m.baseTex;
                 const auto edge=liveEye?g.scalarOp("red",optics):c(pr);
+                // The tagged live eye uses the second surface component for
+                // the continuous tile coordinate. Reconstruct the pupil slope
+                // from its live radius so age edits need no shader relink.
+                std::string slope;
+                if(liveEye) {
+                    if(atlas) {
+                        m.fixedLight.y=lo+fraction;
+                        const auto span=g.ternary("clampRange",sub(c(ir),edge),c(.001f),c(1));
+                        slope=g.binary("divide",c(ir-rest),span);
+                    } else slope=g.scalarOp("green",optics);
+                } else slope=c(ratio);
                 const auto remap=add(c(rest),mul(sub(radius,edge),slope));
                 const auto scale=g.binary("divide",remap,add(radius,c(.00001f)));
                 const auto lookup=add(center,mul(sub(uv,center),scale));
-                auto irisColour=g.scalarOp("texture",lookup);
+                auto sample=[&](const std::string& coords) {
+                    if(!atlas)return g.scalarOp("texture",coords);
+                    // Never let an out-of-range pupil remap cross tile edges.
+                    const auto local=g.ternary("clampRange",coords,c(.5f/512),c(1-.5f/512));
+                    if(!liveEye)return anchorSample(local);
+                    const auto phase=g.scalarOp("green",optics);
+                    auto tile=[&](const std::string& index){
+                        return g.scalarOp("texture",g.add("flipbook",{local,c(2),c(2),index}));
+                    };
+                    return mix(tile(phase),tile(add(phase,c(1))),g.scalarOp("fract",phase));
+                };
+                auto irisColour=sample(lookup);
                 if(fittedEye) {
                     // Preserve the measured fibres relative to the average
                     // linear luminance of the Nobody iris annulus. Tint
@@ -1001,7 +1033,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     const auto fibres=mul(g.binary("dot3",irisColour,g.color({.2126f,.7152f,.0722f})),c(7.f));
                     irisColour=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),fibres);
                 }
-                color=mix(c(.003f),mix(irisColour,input,iris),pupil);
+                color=mix(c(.003f),mix(irisColour,atlas?sample(uv):input,iris),pupil);
             }
             if(measuredEye && liveEye && std::any_of(model.meshes.begin(),model.meshes.end(),[](const auto& mesh){
                 const auto& names=mesh.morphTargetNames;

@@ -404,3 +404,10 @@ Use the upstream eye profile and iris cavity channel during offline
 export. Validate pigment and limbus in linear light, keep the same
 geometry and compare open eyes at four ages in the HTML5 portrait.
 Preserve separate recipient tint controls for Iris and Omar.
+
+### Age-dependent eyes
+
+Export four pigment anchors per eye with a tagged glTF image. Share
+skin age weights in the live graph and bake, preserve the untagged
+fallback and keep the original recipient tint on transferred eyes.
+Check pupil and sclera separately and compare real HTML5 frames.

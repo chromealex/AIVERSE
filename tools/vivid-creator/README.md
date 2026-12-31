@@ -1495,14 +1495,20 @@ Node 22.23 add `--js-float16array` before the script and `--eyes` after
 the output folder. Use a fresh folder. On versions with native Float16Array
 support omit the V8 flag. The numbered comparison heads remain plain clay.
 
-The eye export uses the upstream neutral (58) eye profile in linear
-light. Iris cavity occlusion uses the direct-light weight in the
+With `--skin --eyes` each 1024² eye atlas contains four 512² tiles in
+row-major order at ages 8, 24, 58 and 90. The exporter samples the
+corresponding upstream eye profile in linear light. The glTF image
+names `VIVID_AGE_LeftEye` and `VIVID_AGE_RightEye` select the layout.
+Keep those names with the maps when repacking. Eyes-only exports
+retain one untagged neutral map per eye at 58. Iris cavity occlusion
+uses the direct-light weight in the
 offline colour map. This approximates the separate ambient term.
 The outer ring and canthus tint follow the profile. Each eye samples
 its own seeded surface, middle and deep vessels and mottling on a
 spherical arc. Fine-vessel contrast uses a mean noise factor. Pupil remapping,
-eyelid shadow and corneal reflection remain live. Pigment is fixed
-across age poses. Export new maps to update existing packages.
+eyelid shadow and corneal reflection remain live. Skin and eyes share
+Fledge age weights. Transferred heads still use the recipient's iris
+colour. Export new maps and glTF together to update older packages.
 
 This samples Nobody's cornea and sclera surface, eye centres and corner
 meshes. Each eye uses its own seeded polar iris map baked into a glTF
