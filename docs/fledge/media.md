@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Bind shard rules to ECS pools and compare tick queries, emitted effects and child IDs to WorldShard.cpp. See [checks](../agent-handoffs/fledge-media-shard-step.md).
+
 Move WorldShard tick message and component archives to Fledge with native byte comparisons. See [checks](../agent-handoffs/fledge-media-shard-codec.md).
 Exercise shard journal leases, crash recovery and C++ compatibility using the shared world WAL. See [checks](../agent-handoffs/fledge-media-shard-journal.md).
 

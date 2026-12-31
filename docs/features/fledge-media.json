@@ -3,6 +3,7 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-media-shard-step.md",
     "engine/fledge/game/world_shard.fdg",
     "tests/fledge/modules/world_shard_test.fdg",
     "docs/agent-handoffs/fledge-media-shard-codec.md",
