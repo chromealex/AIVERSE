@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/world_solids.fdg",
+    "engine/fledge/game/race_session.fdg",
+    "engine/fledge/game/driving.fdg",
+    "engine/fledge/game/vehicle_systems.fdg",
+    "engine/fledge/game/vehicle_host.fdg",
+    "docs/agent-handoffs/fledge-world-race-ticks.md",
     "engine/fledge/game/bot_config.fdg",
     "engine/fledge/game/actor_bots.fdg",
     "engine/fledge/game/bot_navigation.fdg",
