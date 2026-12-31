@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Execute project damage modifiers, veto hooks and script commands with the match VM and native payment rules. See [checks](../agent-handoffs/fledge-apps-project-guards.md).
+
 Run named actions, trigger conditions, simulation events and persistent game.after timers in standalone matches. See [checks](../agent-handoffs/fledge-apps-named-project.md).
 Verify timer ordering, callback arguments and named trigger functions across both headless runners. See [checks](../agent-handoffs/fledge-apps-project-timers.md).
 Verify timer ordering, callback arguments, global hooks, unit and area events and named trigger functions across both headless runners. See [checks](../agent-handoffs/fledge-apps-project-timers.md).

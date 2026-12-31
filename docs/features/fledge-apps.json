@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/project_guards.fdg",
+    "engine/fledge/game/rule_scripts.fdg",
+    "tests/fledge/modules/project_guards_test.fdg",
+    "docs/agent-handoffs/fledge-apps-project-guards.md",
     "tests/fledge/modules/project_callbacks_test.fdg",
     "docs/agent-handoffs/fledge-apps-named-project.md",
     "tests/tools/fledge_project_timers.py",
