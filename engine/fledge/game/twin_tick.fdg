@@ -344,10 +344,10 @@ fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 		}
 	}
 	let hook = _prepare(file.bodies,fields,file.declarations,id)?
-	let retired = syntax.retired(file.declarations)
+	let retired = syntax.retired(file.declarations,file.bodies)
 	if retired!="" { fail(retired) }
 	for name in ["tick","command","script_command","filter_command"] {
-		if has(hook.constants,name)&&hook.constants[name].kind!=NIL { fail(name+": must be a function") }
+		if any(file.declarations,d=>d.op=="global_constant"&&d.text==name)&&hook.constants[name].kind!=NIL { fail(name+": must be a function") }
 	}
 	_compact(hook,file.declarations)
 	return hook
@@ -644,6 +644,30 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	if op=="nil" { return _nil() }
 	if op=="string" { return _text(name) }
 	if op=="single" { return _initializer(node.args[0],scope)? }
+	if op=="hidden_direct" {
+		_initial_values(node.args,0,scope,true)?
+		fail("attempt to call a nil value (global '"+name+"')")
+	}
+	if op=="hidden"||op=="hidden_call" {
+		if name=="math" {
+			if op=="hidden" { return _nil() }
+			_initial_values(node.args,0,scope,true)?
+			fail("attempt to call a nil value (field 'random')")
+		}
+		if has(scope.hook.constants,name)||has(scope.shadowed,name) {
+			if op=="hidden"&&len(node.args)==0&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+			fail("twin: expected a scalar constant")
+		}
+		if len(node.args)>0 {
+			_initializer(node.args[0],scope)?
+			fail("attempt to index a nil value (global '"+name+"')")
+		}
+		return _nil()
+	}
+	if op=="call"&&name=="error" {
+		let message = _initializer(node.args[0],scope)?
+		fail(message.kind==STRING ? message.text : "twin error")
+	}
 	if (op=="call"||op=="query")&&starts_with(name,"game.") {
 		fail("attempt to index a nil value (global 'game')")
 	}
