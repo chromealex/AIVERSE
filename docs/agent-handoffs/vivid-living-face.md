@@ -616,3 +616,11 @@ See docs/evidence/vivid-living-face-wind-{web,catalog,native}.log.txt.
 The wind.html comparison stays local. Motion still uses one guide,
 without individual collisions or dynamic normals. Next compare lid
 edge illumination and old-age folds against the reference under matched light.
+
+### Sclera contact lighting
+
+Compare both rims of the open eye against Nobody gzAO and gzAkIsik.
+Use the actual posed gaps at each fragment in the measured and transferred
+portraits. Preserve the glint, pupil and untagged material paths. Check the
+same shader response on Metal and WebGL and compare the prior wind frames
+at full and partial closure and with open eyes at each age.

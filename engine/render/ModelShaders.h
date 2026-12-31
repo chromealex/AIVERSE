@@ -651,6 +651,20 @@ void main() {
         transmission = mix(transmission,socket*irisUpper*irisLight,
                            1.0-smoothstep(0.90,1.0,eyeR));
     }
+    // Nobody gzAO and gzAkIsik. Integrate the visible hemisphere
+    // between both posed lids over a 2 mm scattering radius. Diffuse
+    // sclera only. The wet film below retains its own light window.
+    if (taggedEye > 0.0 && eyeR > 0.94) {
+        vec2 rimMm = 1.03*max(gap,vec2(0.0));
+        vec2 opening = 1.0+rimMm/sqrt(rimMm*rimMm+vec2(4.0));
+        float rimAO = 0.25*opening.x*opening.y*(0.85+0.15*smoothstep(1.0,5.0,rimMm.x));
+        float diffuseAO = 0.28+0.72*rimAO;
+        vec3 bounce = diffuseAO/(1.0-0.55*clamp(base.rgb,0.0,1.0)*(1.0-diffuseAO));
+        float juvenile = max(0.0,1.0-ocularPhase);
+        vec3 contactLoss = vec3(0.33,0.37,0.39)*juvenile+0.16*elder;
+        vec3 scleraLight = bounce*(1.0-contactLoss*exp(-lidDistance*lidDistance/2.25));
+        transmission *= mix(vec3(1.0),scleraLight,smoothstep(0.94,1.10,eyeR));
+    }
     base.rgb *= mix(vec3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);
 #endif
@@ -1846,6 +1860,20 @@ fragment float4 fs_main(
         float3 irisUpper = pow(upperLight,float3(1.0-0.45*(childWeight+youngWeight)));
         transmission = mix(transmission,socket*irisUpper*irisLight,
                            1.0-smoothstep(0.90,1.0,eyeR));
+    }
+    // Nobody gzAO and gzAkIsik. Integrate the visible hemisphere
+    // between both posed lids over a 2 mm scattering radius. Diffuse
+    // sclera only. The wet film below retains its own light window.
+    if (taggedEye > 0.0 && eyeR > 0.94) {
+        float2 rimMm = 1.03*max(gap,float2(0.0));
+        float2 opening = 1.0+rimMm/sqrt(rimMm*rimMm+float2(4.0));
+        float rimAO = 0.25*opening.x*opening.y*(0.85+0.15*smoothstep(1.0,5.0,rimMm.x));
+        float diffuseAO = 0.28+0.72*rimAO;
+        float3 bounce = diffuseAO/(1.0-0.55*clamp(base.rgb,0.0,1.0)*(1.0-diffuseAO));
+        float juvenile = max(0.0,1.0-ocularPhase);
+        float3 contactLoss = float3(0.33,0.37,0.39)*juvenile+0.16*elder;
+        float3 scleraLight = bounce*(1.0-contactLoss*exp(-lidDistance*lidDistance/2.25));
+        transmission *= mix(float3(1.0),scleraLight,smoothstep(0.94,1.10,eyeR));
     }
     base.rgb *= mix(float3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);

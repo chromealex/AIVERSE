@@ -1842,6 +1842,11 @@ void test() {
                    shader.find("windowLight *= lidWindow*lashVisibility")!=std::string::npos &&
                    shader.find("0.84*offMature*smoothstep(-0.30,0.50,textureGain)")!=std::string::npos,
                    "Missing age-dependent lid contact or reflected lash coverage");
+            expect(shader.find("rimMm*rimMm+")!=std::string::npos &&
+                   shader.find("0.28+0.72*rimAO")!=std::string::npos &&
+                   shader.find("contactLoss*exp(-lidDistance*lidDistance/2.25)")!=std::string::npos &&
+                   shader.find("scleraLight,smoothstep(0.94,1.10,eyeR)")!=std::string::npos,
+                   "Missing two-rim sclera occlusion twin");
             expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
                    shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
                    "Eye film must broaden smoothly outside the cornea");
