@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/pack_access.fdg",
+    "tests/fledge/modules/pack_access_test.fdg",
+    "tests/tools/fledge_pack_access.py",
+    "docs/agent-handoffs/fledge-core-pack-access.md",
     "docs/agent-handoffs/fledge-core-box-library.md",
     "tests/fledge/box_index.cpp",
     "docs/agent-handoffs/fledge-core-actor-pack-root.md",
