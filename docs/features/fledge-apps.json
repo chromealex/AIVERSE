@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-community-zip.md",
     "docs/agent-handoffs/fledge-apps-example-kits.md",
     "examples/native/libraries/project_native.fdg",
     "engine/fledge/game/library_startup.fdg",

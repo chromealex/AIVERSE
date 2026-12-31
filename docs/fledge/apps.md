@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Ship an optional matched Gather host alongside the generic headless program in a source distribution. See [checks](../agent-handoffs/fledge-apps-community-zip.md).
+
 Allow the two checked-in example installers in explicit headless kits and verify a compiler-free build. See [checks](../agent-handoffs/fledge-apps-example-kits.md).
 
 Install the complete version 8 library example in standalone headless and compare checkpoints, saves and replays against the original. See [checks](../agent-handoffs/fledge-apps-library-demo.md).
