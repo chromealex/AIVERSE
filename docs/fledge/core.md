@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Exercise rollback of late component pages and resource cells in a combined headless test build. See [checks](../agent-handoffs/fledge-core-ecs-detach.md).
+
 Record owner access to ECS components and resources and exchange worlds with active diagnostics. See [checks](../agent-handoffs/fledge-core-ecs-audit.md).
 
 Allow late ECS registration across snapshot restores and independent world copies with typed access. See [checks](../agent-handoffs/fledge-core-ecs-copy.md).
