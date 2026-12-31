@@ -2,6 +2,10 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Generation CLI](../agent-handoffs/fledge-apps-generation-cli.md) shares map options and reporting across hosts. Keep original hash bytes, paths and quiet output under parity checks.
+
+[Community catalogue descriptions](../agent-handoffs/fledge-apps-community-describe.md) share the same Fledge lookup in standalone and native hosts. Compare known identifiers, unknown catalogues and option selection with the original host.
+
 [Headless distribution target](../agent-handoffs/fledge-apps-distribution-target.md) creates a portable source kit from a generic standalone configuration. Verify existing kits on every invocation, reject project bindings and leave foreign outputs untouched.
 
 [Headless source archives](../agent-handoffs/fledge-apps-headless-sources.md) verify kit input digests inside the Git snapshot. Materialize linked inputs and restore text line endings only when the exact manifest hash agrees. Check omitted modules, link cycles, aliases and escapes before packaging.

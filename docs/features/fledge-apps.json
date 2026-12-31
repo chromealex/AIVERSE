@@ -3,6 +3,13 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/generation_cli.fdg",
+    "tests/fledge/modules/generation_cli_test.fdg",
+    "tests/tools/fledge_headless_generation_cli.py",
+    "engine/fledge/community_catalog.fdg",
+    "tests/fledge/modules/community_catalog_test.fdg",
+    "docs/agent-handoffs/fledge-apps-generation-cli.md",
+    "docs/agent-handoffs/fledge-apps-community-describe.md",
     "docs/agent-handoffs/fledge-apps-distribution-zip.md",
     "tests/tools/fledge_distribution_zip.py",
     "tools/release/package_headless.py",
