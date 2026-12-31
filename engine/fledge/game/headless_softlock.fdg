@@ -5,7 +5,6 @@ use game/game
 use game/game_core as core
 use game/game_data as kinds
 use game/game_state
-use game/headless_project as projects
 use game/map_grid as grid
 use game/map_grid_sphere as sphere
 use game/match_run as sim
@@ -19,7 +18,6 @@ use game/vec
 use game_data as data
 use game_rows as rows
 use headless_options as cli
-use image
 use json
 use puzzle_levels
 use rules_doc as doc
@@ -64,15 +62,14 @@ fn _kind(t: kinds.UnitType) -> model.Kind = model.Kind {
 	armed: len(t.weapons)>0, wide: t.footprint_w, high: t.footprint_h, gate: t.mech.gate, invulnerable: t.invulnerable, tags: t.tags
 }
 
-fn _scene(r: sim.Run, m: grid.MapGrid) -> model.Scene[num.Num] {
-	let g = r.g
+fn _scene(g: game.Game, m: grid.MapGrid) -> model.Scene[num.Num] {
 	let rules = core.rules(g)
 	let set = core.trigger_set(g)
 	let vars = game_state.trigger_state(g).vars
 	let names = pairs.in_order_of_keys(vars)
 	let s = model.Scene[num.Num] {
 		player: 0, unit: "", walls_break: true, neutral: kinds.HOSTILE_NEUTRAL, nothing: kinds.NO_TYPE,
-		wide: m.w, high: m.h, round: grid.sphere(m), players: map(sim.seats(r), p => p.slot), kinds: map(rules.types, _kind),
+		wide: m.w, high: m.h, round: grid.sphere(m), players: map(sim.seats_of(g), p => p.slot), kinds: map(rules.types, _kind),
 		resources: map(rules.resources, x => x.id), units: [], solids: [], areas: [], triggers: map(set.defs, _trigger),
 		names, values: map(names, n => vars[n])
 	}
@@ -191,13 +188,6 @@ fn _place(m: grid.MapGrid, cell, axis: int) -> f64 {
 	return num.float(axis==0 ? p.x : axis==1 ? p.y : p.z)
 }
 
-fn _frame(pic: report.Picture) -> [u8]! {
-	if pic.wide==0 { return [] }
-	let im = image.new(pic.wide, pic.high, 0)
-	for i in 0..len(pic.px) { im.pixels[i] = pic.px[i] }
-	return image.encode(im, "png", 0)?
-}
-
 // The authoring API accepts an existing match. The model may remove
 // obstacles while finding gates. Isolate that write from the simulation.
 struct Options {
@@ -234,18 +224,18 @@ fn _solve(o:Options,b:doc.Book[num.Num],row:str) -> str {
 	return ""
 }
 
-fn prepare(r:sim.Run,text:str,o:Options) -> Model! {
-	if !core.has_grid(r.g) { fail("the check needs a grid map") }
-	let m = _grid(core.state(r.g).grid)
+fn prepare(g:game.Game,text:str,o:Options) -> Model! {
+	if !core.has_grid(g) { fail("the check needs a grid map") }
+	let m = _grid(core.state(g).grid)
 	if m.w<=0 { fail("the map has no grid") }
 	let root = actor_rules.book(text)?
 	let j = rows.At { row: 0 }
 	let inputs = actor_rules.books(root, [doc.at(root, j, "softlock"), doc.at(root, j, "players")])?
-	let scene = _scene(r,m)
+	let scene = _scene(g,m)
 	scene.player = o.player
 	scene.unit = o.unit
 	scene.walls_break = o.destroy_walls
-	let s = model.prepare(inputs,scene,(what,x,y,z,w)=>_ask(r.g,m,what,x,y,z,w),row=>_solve(o,inputs,row))?
+	let s = model.prepare(inputs,scene,(what,x,y,z,w)=>_ask(g,m,what,x,y,z,w),row=>_solve(o,inputs,row))?
 	return Model {grid:m,scene:s,map_:_map(m,s)}
 }
 
@@ -254,29 +244,31 @@ fn verdict(m:Model,result:search.Result) -> data.Node {
 	return report.report(_look(m.scene,result),status,(cell,axis)=>_place(m.grid,cell,axis))
 }
 
-fn frame(m:Model,result:search.Result,finding,size:int) -> [u8]! {
+fn frame(m:Model,result:search.Result,finding,size:int,encode:fn(int,int,[u8])->[u8]!) -> [u8]! {
 	if grid.sphere(m.grid)||finding<0||finding>=len(result.findings) { return [] }
-	return _frame(report.picture(_look(m.scene,result),m.map_.walkable,finding,size))?
+	let pic = report.picture(_look(m.scene,result),m.map_.walkable,finding,size)
+	if pic.wide==0 { return [] }
+	return encode(pic.wide,pic.high,pic.px)?
 }
 
-fn inspect(r:sim.Run,text:str,o:Options,frames:bool) -> Outcome! {
-	let m = prepare(r,text,o)?
+fn inspect(g:game.Game,text:str,o:Options,frames:bool,encode:fn(int,int,[u8])->[u8]!) -> Outcome! {
+	let m = prepare(g,text,o)?
 	let result = search.validated(m.map_,u64(max(o.budget,0)),u64(max(o.max_findings,0)),o.reduce)?
 	let pictures:[[u8]] = []
 	if frames {
-		for i in 0..len(result.findings) { push(pictures,frame(m,result,i,512)?) }
+		for i in 0..len(result.findings) { push(pictures,frame(m,result,i,512,encode)?) }
 	}
 	return Outcome {report:verdict(m,result),frames:pictures}
 }
 
-fn check(a: cli.Args, read: fn(str) -> str!) -> Outcome! {
-	let p = projects.prepare(a,read)?
-	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
-	return check_started(a,r,p.wish.map_)?
+fn check_started(a:cli.Args,r:sim.Run,text:str,encode:fn(int,int,[u8])->[u8]!)->Outcome! {
+	return check_match(r.g,text,a.playtest_frames,encode)?
 }
 
-fn check_started(a:cli.Args,r:sim.Run,text:str)->Outcome! {
+// Native project snapshots and standalone games use the same live roster,
+// trigger state and occupancy. Never set up the project again for this query.
+fn check_match(g:game.Game,text:str,frames:bool,encode:fn(int,int,[u8])->[u8]!)->Outcome! {
 	let o = usual()
 	o.puzzle = solve
-	return inspect(r,text,o,a.playtest_frames)?
+	return inspect(g,text,o,frames,encode)?
 }

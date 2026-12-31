@@ -3,6 +3,7 @@
 use playtest_output as output
 use c
 use fs
+use image
 use game/headless_script_log as script_log
 use game/game_core
 use game/headless_generate as generate
@@ -121,20 +122,14 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 }
 
 fn _softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -> bool) -> Reply! {
-	fs.make_dir(fs.join(dir, "frames"))?
-	let found = data.member(report, "findings").items
-	for i in 0..min(len(frames), len(found)) {
-		let name = $"frames/softlock-{i+1}.png"
-		if len(frames[i])>0&&write(fs.join(dir, name), frames[i]) { data.put(found[i], "frame", data.text_of(name)) }
-	}
-	let path = fs.join(dir, "softlock.json")
-	offline.save(write, path, data.indented(report,2))?
-	let reply = output.softlock(report,path)
-	return Reply {code:reply.code,out:reply.out,error:""}
+	let reply = offline.softlock(dir,report,frames,write)?
+	return Reply {code:reply.code,out:reply.out,error:reply.error}
 }
 
+fn _png(w,h:int,rgba:[u8])->[u8]! = image.encode(image.Image {width:w,height:h,pixels:rgba},"png",0)?
+
 fn _analyze(a:cli.Args,r:match_run.Run,text:str,write:fn(str,[u8])->bool)->Reply! {
-	let checked = locks.check_started(a,r,text)?
+	let checked = locks.check_started(a,r,text,_png)?
 	return _softlock(a.softlock,checked.report,checked.frames,write)
 }
 

@@ -3806,7 +3806,6 @@ if(NEMI_BUILD_HEADLESS)
     else()
         add_executable(nemi_headless apps/headless/main.cpp)
         target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
-        target_link_libraries(nemi_headless PRIVATE NEMI::lib_puzzle_solvers)   # --softlock: puzzles of the map
     endif()
     if(_community_checkout)
         include(apps/headless/fledge/Community.cmake)

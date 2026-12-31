@@ -15,6 +15,19 @@ fn save(write: fn(str, [u8]) -> bool, path, text: str) -> ! {
 	if !write(path, data.bytes_of(text)) { fail("cannot write "+path) }
 }
 
+fn softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -> bool) -> Reply! {
+	fs.make_dir(fs.join(dir, "frames"))?
+	let found = data.member(report, "findings").items
+	for i in 0..min(len(frames), len(found)) {
+		let name = $"frames/softlock-{i+1}.png"
+		if len(frames[i])>0&&write(fs.join(dir, name), frames[i]) { data.put(found[i], "frame", data.text_of(name)) }
+	}
+	let path = fs.join(dir, "softlock.json")
+	save(write, path, data.indented(report,2))?
+	let reply = output.softlock(report,path)
+	return Reply {code:reply.code,out:reply.out,error:""}
+}
+
 fn report(dir: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
 	return _report_files(dir,fs.list(fs.join(dir,"runs"))??[],read,write)?
 }

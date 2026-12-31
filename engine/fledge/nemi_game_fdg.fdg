@@ -20,6 +20,7 @@ use game/game_core
 use game/grid_fields
 use game/headless_bench
 use game/offline_reports as offline
+use game/headless_softlock as locks
 use encoding
 use fs
 use game/lua_tokens
@@ -271,12 +272,15 @@ fn _run_at(g: game.Game, i: int) {
 	} else why { return [why] }
 }
 
-@export(nemi_game_fdg_softlock_output) fn softlock_output(json,path:str,code:[long]) -> str {
-	if let doc = data.parse(json) {
-		let answer = output.softlock(doc,path)
-		code[0] = answer.code
-		return answer.out
-	} else why { code[0] = 2; return why }
+@export(nemi_game_fdg_softlock_output) fn softlock_output(words:[long],map_text,dir:str,frames:bool,png:fn(int,int,[u8])->[u8],code:[long]) -> str! {
+	let g = game.new_game()
+	crossing.load(g,crossing.Row {w:words,at:0})
+	// Own the compressed bytes before the host reuses its encoder buffer.
+	let encode:fn(int,int,[u8])->[u8]! = (w,h,pixels) => png(w,h,pixels)[..]
+	let result = locks.check_match(g,map_text,frames,encode)?
+	let reply = offline.softlock(dir,result.report,result.frames,_write_report)?
+	code[0] = reply.code
+	return reply.out
 }
 
 @export(nemi_game_fdg_bot_save) fn bot_save(slots:[long],states:[str]) -> str =

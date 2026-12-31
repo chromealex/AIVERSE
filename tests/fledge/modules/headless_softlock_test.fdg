@@ -4,9 +4,16 @@ use game/headless_project as projects
 use softlock as search
 // Same vault as tests/softlock_mcp.py. Sums of the compact native reports without frame paths.
 use game/headless_softlock
+use game/headless_playtest as observed
 use game_data as data
 use hashes
 use headless_options
+
+fn _check(a: headless_options.Args, read: fn(str) -> str!) -> headless_softlock.Outcome! {
+	let p = projects.prepare(a,read)?
+	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
+	return headless_softlock.check_started(a,r,p.wish.map_,observed._png)?
+}
 
 fn _map(name: str) -> str {
 	let vault = "{\"name\":\"Vault\",\"size\":[20,9],\"players\":[{\"name\":\"Explorer\",\"team\":1}],\"terrain\":{\"rows\":[\"##############"+
@@ -48,7 +55,7 @@ test "headless vault triggers, puzzles and PNGs match the native softlock check"
 	let names = ["stuck", "fixed", "solvable", "unsolvable"]
 	for i in 0..4 {
 		a.map_file = names[i]
-		let out = headless_softlock.check(a, _read)?
+		let out = _check(a, _read)?
 		let actual = hashes.fnv64(data.write(out.report))
 		assert actual==sums[i]
 		if i==0 {
@@ -56,7 +63,7 @@ test "headless vault triggers, puzzles and PNGs match the native softlock check"
 		}
 	}
 	a.map_file = "wrong"
-	if let _ = headless_softlock.check(a, _read) { assert false } else why { assert why=="softlock.goals[0]: unknown area 'nowhere'" }
+	if let _ = _check(a, _read) { assert false } else why { assert why=="softlock.goals[0]: unknown area 'nowhere'" }
 }
 
 test "headless vault options leave the authored match unchanged across checks" {
@@ -73,16 +80,16 @@ test "headless vault options leave the authored match unchanged across checks" {
 	o.unit = "hero"
 	o.destroy_walls = false
 	let text = p.wish.map_
-	let m = headless_softlock.prepare(r,text,o)?
+	let m = headless_softlock.prepare(r.g,text,o)?
 	assert blocked>0&&m.grid.blocked[cell]<blocked&&g.blocked[cell]==blocked
 	let result = search.check(m.map_,o.budget,o.max_findings,o.reduce)
-	assert len(headless_softlock.frame(m,result,len(result.findings),256)?)==0
-	let again = headless_softlock.inspect(r,text,o,false)?
+	assert len(headless_softlock.frame(m,result,len(result.findings),256,observed._png)?)==0
+	let again = headless_softlock.inspect(r.g,text,o,false,observed._png)?
 	assert len(again.frames)==0&&data.write(again.report)==data.write(headless_softlock.verdict(m,result))
 	o.player = 8
-	if let _ = headless_softlock.prepare(r,text,o) { assert false } else why { assert why=="player: no such slot" }
+	if let _ = headless_softlock.prepare(r.g,text,o) { assert false } else why { assert why=="player: no such slot" }
 	o.player = 1
 	o.unit = "missing"
-	if let _ = headless_softlock.prepare(r,text,o) { assert false } else why { assert why=="unit: unknown type 'missing'" }
+	if let _ = headless_softlock.prepare(r.g,text,o) { assert false } else why { assert why=="unit: unknown type 'missing'" }
 	assert run.checksum(r)==before&&r.g.tick==0&&g.blocked[cell]==blocked
 }

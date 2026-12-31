@@ -32,8 +32,7 @@
 #include "engine/game/Script.h"
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/PlaytestHost.h"
-#include "engine/game/SoftlockMap.h"
-#include "nemilib/mechanics/PuzzleVerdict.h"
+#include "engine/game/fledge/MatchCrossing.h"
 
 using namespace nemi;
 namespace report = nemi::fledge::match_report;
@@ -262,21 +261,20 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
 
 // Exit code 0: no way to get stuck found, 1: stuck or no way to win, 2: not decided (budget, no start).
 static int runSoftlock(Simulation& sim, const Args& a, const Json& mapJson) {
-    game::SoftlockMapOptions o;
-    o.puzzle = [](const Json& puzzle, std::string& why) { return lib::mechanics::puzzleVerdict(puzzle, why); };
-    auto run = game::runSoftlockCheck(sim, mapJson, o, {}, a.playtestFrames);
-    const fs::path dir(a.softlock);
-    fs::create_directories(dir / "frames");
-    auto& found = run.report.find("findings")->itemsMut();
-    for (size_t i = 0; i < run.frames.size() && i < found.size(); ++i) {
-        const std::string name = "frames/softlock-" + std::to_string(i + 1) + ".png";
-        if (!run.frames[i].empty() && writeBytes(dir / name, run.frames[i])) found[i].set("frame", Json::string(name));
-    }
-    const auto path = dir / "softlock.json";
-    const auto json = run.report.dump();
-    std::ofstream(path) << json;
+    game::MatchWords state;
+    game::giveMatch(state, sim);
+    std::vector<uint8_t> buffer;
+    auto png = [](void* ctx, int32_t w, int32_t h, fl_arr_u8 pixels) noexcept -> fl_arr_u8 {
+        auto& bytes = *static_cast<std::vector<uint8_t>*>(ctx);
+        try { bytes = playtest::encodePng(w, h, {pixels.ptr, pixels.ptr + pixels.len}); }
+        catch (...) { return {}; }
+        return {bytes.data(), int64_t(bytes.size())};
+    };
     int64_t code = 2;
-    const auto text = nemi_game_fdg_softlock_output(fl_cstr(json.c_str()), fl_cstr(path.generic_string().c_str()), {&code, 1});
+    fl_str text{};
+    if (nemi_game_fdg_softlock_output({state.w.data(), int64_t(state.w.size())}, fl_cstr(mapJson.dump(-1).c_str()),
+            fl_cstr(a.softlock.c_str()), a.playtestFrames, {png, &buffer}, {&code, 1}, &text))
+        throw std::runtime_error(nemi_game_fdg_error());
     std::puts(std::string(text.ptr, size_t(text.len)).c_str());
     return int(code);
 }
