@@ -297,6 +297,10 @@ endif()
     def test_strategy_distribution(self):
         self.distribution("strategy")
 
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_planet_distribution(self):
+        self.distribution("planet")
+
     def distribution(self, factories=None):
         fixture = "tests/tools/fledge_headless_targets"
         shutil.copytree(REPO / fixture, self.repo / fixture)
@@ -309,6 +313,20 @@ endif()
         manifest = kit / "manifest.json"
         original = manifest.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
+        if factories == "planet":
+            path = Path("examples/native/world_processes/planet-demo")
+            native = self.repo / path / "native"
+            shutil.copytree(REPO / path / "native", native)
+            generic = self.kit
+            planet = kit.with_name(kit.name + "-planet")
+            bases = [planet]
+            if sys.platform == "darwin":
+                bases.append(planet.with_name(planet.name.replace("x86_64", "arm64")))
+            for variant in bases:
+                self.kit = variant
+                self.call("create", arch=variant.name.split("-")[1], flags=["--native-dir", native])
+                variant.with_suffix(".sha256").write_text(hashlib.sha256((variant / "manifest.json").read_bytes()).hexdigest())
+            self.kit = generic
         if factories in ("libraries", "strategy"):
             native = self.repo / "examples/native" / factories
             shutil.copytree(REPO / "examples/native" / factories, native)
@@ -350,6 +368,51 @@ endif()
                 self.assertEqual(proc.returncode == 0, ok, output)
                 if not ok:
                     self.assertIn(expected, output)
+
+            if factories == "planet":
+                configure("ON", f"-DNEMI_CONTENT_DIR:PATH={native.parent}", "-DTEST_PHYSICS_TARGET=ON")
+                check(True)
+                configure("OFF", f"-DNEMI_FLEDGE_HEADLESS_KIT={generic}")
+                configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT={planet}")
+                configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=", f"-DNEMI_NATIVE_DIR:PATH={native}")
+                for source in native.iterdir():
+                    saved, stamp = source.read_bytes(), source.stat()
+                    source.write_bytes(saved + b" ")
+                    os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                    check(False, "Sample factory changed")
+                    configure("OFF")
+                    source.write_bytes(saved)
+                    configure("ON")
+                # The ordinary kit with a valid pin must never supply the
+                # gravity override. No inference from the shared module ID.
+                moved = planet.rename(self.root / "ordinary planet")
+                configure("OFF")
+                shutil.copytree(generic, planet)
+                planet_pin = planet.with_suffix(".sha256")
+                saved = planet_pin.read_bytes()
+                planet_pin.write_text(digest)
+                configure("OFF")
+                planet.rename(self.root / "wrong kit")
+                moved.rename(planet)
+                configure("OFF")
+                planet_pin.write_bytes(saved)
+                configure("ON")
+                configure("OFF", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+                configure("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
+                if sys.platform == "darwin":
+                    configure("ON", "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64")
+                    check(True)
+                    manifest = bases[1] / "manifest.json"
+                    saved, stamp = manifest.read_bytes(), manifest.stat()
+                    manifest.write_bytes(saved + b" ")
+                    os.utime(manifest, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                    check(False, "distribution manifest mismatch")
+                    configure("OFF")
+                    manifest.write_bytes(saved)
+                    configure("ON")
+                configure("ON", "-DNEMI_CONTENT_DIR:STRING=templates/skirmish", "-DNEMI_NATIVE_DIR=",
+                          "-DTEST_PHYSICS_TARGET=OFF", f"-D{processor}=x86_64")
+                return
 
             if factories in ("libraries", "strategy"):
                 for choice in ("", self.kit, bound):

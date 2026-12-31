@@ -3,8 +3,14 @@
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     cmake_minimum_required(VERSION 3.22)
     set(root "${CMAKE_CURRENT_LIST_DIR}/distribution")
+    set(binding)
+    set(suffix "")
+    if(PLANET)
+        set(suffix "-planet")
+        list(APPEND binding --native-dir "${SOURCE}/examples/native/world_processes/planet-demo/native")
+    endif()
     foreach(arch IN ITEMS arm64 x86_64)
-        set(kit "${root}/darwin-${arch}-${MODE}")
+        set(kit "${root}/darwin-${arch}-${MODE}${suffix}")
         set(pin "${PIN_${arch}}")
         if(IS_SYMLINK "${root}" OR IS_SYMLINK "${kit}" OR IS_SYMLINK "${kit}.sha256"
            OR NOT EXISTS "${kit}.sha256" OR IS_DIRECTORY "${kit}.sha256")
@@ -16,7 +22,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
             message(FATAL_ERROR "Changed ${arch} distribution pin")
         endif()
         execute_process(COMMAND "${PYTHON}" -B "${SOURCE}/tools/fledge/headless_kit.py" verify "${kit}"
-            --arch "${arch}" --mode "${MODE}" --manifest-sha256 "${pin}"
+            --arch "${arch}" --mode "${MODE}" --manifest-sha256 "${pin}" ${binding}
             RESULT_VARIABLE status TIMEOUT 90 OUTPUT_QUIET)
         if(NOT status STREQUAL "0")
             message(FATAL_ERROR "Invalid ${arch} distribution")
@@ -34,7 +40,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     return()
 endif()
 
-# Generic distributions only. Never infer a sibling of an explicitly
+# Pinned distributions only. Never infer a sibling of an explicitly
 # supplied source kit or select the host architecture for both slices.
 function(nemi_universal_kit result)
     set(${result} "" PARENT_SCOPE)
@@ -52,13 +58,17 @@ function(nemi_universal_kit result)
     set(pair)
     set(verify "${CMAKE_COMMAND}" "-DPYTHON=${Python3_EXECUTABLE}" "-DSOURCE=${PROJECT_SOURCE_DIR}"
         "-DMODE=${NEMI_NUMERIC_MODE}")
+    nemi_planet_distribution(suffix)
+    if(suffix)
+        list(APPEND verify "-DPLANET=ON")
+    endif()
     # Reuse the single-architecture source trust and pin rules. This local
     # architecture binding does not escape into either executable target.
     foreach(arch IN ITEMS arm64 x86_64)
         set(CMAKE_OSX_ARCHITECTURES "${arch}")
         set(kit "")
         set(pin "")
-        nemi_distribution_kit(kit pin)
+        nemi_distribution_kit(kit pin "${suffix}")
         if(NOT kit)
             return()
         endif()
@@ -68,7 +78,7 @@ function(nemi_universal_kit result)
     set(_kit_candidate ON)
     nemi_headless_default(eligible factory)
     nemi_generic_skirmish(builtin "${factory}" "${installers}")
-    if(NOT eligible OR (installers AND NOT builtin) OR (NEMI_NATIVE_DIR AND NOT factory))
+    if(NOT eligible OR (installers AND NOT builtin AND NOT suffix) OR (NEMI_NATIVE_DIR AND NOT factory))
         return()
     endif()
     list(APPEND verify -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")

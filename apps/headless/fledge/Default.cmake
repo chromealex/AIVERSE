@@ -67,6 +67,7 @@ function(nemi_headless_sample_factory result directory)
         "examples/genres/rts/survival:bec141efbdd940fc1c6d0fb18dd4839aad3eabaa4a18b51b4f1b2d8b5708fe1b"
         "examples/genres/rts/survivors:6f81484885138fd6822c75708ec756d5a3ba32352666e020b472b3d79dcfd958"
         "examples/genres/rts/tower-defense:3214380cd0e32810ac61318e14b6e61f8244d2d7e0565ca5a581cca3c985807d"
+        "examples/native/world_processes/planet-demo:3c1c1a7a38b3d90b1bc9e8dd4f5a4920920b410030651d924e9ab8a6381b9fef:5"
         "examples/native/mechanics520:055e236dc9a97bd46692d94569b6226e97f7ab5dd40b82a47ac3bd6dbf1df1c9:2"
         "examples/native/universal_ai:818928b8c513657fb8edab4d36c1147474367807b5ebf602d164209efff0c0fd:7"
         "examples/native/universal_ai_director:81e09de17e9436890dbba3a99093b2de5868a0bb0174cea2a13c295657b85d68:3"
@@ -224,13 +225,8 @@ function(nemi_headless_default result)
     elseif(EXISTS "${_native_dir}/CMakeLists.txt"
            AND EXISTS "${_native_dir}/project_native.fdg"
            AND NOT EXISTS "${_native_dir}/project_ai.fdg"
-           AND ((NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse"
-                 AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
-                # main.cpp leaves SimConfig.singleAuthorityPhysics false in every mode.
-                # A linked physics library does not grant that permission. Keep the
-                # ordinary project_native installer and its rejection of forest physics.
-                OR (NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo"
-                    AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")))
+           AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse"
+           AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
         set(supported ON)
     elseif(NOT NEMI_TEMPLATES_DIR STREQUAL "" AND name IN_LIST templates
            AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
@@ -335,6 +331,18 @@ function(nemi_headless_default result)
     endif()
 endfunction()
 
+# The planet and flat factories register the same ID with different gravity.
+# The ordinary planet installer never grants singleAuthorityPhysics, even
+# when the native build links physics. Never infer this variant from an ID.
+function(nemi_planet_distribution suffix)
+    set(${suffix} "" PARENT_SCOPE)
+    if(NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo"
+       AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND (NOT NEMI_NATIVE_DIR OR NEMI_NATIVE_DIR STREQUAL _native_dir))
+        set(${suffix} "-planet" PARENT_SCOPE)
+    endif()
+endfunction()
+
 # Source distributions may ship a generic kit with the engine. Trust the
 # same source tree as this CMake file, never the game or a user cache.
 # The separate pin binds the manifest during subsequent incremental builds.
@@ -362,7 +370,7 @@ function(nemi_distribution_kit result pin)
         return()
     endif()
     set(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/distribution")
-    set(kit "${root}/${platform}-${arch}-${NEMI_NUMERIC_MODE}")
+    set(kit "${root}/${platform}-${arch}-${NEMI_NUMERIC_MODE}${ARGV2}")
     if(IS_SYMLINK "${root}" OR IS_SYMLINK "${kit}" OR IS_SYMLINK "${kit}.sha256"
        OR NOT IS_DIRECTORY "${kit}" OR NOT EXISTS "${kit}.sha256" OR IS_DIRECTORY "${kit}.sha256")
         return()
@@ -412,7 +420,8 @@ function(nemi_headless_kit result)
     set(kit "${NEMI_FLEDGE_HEADLESS_KIT}")
     set(pin "")
     if(NOT kit)
-        nemi_distribution_kit(kit pin)
+        nemi_planet_distribution(suffix)
+        nemi_distribution_kit(kit pin "${suffix}")
         if(NOT kit)
             return()
         endif()
@@ -424,7 +433,7 @@ function(nemi_headless_kit result)
     set(_kit_candidate ON)
     nemi_headless_default(eligible factory)
     nemi_generic_skirmish(builtin "${factory}" "${installers}")
-    if(NOT eligible OR (pin AND installers AND NOT builtin) OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory))
+    if(NOT eligible OR (pin AND installers AND NOT builtin AND NOT suffix) OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory))
         return()
     endif()
     nemi_fledge_target_arch(arch)

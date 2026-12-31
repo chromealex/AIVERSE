@@ -181,6 +181,8 @@ if(NEMI_BUILD_TESTS)
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_bw_finish.py"
                 $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}" ${_bw_args})
         elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo/native")
+            add_test(NAME fledge_headless_planet_kit COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_planet_distribution)
             add_test(NAME fledge_headless_planet COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_planet.py" $<TARGET_FILE:nemi_headless>
                 --numeric-mode "${NEMI_NUMERIC_MODE}")
