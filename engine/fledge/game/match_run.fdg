@@ -190,6 +190,7 @@ struct Run {
 	sequence: {int: long} // the last number of each player's commands
 	behind: f64 // seconds that have no step yet
 	owners: [Owner]
+	owner_titles: {str:str}
 	reloaded: {str: Reloaded}
 	pieces: live_command.Assembler
 	refusals: long // payloads of a record that could not be taken on
@@ -254,7 +255,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	executed: [],
 	sequence: {},
 	behind: 0.0,
-	owners: [],
+	owners: [], owner_titles: {},
 	reloaded: {},
 	pieces: live_command.assembler(),
 	refusals: 0,
@@ -883,8 +884,17 @@ fn apply_agreed(r: Run, all: [command.Command]) -> EditResult {
 // Data that owners take on while the match runs.
 
 fn own(r: Run, o: Owner) -> bool {
+	let id = o.target
+	if starts_with(id,"native:") { return own_titled(r,o,"Native module "+id[7..]+" configuration") }
+	if starts_with(id,"lua:") { return own_titled(r,o,"Native module "+id[4..]+" Lua twin") }
+	if starts_with(id,"code:") { return own_titled(r,o,"Native module "+id[5..]+" code") }
+	return own_titled(r,o,"")
+}
+
+fn own_titled(r: Run, o: Owner, title: str) -> bool {
 	if r.ready||!live_command.is_name(o.target)||o.most<1||o.most>live_command.LONGEST_PAYLOAD||_owner(r, o.target)>=0 { return false }
 	push(r.owners, o)
+	r.owner_titles[o.target] = title
 	return true
 }
 

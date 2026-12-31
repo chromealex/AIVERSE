@@ -418,6 +418,8 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/livepatch/TextureGraphPatch.h`: `live_looks.fdg`
 - `engine/livepatch/ImportedTexturePatch.h`: `live_looks.fdg`
 - `engine/livepatch/TextureAuto.h`: `live_looks.fdg`
+- `engine/livepatch/LogicPatch.h`: `game/live_patch.fdg`, `game/match_setup.fdg`, `game/match_run.fdg` for paused owner checks, rules tuning, publication, rollback and target metadata.
+- `engine/livepatch/ObjectPatch.h`: `game/live_patch.fdg`, `object_patch.fdg`, `game/persistent_ecs.fdg` for entity addresses, typed edits, reversible publication and field and slot inspection.
 - `engine/livepatch/AssetPatch.h`: `live_files.fdg`
 - `engine/livepatch/SoundGenPatch.h`: `live_files.fdg`
 - `engine/livepatch/UiPatch.h`: `live_files.fdg`

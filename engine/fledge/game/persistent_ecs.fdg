@@ -19,7 +19,9 @@ const LARGEST_EDIT = 4096
 enum Edit { Add, Set, Remove }
 enum Found { Absent, Present, Failed }
 
-struct Reading { found: Found, bytes: [u8] }
+struct Reading { found: Found, bytes, widths: [u8], traced: bool }
+
+fn empty_value(found: Found) -> Reading = Reading { found, bytes: [], widths: [], traced: false }
 
 struct Older { version: long, read: fn(archive.Archive) }
 
@@ -30,7 +32,7 @@ struct Schema {
 	write: fn(archive.Archive)
 	read: fn(archive.Archive)
 	older: [Older]
-	value: fn(pools.Entity) -> Reading // of one component
+	value: fn(pools.Entity?) -> Reading // of one component
 	put: fn(pools.Entity, [u8]?) -> str // sets it, or takes it away; what is wrong
 }
 
@@ -104,13 +106,23 @@ fn _read_pool[T](a: archive.Archive, living: ecs_world.Entities, p: pools.Pool[T
 	}
 }
 
-fn _value[T](p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity) -> Reading {
-	let row = pools.row(p, e)
-	if row<0 { return Reading { found: Found.Absent, bytes: [] } }
+fn _value[T](p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity?) -> Reading {
 	let a = archive.writer()
+	let widths: [u8] = []
+	a.widths = widths
 	a.format_version = version
-	io(a, pools.at(p, row))
-	return Reading { found: a.ok ? Found.Present : Found.Failed, bytes: a.data }
+	if let entity = e {
+		let row = pools.row(p,entity)
+		if row<0 { return empty_value(Found.Absent) }
+		io(a,pools.at(p,row))
+	} else {
+		let fresh = p.fresh
+		io(a,fresh())
+	}
+	// A raw block bypasses primitive writes. Never guess its layout.
+	var count = 0
+	for width in widths { count += width }
+	return Reading { found: a.ok ? Found.Present : Found.Failed, bytes: a.data, widths: count==len(a.data) ? widths : [], traced: count==len(a.data) }
 }
 
 fn _put[T](living: ecs_world.Entities, p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity, bytes: [u8]?) -> str {
@@ -170,14 +182,14 @@ fn _read_one[T](a: archive.Archive, set: fn(T?), fresh: fn() -> T, io: fn(archiv
 }
 
 fn resource[T](r: Registry, id: str, version: long, now: fn() -> T?, set: fn(T?), fresh: fn() -> T, io: fn(archive.Archive, T) -> T) {
-	_insert(r, Schema { id: id, kind: RESOURCE, version: version, write: a => _write_one(a, now(), io), read: a => _read_one(a, set, fresh, io), older: [], value: e => Reading { found: Found.Failed, bytes: [] }, put: (e, b) => "unknown persistent component" })
+	_insert(r, Schema { id: id, kind: RESOURCE, version: version, write: a => _write_one(a, now(), io), read: a => _read_one(a, set, fresh, io), older: [], value: e => empty_value(Found.Failed), put: (e, b) => "unknown persistent component" })
 }
 
 // A part of a save that a module writes which stands on ecs_world.fdg. `kind`: COMPONENT, or RESOURCE if there is one of it for the whole match.
 fn part(r: Registry, p: world_saves.Part, kind: int) {
 	r.world_parts[p.name] = true
 	_insert(r, Schema {
-		id: p.name, kind: kind, version: p.version, write: a => _write_part(a, p), read: a => _read_part(a, p), older: [], value: e => Reading { found: Found.Failed, bytes: [] }
+		id: p.name, kind: kind, version: p.version, write: a => _write_part(a, p), read: a => _read_part(a, p), older: [], value: e => empty_value(Found.Failed)
 		put: (e, b) => "only its module changes this component"
 	})
 }
@@ -235,12 +247,12 @@ fn _of(r: Registry, id: str) -> Schema? {
 	return at>=0&&r.all[at].kind==COMPONENT ? r.all[at] : none
 }
 
-fn component_value(r: Registry, id: str, e: pools.Entity) -> Reading {
+fn component_value(r: Registry, id: str, e: pools.Entity?) -> Reading {
 	if let s = _of(r, id) {
 		let value = s.value
 		return value(e)
 	}
-	return Reading { found: Found.Failed, bytes: [] }
+	return empty_value(Found.Failed)
 }
 
 fn components_of(r: Registry, e: pools.Entity) -> [str] {

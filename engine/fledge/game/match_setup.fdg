@@ -28,6 +28,8 @@ use game/map_hpa
 use game/map_made
 use game/map_setup
 use game/match_new
+use game/live_edits
+use game/rules_tuning
 use game/match_run
 use game/project_modules
 use game/match_start as start
@@ -358,6 +360,12 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
 	run.single_authority_physics = physics
+	let load: fn(data.Node) -> rules_tuning.Sheet! = n => rules_tuning.read(rules_ready.whole(n)?,ai_controllers.names(policies))
+	if !match_run.own_titled(run,match_run.Owner {
+		target: "rules", most: rules_tuning.MOST_BYTES, save: () => "{}"
+		fold: (state,payload) => rules_tuning.fold(rules_,rules_tuning.sheet(pairs.the(g.core.rules)),state,payload,load)
+		install: (state,_) => live_edits.tune(g,rules_,state,load)
+	},"Rules tuning") { fail("rules live data registration failed") }
 	planet_water.setup(s, run)
 	liquid_setup.setup(s, run)?
 	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
