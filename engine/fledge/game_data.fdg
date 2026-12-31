@@ -104,6 +104,19 @@ fn without(at: Node, name: str) -> Node {
 	return out
 }
 
+// Json::operator== preserves member order and numeric spelling. The
+// semantic comparison in collab_document deliberately has other rules.
+fn equal(a,b:Node) -> bool {
+	if a.kind!=b.kind { return false }
+	if a.kind==NOTHING { return true }
+	if a.kind<LIST { return a.text==b.text }
+	if len(a.items)!=len(b.items) { return false }
+	for i in 0..len(a.items) {
+		if a.kind==OBJECT&&a.names[i]!=b.names[i]||!equal(a.items[i],b.items[i]) { return false }
+	}
+	return true
+}
+
 // ---- reading
 
 // Keeps the first error; always false.

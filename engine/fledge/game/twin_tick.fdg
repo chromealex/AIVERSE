@@ -518,19 +518,6 @@ fn _decimal(text:str) -> Value! {
 	var end = 0
 	while end<len(bytes)&&bytes[end]!=0 { end++ }
 	if let value = real.read(num.zero(),bytes,0,end) { return _fx(value) }
-	// The shared data reader reserves the last Q16 unit for rounding.
-	// Fixed::parse accepts it when its rounded fraction still fits.
-	if !num.FLOAT {
-		if let d = real._digits(bytes,0,end,9) {
-			if d.large==140737488355327.0 {
-				let fraction = (d.rest*65536+d.scale/2)/d.scale
-				if fraction<65536 {
-					let raw = d.whole*65536+fraction
-					return _fixed(d.below ? -raw : raw)
-				}
-			}
-		}
-	}
 	fail("fx: not a decimal number: '"+text+"'")
 }
 

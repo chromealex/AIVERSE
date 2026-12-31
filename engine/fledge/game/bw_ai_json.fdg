@@ -1,18 +1,12 @@
 // Configuration readers shared by profiles, triggers and the map (BwAIData.cpp).
 use game_data as data
 use game/num
-use real
+use data_fields as fields
 
 fn nil(v:data.Node) -> bool = v.kind==data.NOTHING
 fn text(v:data.Node) -> str = v.kind==data.TEXT ? v.text : ""
 fn flag(v:data.Node,other:bool) -> bool = v.kind==data.TRUTH ? v.text=="true" : other
-fn fx(v:data.Node,other:num.Num) -> num.Num! {
-	if v.kind==data.NUMBER {
-		if let n = real.read(num.one(),data.bytes_of(v.text),0,len(v.text)) { return n }
-		fail("number '"+v.text+"' is not a plain decimal (exponents are not allowed in game data)")
-	}
-	return other
-}
+fn fx(v:data.Node,other:num.Num) -> num.Num! = fields.number(v,other)?
 
 // Decimal prefix, including the optional sign, as in std::stol on the native host.
 fn _prefix(key:str) -> long! {
@@ -35,13 +29,7 @@ fn _prefix(key:str) -> long! {
 	return unchecked(long(bits))
 }
 fn stol(key:str) -> int! = unchecked(int(_prefix(key)?))
-fn _whole(v:data.Node,other:long) -> long! {
-	if v.kind!=data.NUMBER { return other }
-	for c in data.bytes_of(v.text) {
-		if c=='.'||c=='E'||c=='e' { return num.cut(fx(v,num.zero())?) }
-	}
-	if let n = _prefix(v.text) { return n } else why { fail("integer '"+v.text+"' is out of range") }
-}
+fn _whole(v:data.Node,other:long) -> long! = fields.whole(v,other)?
 fn integer(v:data.Node,other:int) -> int! = unchecked(int(_whole(v,long(other))?))
 fn allow(v:data.Node,w:str,keys:[str]) -> ! {
 	if v.kind!=data.OBJECT { fail(w+": expected object") }

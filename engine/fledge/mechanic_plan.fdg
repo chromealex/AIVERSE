@@ -26,14 +26,6 @@ fn _own(x: data.Node) -> data.Node {
 	return x.kind==data.OBJECT ? _object_of(copy(x.names), copy(x.items)) : data.new_object()
 }
 
-fn _same(a, b: data.Node) -> bool {
-	if a.kind!=b.kind||a.text!=b.text||len(a.items)!=len(b.items) { return false }
-	for i in 0..len(a.items) {
-		if a.kind==data.OBJECT&&a.names[i]!=b.names[i]||!_same(a.items[i], b.items[i]) { return false }
-	}
-	return true
-}
-
 // ---- numbers and choices
 
 fn _default_trigger(e: blocks.MechanicEffect, armed: bool) -> str {
@@ -176,7 +168,7 @@ fn _effect(p: blocks.MechanicPart, title: str, statuses, known: data.Node) -> da
 	let id = _status_id(p)
 	let status = _status(p, title)
 	if status.kind!=data.NOTHING {
-		if data.has_name(known, id)&&!_same(data.member(known, id), status) { fail("mechanic: the rules already have another status '"+id+"'") }
+		if data.has_name(known, id)&&!data.equal(data.member(known, id), status) { fail("mechanic: the rules already have another status '"+id+"'") }
 		data.put(statuses, id, status)
 		data.put(e, "type", data.text_of("status"))
 		data.put(e, "status", data.text_of(id))
@@ -317,7 +309,7 @@ fn _add(p: blocks.MechanicPart, e: blocks.MechanicEffect, own, type, known, stat
 
 // Objects are compared by their members, all else as a whole.
 fn _diff(a, b: data.Node, path: [str], out: [data.Node]) {
-	if _same(a, b) { return }
+	if data.equal(a, b) { return }
 	if a.kind!=data.OBJECT||b.kind!=data.OBJECT {
 		let change = data.new_object()
 		data.put(change, "path", _list_of(map(path, s => data.text_of(s))))

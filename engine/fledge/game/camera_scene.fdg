@@ -9,7 +9,7 @@ use fs
 use game/num
 use game/scene_hierarchy as tree
 use game_data as data
-use json_out as json
+use game_document as doc
 use world_cameras as cam
 
 const MAX_PIXELS: long = 67108864
@@ -87,14 +87,10 @@ fn _local(j: data.Node) -> [num.Num]! {
 	return v
 }
 
-fn _decimal(n: f64) -> data.Node {
-	let o = json.new_out()
-	json.decimal(o,n,5)
-	return json.tree(o.rows)
-}
+fn _decimal(n: f64) -> data.Node = doc.decimal(n,5)
 fn _put(j: data.Node,k: str,n: f64) { data.put(j,k,_decimal(n)) }
-fn _whole(j: data.Node,k: str,n: long) { data.put(j,k,data._plain(data.NUMBER,str(n))) }
-fn _flag(j: data.Node,k: str,b: bool) { data.put(j,k,data._plain(data.TRUTH,b ? "true" : "false")) }
+fn _whole(j: data.Node,k: str,n: long) { data.put(j,k,doc.integer(n)) }
+fn _flag(j: data.Node,k: str,b: bool) { data.put(j,k,doc.flag(b)) }
 fn _word(j: data.Node,k,v: str) { data.put(j,k,data.text_of(v)) }
 fn _array(a: [f64]) -> data.Node {
 	let list = data.new_list()
