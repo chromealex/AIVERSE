@@ -203,7 +203,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "One additional local light uses the existing high tier. All six browser visits linked two programs on age changes and zero on first blink. Full platform timing remains open.",
+      "note": "Studio 392x414 Metal measured head, median ready GPU frame 7.06 ms sampled vs 3.61 ms HDR-off FXAA. Iris 5.41 ms, Omar 5.66 ms sampled. Cross-platform budgets remain open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -265,7 +265,9 @@
         "docs/evidence/vivid-living-face-boxkey-nobody.json",
         "docs/evidence/vivid-living-face-boxkey-iris.json",
         "docs/evidence/vivid-living-face-boxkey-omar.json",
-        "docs/evidence/vivid-living-face-boxkey-native.json"
+        "docs/evidence/vivid-living-face-boxkey-native.json",
+        "docs/evidence/vivid-living-face-fibress-native.json",
+        "docs/evidence/vivid-living-face-fibress-metal.json"
       ]
     },
     "platforms": {
@@ -360,12 +362,14 @@
         "docs/evidence/vivid-living-face-boxkey-iris.json",
         "docs/evidence/vivid-living-face-boxkey-omar.json",
         "docs/evidence/vivid-living-face-boxkey-native.json",
-        "docs/evidence/vivid-living-face-framing-native.json"
+        "docs/evidence/vivid-living-face-framing-native.json",
+        "docs/evidence/vivid-living-face-fibress-native.json",
+        "docs/evidence/vivid-living-face-fibress-metal.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "9a01644949 checked Studio face, torso and full commands, projection agreement, three linked Human Creator sessions and nine Mac tests. Earlier Web lighting runs are retained in evidence.",
+      "note": "0fe0484102 checked three signed Studio portraits, HDR-off fallback, brow and beard residuals and ten Mac tests, including PRISMA Metal.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -427,7 +431,9 @@
         "docs/evidence/vivid-living-face-boxkey-iris.json",
         "docs/evidence/vivid-living-face-boxkey-omar.json",
         "docs/evidence/vivid-living-face-boxkey-native.json",
-        "docs/evidence/vivid-living-face-framing-native.json"
+        "docs/evidence/vivid-living-face-framing-native.json",
+        "docs/evidence/vivid-living-face-fibress-native.json",
+        "docs/evidence/vivid-living-face-fibress-metal.json"
       ]
     },
     "handoff": {
@@ -470,6 +476,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-framing-native.json"
+    "docs/evidence/vivid-living-face-fibress-native.json",
+    "docs/evidence/vivid-living-face-fibress-metal.json"
   ]
 }

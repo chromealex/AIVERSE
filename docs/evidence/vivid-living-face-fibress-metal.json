@@ -1,0 +1,11 @@
+{
+  "sha": "0fe0484102ac6dc05fe8f47d617a6f22670c1e3d",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; NEMI_MACRO_SSAA_GPU=1 ctest -V --test-dir build/debug -R \"^prisma_compositor_metal$\" --no-tests=error 2>&1 | grep -E \"Test +#|MACRO |tests passed|Total Test time\";"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fibress-metal.log.txt",
+  "sha256": "3c0e3560053f99e0298df640e7468ec358def9bb3ad4c80a9d2b677bdde49cab"
+}

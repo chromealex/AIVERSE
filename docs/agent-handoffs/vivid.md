@@ -8162,3 +8162,19 @@ The HTML5 lens formula moved into the shared header. Browser runs for
 2d368f0528 predate this move. No new screenshots were published.
 The closer native view reveals dotted beard and brow coverage on the
 measured head. Check native fibre sampling next. Release gates remain open.
+
+### Studio portrait sampling · 0fe0484102
+
+StudioScene requests bounded PRISMA raster sampling for VIVID measured
+and transferred heads. Retain the original FXAA for unsupported sizes or
+backends and disabled HDR. Initial build hit disk exhaustion. Consolidated
+byte-identical scratch exports, rebuilt Studio and the Metal compositor test.
+See docs/evidence/vivid-living-face-fibress-native.log.txt for the three
+linked 4 × 4 resolves, HDR-off run, regional comparisons against 9a01644949
+and nine Mac tests. The default CTest run skipped the opt-in Metal test.
+Reran with NEMI_MACRO_SSAA_GPU=1 and verified Passed in
+docs/evidence/vivid-living-face-fibress-metal.log.txt. On the measured
+head the GPU median rose from 3.61 to 7.06 ms at 392 × 414. Skin
+brightened slightly with the HDR path. This tests
+still views, not temporal stability or non-Metal GPU cost. New frames stay
+local. Check motion and wet film / free water interactions next.

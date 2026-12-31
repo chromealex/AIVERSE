@@ -1,0 +1,11 @@
+{
+  "sha": "0fe0484102ac6dc05fe8f47d617a6f22670c1e3d",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 -B tests/vivid/portrait_pack.py build/width-nobody build/width-studio; c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_studio_lights; build/portrait_studio_lights; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --frames build/fibress-native-frames/studio --head build/width-studio/head.gltf --look build/width-studio/appearance.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --frames build/fibress-native-frames/iris --head build/width-iris/VividHeads/Female/iris-short.gltf --look build/width-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --frames build/fibress-native-frames/omar --head build/width-omar/VividHeads/Male/omar-short.gltf --look build/width-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; NEMI_HDR=off python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster native --frames build/fibress-off/studio --head build/width-studio/head.gltf --look build/width-studio/appearance.json --archive build/portrait-panel/plugin.zip; python3 -B tests/vivid/portrait_sampling.py build/framing-native-frames build/fibress-native-frames; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|prisma_compositor_metal|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fibress-native.log.txt",
+  "sha256": "4d88599f36339a4d935bc7c8ae26482f537a96fc3f8b0acecb189b0e9ba544b5"
+}

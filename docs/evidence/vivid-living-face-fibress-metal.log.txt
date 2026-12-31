@@ -1,0 +1,4 @@
+1/1 Test #708: prisma_compositor_metal ..........   Passed    0.93 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) =   0.97 sec
