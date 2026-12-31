@@ -232,7 +232,62 @@ def volume_fit(child, source):
     return warp(child), np.linalg.inv(jac).transpose(0, 2, 1)
 
 
-def volume_pack(live, pack, output):
+def orbital_pigment(path, source):
+    """Match the first tile to the measured orbital contrast in log RGB."""
+    region = (1650, 900, 1780, 1216)
+    x0, y0, x1, y1 = region
+    v, u = (np.mgrid[y0:y1, x0:x1]+.5)/2048
+    across, down, side, _ = face_chart(u, v)
+    with Image.open(source) as pigment:
+        tile = np.asarray(pigment.crop((0, 0, 1024, 1024)).convert('RGB'), dtype=float)
+    reference = np.log(np.maximum(tile, 32))
+    smooth_ref = gaussian_filter(reference, (5, 5, 0))
+    baseline = np.median(smooth_ref[745:820, 425:599], axis=(0, 1))
+    coords = np.array([down, across])*1024-.5
+    relative = np.stack([map_coordinates(c, coords, order=1, mode='nearest')
+                         for c in (smooth_ref-baseline).transpose(2, 0, 1)], axis=2)
+    # Keep local pigment detail, including creases. Remove only the
+    # low-frequency component of the old painted shadow. The moving
+    # lids and orbital geometry still cast their own shadows.
+    r = np.hypot((u-.834)/.019, (abs(side)-.036)/.031)
+    weight = .80*smooth((1-r)/.43)
+    with Image.open(path) as image:
+        if image.size != (4096, 4096) or image.mode not in ('RGB', 'RGBA'):
+            raise ValueError('Expected the catalog age atlas')
+        patch = np.array(image.crop(region))
+        rgb = patch[..., :3].astype(float)
+        forehead = np.asarray(image.crop((1608, 1000, 1650, 1115)), dtype=float)[..., :3]
+        tone = np.log(np.maximum(np.median(forehead, axis=(0, 1)), 32))
+        low = gaussian_filter(np.log(np.maximum(rgb, 32)), (5, 5, 0))
+        correction = np.clip(tone+np.clip(relative, -.14, .04)-low, 0, .56)
+        patch[..., :3] = np.clip(np.rint(rgb*np.exp(weight[..., None]*correction)), 0, 255)
+        image.paste(Image.fromarray(patch), region)
+        image.save(path, compress_level=2)
+
+
+def cheek_light(points, normals, source, source_normals):
+    # Average the measured normal field on a 1 mm frontal grid.
+    # Work in a mirrored frame and reject inner/occluded surfaces.
+    x, y, z = source.T
+    valid = (z > -.008) & (abs(x) < .07) & (y < -.01) & (y > -.095) & (source_normals[:, 2] > .2)
+    grid = np.zeros((100, 72, 3))
+    n = source_normals[valid].copy()
+    n[:, 0] *= np.sign(x[valid])
+    cells = np.rint([-1000*y[valid], 1000*abs(x[valid])]).astype(int)
+    np.add.at(grid, tuple(cells), n)
+    grid = gaussian_filter(unit(grid), (7, 7, 0))
+    x, y, z = points.T
+    coords = np.array([-1000*y*chin_height(source)/chin_height(points), 1000*abs(x)])
+    ref = np.stack([map_coordinates(c, coords, order=1) for c in grid.transpose(2, 0, 1)], axis=1)
+    ref[:, 0] *= np.sign(x)
+    weight = smooth((abs(x)-.019)/.011)*smooth((.059-abs(x))/.013)
+    weight *= smooth((-y-.025)/.012)*smooth((y+.079)/.018)*smooth((z+.005)/.012)
+    weight *= smooth((np.linalg.norm(ref, axis=1)-.18)/.42)
+    weight *= smooth(((unit(ref)*normals).sum(axis=1)-.55)/.30)
+    return unit(normals+.84*weight[:, None]*(unit(ref)-normals))
+
+
+def volume_pack(live, pack, output, *, skin_fit=False):
     """Refine the dedicated youth buffer in a separate portrait package."""
     if (output.exists() or pack in output.parents or live in output.parents
             or any(p.is_symlink() for p in pack.rglob('*'))):
@@ -255,6 +310,9 @@ def volume_pack(live, pack, output):
     moved, inverse = volume_fit(child, measured)
     normal = resolve('NORMAL')
     rotated = unit((inverse@normal[..., None])[..., 0])
+    if skin_fit:
+        surface = ref.channel(source, None, 'NORMAL')+ref.channel(source, 'VIVID_AGE_8', 'NORMAL')
+        rotated = cheek_light(moved, rotated, measured, surface)
     active = np.any(moved != child, axis=1)
     data = bytearray()
     for field, offset in [('POSITION', moved-child), ('NORMAL', rotated-normal)]:
@@ -274,6 +332,8 @@ def volume_pack(live, pack, output):
     h.mesh['extras']['vividChildVolume'] = 1
     shutil.copytree(pack, output)
     dest = output/path.relative_to(pack)
+    if skin_fit:
+        orbital_pigment(dest.parent/'age-pigment.png', live/'pigment.png')
     (dest.parent/'youth.bin').write_bytes(data)
     dest.write_text(json.dumps(h.doc, separators=(',', ':')))
 
@@ -283,5 +343,12 @@ if __name__ == '__main__':
     for key in ('live', 'pack', 'output'):
         parser.add_argument(key, type=Path)
     parser.add_argument('--volume', action='store_true', help='Refine the fitted child cheek and jaw profiles')
+    parser.add_argument('--skin', action='store_true', help='Include child orbital pigment and cheek normals with --volume')
     args = parser.parse_args()
-    (volume_pack if args.volume else bake)(args.live.resolve(), args.pack.resolve(), args.output.resolve())
+    paths = (args.live.resolve(), args.pack.resolve(), args.output.resolve())
+    if args.volume:
+        volume_pack(*paths, skin_fit=args.skin)
+    elif args.skin:
+        parser.error('--skin requires --volume')
+    else:
+        bake(*paths)

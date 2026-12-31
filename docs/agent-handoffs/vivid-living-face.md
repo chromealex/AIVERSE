@@ -552,3 +552,10 @@ See docs/evidence/vivid-living-face-childvol-{native,catalog}.log.txt.
 The paired local view is child-volume.html. The metrics compare
 geometric sections and do not establish perceived age. Check the
 painted orbital shadows, brow line and neck length separately.
+
+### Childhood skin and orbital shading
+
+The catalog child atlas retains dark painted eye sockets. Compare
+the relative tone with the measured age-eight pigment, transfer
+the low-frequency cheek normals and protect the lashes, lid margin
+and adult anchors. Check closure, open eyes and the adult renders.

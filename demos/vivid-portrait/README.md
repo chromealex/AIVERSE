@@ -434,6 +434,16 @@ childvol-{iris,omar}. The optional second argument is a frame root with
 the baseline and updated portrait_bench.cjs captures in
 {iris,omar}-{fixation,childvol}-check.
 
+To include the measured child cheek shading and orbital complexion,
+pass `--volume --skin` together on the same input. Use a fresh output.
+The skin option samples the child tile from `$ANCHORS/live/pigment.png`.
+It preserves the recipient's forehead tone, texture alpha, lash geometry,
+eye materials and the adult tiles. The cheek fit blends shading normals
+from the measured surface without changing the volume pass positions.
+Use `tests/vivid/portrait_child_skin.py` with the same root as above,
+plus childskin-{iris,omar} and, optionally, the matching frame root
+with {iris,omar}-{childvol,childskin}-check directories.
+
 Build each final pack and repeat the same portrait benchmark. Compare
 against the ordinary brow frames at the same viewport and lighting.
 
