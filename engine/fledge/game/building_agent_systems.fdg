@@ -1,0 +1,223 @@
+// ECS bindings for BuildingAgentNavigation.h. Install before locomotion.
+// The world and command callbacks always resolve against the active scene.
+// GPU-TWIN and SIMD exempt: ordered effects, serialization and scheduling.
+use game/archive as ar
+use game/building_agents as agent
+use game/game
+use game/match_run as run
+use game/persistent_ecs as kept
+use game/pools as ecs
+use game/system_access as access
+use game/vec
+use house_rider as ride
+use house_walker as walk
+
+const ROUTE = "building.ai.route"
+const TRIP = "building.ai.authored-route"
+
+fn _word(a:ar.Archive,v:long) -> long {
+	if v<0||v>4294967295 { ar.fail(a) }
+	return ar.half(a,v)
+}
+
+fn _points(a:ar.Archive,p:[vec.V3]) -> [vec.V3] {
+	let n = ar.count(a,len(p),24)
+	if n>walk.MOST||!a.ok { ar.fail(a); return p }
+	let out = a.writing ? p : array(n,vec.new_v3())
+	for i in 0..n {
+		let x = ar.point(a,out[i])
+		if !a.writing { out[i] = x }
+	}
+	return out
+}
+
+fn route_io(a:ar.Archive,r:agent.Route) -> agent.Route {
+	r.scene = ar.unsigned(a,r.scene)
+	r.room = ar.text(a,r.room)
+	r.goal = ar.text(a,r.goal)
+	r.entrance = ar.text(a,r.entrance)
+	r.next_room = ar.text(a,r.next_room)
+	if r.phase<0||r.phase>walk.BLOCKED { ar.fail(a) }
+	r.phase = ar.small(a,r.phase,1)
+	r.path = _points(a,r.path)
+	r.waypoint = _word(a,r.waypoint)
+	r.sequence = _word(a,r.sequence)
+	r.next_request = _word(a,r.next_request)
+	r.revision = ar.unsigned(a,r.revision)
+	r.feature = _word(a,r.feature)
+	r.from_floor = _word(a,r.from_floor)
+	r.to_floor = _word(a,r.to_floor)
+	r.approach = ar.point(a,r.approach)
+	r.board = ar.point(a,r.board)
+	r.exit = ar.point(a,r.exit)
+	r.error = ar.text(a,r.error)
+	if r.phase>walk.BLOCKED||r.waypoint>len(r.path)||len(r.room)>128||len(r.goal)>128||len(r.entrance)>128||
+		len(r.next_room)>128||len(r.error)>256||r.from_floor>=8||r.to_floor>=8 { ar.fail(a) }
+	return r
+}
+
+fn trip_io(a:ar.Archive,r:agent.Trip) -> agent.Trip {
+	r.scene = ar.unsigned(a,r.scene)
+	r.from_floor = _word(a,r.from_floor)
+	r.to_floor = _word(a,r.to_floor)
+	r.landing = ar.point(a,r.landing)
+	r.cabin = ar.point(a,r.cabin)
+	r.outside = ar.point(a,r.outside)
+	r.goal = ar.point(a,r.goal)
+	if r.phase<0||r.phase>ride.BLOCKED { ar.fail(a) }
+	r.phase = ar.small(a,r.phase,1)
+	r.path = _points(a,r.path)
+	r.waypoint = _word(a,r.waypoint)
+	r.revision = ar.unsigned(a,r.revision)
+	r.epoch = ar.unsigned(a,r.epoch)
+	let low = ar.point(a,r.crossing_from.low)
+	r.crossing_from = agent.Bounds {low,high:ar.point(a,r.crossing_from.high)}
+	r.target_ = ar.point(a,r.target_)
+	r.crossing = ar.flag(a,r.crossing)
+	r.error = ar.text(a,r.error)
+	if r.scene==0||r.from_floor>=8||r.to_floor>=8||r.from_floor==r.to_floor||
+		r.phase>ride.BLOCKED||r.waypoint>len(r.path)||len(r.error)>256 { ar.fail(a) }
+	return r
+}
+
+struct Agents {
+	r:run.Run
+	routes:ecs.Pool[agent.Route]
+	trips:ecs.Pool[agent.Trip]
+	attached:fn(ecs.Entity)->bool
+}
+
+fn agents(r:run.Run,attached:fn(ecs.Entity)->bool) -> Agents = Agents {
+	r,routes:ecs.pool(agent.blank),trips:ecs.pool(agent.trip),attached
+}
+
+fn assign(p:Agents,e:ecs.Entity,scene:u64,room,goal,entrance:str) -> bool {
+	if !ecs.alive(p.r.g.living,e)||ecs.has(p.trips,e)||scene==0||len(goal)==0||len(goal)>128||
+		len(room)>128||len(entrance)>128||(len(room)==0&&len(entrance)==0)||p.attached(e) { return false }
+	let x = agent.blank()
+	x.scene = scene
+	x.room = room
+	x.goal = goal
+	x.entrance = entrance
+	x.phase = len(entrance)==0 ? walk.PLANS : walk.TO_DOOR
+	if let previous = ecs.find(p.routes,e) { x.sequence = previous.sequence }
+	ecs.put(p.routes,e,x)
+	return true
+}
+
+struct Lift {
+	host:agent.Authored
+	plan:fn(u64,long,long,vec.V3,vec.V3,vec.V3,vec.V3)->agent.Path?
+	queued:fn(u64,ecs.Entity)->bool
+	cancel:fn(u64,ecs.Entity)->bool
+}
+
+fn assign_trip(p:Agents,h:Lift,e:ecs.Entity,scene:u64,from,to:long,landing,cabin,outside,goal:vec.V3) -> bool {
+	if !ecs.alive(p.r.g.living,e)||ecs.has(p.trips,e)||ecs.has(p.routes,e) { return false }
+	if let t = ecs.find(p.r.g.transform,e) {
+		if p.attached(e) { return false }
+		if let path = h.plan(scene,from,to,t.pos,landing,outside,goal) {
+			if len(path.points)==0||len(path.points)>walk.MOST { return false }
+			let r = agent.trip()
+			r.scene = scene
+			r.from_floor = from
+			r.to_floor = to
+			r.landing = landing
+			r.cabin = cabin
+			r.outside = outside
+			r.goal = goal
+			r.path = path.points
+			r.revision = path.revision
+			r.epoch = h.host.epoch()
+			ecs.put(p.trips,e,r)
+			return true
+		}
+	}
+	return false
+}
+
+fn clear_trip(p:Agents,h:Lift,e:ecs.Entity) -> bool {
+	if !ecs.alive(p.r.g.living,e)||!h.host.world.ready() { return false }
+	if let r = ecs.find(p.trips,e) {
+		if r.crossing||h.host.riding(r.scene,e)||(h.queued(r.scene,e)&&!h.cancel(r.scene,e)) { return false }
+		ecs.drop(p.trips,e)
+		return true
+	}
+	return false
+}
+
+struct Motor { move:fn(ecs.Entity,vec.V3,int)->int, stop:fn(ecs.Entity) }
+
+fn _position(g:game.Game,e:ecs.Entity) -> vec.V3? {
+	if let t = ecs.find(g.transform,e) { return t.pos }
+	return none
+}
+fn _motor(p:Agents,m:Motor) -> agent.Motor = agent.motor(e=>_position(p.r.g,e),m.move,m.stop)
+
+// Select once from the tick's live intents. Re-fetch after each motor call
+// since it may have retired another actor or changed the dense pool order.
+fn _each[T](g:game.Game,p:ecs.Pool[T],active:fn(T)->bool,budget:long,step:fn(ecs.Entity,T)) {
+	let actors:[ecs.Entity] = []
+	for e in p.owner {
+		if ecs.alive(g.living,e)&&active(ecs.get(p,e)) { push(actors,e) }
+	}
+	if len(actors)==0 { return }
+	sort_by(actors,e=>ecs.packed(e))
+	let count = min(budget,long(len(actors)))
+	let start = (g.tick*count)%len(actors)
+	for i in 0..int(count) {
+		let e = actors[int((start+i)%len(actors))]
+		if let x = ecs.find(p,e) { step(e,x) }
+	}
+}
+
+fn _walk(g:game.Game,h:agent.House,m:agent.Motor,e:ecs.Entity,x:agent.Route) {
+	if let owner = ecs.find(g.owner,e) { agent.advance(h,m,e,int(owner.player),x,g.tick) }
+}
+
+fn _ride(g:game.Game,h:agent.Authored,m:agent.Motor,e:ecs.Entity,x:agent.Trip,lease:fn(ecs.Entity)->agent.Lease?) {
+	if ecs.alive(g.living,e) { agent.advance_trip(h,m,e,x,lease) }
+}
+
+fn _routes(p:Agents,resolve:fn()->agent.House?,m:agent.Motor,budget:long) {
+	if let h = resolve() { _each(p.r.g,p.routes,agent.walking,budget,(e,x)=>_walk(p.r.g,h,m,e,x)) }
+}
+
+fn _trips(p:Agents,resolve:fn()->agent.Authored?,m:agent.Motor,lease:fn(ecs.Entity)->agent.Lease?,budget:long) {
+	if let h = resolve() { _each(p.r.g,p.trips,agent.travelling,budget,(e,x)=>_ride(p.r.g,h,m,e,x,lease)) }
+}
+
+fn _register[T](r:run.Run,p:ecs.Pool[T],name:str,f:fn(ar.Archive,T)->T) {
+	push(r.g.world.leave,i=>ecs.drop_index(p,i))
+	kept.component(r.parts,r.g.living,p,name,1,f)
+	r.parts.world_parts[name] = true
+}
+
+fn install(p:Agents,resolve:fn()->agent.House?,motor:Motor,budget:long,callbacks:access.Access) -> bool {
+	let r = p.r
+	if r.ready||r.parts.sealed||budget<=0||resolve()==none||contains(kept.component_ids(r.parts),ROUTE) { return false }
+	let m = _motor(p,motor)
+	_register(r,p.routes,ROUTE,route_io)
+	let a = access.named("building.ai.routes")
+	access.read(a,["Owner","Transform","BuildingLiftPassenger"])
+	access.write(a,["BuildingAgentRoute"])
+	a.ordered = true
+	access.include(a,callbacks)
+	push(r.systems,run.System {name:a.name,always:false,access:a,run:g=>_routes(p,resolve,m,budget)})
+	return true
+}
+
+fn install_trips(p:Agents,resolve:fn()->agent.Authored?,motor:Motor,lease:fn(ecs.Entity)->agent.Lease?,budget:long,callbacks:access.Access) -> bool {
+	let r = p.r
+	if r.ready||r.parts.sealed||budget<=0||budget>4096||resolve()==none||contains(kept.component_ids(r.parts),TRIP) { return false }
+	let m = _motor(p,motor)
+	_register(r,p.trips,TRIP,trip_io)
+	let a = access.named("building.ai.authored-routes")
+	access.write(a,["BuildingAuthoredAgentRoute","BuildingLiftCabin","BuildingLiftRiderIndex","BuildingLiftPassenger","Transform"])
+	access.write_world(a,["BuildingAuthoredLiftWorldCheckpoints"])
+	a.ordered = true
+	a.structural = true
+	access.include(a,callbacks)
+	push(r.systems,run.System {name:a.name,always:false,access:a,run:g=>_trips(p,resolve,m,lease,budget)})
+	return true
+}

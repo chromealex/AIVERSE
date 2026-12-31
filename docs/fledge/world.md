@@ -476,6 +476,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 ## Ready, waits for its callers
 
+- `engine/buildings/BuildingAgentNavigation.h`: `game/building_agents.fdg`, `game/building_agent_systems.fdg`
+
 C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
 
 `engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
