@@ -3,6 +3,13 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game_document.fdg",
+    "engine/fledge/mechanic_plan.fdg",
+    "engine/fledge/game/camera_scene.fdg",
+    "engine/fledge/game/bw_ai_json.fdg",
+    "tests/fledge/modules/game_document_test.fdg",
+    "tests/fledge/compare/old_sums/game_document.cpp",
+    "docs/agent-handoffs/fledge-core-game-document.md",
     "engine/fledge/game/volume_navigation.fdg",
     "engine/fledge/game/static_mesh_scene.fdg",
     "tests/fledge/modules/nav_volume_scene_test.fdg",
