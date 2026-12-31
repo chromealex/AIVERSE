@@ -291,7 +291,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Map layers as texts of its document, with the discs and rectangles of old maps | `apps/editor/fledge/cell_rows.fdg` | the layers of `MapDoc::parseJson`, `toJson` and of the bodies in `MapDocPlanet.cpp` |
 | The report of a playtest: classes of runs, balance, the pages (docs/playtest.md) | `engine/fledge/playtest_report.fdg` | `engine/playtest/PlaytestReport.cpp` (rest of it: the calls) |
 | Who is stuck, idle or at a dead end in a playtest, its pictures from above (docs/playtest.md) | `engine/fledge/playtest_watch.fdg`, `playtest_frame.fdg` | `engine/playtest/Playtest.cpp` (rest of it: reading the simulation and encoding PNG) |
-| Mechanics from a description, typed parts, atomic changes and undo ([checks](../agent-handoffs/fledge-apps-mechanic-composer.md)) | `engine/fledge/mechanic_blocks.fdg`, `mechanic_words.fdg`, `mechanic_plan.fdg` | `engine/playtest/MechanicComposer.cpp` (rest of it: JSON of parts and changes, writing them into the rules) |
+| Mechanics from a description, typed parts, atomic changes and undo ([checks](../agent-handoffs/fledge-apps-mechanic-composer.md)) | `engine/fledge/mechanic_blocks.fdg`, `mechanic_words.fdg`, `mechanic_plan.fdg`, `mechanic_composer.fdg` | Existing editor and demo C++ callers |
 | Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | the search of `engine/playtest/SoftlockCheck.cpp` (rest of it: the calls) |
 | Report of a build about its pack, atlas and parts | `apps/editor/fledge/build_report.fdg` | `packReportJson` and the texts of `tools/nemibuild/main.cpp`, `AtlasStats::toJson`, `report` |
 | The task of the agent that finishes the wizard's game, and what its program writes | `apps/editor/fledge/agent_work.fdg` | `apps/editor/core/WizardAgent.cpp` (rest of it: finding and running the program) |
@@ -427,6 +427,9 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - The mark of a World Process follows the numbers of a map with less than one pixel of difference; a group of areas with a member that may not be scaled shows no preview of a part of it.
 
 ## Ready, waits for its callers
+
+- `engine/playtest/MechanicComposer.cpp`: `mechanic_composer.fdg`, `mechanic_plan.fdg`, `mechanic_words.fdg`, `mechanic_blocks.fdg`. JSON validation, typed planning, changes and undo. [Native matrix](../agent-handoffs/fledge-apps-mechanic-composer.md).
+- `engine/playtest/MechanicComposer.h`: `mechanic_composer.fdg` exposes the typed authoring API. Editor, trials and demo migration remain with their callers.
 
 - `apps/city/main.cpp`: `apps/city/fledge/main.fdg`, `game/city_cli.fdg`, `game/city_load_run.fdg`, `game/city_serve.fdg`, `game/city_bots.fdg` and `game/city_mirror.fdg` serve the standalone network configuration. Other builds keep the C++ host. See [UDP checks](../agent-handoffs/fledge-apps-city-udp.md).
 - `apps/server/GameData.h`: `game/server_data.fdg`, `game/match_judge.fdg` expose match data, the project host and game arbiter. Native network tests still include this header.

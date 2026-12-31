@@ -349,7 +349,7 @@ fn short_part(p: blocks.MechanicPart) -> data.Node {
 	if p.other!="" { data.put(out, "other", data.text_of(p.other)) }
 	let names = ["amount", "percent", "seconds", "radius", "chance", "every", "range"]
 	let numbers = [p.amount, p.percent, p.seconds, p.radius, p.chance, p.every, p.range]
-	for i in 0..len(names) { if numbers[i]>0.0 { data.put(out, names[i], _num(numbers[i])) } }
+	for i in 0..len(names) { if numbers[i]>0.0 { data.put(out, names[i], document.decimal(numbers[i],3)) } }
 	if p.count!=0 { data.put(out, "count", data.number_of(p.count)) }
 	if p.text!="" { data.put(out, "text", data.text_of(p.text)) }
 	if len(p.notes)>0 { data.put(out, "notes", _list_of(map(p.notes, s => data.text_of(s)))) }
@@ -374,10 +374,18 @@ fn _part_of(x: data.Node) -> blocks.MechanicPart {
 // The rules with the mechanics in them, and the parts with every number.
 struct Planned { rules: data.Node, parts: [blocks.MechanicPart] }
 
+fn limit(count:int) -> ! {
+	if count==0 { fail("mechanic: nothing to add") }
+	if count>16 { fail("mechanic: at most 16 parts at once") }
+}
+
 fn planned(rules: data.Node, given: [data.Node]) -> Planned! {
-	if len(given)==0 { fail("mechanic: nothing to add") }
-	if len(given)>16 { fail("mechanic: at most 16 parts at once") }
-	let parts = map(given, x => _part_of(x))
+	limit(len(given))?
+	return complete(rules,map(given, x => _part_of(x)))?
+}
+
+// The planner fills defaults and appends notes to its own working parts.
+fn complete(rules:data.Node,parts:[blocks.MechanicPart]) -> Planned! {
 	let now = _own(rules)
 	for p in parts {
 		let whole = data.resolve(now)?
