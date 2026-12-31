@@ -1,6 +1,6 @@
 # Standalone project copies with built-in installers
 
-Base 2f3b36274a, implementation 1608c1201e. Last shared progress.py
+Base 42eae74a7d, implementation 053d28bd1d. Last shared progress.py
 measurement was 31.4% switched and 59.3% written.
 
 ## Scope

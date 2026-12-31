@@ -1,6 +1,6 @@
 # Strategy v4 in a relocated project
 
-Base c9e1506ff8. Registration f6def1256a. Regression 9f68843b75.
+Base a4ac856d04. Registration 11a85a32bc. Regression 5ce3d3927e.
 Shared port progress 31.4% switched, 59.3% written.
 
 The existing tests/tools/fledge_headless_strategy.py fixture copies the
