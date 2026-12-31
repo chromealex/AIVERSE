@@ -179,7 +179,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "80530f2a4a records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
+      "note": "506223b0ac records zero new shader links on first blink in cold and warm Chrome runs for both catalog portraits. Each age edit still links two programs. Full platform coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -208,7 +208,8 @@
         "docs/evidence/vivid-living-face-catalog-relief.json",
         "docs/evidence/vivid-living-face-catalog-neck.json",
         "docs/evidence/vivid-living-face-catalog-brows.json",
-        "docs/evidence/vivid-living-face-catalog-youth.json"
+        "docs/evidence/vivid-living-face-catalog-youth.json",
+        "docs/evidence/vivid-living-face-catalog-lids.json"
       ]
     },
     "platforms": {
@@ -233,7 +234,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Use transfer_youth.py after relief and before transfer_strands.py --brows. Only the eight-year anchor is adjusted.",
+      "note": "Run transfer_lids.py after the brow fit for each catalog portrait. Use VIVID_REQUIRE_BLINK=1 to require the HTML5 control.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -268,12 +269,13 @@
         "docs/evidence/vivid-living-face-catalog-relief.json",
         "docs/evidence/vivid-living-face-catalog-neck.json",
         "docs/evidence/vivid-living-face-catalog-brows.json",
-        "docs/evidence/vivid-living-face-catalog-youth.json"
+        "docs/evidence/vivid-living-face-catalog-youth.json",
+        "docs/evidence/vivid-living-face-catalog-lids.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "80530f2a4a verified child cheek depths, intermediate surface orientation, unchanged frames at 24/34/58/80/90, age 90 relighting and binocular response for Iris and Omar, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
+      "note": "506223b0ac verified measured eyelid travel on Iris and Omar, pupil occlusion and exact reset at five ages, 50 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -300,7 +302,8 @@
         "docs/evidence/vivid-living-face-catalog-relief.json",
         "docs/evidence/vivid-living-face-catalog-neck.json",
         "docs/evidence/vivid-living-face-catalog-brows.json",
-        "docs/evidence/vivid-living-face-catalog-youth.json"
+        "docs/evidence/vivid-living-face-catalog-youth.json",
+        "docs/evidence/vivid-living-face-catalog-lids.json"
       ]
     },
     "handoff": {
@@ -343,6 +346,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-catalog-youth.json"
+    "docs/evidence/vivid-living-face-catalog-lids.json"
   ]
 }

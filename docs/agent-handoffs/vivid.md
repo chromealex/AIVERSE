@@ -7863,3 +7863,23 @@ frames, linked Studio MCP persistence and nine Mac tests.
 Next address catalog lid motion and the remaining heavy eye shadows.
 The local measurements do not establish overall age perception.
 No new frames uploaded. Full platform and release checks remain open.
+
+### 2026-12-31 · Catalog eyelid motion · 506223b0ac
+
+tools/vivid-creator/transfer_lids.py fits measured upper and lower
+travel to Iris and Omar, including lash movement and globe recession.
+The first web build hid blink controls on transferred portraits.
+demos/vivid-portrait/main.cpp now queries the actual morph set.
+tests/vivid/portrait_lids.py checks the fitted margins and compares
+the open frames to the preceding builds. A strict comparison below
+the eyes picked up small shadow changes on the shirt and cheek.
+The test caps those at 64 pixels and four display levels.
+
+docs/evidence/vivid-living-face-catalog-lids.json covers 50 repeated
+captures, linked Studio MCP persistence and nine Mac tests.
+tests/vivid/portrait_bench.cjs verifies pupil occlusion under light
+edits, return to rest at five ages and zero new shader links at the
+first blink for cold and warm visits. The local comparison still shows
+dark eye sockets, smooth skin and coarse hair highlights. Next tune
+the lighting against the source at matched framing and inspect hair.
+No new frames uploaded. Full platform and release checks remain open.
