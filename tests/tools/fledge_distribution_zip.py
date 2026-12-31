@@ -122,6 +122,38 @@ endif()
         args.bin, args.headless_producer = build, None
         self.assertEqual(produce(), [])
 
+    def test_paired_producer_scope(self):
+        args = SimpleNamespace(**vars(self.args))
+        args.headless_kit, args.headless_producer = [], None
+        args.no_headless_kits, args.headless_community = False, True
+        config = {"CMAKE_HOME_DIRECTORY": str(self.source), "CMAKE_CACHEFILE_DIR": str(args.bin),
+                  "NEMI_NUMERIC_MODE": "deterministic",
+                  "NEMI_HEADLESS_DISTRIBUTION_ARCHES": "arm64;x86_64" if sys.platform == "darwin" else "arm64"}
+
+        def produce(**changes):
+            return package_headless.produce(args, self.source, lambda _: dict(config, **changes))
+
+        with patch.object(package_headless.subprocess, "run") as build:
+            kits = produce()
+            self.assertEqual(build.call_args.args[0][-2:],
+                             ["nemi_headless_distribution", "nemi_community_distribution"])
+            self.assertEqual([p.name for p in kits],
+                             [f"{sys.platform}-{arch}-deterministic{suffix}"
+                              for arch in config["NEMI_HEADLESS_DISTRIBUTION_ARCHES"].split(";")
+                              for suffix in ("", "-community")])
+            for bad in ({"CMAKE_HOME_DIRECTORY": str(self.work)}, {"CMAKE_CACHEFILE_DIR": str(self.work)},
+                        {"NEMI_NUMERIC_MODE": "other"}, {"NEMI_HEADLESS_DISTRIBUTION_ARCHES": "arm64;arm64"}):
+                with self.assertRaises(SystemExit):
+                    produce(**bad)
+            if sys.platform == "darwin":
+                with self.assertRaises(SystemExit):
+                    produce(NEMI_HEADLESS_DISTRIBUTION_ARCHES="arm64")
+            self.assertEqual(build.call_count, 1)
+            args.headless_community = False
+            args.headless_kit = [self.kit]
+            self.assertEqual(produce(), [self.kit])
+            self.assertEqual(build.call_count, 1)
+
     def test_round_trip(self):
         root = self.work / "Nemi"
         kit = root / package_headless.DEST / f"{sys.platform}-x86_64-float"
