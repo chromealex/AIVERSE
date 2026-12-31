@@ -1,0 +1,147 @@
+// Startup encounter from examples/native/libraries/EncounterConsumer.cpp.
+// GPU-TWIN and SIMD exempt for this one ordered five-tick fixture.
+use actor_statuses as effects
+use boss_brain
+use game/archive as ar
+use game/boss_encounter as bosses
+use game/chance
+use game/digest
+use game/encounter_persistence as io
+use game/native_fields as saved
+use game/num
+use game/telegraphs as attacks
+use game/vec
+use game_data as data
+use game_rows as doc
+use rule_fights
+use rule_rows as rows
+
+const SOURCE = "{\"statuses\":[{\"id\":1,\"kind\":\"burn\",\"duration\":20,\"interval\":10,\"damagePerTick\":5}],\"attacks\":[{\"id\":1,\"shape\":\"cone\",\"radiusMilli\":5000,\"halfAngleMilli\":167,\"windup\":4,\"active\":1,\"recovery\":4,\"damage\":30,\"statuses\":[1]}],\"bosses\":[{\"id\":1,\"phases\":[{\"id\":1,\"pattern\":[{\"attack\":1,\"maxRangeMilli\":3000}]}]}]}"
+
+fn _or(n,otherwise:long) -> long = n==rows.ABSENT ? otherwise : n
+fn _metres(n:long) -> num.Num = num.ratio(_or(n,0),1000)
+
+// EncounterData.h reads each definition in the order emitted by rule_fights.
+// The example has a single cone and a single phase, without add waves.
+fn _attack(a:[long]) -> attacks.TelegraphDef {
+	let area = attacks.new_area_def()
+	area.shape = attacks.area_shape_of(int(a[2]))
+	area.radius = _metres(a[3])
+	area.inner = _metres(a[4])
+	area.half_angle = _metres(a[5])
+	area.length = _metres(_or(a[6],1000))
+	area.half_width = _metres(_or(a[7],500))
+	return attacks.TelegraphDef {
+		id:a[1], area, anchor:attacks.area_anchor_of(int(a[8])),
+		offset:vec.V2 {x:_metres(a[9]),y:_metres(a[10])},
+		windup:a[11], active:a[12], recovery:a[13], interval:a[14], cooldown:a[15],
+		damage:a[16], damage_min:a[17], falloff:a[18]==1, once_per_target:a[19]!=0, track_aim:a[20]==1,
+		sweep:a[21]==1, cancel_on_source_death:a[22]!=0, friendly_fire:a[23]==1,
+		min_range:_metres(a[24]),max_range:_metres(a[25]),statuses:a[27..]
+	}
+}
+
+fn _boss(b:[long]) -> bosses.BossDef {
+	let entry = bosses.BossPatternEntry {attack:b[14],alternate:b[15],min_range:_metres(b[16]),max_range:_metres(b[17]),weight:_or(b[18],1)}
+	let phase = bosses.BossPhaseDef {
+		id:b[4],hp_below_milli:b[5],after_ticks:b[6],damage_milli:_or(b[7],1000),speed_milli:_or(b[8],1000),
+		cooldown_milli:_or(b[9],1000),global_cooldown:_or(b[10],0),transition_ticks:_or(b[11],0),
+		mode:bosses.pattern_mode_of(int(b[12])),pattern:[entry],adds:[]
+	}
+	let enrage = bosses.EnrageDef {after_ticks:_or(b[20],0),hp_below_milli:_or(b[21],0),
+		damage_milli:_or(b[22],1000),speed_milli:_or(b[23],1000),cooldown_milli:_or(b[24],1000)}
+	return bosses.BossDef {id:b[1],archetype:int(b[2]),phases:[phase],enrage}
+}
+
+fn _status(a:ar.Archive,s:effects.ActorStatuses) {
+	ar.half(a,len(s.active))
+	for v in s.active {
+		ar.wide(a,unchecked(long(v.serial)),8)
+		ar.wide(a,v.def,8)
+		ar.wide(a,v.source,8)
+		ar.half(a,long(v.from))
+		ar.half(a,long(v.ends))
+		ar.half(a,long(v.next))
+	}
+	ar.half(a,s.immune_kinds)
+	ar.half(a,len(s.immune))
+	for id in s.immune { ar.wide(a,id,8) }
+	ar.wide(a,unchecked(long(s.next_serial)),8)
+	ar.half(a,s.last)
+	ar.flag(a,s.begun)
+}
+
+// NativeBytes prepends a word. The record carries uint32 version then
+// uint16 kind. EncounterPersistence hashes only kind and body.
+fn _record(x:saved.Projection,key:str,kind:int,write:fn(ar.Archive)) -> long {
+	let a = ar.writer()
+	ar.half(a,1)
+	ar.small(a,kind,2)
+	write(a)
+	let h = digest.new_hasher()
+	digest.written(h,a.data[4..])
+	let words:[long] = [1]
+	for b in a.data { push(words,long(b)) }
+	x.arrays["mechanics.encounter."+key] = words
+	return digest.value_of(h)
+}
+
+fn _require[T](x:T?) -> T! {
+	if let t = x { return t }
+	fail("boss encounter initialization failed")
+}
+
+fn _run(x:saved.Projection) -> bool! {
+	let d = doc.read(data.bytes_of(SOURCE))?
+	let root = doc.At {row:0}
+	let status = rows.sheet(d,!num.FLOAT)
+	rule_fights.statuses(status,doc.value_of(d,root,"statuses"))
+	let s = rows.done(status)?
+	if len(s)!=10||s[0]!=1 { return false }
+	let burn = effects.StatusDef {id:s[1],kind:int(s[2]),stacking:int(s[3]),anchor:int(s[4]),
+		lasts:s[5],every:s[6],most:s[7],speed:s[8],harm:s[9]}
+	let attack = rows.sheet(d,!num.FLOAT)
+	rule_fights.attacks(attack,doc.value_of(d,root,"attacks"),[burn.id])
+	let a = rows.done(attack)?
+	if len(a)!=28||a[0]!=1||a[26]!=1 { return false }
+	let cone = _attack(a)
+	let boss = rows.sheet(d,!num.FLOAT)
+	rule_fights.bosses(boss,doc.value_of(d,root,"bosses"),[cone.id])
+	let b = rows.done(boss)?
+	if len(b)!=25||b[0]!=1||b[3]!=1||b[13]!=1||b[19]!=0 { return false }
+	let def = _boss(b)
+	let set:{long:attacks.TelegraphDef} = {}
+	set[cone.id] = cone
+	let book:{long:bosses.BossDef} = {}
+	book[def.id] = def
+	let state = bosses.new_boss_state()
+	state.boss = 1
+	let rng = chance.make_random(0x85ebca6b,0xda3e39cb94b95bdb)
+	let input = bosses.BossInput {hp:900,max_hp:1000,target_distance:num.of(2),busy:false,alive_adds:[]}
+	let step = _require(bosses.step_boss(book,set,state,0,input,rng))?
+	if step.attack!=1 { return false }
+	let caster = attacks.CasterPose {position:vec.new_v2(),yaw:num.zero(),alive:true}
+	let hero = vec.V2 {x:num.zero(),y:num.of(2)}
+	let run = _require(attacks.begin_telegraph(set,step.attack,1,0,1,2,caster,hero,2))?
+	let target = attacks.TelegraphTarget {id:2,team:1,position:hero,radius:num.ratio(1,2),targetable:true}
+	let actor = effects.statuses()
+	var damage:long = 0
+	for tick in 0..5 {
+		let event = _require(attacks.step_telegraph(set,run,tick,caster,none,[target]))?
+		for hit in event.hits {
+			damage += boss_brain.share(hit.damage,step.damage_milli)
+			for id in hit.statuses { effects.apply([burn],actor,tick,id,1) }
+		}
+	}
+	if damage!=30||len(actor.active)!=1 { return false }
+	let h1 = _record(x,"boss",114,a1=>io.io(a1,state))
+	let h2 = _record(x,"telegraph",112,a2=>io.io6(a2,run))
+	let h3 = _record(x,"status",113,a3=>_status(a3,actor))
+	let data_hash = digest.new_hasher()
+	digest.text(data_hash,SOURCE)
+	x.fields["mechanics.encounter.hash"] = (h1^h2^h3)&9223372036854775807
+	x.fields["mechanics.encounter.data"] = digest.value_of(data_hash)&9223372036854775807
+	return true
+}
+
+fn fill(x:saved.Projection) -> bool = _run(x)??false
