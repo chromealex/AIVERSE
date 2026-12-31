@@ -9,6 +9,8 @@
     "docs/agent-handoffs/fledge-apps-hook-loader.md",
     "docs/fledge/world.md",
     "docs/agent-handoffs/fledge-apps-retire-lua.md",
+    "docs/agent-handoffs/fledge-apps-project-hooks-auto.md",
+    "tests/tools/fledge_project_hooks_auto.py",
     "docs/agent-handoffs/fledge-apps-project-hooks.md",
     "tests/tools/fledge_project_hooks.py",
     "engine/game/Triggers.cpp",
