@@ -56,7 +56,8 @@ application sources were added to Git.
   the Gather name all took the expected rejection paths. The original
   codec mutation case still had the substituted arm64 pin. f9c6488e2d
   restores that pin and requires successful selection before mutating
-  the other runtime. A separate rerun is checking this isolated case.
+  the other runtime. A separate rerun passed with the expected
+  different-runtimes refusal for the isolated codec case.
 
 No C++ sources were removed. Float universal kits and provider-backed
 inference were not exercised in this stage. Next verify actual float
