@@ -56,7 +56,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Which boxes a view sees, and what it keeps of that until the next frame | `engine/fledge/kept_seen.fdg`; on the GPU `kept_query.fdg`, tested in Fledge | `TemporalVisibilityTypes.h`, `GpuTemporalVisibility.h` in `engine/spatial` |
 | Which lights reach which part of the view | `engine/fledge/light_cells.fdg`; on the GPU `light_clusters.fdg` | `ClusteredLightGrid.h`, `GpuClusteredLights.h` in `engine/spatial` |
 | Which squares of a quadtree to draw; boxes that are turned; boxes of a level for physics | `engine/fledge/quadtree.fdg`, `turned_boxes.fdg`, `static_boxes.fdg` | `QuadtreeLod.h`, `OrientedBox.h` in `engine/spatial`, `StaticBoxOrientation.h` in `engine/physics` |
-| A paused game that goes on in a new build, and the comparison of two builds | `engine/fledge/relaunch.fdg`; `engine/livepatch/Relaunch.cpp` runs the simulation | the format and the comparison in `engine/livepatch/Relaunch.h` |
+| A paused game that goes on in a new build, and the comparison of two builds | `engine/fledge/relaunch.fdg`, `engine/fledge/game/match_relaunch.fdg` | `engine/livepatch/Relaunch.h`, `Relaunch.cpp`, `NativeParity.h` |
 | What a change of a running game may ask for: addresses and payloads from outside | `engine/fledge/patch_payloads.fdg`; `engine/fledge/PatchPayloads.h` for C++ | the parsers in `engine/livepatch/*Patch.h`; the transactions stay there |
 | Grass of a patch: blades, stems and heads, their levels, fire and snow | `engine/fledge/grass_patch.fdg`, `meadow.fdg`, `engine/render/GrassPatch.cpp` | the algorithms of `engine/render/TerraWeaveGrassRender.h` |
 | Models of trees: levels, one model for every branch, for a whole tree, grown and bare trees with pictures of leaves and bark, a tree that ages | `engine/fledge/tree_model.fdg`, `engine/render/TreeModel.cpp` | the bodies of `TerraWeaveModelAdapter.h`, `TerraWeaveGrownTreeModel.h`, `TerraWeaveArborLifeModel.h` in `engine/render`, of `TerraWeaveBranchLod.h` in `engine/world` |
@@ -420,6 +420,9 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/livepatch/TextureGraphPatch.h`: `live_looks.fdg`
 - `engine/livepatch/ImportedTexturePatch.h`: `live_looks.fdg`
 - `engine/livepatch/TextureAuto.h`: `live_looks.fdg`
+- `engine/livepatch/Relaunch.h`: `relaunch.fdg`, `game/match_relaunch.fdg` for bundle, trace and report APIs.
+- `engine/livepatch/Relaunch.cpp`: `game/match_relaunch.fdg` for snapshot guards, reversible preview, restore checks and ordered comparison on the match.
+- `engine/livepatch/NativeParity.h`: `game/match_relaunch.fdg` for native scalar probes resolved by module ID.
 - `engine/livepatch/LogicPatch.h`: `game/live_patch.fdg`, `game/match_setup.fdg`, `game/match_run.fdg` for paused owner checks, rules tuning, publication, rollback and target metadata.
 - `engine/livepatch/ObjectPatch.h`: `game/live_patch.fdg`, `object_patch.fdg`, `game/persistent_ecs.fdg` for entity addresses, typed edits, reversible publication and field and slot inspection.
 - `engine/livepatch/AssetPatch.h`: `live_files.fdg`

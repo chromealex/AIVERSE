@@ -4,6 +4,10 @@ use game/command
 use game/headless_project as projects
 use game/live_command
 use game/match_run as run
+use game/match_relaunch as rel
+use game/pairs
+use relaunch as wire
+use json_tree as json
 use game/twin_hook
 use game_data as data
 use headless_options as options
@@ -230,4 +234,40 @@ test "pulse live linked code v1 and v2 retain state across rollback replay and s
 	_steps(a,10)
 	_steps(c,10)
 	assert _count(a)==count+two*pulse.FACTOR&&_count(c)==count+two*(3-pulse.FACTOR)
+}
+
+// tests/livepatch/relaunch.cpp. The linked second implementation gives
+// the same pulse increments as the old build running its data preview.
+test "pulse live relaunch compares both linked versions and refuses a nonportable snapshot" {
+	let a = _hot(true)?
+	_steps(a,25)
+	let original = run.checksum(a)
+	let commands = len(a.executed)
+	let probes = rel.native_probes(a,"pulse")
+	assert len(probes)==4&&len(rel.native_probes(a,"unrelated"))==0
+	let amount = pulse.FACTOR==1 ? "4" : "1"
+	let preview = rel.preview_reload("native:pulse","{\"period\":10,\"amount\":"+amount+"}")
+	let t = rel.record(a,30,probes,preview)?
+	assert run.checksum(a)==original&&a.g.tick==25&&len(a.executed)==commands
+	t.target = "native:pulse"
+	t.digest = join(array(64,"d"),"")
+	let b = wire.Bundle { patch: join(array(32,"c"),""), build: join(array(40,"a"),""), project: join(array(64,"b"),""), tick: 25,
+		checksum: original, state: run.state_checksum(a), preview: t }
+	assert rel.portable(a)==""
+	let saved = rel.decode(rel.encode(b,run.write(a))?)?
+	let other = _match()?
+	pulse.offer_other(other,_other_hash())?
+	assert run.read(other,saved.save)==""&&rel.restored(other,saved.bundle)==""
+	assert _swap(other,_other_hash())==run.EditResult.Ok
+	assert rel.portable(other)=="snapshot holds a hot-swapped code:pulse; swap it back to static first"
+	let before = run.checksum(other)
+	let result = rel.parity(other,saved.bundle,probes)
+	assert result.error==""&&run.checksum(other)==before&&other.g.tick==25
+	let report = json.read(result.json)?
+	let diff = json.part(report,"differences").items
+	assert len(diff)==1&&json.part(diff[0],"probe").text=="native:pulse/cfg.amount"
+	assert json.part(diff[0],"preview").text==str(long(amount)*65536)&&json.part(diff[0],"build").text=="131072"
+	assert any(json.part(report,"equalProbes").items,p => p.text=="native:pulse/pulse")
+	assert json.part(report,"stateEqual").text==""
+	assert _swap(other,"static")==run.EditResult.Ok&&rel.portable(other)==""
 }
