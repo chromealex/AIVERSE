@@ -189,3 +189,43 @@ test "project imports reject cycles, missing sources and capture of importer loc
 		if let _=attached.factory(["scripts/main.lua"],none,files,"headless") { assert false }
 	}
 }
+
+fn _library_plan(source,body:str) -> attached.Factory! {
+	let files=data.new_object()
+	data.put(files,"scripts/main.lua",data.text_of("local lib=require('lib.maths') local alias=require 'scripts/lib/maths.lua' on('start',function() "+body+" end)"))
+	data.put(files,"scripts/lib/maths.lua",data.text_of(source))
+	return attached.factory(["scripts/main.lua"],none,files,"headless")?
+}
+
+test "project libraries expose shared constants and nested calls" {
+	for code in [@"
+		local m={}
+		m.offset=fx(1,2)
+		function m.pair(n) return m.add(n),n+1 end
+		function m.add(n) return fx(n)+m.offset end
+		return m",@"
+		local function pair(n) return fx(n)+fx(1,2),n+1 end
+		return {pair=pair,offset=fx(1,2)}"] {
+		let f=_library_plan(code,@"
+			assert(lib==alias and lib.pair==alias.pair)
+			local x,y=lib.pair(3)
+			assert(x==fx(7,2) and alias.offset==fx(1,2))
+			state.order='ok'..y")?
+		let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+		w.script=attached.make(f)
+		let m=setup.begin(w)?
+		let s=scripts._of(m.g)
+		run.step(m.run)
+		if len(s.said)>0 { fail(s.said[0].text) }
+		assert tables.text(s.state,"order")=="ok4"
+	}
+}
+
+test "project libraries reject mutable exports before installation" {
+	for body in ["lib.n=3","local copy=lib copy.n=2","table.insert(lib,4)","lib=nil","state.copy=lib"] {
+		if let _=_library_plan("return {n=1}",body) { fail(body) }
+	}
+	for code in ["return {n=game.tick()}","return {nested={}}","local m={} function m.set() m.n=3 end return m"] {
+		if let _=_library_plan(code,"state.x=lib.n") { fail(code) }
+	}
+}

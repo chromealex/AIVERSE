@@ -71,7 +71,86 @@ fn _direct(n:syntax.Node) -> bool {
 
 // A file node captures declarations in order, before the VM binds event
 // arguments. Each registration sees exactly the prefix loaded so far.
-struct Scope { declarations:[syntax.Node], names:{str:bool} }
+struct Scope { declarations:[syntax.Node], names,tables:{str:bool} }
+
+// Modules can publish functions and scalar fields. Neither a reference
+// to the module itself nor a mutable nested table may escape to a script.
+fn _library(f:syntax.Node) -> bool {
+	if f.op=="export_table" { return true }
+	if f.op!="import" { return false }
+	return f.args[1].args[int(f.args[2].text)].op=="export_table"
+}
+
+fn _reads(n:syntax.Node,tables:{str:bool},allowed:bool) -> ! {
+	if (n.op=="assign"||n.op=="var"&&!allowed)&&has(tables,n.text) { fail("module table must be read only") }
+	for i in 0..len(n.args) {
+		_reads(n.args[i],tables,n.op=="index"&&i==0||n.op=="=="||n.op=="~=")?
+	}
+}
+
+fn _frozen(n:syntax.Node,scope:Scope) -> ! {
+	syntax._frozen(n,scope.names)?
+	if len(scope.tables)>0 { _reads(n,scope.tables,false)? }
+}
+
+fn _field(scope:Scope,table,key,value:syntax.Node) -> ! {
+	if key.op!="string"||key.text=="" { fail("expected named module export") }
+	if value.op=="anonymous" {
+		_frozen(value,scope)?
+	} else if value.op=="var" {
+		if !has(scope.names,value.text)||has(scope.tables,value.text) { fail("expected scalar or function") }
+	} else if value.op=="call"&&value.text=="fx.new" {
+		if len(value.args)<1||len(value.args)>2 { fail("expected literal fixed point value") }
+		let args:[vm.Value]=[]
+		for a in value.args {
+			if a.op=="int"&&is_long(a.text) { push(args,vm._number(long(a.text))) }
+			else if a.op=="string"&&len(value.args)==1 { push(args,vm._text(a.text)) }
+			else { fail("expected literal fx argument") }
+		}
+		let checked=vm._fx_call("fx.new",args)?
+	} else if !contains(["string","int","bool","nil"],value.op) { fail("unsupported module initializer") }
+	push(table.args,key)
+	push(table.args,value)
+}
+
+fn _table(r:Reader,scope:Scope,name:str) -> ! {
+	let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
+	r.at=parsed.next
+	let expr=parsed.body
+	if expr.op!="record"&&!(expr.op=="list"&&len(expr.args)==0) { fail("expected module record") }
+	if has(scope.names,name) { fail("duplicate module table") }
+	let table=syntax.Node {line:expr.line,op:"export_table",text:name,args:[]}
+	var i=0
+	while i<len(expr.args) {
+		_field(scope,table,expr.args[i],expr.args[i+1])?
+		i+=2
+	}
+	scope.names[name]=false
+	scope.tables[name]=true
+	push(scope.declarations,table)
+}
+
+// Keep the declaration order of the native chunk. Only extend a table
+// before later declarations can introduce new captures.
+fn _extend(r:Reader,scope:Scope,method:bool) -> ! {
+	let table=scope.declarations[len(scope.declarations)-1]
+	let owner=r.tokens[r.at-(method ? 0 : 1)]
+	if table.op!="export_table"||table.text!=owner { fail("unsupported module mutation") }
+	if method {
+		let fn_=syntax.project_table_function(r.tokens,r.lines,r.at-1)?
+		r.at=fn_.next
+		_field(scope,table,syntax.Node {line:fn_.body.line,op:"string",text:fn_.body.text,args:[]},fn_.body)?
+	} else {
+		_need(r,".")?
+		let name=_take(r)?
+		if !syntax._identifier(name) { fail("expected module field") }
+		_need(r,"=")?
+		let parsed=syntax.project_value(r.tokens,r.lines,r.at)?
+		r.at=parsed.next
+		_field(scope,table,syntax.Node {line:parsed.body.line,op:"string",text:name,args:[]},parsed.body)?
+	}
+}
+
 
 fn _body(r:Reader,kind,name:str,period:long,scope:Scope) -> Callback! {
 	_need(r,"(")?
@@ -126,7 +205,7 @@ fn _bind(r:Reader,kind,name:str,period:long,scope:Scope,body:syntax.Node) -> Cal
 	if len(scope.declarations)>0 {
 		// Project callbacks may outlive this invocation. Mutable captures
 		// would escape rollback and cannot be rebuilt from the declaration.
-		syntax._frozen(body,scope.names)?
+		_frozen(body,scope)?
 		let file=syntax.Node {line:0,op:"project_file",text:str(len(scope.declarations)),args:scope.declarations[..]}
 		let statements=[file]
 		for child in body.args { push(statements,child) }
@@ -222,7 +301,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	let tokens=lua_tokens.located(source,true,lines)?
 	let r=Reader {file,tokens,lines,at:0}
 	let before=len(out)
-	let scope=Scope {declarations:[],names:{}}
+	let scope=Scope {declarations:[],names:{},tables:{}}
 	var period:long=1
 	while tokens[r.at]!="" {
 		let mode=_take(r)?
@@ -244,22 +323,33 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 		}
 		if mode=="return"&&l.depth>0 {
 			let line=lines[r.at-1]
-			let token=tokens[r.at]==""||tokens[r.at]==";" ? "nil" : (_literal(r)?)
+			var token="nil"
+			if tokens[r.at]=="{" {
+				token="@export"
+				_table(r,scope,token)?
+			} else if tokens[r.at]!=""&&tokens[r.at]!=";" { token=_literal(r)? }
 			if tokens[r.at]==";" { r.at++ }
 			if tokens[r.at]!="" { fail("unsupported module return") }
 			return _result(scope,file,token,line)?
+		}
+		if l.depth>0&&(has(scope.tables,mode)||mode=="function"&&has(scope.tables,tokens[r.at])) {
+			_extend(r,scope,mode=="function")?
+			continue
 		}
 		if mode=="local" {
 			if len(scope.declarations)>=200 { fail("too many file locals") }
 			if tokens[r.at]!="function" {
 				let name=_take(r)?
-				if !syntax.project_name(name) { fail("invalid project local") }
+				if !syntax.project_name(name)||has(scope.tables,name) { fail("invalid project local") }
 				_need(r,"=")?
 				let line=lines[r.at-1]
-				if tokens[r.at]=="require" {
+				if tokens[r.at]=="{"&&l.depth>0 {
+					_table(r,scope,name)?
+				} else if tokens[r.at]=="require" {
 					r.at++
 					let value=_require(r,l)?
-					scope.names[name]=value.op=="import"
+					if _library(value) { scope.tables[name]=true }
+					scope.names[name]=value.op=="import"&&!has(scope.tables,name)
 					push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
 				} else {
 					let value=syntax.project_constant(name,_literal(r)?,line)?
@@ -270,8 +360,9 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 			}
 			let helper=syntax.project_helper(tokens,lines,r.at)?
 			r.at=helper.next
+			if has(scope.tables,helper.body.text) { fail("module shadowed by helper") }
 			scope.names[helper.body.text]=true
-			syntax._frozen(helper.body,scope.names)?
+			_frozen(helper.body,scope)?
 			push(scope.declarations,helper.body)
 			continue
 		}

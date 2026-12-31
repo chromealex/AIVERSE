@@ -77,6 +77,16 @@ def exercise(work, checkout):
         b"local n=require 'lib.outer' on('start',function() state.n=n end)")
     (maps / "modules.json").write_text(json.dumps({"scripts": ["scripts/entry.lua"]}))
     entries.append({"file": "maps/modules.json"})
+    # Load original library files via the generic project path, with no
+    # matching pinned Lua Lab sequence.
+    from fledge_project_library import LAB, SCRIPTS as libraries
+    for module, script in (("grid", "cells"), ("util", "health")):
+        name = f"scripts/{script}.lua"
+        (game / name).write_bytes(libraries[name].encode())
+        (lib / f"{module}.lua").write_bytes((LAB / f"{module}.lua").read_bytes())
+        entry = f"maps/{script}.json"
+        (game / entry).write_text(json.dumps({"scripts": [name]}))
+        entries.append({"file": entry})
     (game / "game.json").write_text(json.dumps({"maps": entries}))
     (game / "rules.json").write_text("{}")
     configure("ON", "float")
