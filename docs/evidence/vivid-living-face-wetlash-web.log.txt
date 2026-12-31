@@ -1,0 +1,91 @@
+PASS iris cavity, limbus, linear colour, three vessel layers and asymmetric sclera
+cold ready ms 1985
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 9.599999904632568
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 81.7 to submit 127.4 to next RAF 128.1 first age edit 127.4 pressure n=2 to submit 32.1
+cold pressure age 34 n=9 median ms to upload 20.0 in GL upload calls 18.4 to submit 41.2
+cold pressure age 8 n=9 median ms to upload 18.7 in GL upload calls 18.2 to submit 40.2
+cold pressure age 90 n=9 median ms to upload 18.2 in GL upload calls 13.0 to submit 34.1
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 10.799999952316284
+cold blink 24 100 links 0 submit 16.100000023841858
+cold blink 58 100 links 0 submit 15.299999952316284
+cold blink 90 100 links 0 submit 1.4000000953674316
+cold blink 34 50 links 0 submit 11.700000047683716
+cold blink 34 100 links 0 submit 8.099999904632568
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1149
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 4.199999928474426
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 72.2 to submit 112.8 to next RAF 113.3 first age edit 111.2 pressure n=2 to submit 42.1
+warm pressure age 34 n=9 median ms to upload 20.5 in GL upload calls 18.5 to submit 40.4
+warm pressure age 8 n=9 median ms to upload 21.6 in GL upload calls 19.2 to submit 41.5
+warm pressure age 90 n=9 median ms to upload 15.8 in GL upload calls 16.1 to submit 35.6
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 15
+warm blink 24 100 links 0 submit 14
+warm blink 58 100 links 0 submit 13.100000023841858
+warm blink 90 100 links 0 submit 2.899999976158142
+warm blink 34 50 links 0 submit 7.400000095367432
+warm blink 34 100 links 0 submit 1
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+PASS wet and dry reset nobody tone7
+PASS wet and dry reset nobody wetlash
+PASS wet and dry reset iris tone7
+PASS wet and dry reset iris wetlash
+PASS wet and dry reset omar tone7
+PASS wet and dry reset omar wetlash
+nobody 34-50 eye pixels 752 685 outside 24
+nobody 8-0 eye pixels 1175 944 outside 0
+nobody 8-100 eye pixels 518 543 outside 0
+nobody 24-0 eye pixels 1026 945 outside 0
+nobody 24-100 eye pixels 547 528 outside 0
+nobody 58-0 eye pixels 842 822 outside 0
+nobody 58-100 eye pixels 535 511 outside 0
+nobody 90-0 eye pixels 883 734 outside 0
+nobody 90-100 eye pixels 578 478 outside 24
+nobody 34-0 eye pixels 1093 869 outside 12
+nobody 34-100 eye pixels 557 553 outside 2
+PASS paired wet eye frames nobody
+iris 34-50 eye pixels 667 531 outside 53
+iris 8-0 eye pixels 997 920 outside 0
+iris 8-100 eye pixels 551 450 outside 0
+iris 24-0 eye pixels 1050 758 outside 48
+iris 24-100 eye pixels 575 504 outside 63
+iris 58-0 eye pixels 1014 727 outside 51
+iris 58-100 eye pixels 596 471 outside 45
+iris 90-0 eye pixels 960 786 outside 55
+iris 90-100 eye pixels 571 486 outside 53
+iris 34-0 eye pixels 1009 897 outside 53
+iris 34-100 eye pixels 595 509 outside 115
+PASS paired wet eye frames iris
+omar 34-50 eye pixels 567 482 outside 0
+omar 8-0 eye pixels 908 849 outside 0
+omar 8-100 eye pixels 529 486 outside 0
+omar 24-0 eye pixels 1015 753 outside 0
+omar 24-100 eye pixels 566 528 outside 0
+omar 58-0 eye pixels 925 653 outside 25
+omar 58-100 eye pixels 555 474 outside 23
+omar 90-0 eye pixels 985 733 outside 0
+omar 90-100 eye pixels 528 472 outside 0
+omar 34-0 eye pixels 970 789 outside 20
+omar 34-100 eye pixels 573 499 outside 0
+PASS paired wet eye frames omar

@@ -1,0 +1,11 @@
+{
+  "sha": "052639017c16489201ae0897f9c7495869884d44",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-wetlash build/output/playwright/nobody-wetlash-check; node tests/vivid/portrait_wet_lashes.cjs http://127.0.0.1:58094/ build/output/playwright/lash-pairs nobody iris omar; python3 -B tests/vivid/portrait_wet_lashes.py frames build/output/playwright/lash-pairs nobody iris omar;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-wetlash-web.log.txt",
+  "sha256": "0936aea1a31ee60ff13a25918ba0afd6451047a847d2300c33f5b05f1e77287c"
+}

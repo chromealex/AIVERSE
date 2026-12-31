@@ -8371,3 +8371,30 @@ for three Chrome cold and warm runs, twelve linked applications and
 nine Mac checks. Local studio-light.html shows before and after frames.
 No new renders published. Next compare the sparse lash roots, exposed
 neck and crown against the reference. Rim shielding remains open.
+
+### Wet lashes · 052639017c
+
+Use transfer_lashes.py --wet after dry fitting and optional PN lids.
+This bakes the pinned kirpikKur saturated correction separately for
+open and closed lids. The eight additions live on the lash child.
+The adult bind residual and the catalog offset use the existing
+HumanPortraitBlink weights. Studio copies authored blink weights
+or uses its face idle. HTML5 uses the same overlay, surface film
+and unfrozen fraction. Appearance-only selection skips fitted child
+nodes so a second groom mesh no longer hides a standalone portrait.
+
+Checked the centres, displacements and normals of all 331 fibres in
+eight poses on each head. GPU storage remains below 2^24 texels
+at 11478818 for Nobody and 16430280 each for Iris and Omar.
+The wet endpoints match the generator. Intermediate moisture uses
+linear interpolation. It does not evaluate the nonlinear generator
+between endpoints. Root centres stay fixed. The dry reset is exact.
+
+See the wetlash-{curves,web,catalog,native} reports for 33 paired
+wet frames, Chrome cold and warm, 12 applications in linked Studio
+and nine Mac checks. Moving jaw drops differ between independent
+runs. Only the upper face is tested for isolation in those frames.
+Local wet-lashes.html compares the prior and current curves under
+the same wet look. Fine tips still break up at portrait scale.
+Next check subpixel fibre coverage and individual shadows. Full
+scalp dynamics and the delivery gates remain open.

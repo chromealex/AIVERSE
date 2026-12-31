@@ -143,7 +143,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open.",
+      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -397,12 +397,16 @@
         "docs/evidence/vivid-living-face-lidmesh-web.json",
         "docs/evidence/vivid-living-face-palette-native.json",
         "docs/evidence/vivid-living-face-palette-web.json",
-        "docs/evidence/vivid-living-face-palette-catalog.json"
+        "docs/evidence/vivid-living-face-palette-catalog.json",
+        "docs/evidence/vivid-living-face-wetlash-native.json",
+        "docs/evidence/vivid-living-face-wetlash-web.json",
+        "docs/evidence/vivid-living-face-wetlash-catalog.json",
+        "docs/evidence/vivid-living-face-wetlash-curves.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "2206089c3c checked calibrated lighting on three Chrome portraits, the measured four-age RGB grid, twelve Studio applications and nine Mac tests.",
+      "note": "052639017c checked dry and wet lash curves, three Chrome cold and warm runs, 33 paired wet frames, 12 Studio applications and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -484,7 +488,11 @@
         "docs/evidence/vivid-living-face-lidmesh-web.json",
         "docs/evidence/vivid-living-face-palette-native.json",
         "docs/evidence/vivid-living-face-palette-web.json",
-        "docs/evidence/vivid-living-face-palette-catalog.json"
+        "docs/evidence/vivid-living-face-palette-catalog.json",
+        "docs/evidence/vivid-living-face-wetlash-native.json",
+        "docs/evidence/vivid-living-face-wetlash-web.json",
+        "docs/evidence/vivid-living-face-wetlash-catalog.json",
+        "docs/evidence/vivid-living-face-wetlash-curves.json"
       ]
     },
     "handoff": {
@@ -527,8 +535,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-palette-native.json",
-    "docs/evidence/vivid-living-face-palette-web.json",
-    "docs/evidence/vivid-living-face-palette-catalog.json"
+    "docs/evidence/vivid-living-face-wetlash-native.json",
+    "docs/evidence/vivid-living-face-wetlash-web.json",
+    "docs/evidence/vivid-living-face-wetlash-catalog.json",
+    "docs/evidence/vivid-living-face-wetlash-curves.json"
   ]
 }
