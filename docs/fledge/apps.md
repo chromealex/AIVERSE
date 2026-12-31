@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Compare Release simulation times for the C-only headless target against the native desktop build while preserving compiler, numeric, architecture and optimization checks. See [checks](../agent-handoffs/fledge-apps-speed-c-only.md).
+
 Select the Fledge Income owner for exact project-local copies of the reference factory, with and without its standard Lua twin. Compare saves and guard replacements. See [checks](../agent-handoffs/fledge-apps-income-copy.md).
 
 Check the compiler prerequisites of the headless job when installing a Mac runner. See [checks](../agent-handoffs/fledge-apps-mac-prereqs.md).
