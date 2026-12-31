@@ -34,6 +34,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Headless distribution target](../agent-handoffs/fledge-apps-distribution-target.md) creates a portable source kit from a generic standalone configuration. Verify existing kits on every invocation, reject project bindings and leave foreign outputs untouched.
 
+[Universal macOS kits](../agent-handoffs/fledge-apps-universal-kit.md) require both arm64 and x86_64 generic distributions. Check the separate pins and payloads at configure and build time and refuse single-kit overrides.
+
 [Headless source archives](../agent-handoffs/fledge-apps-headless-sources.md) verify kit input digests inside the Git snapshot. Materialize linked inputs and restore text line endings only when the exact manifest hash agrees. Check omitted modules, link cycles, aliases and escapes before packaging.
 
 [Income and generic kits](../agent-handoffs/fledge-apps-income-kit.md) allow Skirmish with the verified built-in Income factory to use explicit and distribution kits. Recheck the factory before compilation and reject replacement code or installers.

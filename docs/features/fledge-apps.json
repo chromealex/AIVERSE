@@ -530,6 +530,8 @@
     "docs/agent-handoffs/fledge-apps-headless-kit.md",
     "tools/fledge/headless_kit.py",
     "tests/tools/fledge_headless_kit.py",
+    "apps/headless/fledge/UniversalKit.cmake",
+    "docs/agent-handoffs/fledge-apps-universal-kit.md",
     "tools/fledge/build_battle.py",
     "tests/tools/fledge_battle_test.py",
     "docs/agent-handoffs/fledge-apps-battle-main.md",
