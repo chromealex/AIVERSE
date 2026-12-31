@@ -1,0 +1,64 @@
+// NativeLua.cpp twinResourceName and twinTypeName in a real income hook.
+use game/headless_twins as twins
+use headless_options as cli
+use twin_loop_fixture as fixture
+
+const GOOD=@"local resource=twin.resource_name
+local kind=twin.type_name
+function tick(s)
+  if game.tick()~=0 then return end
+  for _,p in ipairs(game.players()) do game.give(p,resource(s.v.resource),fx.raw(s.v.amount)) end
+  local count=0
+  local function arg(x) count=count+1 return x,3 end
+  local lookup=twin.resource_name
+  print(type(resource),type(kind),resource==lookup,resource==kind)
+  print(twin.type_name(arg(0),arg(1)),count,twin.resource_name(arg(0)),count)
+  print(kind(fx(-1,2)),resource(fx(1,2)),lookup(-1),kind(4294967296))
+  print(select('#',lookup(99)),select('#',kind(-1)),kind(0),resource(0))
+  local function call(f,...) return f(...) end
+  print(call(lookup,0,false),call(kind,0,nil))
+end"
+const BAD=@"function tick(s)
+  local t=game.tick()
+  if t==0 then
+    for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+    twin.resource_name()
+  elseif t==1 then print(twin.type_name(false))
+  elseif t==2 then print(twin.resource_name('0'))
+  elseif t==3 then local lookup=twin.type_name lookup(nil)
+  else print(twin.resource_name(0),twin.type_name(0))
+  end
+end"
+
+test "twin names preserve aliases, source order, expanded tails and nil" {
+	let lines=fixture.run(GOOD,0)?
+	let expected=["function\tfunction\ttrue\tfalse","pawn\t2\tgold\t3","nil\tgold\tnil\tnil","1\t1\tpawn\tgold","gold\tpawn"]
+	assert len(lines)==len(expected)
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin names report NativeLua argument errors at the calling lines and continue" {
+	let lines=fixture.run(BAD,1)?
+	assert len(lines)==5
+	for i in 0..4 {
+		let name = i%2==0 ? "resource_name" : "type_name"
+		if lines[i]!="[lua:income] tick: income.twin.lua:"+str(i+5)+": twin."+name+": integer expected\n" { fail(lines[i]) }
+	}
+	assert lines[4]=="[lua:income] gold\tpawn\n"
+}
+
+test "twin names validate arguments before rejecting unbound top level access" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","5"],"p")?
+	for name in ["twin.resource_name","twin.type_name"] {
+		for aliased in [false,true] {
+			for value in ["0","false"] {
+				let code=(aliased ? "local get="+name+" local answer=get(" : "local answer="+name+"(")+value+")\nfunction tick(s) print(answer) end"
+				let reply=twins.compare_logging(a,path=>fixture._read(path,code)?,{"income":"income.lua"},none)?
+				let expected=name+(value=="0" ? ": only inside a hook" : ": integer expected")
+				if reply.code!=1||!contains(reply.out,"top level: income.twin.lua:1: "+expected)||!contains(reply.out,"\"ticks\":0") { fail(reply.out) }
+			}
+		}
+	}
+}

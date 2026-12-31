@@ -616,6 +616,20 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+	// NativeLua installs these pure queries before loading the chunk.
+	// References may be captured then, but no simulation is bound yet.
+	if op=="var"&&syntax.rule_lookup(name)&&!has(scope.hook.constants,"twin")&&!has(scope.shadowed,"twin") {
+		return Value {kind:FUNCTION,n:-5,text:name,items:none}
+	}
+	if op=="call"&&syntax.rule_lookup(name) {
+		_unbound_lookup(name,_initial_values(node.args,0,scope,true)?)?
+	}
+	if op=="apply"&&has(scope.hook.constants,name) {
+		let callee = scope.hook.constants[name]
+		if callee.kind==FUNCTION&&syntax.rule_lookup(callee.text) {
+			_unbound_lookup(callee.text,_initial_values(node.args,1,scope,true)?)?
+		}
+	}
 	if op=="var"&&syntax.table_call(name)&&!has(scope.hook.constants,"table")&&!has(scope.shadowed,"table") {
 		return Value {kind:FUNCTION,n:-5,text:name,items:none}
 	}
@@ -901,6 +915,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+name) }
 	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
 	if callee.n== -5 {
+		if syntax.rule_lookup(callee.text) { return [_lookup(g,callee.text,_at(arguments,0))?] }
 		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
 		if callee.text=="table.sort" { return twin_sort.run(h,g,name,arguments)? }
 		if starts_with(callee.text,"table.") { return twin_sequence.call(h,callee.text,name,arguments)? }
@@ -1076,6 +1091,26 @@ fn _put(h:Hook,table,key,value:Value) -> ! {
 fn _arg_int(v:Value) -> long! {
 	if v.kind==FIXED { return num.floored(_amount(v)?) }
 	return _integer(v)?
+}
+
+fn _lookup_index(name:str,arg:Value) -> long! {
+	if arg.kind!=INTEGER&&arg.kind!=FIXED { fail(name+": integer expected") }
+	return _arg_int(arg)?
+}
+
+fn _unbound_lookup(name:str,args:[Value]) -> ! {
+	_lookup_index(name,_at(args,0))?
+	fail(name+": only inside a hook")
+}
+
+fn _lookup(g:game.Game,name:str,arg:Value) -> Value! {
+	let n = _lookup_index(name,arg)?
+	if name=="twin.type_name" {
+		if let id = api.type_name(g,n) { return _text(id) }
+	} else {
+		if let id = api.resource_name(g,n) { return _text(id) }
+	}
+	return _nil()
 }
 
 fn _game(h:Hook,g:game.Game,name:str,args:[Value]) -> Value! {
@@ -1263,16 +1298,15 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if name=="game.tick" { return _number(g.tick) }
 		if name=="game.tick_rate" { return _number(g.tick_rate) }
 		if starts_with(name,"game.") { return _game(h,g,name,_values(h,g,node.args,0)?)? }
-		let arg = _expr(h,g,node.args[0])?
-		if name=="error" { fail(arg.kind==STRING ? arg.text : "twin error") }
-		let n = _arg_int(arg)?
-		if name=="twin.type_name" {
-			if let id = api.type_name(g,n) { return _text(id) }
-			return _nil()
+		if syntax.rule_lookup(name) {
+			// A direct single argument already adjusts to one result.
+			// Evaluate all other argument lists for side effects before argInt.
+			let arg = len(node.args)==1 ? (_expr(h,g,node.args[0])?) : _at(_values(h,g,node.args,0)?,0)
+			return _lookup(g,name,arg)?
 		}
-		if name=="twin.resource_name" {
-			if let id = api.resource_name(g,n) { return _text(id) }
-			return _nil()
+		if name=="error" {
+			let arg = _expr(h,g,node.args[0])?
+			fail(arg.kind==STRING ? arg.text : "twin error")
 		}
 		fail("unsupported call "+name)
 	}

@@ -208,7 +208,9 @@ fn _table_method(key:str) -> bool = contains(["count","pack","unpack","insert","
 
 fn table_call(name:str) -> bool = starts_with(name,"table.")&&_table_method(name[6..])
 
-fn builtin(name:str) -> bool = iterator(name)||numeric(name)||table_call(name)||name=="setmetatable"||name=="getmetatable"||name=="math.random"
+fn rule_lookup(name:str) -> bool = name=="twin.type_name"||name=="twin.resource_name"
+
+fn builtin(name:str) -> bool = iterator(name)||numeric(name)||table_call(name)||rule_lookup(name)||name=="setmetatable"||name=="getmetatable"||name=="math.random"
 
 fn traffic(name:str) -> bool = contains(["game.traffic_light","game.traffic_kind","game.traffic_gang","game.traffic_clock",
 	"game.traffic_citizen","game.traffic_incidents","game.traffic_report"],name)
@@ -335,7 +337,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	let query = ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
-	if r.extended&&(query||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {
+	if r.extended&&(query||rule_lookup(name)||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {
 		let args:[Node] = []
 		if !_take(r,")") {
 			for arg in _values(r,depth)? { push(args,arg) }
@@ -348,7 +350,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	}
 	var count = 0
 	if name=="game.give" { count = 3 }
-	else if r.extended&&name=="twin.type_name"||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
+	else if contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
 	else if r.extended&&(!contains(name,".")||numeric(name)||table_call(name)) {
 		// The binder must resolve this variable before installation.
 		let parts = [Node {line:0,op:"var",text:name,args:[]}]
