@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Compare regular world_processes registration on Skirmish against the original GameCore installer. Verify schema admission, authored links, saves and replay in the [runner checks](../agent-handoffs/fledge-world-skirmish-processes.md).
+
 Compare application scenarios, ordered reconnect and match reward receipts against their native contracts. See [checks](../agent-handoffs/fledge-world-app-session.md).
 
 Compare the runtime toolkit example with the native library consumer. See [checks](../agent-handoffs/fledge-world-library-toolkit.md).
