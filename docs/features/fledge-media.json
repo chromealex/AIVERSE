@@ -3,6 +3,9 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/graph_regions_test.fdg",
+    "tests/fledge/compare/old_sums/graph_regions.cpp",
+    "docs/agent-handoffs/fledge-media-graph-regions.md",
     "tests/fledge/modules/shard_density_test.fdg",
     "docs/agent-handoffs/fledge-media-shard-density.md",
     "tests/tools/fledge_shard_cluster.py",

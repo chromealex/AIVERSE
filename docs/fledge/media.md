@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Verify graph region cache ownership, bounded rebuilds, hierarchy fallback and incomplete route costs against the native graph search. See [checks](../agent-handoffs/fledge-media-graph-regions.md).
+
 Measure dense shard queries and preserve exact neighbour order in both numeric modes. See [checks](../agent-handoffs/fledge-media-shard-density.md).
 
 Compare packet loss, reordering and recoveries against one authoritative server over 70 ticks. See [checks](../agent-handoffs/fledge-media-shard-cluster.md).
@@ -439,6 +441,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
 ## Ready, waits for its callers
+
+- `engine/nav/GraphHierarchy.h`: `graph_ways.fdg` (directed corridors, portal statistics, cluster limits and full-search fallback)
+- `engine/nav/GraphRegionCache.h`: `graph_ways.fdg` (owned rows, atomic edits, cached HPA and complete flow fields with visit limits)
 
 - `engine/net/shard/ShardTrial.h`: `game/shard_trial.fdg` (crowd rules, cluster, network options and audit result)
 - `engine/net/shard/ShardTrial.cpp`: `game/shard_trial.fdg` (population, packet delivery, recovery, ownership and per-tick comparison)
