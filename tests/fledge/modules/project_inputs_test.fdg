@@ -1,0 +1,119 @@
+use game/command
+use game/components as c
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/project_inputs as inputs
+use game/rule_scripts as scripts
+use game/twin_tick as vm
+
+// Fixtures match tests/fledge/compare/old_sums/project_inputs.cpp.
+const RULES = @"{
+	""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":4},""abilities"":[{""id"":""dash"",""target"":""point""}]}},
+	""commands"":{""custom"":{""fn"":""special"",""args"":[{""name"":""n""},{""name"":""mode"",""type"":""enum"",""values"":[""a"",""b""]},
+	{""name"":""go"",""type"":""bool""},{""name"":""at"",""type"":""point""},{""name"":""who"",""type"":""unit""}]},""plain"":{}}
+}"
+
+fn _save(got:[scripts.Order],o:scripts.Order) -> bool { push(got,o); return true }
+
+fn begin(got:[scripts.Order]) -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+	w.rules=RULES
+	let s=scripts.scripts()
+	scripts.on_order(s,"special",(g,o)=>_save(got,o))
+	scripts.on_order(s,"on_command",(g,o)=>_save(got,o))
+	w.script=s
+	return setup.begin(w)?
+}
+fn hook() -> vm.Hook! = vm.prepare_all({},{})?
+
+fn move(e:pools.Entity) -> command.Command {
+	let x=command.new_command()
+	x.player=1
+	x.type_=c.CMD_MOVE
+	x.units=[e,e]
+	x.target_=e
+	x.point.x=num.ratio(1,2)
+	x.point.z=num.of(2)
+	x.flags=command.CMD_QUEUE
+	x.param=-4
+	return x
+}
+
+test "before_command preserves duplicate selection, target and queued raw command" {
+	let m=begin([])?
+	let h=hook()?
+	let x=move(m.placed[0])
+	let args=inputs.before_command(h,m.g,x)?
+	assert len(args)==2&&args[0].n==1
+	let f=h.records[int(args[1].n)].fields
+	assert len(f)==7&&f["type"].text=="move"&&f["queue"].kind==vm.BOOLEAN&&f["queue"].n==1
+	assert f["param"].n== -4&&f["x"].n==vm._fx(x.point.x).n&&f["z"].n==vm._fx(x.point.z).n
+	let selection=vm._row(f["units"])?.items
+	assert len(selection)==2&&selection[0]==f["target"].n&&selection[1]==f["target"].n
+	x.target_=pools.nobody()
+	x.type_=65535
+	x.flags=command.CMD_HAS_ARGS
+	let other=inputs.before_command(h,m.g,x)?
+	let b=h.records[int(other[1].n)].fields
+	assert !has(b,"target")&&b["type"].text=="other"&&b["queue"].n==0
+}
+
+test "damage, build, train and cast retain positional nil and valid versus living checks" {
+	let m=begin([])?
+	let h=hook()?
+	let e=m.placed[0]
+	let id=long(pools.packed(e))
+	let old=pools.Entity {index:e.index,gen:e.gen+1}
+	let b=scripts.Blow {unit:e,source:old,player:1,amount:num.of(3),type_:65535}
+	let args=inputs.before_damage(h,m.g,b)?
+	let f=h.records[int(args[0].n)].fields
+	assert len(args)==1&&len(f)==3&&f["player"].n==1&&f["unit"].n==id&&f["amount"].n==vm._fx(b.amount).n
+	b.source=e
+	b.type_=0
+	let live=inputs.before_damage(h,m.g,b)?
+	assert h.records[int(live[0].n)].fields["source"].n==id
+	let pt=move(e).point
+	let build=inputs.can_build(h,m.g,1,0,pt,pools.nobody())?
+	assert len(build)==5&&build[0].n==1&&build[1].text=="scout"&&build[4].kind==vm.NIL
+	assert build[2].n==vm._fx(pt.x).n&&build[3].n==vm._fx(pt.z).n
+	let train=inputs.can_train(h,m.g,1,0,e)?
+	assert len(train)==3&&train[0].n==1&&train[1].text=="scout"&&train[2].n==id
+	assert inputs.can_train(h,m.g,1,0,old)?[2].n==long(pools.packed(old))
+	let cast=inputs.can_cast(h,m.g,e,0,old,pt)?
+	assert len(cast)==5&&cast[0].n==id&&cast[1].text=="dash"&&cast[2].kind==vm.NIL
+	assert cast[3].n==build[2].n&&cast[4].n==build[3].n
+	assert inputs.can_cast(h,m.g,e,0,e,pt)?[2].n==id
+	let named=inputs.named(h,m.g,1,"a\0b")?
+	assert len(named)==2&&named[0].n==1&&named[1].text=="a\0b"
+}
+
+test "named handler and default on_command receive player, id, decoded fields and validated units" {
+	let got:[scripts.Order]=[]
+	let m=begin(got)?
+	let s=scripts._of(m.g)
+	let h=hook()?
+	let e=m.placed[0]
+	let x=move(e)
+	x.type_=c.CMD_SCRIPT
+	x.param=0
+	x.args_=[-8,1,1,32768,131072,long(pools.packed(e))]
+	scripts.give(m.g,s,x)
+	x.param=1
+	x.args_=[]
+	scripts.give(m.g,s,x)
+	assert len(got)==2&&len(x.units)==2
+	for i in 0..2 {
+		let argv=inputs.order(h,m.g,got[i])?
+		assert len(argv)==3&&argv[0].n==1&&argv[1].text==(i==0 ? "custom" : "plain")
+		let f=h.records[int(argv[2].n)].fields
+		let units=vm._row(f["units"])?.items
+		assert len(units)==1&&units[0]==long(pools.packed(e))
+		if i==0 {
+			assert f["n"].n== -8&&f["mode"].text=="b"&&f["go"].kind==vm.BOOLEAN&&f["go"].n==1
+			assert units[0]==f["who"].n
+			let point=h.records[int(f["at"].n)].fields
+			assert point["x"].n==vm._fx(x.point.x).n&&point["z"].n==vm._fx(x.point.z).n
+		} else { assert len(f)==1 }
+	}
+}
