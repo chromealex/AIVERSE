@@ -3,6 +3,12 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game_access.fdg",
+    "engine/fledge/game/resource_goal.fdg",
+    "tests/fledge/modules/json_access_test.fdg",
+    "tests/fledge/modules/resource_goal_test.fdg",
+    "tests/fledge/compare/old_sums/json_access.cpp",
+    "docs/agent-handoffs/fledge-core-json-access.md",
     "apps/editor/fledge/number_prefix.fdg",
     "tools/nemibuild/fledge/number_prefix.fdg",
     "tools/programs/fledge/number_prefix.fdg",
