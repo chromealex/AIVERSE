@@ -379,7 +379,12 @@ fn _way[T: real.Real](s: Solids[T], p, end, half: space.Three[T]) -> [long] {
 }
 
 // The first solid that a box of half the size `half` meets on its way from `p` along `d`; of several the lowest id.
-fn cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> Hit[T]? {
+fn cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> Hit[T]? = _cast(s,p,d,half,false)
+
+// A visibility or passage query needs no contact point or ordering.
+fn any_hit[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> bool = _cast(s,p,d,half,true)!=none
+
+fn _cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T], any: bool) -> Hit[T]? {
 	let end = space.plus(p, d)
 	let around = Sides { low: space.Three { x: real.least(p.x, end.x)-half.x, y: real.least(p.y, end.y)-half.y, z: real.least(p.z, end.z)-half.z }, high: space.Three { x: real.most(p.x, end.x)+half.x, y: real.most(p.y, end.y)+half.y, z: real.most(p.z, end.z)+half.z } }
 	var best: Hit[T]? = none
@@ -389,6 +394,7 @@ fn cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> Hit[T]? {
 		for r in 0..len(s.born) {
 			if s.born[r]==0||!_meets(s, r, l.x, l.y, l.z, h.x, h.y, h.z) { continue }
 			if let hit = _against(s, r, p, d, half) {
+				if any { return hit }
 				var first = true
 				if let b = best { first = hit.part<b.part||hit.part==b.part&&hit.id<b.id }
 				if first { best = hit }
@@ -400,6 +406,7 @@ fn cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> Hit[T]? {
 	for id in _way(s, p, end, half) {
 		if spatial.valid(box)&&!spatial.overlap(s.near.boxes[row(s, id)], box) { continue }
 		if let h = _against(s, row(s, id), p, d, half) {
+			if any { return h }
 			var first = true
 			if let b = best { first = h.part<b.part }
 			if first { best = h }
