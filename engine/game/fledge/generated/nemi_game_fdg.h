@@ -173,6 +173,10 @@ fl_str nemi_game_fdg_softlock_output(fl_str json, fl_str path, fl_arr_long code)
 fl_str nemi_game_fdg_bot_save(fl_arr_long slots, fl_arr_str states);
 /* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 int32_t nemi_game_fdg_bot_load(fl_str text, fl_arr_long slots, fl_fn_int_str__bool apply, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_generate_request(fl_str preset, fl_str symmetry, fl_str params, fl_str name, int32_t players, int32_t slots, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_generate_summary(fl_str info, fl_str dimensions, bool planet, int64_t count, uint64_t digest, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }
