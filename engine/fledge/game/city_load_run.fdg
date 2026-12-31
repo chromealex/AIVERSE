@@ -1,0 +1,152 @@
+// apps/city/main.cpp load. Serial peer queues, reconnect order and timings
+// are host operations, exempt from GPU-TWIN and SIMD.
+use actor_project
+use city_load as report
+use game/battle_map
+use game/city_broadcast as broadcast
+use game/city_client as client
+use game/city_project as project
+use game/city_server as server
+use game/command
+use game/components
+use game/game_core
+use game/headless_rules
+use game/hero_input
+use game/pools
+use game/traffic
+use game_data as data
+use net_conn as net
+use time
+
+struct Settings {
+	players,seats,seconds,churn:int
+	seed:u64
+	replicate,map_file,patch:str
+	options:server.Options
+}
+
+fn defaults() -> Settings = Settings {players:8,seats:0,seconds:20,churn:0,seed:1,
+	replicate:"all",map_file:"",patch:"",options:server.defaults()}
+
+struct Prepared {rules,world:data.Node,selection:headless_rules.Selection}
+
+fn prepare(read:fn(str)->str!,file,patch:str,seats:int,binding:headless_rules.Binding?) -> Prepared! {
+	let manifest=data.parse(read("game.json")?)?
+	let maps=data.member(manifest,"maps")
+	let first=maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0],"file","") : ""
+	let text=read(file!="" ? file : first)?
+	let world=match battle_map.prepare(text,read) {
+		ok(value) => value
+		err(why) => fail("map: "+why)
+	}
+	var rules=actor_project.rules_of(data.text_in(manifest,"rules","rules.json"),read)?
+	if patch!="" { rules=data._over(rules,data.parse(patch)?) }
+	let selection=headless_rules.load(rules,world,read,binding)?
+	project.prepare(rules,world,seats)?
+	return Prepared {rules,world,selection}
+}
+
+fn thumb(seed:u64,i:int) -> [report.CityThumb] =
+	[report.CityThumb {next:0,chance:report.chance(seed,i),angle:0,mag:0,fire:false}]
+
+fn wander(t:[report.CityThumb],now:long,slot:int) -> command.Command? {
+	if !report.wander(t,u64(now)) { return none }
+	let c=command.new_command()
+	c.player=slot
+	c.type_=components.CMD_DIRECT_CONTROL
+	c.param=hero_input.pack(hero_input.Input {move_angle:t[0].angle,move_mag:t[0].mag,
+		aim_angle:t[0].angle,aim:t[0].fire,fire:t[0].fire})
+	return c
+}
+
+fn _attach(s:server.Server,i:int,again:bool) -> client.Client! {
+	let wire=net.pair(net.usual_pair())
+	if !server.attach(s,s.seats[i],wire[0],$"bot-{i+1}")? {
+		fail((again ? "re-attach " : "attach ")+str(i)+" failed")
+	}
+	return client.open(wire[1],s.content,"",[])
+}
+
+struct Totals {received,sent,snapshots:long}
+
+fn _count(total:Totals,c:client.Client) {
+	total.received+=c.bytes_in
+	total.sent+=c.bytes_out
+	total.snapshots+=c.snapshots
+}
+
+struct Result {json,top:str,rejoined:long}
+fn _ms(start:long) -> f64 = f64(time.monotonic()-start)/1000000.0
+
+fn load(a:Settings,read:fn(str)->str!,binding:headless_rules.Binding?,memory_mb:fn()->f64) -> Result! {
+	if a.players<=0||a.players>250||a.seconds<0 { fail("invalid city load size") }
+	let p=prepare(read,a.map_file,a.patch,max(a.players,a.seats),binding)?
+	a.options.involved=a.replicate=="involved"
+	let start=time.monotonic()
+	let s=server.start_bound(p.rules,p.world,a.seed,a.options,none,p.selection.script)?
+	let setup_ms=_ms(start)
+	if len(s.seats)<a.players { fail($"only {len(s.seats)} seats") }
+	let clients:[client.Client]=[]
+	let thumbs:[[report.CityThumb]]=[]
+	for i in 0..a.players {
+		push(clients,_attach(s,i,false)?)
+		push(thumbs,thumb(a.seed,i))
+	}
+	let g=s.r.g
+	let rate=g.tick_rate
+	let warm=2*rate
+	let end=(long(a.seconds)+2)*rate
+	let total=Totals {received:0,sent:0,snapshots:0}
+	let steps:[f64]=[]
+	var seen:long=0
+	var samples:long=0
+	var rejoined:long=0
+	for t in long(0)..end {
+		let now=t*1000/rate
+		for i in 0..len(clients) {
+			let c=clients[i]
+			client.poll(c,now)
+			if client.ready(c) {
+				if let cmd=wander(thumbs[i],now,c.slot) { client.submit(c,cmd) }
+			}
+		}
+		if a.churn>0&&t>warm&&t%(a.churn*rate)==0 {
+			var i=int(t/rate%10)
+			while i<len(clients) {
+				_count(total,clients[i])
+				client.close(clients[i])
+				server.poll(s,now)?
+				clients[i]=_attach(s,i,true)?
+				rejoined+=1
+				i+=10
+			}
+		}
+		server.poll(s,now)?
+		let from=time.monotonic()
+		broadcast.step(s)?
+		if t>=warm {
+			push(steps,_ms(from))
+			if t%rate==0 {
+				for c in clients { seen+=len(c.entities); samples+=1 }
+			}
+		}
+	}
+	for c in clients { client.poll(c,end*1000/rate); _count(total,c) }
+	let timing=[0.0,0.0,0.0]
+	report.times(steps,timing)
+	let st=s.stats
+	var units=0
+	for e in g.unit.owner { if pools.has(g.transform,e) { units+=1 } }
+	let roads=traffic.traffic_data(g)!=none&&traffic.traffic_store(g)!=none
+	let counts:[long]=[a.players,a.options.radius,a.options.snapshot_rate,a.seconds,end,rate,total.received,
+		total.sent,total.snapshots,st.snapshots,st.entities,st.broadcast_ns,seen,samples,st.sim_events,st.premises_told,
+		st.events,st.rejected,roads ? len(g.traffic_car.owner) : 0,roads ? len(g.traffic_person.owner) : 0,units]
+	let names:[str]=[]
+	let amounts:[long]=[]
+	let types=game_core.rules(g).types
+	for i in 0..len(st.by_type) {
+		if st.by_type[i]>0 { push(names,types[i].id); push(amounts,st.by_type[i]) }
+	}
+	return Result {json:report.run(a.replicate,counts,[setup_ms,timing[0],timing[1],timing[2],memory_mb()]),
+		top:report.top(names,amounts,st.entities),rejoined}
+}
