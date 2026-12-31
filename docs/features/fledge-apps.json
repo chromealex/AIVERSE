@@ -5,6 +5,10 @@
   "changed_paths": [
     "docs/agent-handoffs/fledge-apps-only-templates.md",
     "docs/agent-handoffs/fledge-apps-client-hot.md",
+    "engine/fledge/mechanic_composer.fdg",
+    "tests/fledge/modules/mechanic_composer_test.fdg",
+    "tests/fledge/compare/old_sums/mechanic_composer.cpp",
+    "docs/agent-handoffs/fledge-apps-mechanic-composer.md",
     "engine/fledge/game/routes.fdg",
     "engine/fledge/game/bw_ai_world.fdg",
     "tests/fledge/modules/bw_ai_world_test.fdg",
