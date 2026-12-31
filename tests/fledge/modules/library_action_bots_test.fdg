@@ -1,0 +1,50 @@
+// Memory and fields captured with ActionBotsConsumer.cpp::actionBotConsumerExample.
+use encoding
+use game/library_action_bots as bots
+use game/num
+use game/native_fields as saved
+
+fn _bytes(x:[long]) -> str {
+	let out:[u8] = []
+	for v in x { push(out,int(v)) }
+	return encoding.hex(str(out))
+}
+
+fn _run(s:saved.Projection,d:str) -> bool! {
+	bots.initialize(s,d)?
+	return true
+}
+
+test "library action bots reproduce C++ default and retuned policy memories" {
+	for tuned in [false,true] {
+		let s = saved.empty()
+		let doc = tuned ? "{\"schemaVersion\":1,\"actionBots\":{\"objectiveDistanceWeight\":200,\"aimErrorMicro\":0,\"attackShape\":3,\"offenseAttackerMilli\":0}}" : "{\"schemaVersion\":1}"
+		assert _run(s,doc)?
+		assert len(s.fields)==2&&len(s.arrays)==3
+		assert s.fields["bots.action.objective"]==(tuned ? 2 : 1)
+		assert _bytes(s.arrays["bots.action.melee"])=="0101000000380002000000000000000000000000000000000000000000000000000000000000000000000101"
+		let gun = _bytes(s.arrays["bots.action.shooter"])
+		let squad = _bytes(s.arrays["bots.action.squad"])
+		let hash = s.fields["bots.action.hash"]
+		if tuned {
+			assert gun=="01010000003900020000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000101"
+			assert squad==(num.FLOAT ? "01010000003a00c1e5adc0e5ce62be0000000000000000000000000000f03f000000000000000001030000000b00000000000000000c00000000000000010d0000000000000002" : "01010000003a00c1e5adc0e5ce62be00000000000000000000010000000000000000000000000001030000000b00000000000000000c00000000000000010d0000000000000002")
+			assert hash==(num.FLOAT ? 8218578937786884724 : 3133978192672680720)
+		} else {
+			assert gun==(num.FLOAT ? "010100000039000200000000000000000000000000000000000000000000000000000000000000006065bf0000000000003f3f01000101" : "010100000039000200000000000000000000000000000000000000000000000000000055ffffffffffffff1f0000000000000001000101")
+			assert squad==(num.FLOAT ? "01010000003a00e0b7cec598aed6680000000000000000c056a434a40ea1bfa722b4e273fbef3f01030000000b00000000000000020c00000000000000000d0000000000000003" : "01010000003a00e0b7cec598aed668000000000000000079f7ffffffffffffdbff00000000000001030000000b00000000000000020c00000000000000000d0000000000000003")
+			assert hash==(num.FLOAT ? 7018862289254700800 : 7699291259247965620)
+		}
+	}
+}
+
+test "library action bots reject invalid settings before publishing" {
+	let s = saved.empty()
+	s.fields["existing"] = 4
+	let before = saved.clone(s)
+	for d in ["{\"schemaVersion\":1,\"actionBots\":{\"projectileSpeedMilli\":1}}",
+		"{\"schemaVersion\":1,\"actionBots\":{\"projectileSpeedMilli\":0,\"projectileGravityMilli\":6}}",
+		"{\"schemaVersion\":1,\"actionBots\":{\"offenseAttackerMilli\":0,\"offenseDefenderMilli\":0,\"offenseFlankerMilli\":0,\"offenseSupportMilli\":0}}"] {
+		assert !(_run(s,d)??false)&&saved.same(s,before)
+	}
+}

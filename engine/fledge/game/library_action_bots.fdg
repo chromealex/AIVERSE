@@ -1,0 +1,133 @@
+// ActionBotsConsumer.cpp::actionBotConsumerExample. Perception is the project's
+// fixture. The bots choose inputs and orders without changing combat state.
+use archive
+use duels
+use feeds
+use gameplay_settings as settings
+use game/chance
+use game/native_fields as saved
+use game/num
+use space
+use squads
+use state_saves as records
+use stored_bytes
+
+fn _m(v:long) -> num.Num = num.ratio(v,1000)
+fn _turn(v:long) -> num.Num = num.ratio(v,1000000)
+
+fn _blade(a:archive.Archive,w:[long]) {
+	records.row(a,w,duels.KEEPS,[8,8,4,4,4,4,1,1,0,0,0])
+}
+
+fn _melee(p,c,m:{str:long},seen:[long],n:[num.Num],dice:[long]) -> [u8]! {
+	let opener = p["meleeOpener"]
+	let flags = p["useDodge"]|p["useGuard"]<<1|p["useLockOn"]<<2|p["useCombos"]<<3|p["respectGuard"]<<4
+	let w:[long] = [opener,p["meleeStrafeTicks"],p["dodgeMilli"],350,flags,p["reactionTicks"],p["decisionTicks"],p["misreadMilli"],
+		c["dodgeTicks"],c["dodgeInvulnFrom"],c["dodgeInvulnTo"],c["dodgeCooldown"],c["parryTicks"],c["parryRearmTicks"],1,1]
+	while len(w)<=duels.DOES { push(w,0) }
+	let r = [_m(p["meleeMinRangeMilli"]),_m(p["meleeMaxRangeMilli"]),_m(p["meleeAttackRangeMilli"]),_turn(p["aimErrorMicro"]),_m(c["blockHalfArcMilli"])]
+	while len(r)<14 { push(r,num.zero()) }
+	let blows:[long] = [1,opener,m["windup"],m["active"],m["recovery"],m["windup"]+m["active"],m["bufferTicks"],9,9]
+	n[duels.PLACE+2] = num.ratio(3,2)
+	if duels.blade(w,r,blows,false,[],seen,n,0,dice)<0 { fail("actionBots: invalid melee policy") }
+	return records.save(56,w,x=>duels.sound_memory(x,duels.KEEPS),_blade)
+}
+
+struct Shooter { words:[long], numbers:[num.Num] }
+
+fn _gun(a:archive.Archive,s:Shooter) {
+	records.row(a,s.words,duels.GUN_KEEPS,[8,8,4,4,4])
+	for i in 20..22 { s.numbers[i] = archive.number(a,s.numbers[i]) }
+	records.row(a,s.words,duels.GUN_DOES,[1,0,0,0])
+}
+
+fn _shooter(p,a,f:{str:long},seen:[long],n:[num.Num],dice:[long]) -> [u8]! {
+	let w:[long] = [p["reloadIdleMilli"],p["recoilCompensationMilli"],p["heatStopMilli"],p["heatResumeMilli"],p["retreatHealthMilli"],
+		p["coverDistanceWeight"],p["rangedStrafeTicks"],p["reactionTicks"],p["decisionTicks"],p["misreadMilli"],a["maxIterations"],a["preferHigh"],1,1,1000,30]
+	while len(w)<=duels.GUN_BEGUN { push(w,0) }
+	let r = [_m(p["rangedMinRangeMilli"]),_m(p["rangedPreferredRangeMilli"]),_m(p["rangedMaxRangeMilli"]),_m(p["projectileSpeedMilli"]),
+		_m(p["projectileGravityMilli"]),_m(a["toleranceMilli"]),_turn(p["turnPerTickMicro"]),_turn(p["fireToleranceMicro"]),_turn(p["recoilToleranceMicro"]),_turn(p["aimErrorMicro"])]
+	while len(r)<26 { push(r,num.zero()) }
+	r[14] = num.ratio(8,5)
+	n[duels.PLACE+1] = r[14]
+	n[duels.PLACE+2] = num.of(20)
+	let feed:[u32] = []
+	for key in ["kind","capacity","ammoPerShot","intervalTicks","reloadTicks","emptyReloadTicks","reloadStartTicks","shellTicks",
+		"spinupTicks","heatPerShot","heatCapacity","coolPerTick","overheatTicks","recoverHeat"] { push(feed,u32(f[key])) }
+	push(feed,u32(f["autoReload"]|f["interruptible"]<<8))
+	let state:[u32] = array(8,0)
+	if feeds._loads(feed) { state[feeds.LOADED] = feed[feeds.HOLDS] }
+	if duels.gun(w,r,feed,state,seen,n,[],[],0,dice)<0 { fail("actionBots: invalid shooter policy") }
+	return records.save(57,Shooter {words:w,numbers:r},x=>duels.sound_gun_memory(x.words,duels.GUN_KEEPS,x.numbers,20),_gun)
+}
+
+fn _team(a:archive.Archive,q:squads.Squad[num.Num]) {
+	records.row(a,q.s,0,[8,4,4])
+	for i in 0..2 { q.heading[i] = archive.number(a,q.heading[i]) }
+	records.row(a,q.s,3,[0])
+	records.rows(a,q.roles,[8,1],false)
+}
+
+struct Orders { goal:long, bytes:[u8] }
+
+fn _orders(p:{str:long}) -> Orders! {
+	let z = num.zero()
+	let positions = [z,z,num.of(30),num.of(10),z,z]
+	let points:[long] = [1,0,0,1000,0,0,0,1,2,1,1,1000,0,0,0,1]
+	let weights = [p["objectiveValueWeight"],p["objectiveDistanceWeight"],p["objectiveNeutralWeight"],p["objectiveEnemyWeight"],
+		p["objectiveProgressWeight"],p["objectiveContestedWeight"],p["objectiveThreatenedWeight"],p["objectiveIdleWeight"],p["objectiveEscortWeight"],p["objectiveStickiness"]]
+	let chosen = squads.choose(weights,1,space.Three {x:z,y:z,z},points,positions,0,[long(0)])
+	if chosen<0 { fail("actionBots: no objective") }
+	let i = chosen*squads.OBJECTIVE
+	let stance = squads.stance(int(points[i+1]),points[i+2],1)
+	let q = squads.Squad {
+		c:[p["offenseAttackerMilli"],p["offenseDefenderMilli"],p["offenseSupportMilli"],p["offenseFlankerMilli"],
+			p["defenseAttackerMilli"],p["defenseDefenderMilli"],p["defenseSupportMilli"],p["defenseFlankerMilli"],p["squadIntervalTicks"],p["attackShape"]],
+		r:[_m(p["formationSpacingMilli"]),_m(p["supportDistanceMilli"]),_m(p["flankDistanceMilli"]),_m(p["defendRadiusMilli"])],
+		s:[0,0,0,0],heading:[z,z],roles:[],members:[11,15,1,12,15,1,13,15,1],places:[z,z,z,num.one(),z,z,num.of(2),z,z]
+	}
+	let plan = squads.step(q,0,squads._at(positions,3*chosen),stance)
+	if !plan.sound||len(plan.orders)!=3*squads.ORDER { fail("actionBots: invalid squad") }
+	q.roles = plan.roles
+	return Orders { goal:points[i],bytes:records.save(58,q,x=>squads.sound_memory(x.s,x.roles,x.heading),_team) }
+}
+
+fn initialize(state:saved.Projection,document:str) -> ! {
+	let row:[long] = []
+	let table = settings._table(row)?
+	let errors = settings.read(document,row)
+	if len(errors)>0 { fail(errors[0]) }
+	let groups:{str:{str:long}} = {}
+	for section in table {
+		if !contains(["actionBots","melee","combat","aimSolver","ammoFeed"],section.name) { continue }
+		let values:{str:long} = {}
+		for key in section.settings { values[key.name] = row[key.at] }
+		groups[section.name] = values
+	}
+	let p = groups["actionBots"]
+	let speed = p["projectileSpeedMilli"]
+	if p["meleeAttackRangeMilli"]<p["meleeMinRangeMilli"]||speed!=0&&(speed<63||speed>1000000)||speed==0&&p["projectileGravityMilli"]!=0 {
+		fail("actionBots: invalid ranges or projectile speed")
+	}
+	let dice = chance.make_random(0x9e3779b9,0xda3e39cb94b95bdb).state
+	let seen = array(duels.SEEN,long(0))
+	seen[duels.ID] = 2
+	seen[duels.TEAM] = 2
+	seen[duels.LOOKS] = 1
+	seen[duels.HEALTH] = 1000
+	let n = array(duels.SEEN,num.zero())
+	let fighter = _melee(p,groups["combat"],groups["melee"],seen,n,dice)?
+	let gunner = _shooter(p,groups["aimSolver"],groups["ammoFeed"],seen,n,dice)?
+	let team = _orders(p)?
+	let arrays:{str:[long]} = {}
+	var h:u64 = 0
+	let names = ["bots.action.melee","bots.action.shooter","bots.action.squad"]
+	let blobs = [fighter,gunner,team.bytes]
+	for i in 0..3 {
+		if let bytes = stored_bytes.stored(blobs[i]) { arrays[names[i]] = bytes } else { fail("actionBots: invalid memory") }
+		h = h^records.sealed(blobs[i][4..])
+	}
+	state.fields["bots.action.hash"] = long(h&0x7fffffffffffffff)
+	state.fields["bots.action.objective"] = team.goal
+	for key in names { state.arrays[key] = arrays[key] }
+}
