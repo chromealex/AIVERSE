@@ -1,0 +1,333 @@
+// ProductionSurvivalConsumer.cpp. Ordered startup ticks, serial archive.
+// GPU-TWIN and SIMD exempt for this single colonist and one planner.
+use archive as ar
+use ecology
+use game/chance
+use game/native_fields as saved
+use game_rows as doc
+use game_data as data
+use gameplay_settings as settings
+use json
+use life_body as life
+use power_grid as power
+use rule_rows as rows
+use rule_worlds as worlds
+use settlement as town
+use settlement_bot as bot
+use settlement_files as files
+use state_saves as records
+use stored_bytes
+
+const COLONY = "{\"restNeed\":2,\"needs\":[{\"id\":1,\"decayPerTick\":20,\"lowAt\":40000,\"criticalAt\":10000},{\"id\":2,\"decayPerTick\":30,\"lowAt\":30000,\"criticalAt\":5000}],\"restores\":[{\"activity\":\"sleeping\",\"need\":2,\"perTick\":100}],\"meals\":[{\"resource\":3,\"need\":1,\"amount\":50000,\"ticks\":10}],\"workTypes\":[{\"id\":1},{\"id\":2}],\"recipes\":[{\"id\":1,\"workstationType\":1,\"workType\":1,\"work\":30,\"inputs\":[[1,2]],\"outputs\":[[3,1]]}],\"alerts\":[{\"id\":1,\"workType\":2,\"workPerSeverity\":20}]}"
+const POWER = "{\"restoreDelayTicks\":30,\"nodes\":[{\"id\":1,\"kind\":\"producer\",\"output\":50},{\"id\":10,\"kind\":\"consumer\",\"demand\":30,\"priority\":5}],\"links\":[[1,10]]}"
+const ECO = "{\"periodTicks\":1,\"species\":[{\"id\":1,\"growthMilli\":200}],\"regions\":[{\"id\":1,\"capacity\":[[1,50]]}]}"
+const PLANNER = "{\"intervalTicks\":1,\"rules\":[{\"id\":1,\"action\":\"bill\",\"ref\":1,\"value\":5}]}"
+const MASK:u64 = 9223372036854775807
+
+fn _config(p:{str:long}) -> town.SettleConfig {
+	return town.SettleConfig {
+		hour:p["ticksPerHour"],mood:p["moodBase"],break_at:p["moodBreakAt"],low_at:p["moodLowAt"],high_at:p["moodHighAt"],
+		break_ticks:p["breakTicks"],low_speed:p["lowSpeedMilli"],speed:p["contentSpeedMilli"],high_speed:p["highSpeedMilli"],most_answers:p["maxResponseJobs"]
+	}
+}
+
+fn _body_rules(p:{str:long}) -> [long] = [
+	p["coreNormalMilli"],p["comfortLowMilli"],p["comfortHighMilli"],p["coolingMicro"],p["heatingMicro"],p["recoveryMicro"],
+	p["coldMilli"],p["severeColdMilli"],p["hotMilli"],p["severeHotMilli"],500,p["hungerPerTick"],p["thirstPerTick"],
+	1000,1000,100,p["staminaDrain"],p["staminaRegen"],p["lowAt"],p["wetChillMilli"],p["dryPerTick"],4000,
+	p["starveDamage"],p["thirstDamage"],p["coldDamage"],p["heatDamage"],p["conditionRegen"],
+	p["windChillMilli"],p["wetPerTick"],12000,2000,20000,35000,300,15000
+]
+
+fn _ecology() -> ecology.Laws! {
+	let sheet = rows.sheet(doc.read(data.bytes_of(ECO))?,true)
+	worlds.ecology(sheet,doc.At {row:0})
+	let v = rows.done(sheet)?
+	// One species with no diet, one region and one capacity.
+	if len(v)!=16||v[2]!=1||v[9]!=0||v[10]!=1||v[12]!=1||v[15]!=0 { fail("unexpected ecology layout") }
+	let l = ecology.Laws {period:v[0],noise:v[1],kinds:[v[3],v[4],v[5],v[6],v[7],v[8],0,0,0],
+		diets:[],places:[v[11],0,1,0,0,0],rooms:[v[13],v[14]],near:[]}
+	let wrong = ecology.fault(l)
+	if wrong!="" { fail(wrong) }
+	return l
+}
+
+struct Grid { delay:long,spots:[power.PowerSpot],links:[long] }
+
+fn _grid() -> Grid! {
+	let v = files.power(json.parse(POWER)?)?
+	let spots:[power.PowerSpot] = []
+	for i in 0..int(v[1]) {
+		let k = 2+10*i
+		push(spots,power.PowerSpot {id:v[k],medium:v[k+1],kind:int(v[k+2]),output:v[k+3],demand:v[k+4],
+			priority:v[k+5],capacity:v[k+6],rate:v[k+7],charge:v[k+8],on:v[k+9]!=0,served:false,dark_until:0,odd:false})
+	}
+	return Grid {delay:v[0],spots,links:v[2+10*len(spots)..]}
+}
+
+fn _plan(l:town.Laws) -> bot.Plan! {
+	let ids = town.places(l)
+	let v = files.planner(json.parse(PLANNER)?,ids.ids[ids.needs..ids.gathers],
+		[ids.trades-ids.needs,ids.recipes-ids.needs,ids.plans-ids.needs,ids.gathers-ids.needs])?
+	if len(v)!=12||v[2]!=1||v[11]!=0 { fail("unexpected bill row") }
+	let rule = bot.SettleRule {id:v[3],priority:v[4],action:int(v[5]),ref:v[6],value:v[7],pile:v[8],
+		most_open:v[9],cooldown:v[10],from:0,count:0}
+	return bot.Plan {interval:v[0],most:v[1],rules:[rule],when:[]}
+}
+
+fn _colony(l:town.Laws) -> town.State {
+	let facts:[long] = []
+	for n in l.needs { push(facts,n.id); push(facts,n.first) }
+	let stock = len(facts)
+	push(facts,1)
+	push(facts,10)
+	// Eight hours of Work per packed word, as in colonySchedule(-1,-1,-1,-1).
+	let work:long = 0x0101010101010101
+	let person = town.SettleFolk {id:1,hours_a:work,hours_b:work,hours_c:work,mood:l.c.mood,busy:0,calm:0,job:0,restoring:0,
+		wishes:0,wish_count:0,skills:0,skill_count:0,needs:0,need_count:len(l.needs),band:town.first_band(l.c),activity:town.IDLE,hurt:false,odd:false}
+	let pile = town.SettlePile {id:1,capacity:0,stock,stock_count:1,tickets:0,ticket_count:0,odd:false}
+	let station = town.SettleStation {id:10,kind:1,pile:1,recipe:0,target:0,job:0,power:true,odd:false}
+	let clock = town.SettleClock {next_job:1,next_alarm:1,next_structure:100000,last_command:0,last_tick:0,started:false}
+	return town.State {folk:[person],piles:[pile],stations:[station],facts,tickets:[],jobs:[],alarms:[],t:clock}
+}
+
+// settlement.step mutates people and stations in place and returns changed
+// stores and the live job list after the event stream. This fixture has
+// one pile and only a bill, with no priorities, alerts or construction.
+fn _commit(s:town.State,v:[long],tick:long) -> ! {
+	if len(v)==0 { fail("colony tick failed") }
+	var k = 1+5*int(v[0])+4
+	s.t = town.SettleClock {next_job:v[k],next_alarm:v[k+1],next_structure:v[k+2],last_command:v[k+3],last_tick:tick,started:true}
+	k += 4
+	if v[k]!=0 { fail("unexpected priority change") }
+	k++
+	let changes = int(v[k])
+	k++
+	for _ in 0..changes {
+		if v[k]!=0 { fail("unknown stockpile") }
+		let count = int(v[k+1])
+		let tickets = int(v[k+2])
+		k += 3
+		let first = 2*s.folk[0].need_count
+		s.facts = s.facts[..first]
+		for _ in 0..2*count { push(s.facts,v[k]); k += 1 }
+		s.tickets = []
+		for _ in 0..tickets {
+			let n = int(v[k+2])
+			push(s.tickets,town.SettleTicket {id:v[k],owner:v[k+1],from:len(s.facts),count:n})
+			k += 3
+			for _ in 0..2*n { push(s.facts,v[k]); k += 1 }
+		}
+		s.piles[0].stock_count = count
+		s.piles[0].ticket_count = tickets
+	}
+	if v[k]!=0 { fail("unexpected construction") }
+	k++
+	let jobs = int(v[k])
+	k++
+	s.jobs = []
+	for _ in 0..jobs {
+		push(s.jobs,town.SettleJob {id:v[k],priority:v[k+1],worker:v[k+2],status:v[k+3],kind:int(v[k+4]),trade:v[k+5],
+			ref:v[k+6],site:v[k+7],from:v[k+8],to:v[k+9],node:v[k+10],amount:v[k+11],work:v[k+12],progress:v[k+13],
+			alarm:v[k+14],created:v[k+15],blocked:v[k+16]!=0,odd:false})
+		k += 17
+	}
+	if v[k]!=0||!town.valid(s) { fail("invalid colony") }
+}
+
+fn _record(kind:int) -> ar.Archive {
+	let a = ar.writer()
+	ar.wide(a,1,4)
+	ar.wide(a,kind,2)
+	return a
+}
+
+fn _words(a:ar.Archive,list:[long]) { for n in list { ar.wide(a,n,8) } }
+fn _count(a:ar.Archive,n:int) { ar.wide(a,n,4) }
+fn _byte(a:ar.Archive,n:long) { ar.wide(a,n,1) }
+fn _pairs(a:ar.Archive,v:[long],at,count:int) {
+	_count(a,count)
+	for i in at..at+count*2 { ar.wide(a,v[i],8) }
+}
+
+fn _defs(l:town.Laws) -> u64 {
+	let a = ar.writer()
+	let c = l.c
+	_words(a,[c.hour,c.mood,c.break_at,c.low_at,c.high_at,c.break_ticks,c.low_speed,c.speed,c.high_speed,c.most_answers])
+	_count(a,len(l.needs))
+	for n in l.needs {
+		_words(a,[n.id,n.id,n.decay,n.first,n.low,n.critical,n.recovered])
+		_pairs(a,l.pairs,n.from,n.count)
+	}
+	_count(a,len(l.restores)/3)
+	for i in 0..len(l.restores)/3 {
+		_byte(a,l.restores[3*i])
+		_words(a,[l.restores[3*i+1],l.restores[3*i+2]])
+	}
+	_count(a,len(l.meals)/4)
+	_words(a,l.meals)
+	_words(a,[l.rest])
+	_count(a,len(l.trades))
+	for t in l.trades {
+		_words(a,[t.id,t.id])
+		ar.wide(a,t.priority,4)
+	}
+	_count(a,len(l.recipes))
+	for r in l.recipes {
+		_words(a,[r.id,r.id,r.station,r.trade,r.work])
+		_pairs(a,l.pairs,r.from,r.count)
+		_pairs(a,l.pairs,r.out_from,r.out_count)
+	}
+	_count(a,0) // blueprints
+	_count(a,0) // gathering
+	_count(a,0) // hauling
+	_count(a,len(l.dangers))
+	for d in l.dangers {
+		_words(a,[d.id,d.id,d.trade,d.priority,d.work,d.mood])
+		ar.flag(a,d.preempts)
+		ar.flag(a,d.any_hour)
+	}
+	return records.sealed(a.data)
+}
+
+fn _save(s:town.State) -> ar.Archive {
+	let a = _record(104)
+	_count(a,len(s.folk))
+	for f in s.folk {
+		_words(a,[f.id,f.id])
+		_pairs(a,s.facts,f.wishes,f.wish_count)
+		_pairs(a,s.facts,f.skills,f.skill_count)
+		_words(a,[f.hours_a,f.hours_b,f.hours_c])
+		_pairs(a,s.facts,f.needs,f.need_count)
+		_words(a,[f.mood])
+		_byte(a,f.band)
+		_byte(a,f.activity)
+		_words(a,[f.busy,f.calm,f.job,f.restoring])
+		ar.flag(a,f.hurt)
+	}
+	_count(a,len(s.piles))
+	for p in s.piles {
+		_words(a,[p.id,p.id,p.capacity])
+		_pairs(a,s.facts,p.stock,p.stock_count)
+		_count(a,p.ticket_count)
+		for j in p.tickets..p.tickets+p.ticket_count {
+			let r = s.tickets[j]
+			_words(a,[r.id,r.owner])
+			_pairs(a,s.facts,r.from,r.count)
+		}
+	}
+	_count(a,len(s.stations))
+	for w in s.stations {
+		_words(a,[w.id,w.id,w.kind,w.pile,w.recipe,w.target,w.job])
+		ar.flag(a,w.power)
+	}
+	_count(a,len(s.jobs))
+	for j in s.jobs {
+		_words(a,[j.id,j.id,j.priority,j.worker,j.status])
+		_byte(a,j.kind)
+		_words(a,[j.trade,j.ref,j.site,j.from,j.to,j.node,j.amount,j.work,j.progress,j.alarm,j.created])
+		ar.flag(a,j.blocked)
+	}
+	_count(a,0)
+	_words(a,[s.t.next_job,s.t.next_alarm,s.t.next_structure,s.t.last_command,s.t.last_tick])
+	ar.flag(a,s.t.started)
+	return a
+}
+
+fn _save_grid(grid:Grid,tick:long) -> ar.Archive {
+	let a = _record(105)
+	_count(a,len(grid.spots))
+	for n in grid.spots {
+		_words(a,[n.id,n.id,n.medium])
+		_byte(a,n.kind)
+		_words(a,[n.output,n.demand,n.priority,n.capacity,n.rate,n.charge])
+		ar.flag(a,n.on)
+		ar.flag(a,n.served)
+		_words(a,[n.dark_until])
+	}
+	_count(a,len(grid.links)/2)
+	_words(a,grid.links)
+	_words(a,[grid.delay,tick])
+	ar.flag(a,true)
+	return a
+}
+
+fn _save_body(body:[long],tick:long) -> ar.Archive {
+	let a = _record(106)
+	_count(a,1)
+	_words(a,[body[0]])
+	_words(a,body[..7])
+	ar.wide(a,body[7],4)
+	_byte(a,body[8])
+	_words(a,[tick])
+	ar.flag(a,true)
+	return a
+}
+
+fn _save_eco(groups:[long],tick:long) -> ar.Archive {
+	let a = _record(107)
+	_count(a,len(groups)/4)
+	_words(a,groups)
+	_words(a,[tick])
+	ar.flag(a,true)
+	return a
+}
+
+fn _save_plan(m:bot.SettleMind) -> ar.Archive {
+	let a = _record(110)
+	_words(a,[m.last_plan,m.next_seq,m.last_tick])
+	_count(a,0) // The single rule has no cooldown.
+	ar.flag(a,m.planned)
+	ar.flag(a,m.started)
+	return a
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	let wrong:[str] = []
+	let cfg = _config(settings.section(document,"colony",wrong)?)
+	let body_rules = _body_rules(settings.section(document,"survival",wrong)?)
+	if len(wrong)>0 { fail(wrong[0]) }
+	if cfg.break_at>=cfg.low_at||cfg.low_at>=cfg.high_at { fail("colony.moodBreakAt: moodBreakAt < moodLowAt < moodHighAt required") }
+	let fault = life.fault(body_rules)
+	if fault!="" { fail(fault) }
+	let l = files.laws(json.parse(COLONY)?,cfg)?
+	let grid = _grid()?
+	let eco = _ecology()?
+	let plan = _plan(l)?
+	let s = _colony(l)
+	let rng = chance.make_random(7,0xda3e39cb94b95bdb).state
+	let body:[long] = [1,body_rules[0]*1000,0,100000,100000,100000,100000,0,0]
+	let care:[long] = [1,15000,800,0,0,0,0,0,0,0,0,0]
+	let groups:[long] = [1,1,10,0]
+	var m = bot.SettleMind {last_plan:0,next_seq:1,last_tick:0,planned:false,started:false}
+	let facts = bot.Seen {no_power:0,cold:0,nodes:[],custom:[]}
+	for tick in 0..2 {
+		if len(power.step(grid.spots,grid.links,grid.delay,s.t.last_tick,s.t.started,tick,[],[]))==0 { fail("power tick failed") }
+		let unpowered:[long] = []
+		for spot in grid.spots { if spot.kind==power.CONSUMER&&!spot.served { push(unpowered,spot.id) } }
+		let decision = bot.plan(plan,l,s,facts,m,[],tick)
+		let end = 2+7*int(decision[1])
+		m = bot.SettleMind {last_plan:tick,next_seq:decision[0],last_tick:tick,planned:true,started:true}
+		let input = town.Input {commands:decision[2..end],raised:[],clear:[],moods:[1,life.mood(int(body[7]))],hurt:[],unpowered,gather:[]}
+		_commit(s,town.step(l,s,tick,input),tick)?
+		if life.step(body_rules,body,care,15000,0,0,500,array(8,long(0)))==none { fail("survival tick failed") }
+		if ecology.step(eco,groups,tick,[],[],1000,rng,[])==none { fail("ecology tick failed") }
+	}
+	if s.stations[0].recipe!=1||s.folk[0].job==0 { fail("colony: missing recipe or job") }
+	let cfg_bytes = ar.writer()
+	_words(cfg_bytes,body_rules)
+	let keys_ = ["mechanics.colony","mechanics.colony.power","mechanics.survival","mechanics.ecology","mechanics.colony.planner"]
+	let parts = [_save(s),_save_grid(grid,s.t.last_tick),_save_body(body,s.t.last_tick),_save_eco(groups,s.t.last_tick),_save_plan(m)]
+	let values:[[long]] = []
+	var sum:u64 = 0
+	for i in 0..len(parts) {
+		let a = parts[i]
+		if !a.ok { fail("invalid colony archive") }
+		if let v = stored_bytes.stored(a.data) { push(values,v) } else { fail("invalid colony record") }
+		if i<4 { sum = sum^records.sealed(a.data[6..]) }
+	}
+	x.fields["mechanics.colony.defs"] = long(_defs(l)&MASK)
+	x.fields["mechanics.survival.config"] = long(records.sealed(cfg_bytes.data)&MASK)
+	x.fields["mechanics.colony_hash"] = long(sum&MASK)
+	for i in 0..len(keys_) { x.arrays[keys_[i]] = values[i] }
+}
