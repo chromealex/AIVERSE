@@ -28,3 +28,28 @@ cases and all three state cases also passed.
 Times are medians of five alternating pairs of 60 game seconds after one warmup
 pair, with seed 1 and workers 0. Both columns are native. Run the same command with
 the integrated Fledge binary in the second position to verify standalone parity.
+
+## Global handler order and live events
+
+Plan `705960c393`, tests `fcc4994d53`. The same command now checks four scripts
+and all script log lines, including the suffix after loading the tick 20 save.
+
+- ScriptEngine.cpp registers global on_start and on_tick after explicit handlers
+  even if the global functions appear first in the source. Every half-second
+  callback runs before both tick handlers at ticks 10, 20, 30, 40 and 50.
+- Two footmen spawn at ticks 0 and 23 in triggerlab's ford. The first is already
+  inside on restore. The next area scan at tick 25 reports only the second,
+  after a hit from the map's ford-in trigger. The test also checks the source
+  and amount of explicit damage at tick 31 and unit_died at tick 39 following
+  the kill at tick 38. The log checks actual handles, owners and positions.
+
+Both C++ Release runs passed the complete four-script suite including saves,
+AI sidecars, logs and cross-playback. With the same timing parameters as above,
+the two new cases each produced 16 commands over the 60-tick correctness run.
+
+| Script | Final checksum | Wall ms, A / B | Simulation ms, A / B |
+| --- | --- | --- | --- |
+| globals.lua | eed3a1312532eb40 | 128.98 / 128.73 | 111 / 111 |
+| events.lua | 3e42a053b07d604f | 131.60 / 133.09 | 114 / 115 |
+
+Both columns use the native reference pending standalone integration.
