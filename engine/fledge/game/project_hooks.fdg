@@ -485,7 +485,11 @@ fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> Plan! {
 
 fn _invoke(h:vm.Hook,g:game.Game) -> bool {
 	project_log.attach(h,g)
-	let result=vm.invoke(h,g,"tick","",none)
+	let s=rules._of(g)
+	let b=rules.allowance(g,s)
+	let before=h.errors
+	let result=vm.invoke_limited(h,g,b)
+	if h.errors!=before&&b.remaining<0 { h.last=project_guards.exhausted(s) }
 	project_log.detach(h)
 	return result
 }
@@ -494,7 +498,7 @@ fn _invoke(h:vm.Hook,g:game.Game) -> bool {
 // registration index. Both are part of the match checksum and rollback.
 fn _named(h:vm.Hook,g:game.Game,name:str,c:rules.Call) -> bool {
 	let s=rules._of(g)
-	if rules.has_value(s.unknown,name) { return false }
+	if rules.has_value(s.unknown,name)||rules.allowance(g,s).remaining<0 { return false }
 	let before=h.errors
 	project_state.prepare_args(h)
 	if let arg=project_calls.argument(h,g,c) {
@@ -509,6 +513,7 @@ fn _named(h:vm.Hook,g:game.Game,name:str,c:rules.Call) -> bool {
 fn _action(h:vm.Hook,g:game.Game,name:str,c:rules.Call) { _named(h,g,name,c) }
 
 fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
+	if rules.allowance(g,rules._of(g)).remaining<0 { return }
 	let before=h.errors
 	project_state.prepare_args(h)
 	if e.name=="tick"||e.name=="every" { h.project_args=[vm._number(g.tick)] }
@@ -524,7 +529,10 @@ fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
 fn _standard(h:vm.Hook,g:game.Game) {
 	let before=h.errors
 	h.project_args=[vm._number(g.tick)]
-	_invoke(h,g)
+	// Native callStd runs outside the user instruction counter.
+	project_log.attach(h,g)
+	vm.invoke(h,g,"tick","",none)
+	project_log.detach(h)
 	// ScriptEngine::callStd retries the rule but reports only its first error.
 	if before==0&&h.errors!=0 { rules.mistake(g,"standard library: "+h.last) }
 }

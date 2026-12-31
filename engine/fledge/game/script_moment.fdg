@@ -36,6 +36,7 @@ fn keep(g:game.Game,words:[long]) {
 
 fn restore(g:game.Game,row:wire.Row) {
 	if let s = script.of(g) {
+		s.budget_tick=-1
 		wire.fill_list_list_long(row,s.ready)
 		if pairs.the(g.core.script).user {
 			tables.restore(s.state,_take(row))

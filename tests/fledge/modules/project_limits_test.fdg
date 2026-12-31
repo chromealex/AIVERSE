@@ -1,0 +1,94 @@
+use game/command
+use game/components
+use game/headless_rules
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as rules
+use game/tables
+use game_data as data
+
+fn _match(text,limits:str) -> setup.Played! {
+	let name="scripts/limits.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(text))
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[8,8],""owner"":2}]}")
+	w.rules="{"+limits+@"""types"":{""pawn"":{""health"":{""max"":40}}},
+		""commands"":{""signal"":{}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	w.script=headless_rules.make(headless_rules.factory([name],none,files,"headless")?)
+	return setup.begin(w)?
+}
+
+test "command limits isolate players and reset on rewind, load and next tick" {
+	let m=_match(@"
+	function on_command(p,id,args)
+		state.n=(state.n or 0)+1
+		if p==1 then
+			local a=0
+			for i=1,10000 do a=a+i end
+		end
+	end
+	on('tick',function() state.ran=1 end)",@"""commandBudget"":3,")?
+	let s=rules._of(m.g)
+	assert s.command_limit==1000&&s.script_limit==1000000
+	let snap=run.moment(m.run)
+	let bytes=run.write(m.run)
+	let c=command.new_command()
+	c.player=1
+	c.type_=components.CMD_SCRIPT
+	rules.give(m.g,s,c)
+	assert s.errors==1&&tables.whole(s.state,"n")==1
+	rules.give(m.g,s,c)
+	assert s.errors==1&&tables.whole(s.state,"n")==1
+	assert s.said[0].text=="instruction budget exceeded (1000 per tick): endless loop? [command signal, player 1]"
+	c.player=2
+	rules.give(m.g,s,c)
+	assert tables.whole(s.state,"n")==2
+	c.player=1
+	run.go_back(m.run,snap)
+	rules.give(m.g,s,c)
+	assert s.errors==2&&tables.whole(s.state,"n")==1
+	assert run.read(m.run,bytes)==""
+	rules.give(m.g,s,c)
+	assert s.errors==3&&tables.whole(s.state,"n")==1
+	assert run.step(m.run)
+	assert tables.whole(s.state,"ran")==1
+	rules.give(m.g,s,c)
+	assert s.errors==4&&tables.whole(s.state,"n")==2
+}
+
+test "exhausted script tick skips later handlers without disabling them" {
+	let m=_match(@"
+	on('start',function()
+		local a=0
+		for i=1,100000 do a=a+i end
+	end)
+	on('tick',function() state.ran=1 end)",@"""scriptBudget"":1,")?
+	let s=rules._of(m.g)
+	assert s.script_limit==10000&&s.command_limit==200000
+	assert run.step(m.run)
+	assert s.errors==1&&s.disabled[0]==1&&s.disabled[1]==0
+	assert tables.whole(s.state,"ran")==0
+	assert run.step(m.run)
+	assert tables.whole(s.state,"ran")==1&&s.errors==1
+}
+
+test "separate command handlers share a player's remaining work in one tick" {
+	let m=_match(@"
+	function on_command(p,id,args)
+		state.n=(state.n or 0)+1
+		return false
+	end",@"""commandBudget"":1234,""scriptBudget"":23456,")?
+	let s=rules._of(m.g)
+	assert s.command_limit==1234&&s.script_limit==23456
+	let c=command.new_command()
+	c.player=1
+	c.type_=components.CMD_SCRIPT
+	rules.give(m.g,s,c)
+	let first=rules.command_allowance(m.g,s,1).remaining
+	assert first>0&&first<1234&&rules.allowance(m.g,s).remaining==23456
+	for i in 0..1300 { rules.give(m.g,s,c) }
+	assert s.errors==1&&rules.command_allowance(m.g,s,1).remaining<0
+	assert tables.whole(s.state,"n")>1&&tables.whole(s.state,"n")<1300
+	assert rules.allowance(m.g,s).remaining==23456
+}

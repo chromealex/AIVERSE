@@ -355,6 +355,8 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	var own = rule_scripts.scripts()
 	if let given = w.script { own = given }
 	let wrong: [str] = []
+	own.script_limit=max(10000,rules_doc.int_of(book.whole(s.r,s.rules,"scriptBudget",1000000)?))
+	own.command_limit=max(1000,rules_doc.int_of(book.whole(s.r,s.rules,"commandBudget",200000)?))
 	own.commands = script_commands.read(s.r, rules_doc.at(both, s.rules, "commands"), map(made.whole.resources, x => x.id), wrong)?
 	for text in wrong { rule_scripts.wrong(own, 0, text) }
 	g.core.script = script.of_rules(own)

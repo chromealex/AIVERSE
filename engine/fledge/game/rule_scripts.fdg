@@ -9,6 +9,7 @@
 // What the rules remember between two steps lies in `scripts.state(g)` and, for one unit, in `scripts.data(g, unit)`: only that is saved,
 // goes into the checksum and comes back when time is turned back. A variable of a module does none of that.
 use game/ability_data
+use game/project_budget as budget
 use game/archive
 use game/command
 use game/components
@@ -145,6 +146,12 @@ struct Scripts {
 	said: [Said]
 	errors: long // lifetime of ScriptEngine, outside snapshots and checksums
 	missing_command_logged: bool
+	// Ephemeral work limits. Neither the save nor the checksum owns a VM counter.
+	script_limit,command_limit:int
+	budget_tick:long
+	shared_budget:budget.Budget
+	player_budgets:{int:budget.Budget}
+	active_command:budget.Budget?
 	listen: (fn(Said))? // a log on the screen
 	// ScriptEngine::enter and pushData track work until the next flush.
 	state_dirty:bool
@@ -164,10 +171,32 @@ struct Scripts {
 
 fn scripts() -> Scripts {
 	return Scripts {
+		script_limit:1000000, command_limit:200000, budget_tick:-1,
+		shared_budget:budget.Budget {remaining:0}, player_budgets:{}, active_command:none,
 		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
 		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], errors: 0, missing_command_logged: false, listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(),
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
+}
+
+// ScriptEngine::enter resets the counters lazily. Commands own a separate
+// allowance per player, including callbacks invoked by the command itself.
+fn allowance(g:game.Game,s:Scripts) -> budget.Budget {
+	if s.budget_tick!=g.tick {
+		s.budget_tick=g.tick
+		s.shared_budget.remaining=s.script_limit
+		if len(s.player_budgets)>0 { s.player_budgets={} }
+	}
+	if let b=s.active_command { return b }
+	return s.shared_budget
+}
+
+fn command_allowance(g:game.Game,s:Scripts,player:int) -> budget.Budget {
+	allowance(g,s)
+	if !has(s.player_budgets,player) {
+		s.player_budgets[player]=budget.Budget {remaining:s.command_limit}
+	}
+	return s.player_budgets[player]
 }
 
 // --- what a file of rules registers
@@ -884,6 +913,7 @@ fn _list[T](a: archive.Archive, list: [T], least: int, blank: fn() -> T, each: f
 
 // A game without scripts of its own saves only when its commands may be given again, and since version 19.
 fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
+	if !a.writing { s.budget_tick=-1 }
 	if !own {
 		if a.format_version<19||a.native_timers==2 {
 			if !a.writing { s.ready = [] }

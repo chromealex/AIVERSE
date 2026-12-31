@@ -19,17 +19,25 @@ fn disable(g:game.Game,name,why:str) {
 	rules.mistake(g,why+" [function "+name+" disabled]")
 }
 
+fn exhausted(s:rules.Scripts) -> str {
+	let limit=s.active_command==none ? s.script_limit : s.command_limit
+	return $"instruction budget exceeded ({limit} per tick): endless loop?"
+}
+
 fn _run(h:vm.Hook,g:game.Game,args:[vm.Value]) -> [vm.Value]! {
 	let before=h.errors
 	project_log.attach(h,g)
-	let reply=vm.project_results(h,g,args)
+	let s=rules._of(g)
+	let b=rules.allowance(g,s)
+	let reply=vm.project_results_limited(h,g,args,b)
 	project_log.detach(h)
-	if h.errors!=before { fail(h.last) }
+	if h.errors!=before { fail(b.remaining<0 ? exhausted(s) : h.last) }
 	return reply
 }
 
 fn _call(h:vm.Hook,g:game.Game,name:str,make:fn(vm.Hook,game.Game)->[vm.Value]!) -> [vm.Value] {
-	if rules.has_value(rules._of(g).unknown,name) { return [] }
+	let s=rules._of(g)
+	if rules.has_value(s.unknown,name)||rules.allowance(g,s).remaining<0 { return [] }
 	project_state.prepare_args(h)
 	if let args=make(h,g) {
 		if let result=_run(h,g,args) { return result }
@@ -64,6 +72,17 @@ fn _veto(h:vm.Hook,g:game.Game,name:str,player:int,make:fn(vm.Hook,game.Game)->[
 
 fn _order(h:vm.Hook,g:game.Game,o:rules.Order) -> bool {
 	// Command failures affect this attempt only, never disabledFns.
+	let s=rules._of(g)
+	let b=rules.command_allowance(g,s,o.player)
+	if b.remaining<0 { return false }
+	let previous=s.active_command
+	s.active_command=b
+	let accepted=_attempt(h,g,o)
+	s.active_command=previous
+	return accepted
+}
+
+fn _attempt(h:vm.Hook,g:game.Game,o:rules.Order) -> bool {
 	var error=""
 	project_state.prepare_args(h)
 	if let args=inputs.order(h,g,o) {
