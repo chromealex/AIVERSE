@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Resolve literal module imports in handlers after project registration and preserve nested callback identity. See [checks](../agent-handoffs/fledge-apps-handler-imports.md).
+Verify callback-local Lua imports, alias identity and cached false results across save and replay. See [checks](../agent-handoffs/fledge-apps-project-late-require.md).
 
 Load read-only Lua library tables with shared module identity and test the original grid and utility sources. See [checks](../agent-handoffs/fledge-apps-module-tables.md).
 Verify table exports, aliases and unmodified Lua Lab grid and unit libraries across headless runners. See [checks](../agent-handoffs/fledge-apps-project-library.md).
