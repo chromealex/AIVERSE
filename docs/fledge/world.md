@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Reduce building route query cost in both modes. Keep complete native digests and compare a second trace with no path or state hashing. See [checks](../agent-handoffs/fledge-world-agent-query-cost.md).
+
 Connect ECS building agent routes to the shared walker and rider steps. Compare generated and authored routes with the native agent traces. See [checks](../agent-handoffs/fledge-world-building-agents.md).
 
 Compare regular world_processes registration on Skirmish against the original GameCore installer. Verify schema admission, authored links, saves and replay in the [runner checks](../agent-handoffs/fledge-world-skirmish-processes.md).
