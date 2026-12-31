@@ -58,8 +58,8 @@ struct Local { name:str, value:Value }
 // cells can refer to the function itself without an ownership cycle.
 struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
-	persistent:project_state.Cache?
-	project_arg:Value?
+	session:project_state.Session
+	project_args:[Value]
 	project:bool
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
@@ -239,7 +239,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {project_arg:none,persistent:none,project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {project_args:[],session:project_state.session(),project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -1254,8 +1254,7 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		return result
 	}
 	if op=="project_arg" {
-		if let arg=h.project_arg { return arg }
-		return _nil()
+		return _at(h.project_args,name=="" ? 0 : int(name))
 	}
 	if op=="project_state" { return project_state.state(h,g)? }
 	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
@@ -1614,7 +1613,25 @@ fn located(h:Hook,why:str) -> str {
 
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.
-fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
+fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool =
+	_invoke(h,g,name,id,c,none)
+
+// ScriptEngine hookCall collects at most two scalar results. Keep their
+// Lua types so nil, false, zero and a fixed-point value stay distinct.
+fn project_results(h:Hook,g:game.Game,args:[Value]) -> [Value] {
+	let out:[Value]=[]
+	h.project_args=args
+	_invoke(h,g,"tick","",none,out)
+	return out
+}
+
+fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?) -> bool {
+	let outer=h.project&&!h.session.active
+	if outer {
+		h.session.active=true
+		h.session.records=h.records
+		h.session.meta=h.meta
+	}
 	h.line = 0
 	let default_ = name=="filter_command"
 	h.budget = 100000
@@ -1638,6 +1655,12 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		}
 	} else if let _ = _block(h,g,h.bodies[name]) {
 		let answer = _at(h.results,0)
+		if let out=reply {
+			for i in 0..min(len(h.results),2) {
+				let v=h.results[i]
+				push(out,v.kind<=FIXED ? v : _nil())
+			}
+		}
 		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {
 		h.errors++
@@ -1647,12 +1670,17 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		if has(h.bodies,name) { profile.leave(p) }
 	}
 	// Even an errored Lua handler retains edits made before the error.
-	if let cache=h.persistent {
-		if let _=project_state.finish(h,g,cache) {} else why {
-			h.errors++
-			h.last=name+": "+why
+	if outer {
+		if let cache=h.session.cache {
+			if let _=project_state.finish(h,g,cache) {} else why {
+				h.errors++
+				h.last=name+": "+why
+			}
+			h.session.cache=none
 		}
-		h.persistent=none
+		h.session.active=false
+		h.session.records=[]
+		h.session.meta={}
 	}
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }
@@ -1660,7 +1688,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.cmd = none
 	if len(h.extra)>0 { h.extra = [] }
 	h.copy = none
-	h.project_arg = none
+	if len(h.project_args)>0 { h.project_args=[] }
 	h.records = []
 	h.meta = {}
 	h.units = none

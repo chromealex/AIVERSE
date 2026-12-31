@@ -6,6 +6,22 @@ MESSAGES = """on("message", function(e)
 end)
 """
 SCRIPTS = {
+    "scripts/nested.lua": """function before_damage(info, extra)
+  if extra~=nil then error("extra") end
+  game.log("dispatch=before",state.count,info.amount)
+  state.count=(state.count or 0)+1
+  game.data(info.unit).seen=state.count
+  return 1
+end
+on("start",function()
+  local who=game.spawn("footman",1,12,12)
+  state.count=20
+  local d=game.data(who)
+  d.seen=1
+  game.damage(who,5)
+  game.log("dispatch=after",state.count,d.seen)
+end)
+""",
     "scripts/orders.lua": """function before_command(player, c)
   if c.type == "rally" then
     game.log("dispatch=command", player, c.type, c.param, c.units[1], c.x, c.z)
@@ -75,6 +91,7 @@ def project(folder, name, source):
 # Full native script log, including the shared message table indices.
 # The same reason must reuse its index after loading at tick 20.
 EXPECTED = {
+    "scripts/nested.lua": [(0, "before 20 3"), (0, "after 21 21")],
     "scripts/orders.lua": [
         (0, "message 0 start 0"),
         (2, "train 1 peasant 2"),

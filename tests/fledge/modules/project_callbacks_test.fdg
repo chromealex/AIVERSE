@@ -83,7 +83,7 @@ test "project area, field and fractional timer registration" {
 }
 
 test "project unsupported forms leave no partial handlers" {
-	for code in ["function game(x) end","function before_damage(e) end","function f(a,b) end",
+	for code in ["function game(x) end","function before_damage(1) end","function f(a,) end",
 		"on('missing_hook',function(e) end)","on_area('x','other',function() end)",
 		"every(fx(1,0),function() end)","on_field_threshold('x',1,function() end,'up')"] {
 		if let _=_plan("function ready() end "+code) { assert false }

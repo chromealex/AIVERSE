@@ -4,6 +4,8 @@ use game/game
 use game/lua_tokens
 use game/num
 use game/project_calls
+use game/project_guards
+use game/project_state
 use game/project_events
 use game/project_log
 use game/rule_scripts as rules
@@ -59,12 +61,18 @@ fn _direct(n:syntax.Node) -> bool {
 
 fn _body(r:Reader,kind,name:str,period:long) -> Callback! {
 	_need(r,"(")?
-	var param=""
+	let params:[str]=[]
 	let line=r.lines[r.at-(kind=="function" ? 3 : 2)]
-	if kind!="start"&&r.tokens[r.at]!=")" { param=_take(r)? }
+	if kind!="start"&&r.tokens[r.at]!=")" {
+		push(params,_take(r)?)
+		while kind=="function"&&r.tokens[r.at]=="," {
+			r.at++
+			push(params,_take(r)?)
+		}
+	}
 	_need(r,")")?
 	let with_arg=kind!="start"&&kind!="tick"&&kind!="every"&&kind!="triggers"
-	let parsed=with_arg ? (syntax.project_function(r.tokens,r.lines,r.at,param)?) : (syntax.project_body(r.tokens,r.lines,r.at,param)?)
+	let parsed=with_arg ? (syntax.project_parameters(r.tokens,r.lines,r.at,params)?) : (syntax.project_body(r.tokens,r.lines,r.at,len(params)==0 ? "" : params[0])?)
 	parsed.body.line=line
 	r.at=parsed.next
 	let checked=vm.prepare_project(_copy(parsed.body))?
@@ -119,7 +127,7 @@ fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
 		}
 		if mode=="function" {
 			let fn_=_take(r)?
-			if !syntax.project_name(fn_)||contains(["before_damage","before_command","can_build","can_train","can_cast","on_command"],fn_) {
+			if !syntax.project_name(fn_) {
 				fail("unsupported project function")
 			}
 			push(out,_body(r,"function",fn_,0)?)
@@ -188,14 +196,13 @@ fn _named(h:vm.Hook,g:game.Game,name:str,c:rules.Call) -> bool {
 	let s=rules._of(g)
 	if rules.has_value(s.unknown,name) { return false }
 	let before=h.errors
+	project_state.prepare_args(h)
 	if let arg=project_calls.argument(h,g,c) {
-		h.project_arg=arg
+		h.project_args=[arg]
 		let result=_invoke(h,g)
 		if before==h.errors { return result }
 	} else why { h.last=why }
-	push(s.unknown,name)
-	sort(s.unknown)
-	rules.mistake(g,h.last+" [function "+name+" disabled]")
+	project_guards.disable(g,name,h.last)
 	return false
 }
 
@@ -203,8 +210,9 @@ fn _action(h:vm.Hook,g:game.Game,name:str,c:rules.Call) { _named(h,g,name,c) }
 
 fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
 	let before=h.errors
-	if e.name=="tick"||e.name=="every" { h.project_arg=vm._number(g.tick) }
-	else if e.name!="start" { h.project_arg=project_events.argument(h,g,e,rules._named(e.name)>=0) }
+	project_state.prepare_args(h)
+	if e.name=="tick"||e.name=="every" { h.project_args=[vm._number(g.tick)] }
+	else if e.name!="start" { h.project_args=[project_events.argument(h,g,e,rules._named(e.name)>=0)] }
 	_invoke(h,g)
 	if h.errors!=before {
 		rules._of(g).disabled[index]=1
@@ -229,6 +237,7 @@ fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
 	let handle:fn(game.Game,rules.Event)=(g,e)=>_event(h,g,e,index)
 	if c.kind=="function" {
 		let name=c.name
+		project_guards.register(s,name,h)
 		rules.action(s,name,(g,call)=>_action(h,g,name,call))
 		rules.condition(s,name,(g,call)=>_named(h,g,name,call))
 	} else if c.kind=="triggers" {
@@ -242,8 +251,10 @@ fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
 
 fn install(s:rules.Scripts,plan:[Callback]) {
 	let globals:{str:vm.Hook}={}
+	let session=project_state.session()
 	for c in plan {
 		if let h=vm.prepare_project(_copy(c.body)) {
+			h.session=session
 			h.module_id=len(c.file)>59 ? "..."+c.file[len(c.file)-56..] : c.file
 			_add(s,c,h)
 			if c.kind=="function" { globals[c.name]=h }

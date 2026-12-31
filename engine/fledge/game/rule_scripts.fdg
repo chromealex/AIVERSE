@@ -664,14 +664,17 @@ fn _ask[T](s: Scripts, other: T, question: fn() -> T) -> T {
 	return x
 }
 
+fn refusal_message(g:game.Game,player:int,text:str) {
+	if player<=0 { return }
+	let list=game_state.trigger_state(g).messages
+	let i=pairs.place(list,text)
+	if i==len(list) { push(list,text) }
+	events.emit(g,simulation.sim_event_with3(components.EV_MESSAGE,player,pools.nobody(),pools.nobody(),i))
+}
+
 fn _allowed(g: game.Game, player: int, why: str?) -> bool {
 	if let text = why {
-		if text!=""&&player>0 {
-			let list = game_state.trigger_state(g).messages
-			let i = pairs.place(list, text)
-			if i==len(list) { push(list, text) }
-			events.emit(g, simulation.sim_event_with3(components.EV_MESSAGE, player, pools.nobody(), pools.nobody(), i))
-		}
+		if text!="" { refusal_message(g,player,text) }
 		return false
 	}
 	return true

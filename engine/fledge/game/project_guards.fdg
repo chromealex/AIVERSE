@@ -1,0 +1,91 @@
+// ScriptEngine.cpp hookCall, hookAllows and runCommand. The simulation owns
+// nesting, target validation, payment and cooldowns. Only a Lua boolean false
+// vetoes an operation. A failed before-hook defaults to the unmodified action.
+// Serial VM dispatch is exempt from SIMD and GPU-TWIN.
+use game/game
+use game/num
+use game/project_inputs as inputs
+use game/project_log
+use game/project_state
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/twin_tick as vm
+
+fn disable(g:game.Game,name,why:str) {
+	let s=rules._of(g)
+	if rules.has_value(s.unknown,name) { return }
+	push(s.unknown,name)
+	sort(s.unknown)
+	rules.mistake(g,why+" [function "+name+" disabled]")
+}
+
+fn _run(h:vm.Hook,g:game.Game,args:[vm.Value]) -> [vm.Value]! {
+	let before=h.errors
+	project_log.attach(h,g)
+	let reply=vm.project_results(h,g,args)
+	project_log.detach(h)
+	if h.errors!=before { fail(h.last) }
+	return reply
+}
+
+fn _call(h:vm.Hook,g:game.Game,name:str,make:fn(vm.Hook,game.Game)->[vm.Value]!) -> [vm.Value] {
+	if rules.has_value(rules._of(g).unknown,name) { return [] }
+	project_state.prepare_args(h)
+	if let args=make(h,g) {
+		if let result=_run(h,g,args) { return result }
+		else why { disable(g,name,why) }
+	} else why { disable(g,name,why) }
+	return []
+}
+
+fn _damage(h:vm.Hook,g:game.Game,b:rules.Blow) -> num.Num {
+	let result=_call(h,g,"before_damage",(hook,world)=>inputs.before_damage(hook,world,b))
+	let v=vm._at(result,0)
+	if v.kind==vm.FIXED||v.kind==vm.INTEGER {
+		if let amount=vm._amount(v) { return amount }
+	}
+	return b.amount
+}
+
+fn _refused(reply:[vm.Value]) -> bool =
+	len(reply)>0&&reply[0].kind==vm.BOOLEAN&&reply[0].n==0
+
+fn _veto(h:vm.Hook,g:game.Game,name:str,player:int,make:fn(vm.Hook,game.Game)->[vm.Value]!) -> str? {
+	let reply=_call(h,g,name,make)
+	if !_refused(reply) { return none }
+	let reason=vm._at(reply,1)
+	if reason.kind!=vm.STRING { return "" }
+	let text=split(reason.text,"\0")[0]
+	// Empty strings still emit a message in Lua. The typed rules use
+	// an empty reason for a silent refusal and emit nonempty reasons.
+	if text=="" { rules.refusal_message(g,player,text) }
+	return text
+}
+
+fn _order(h:vm.Hook,g:game.Game,o:rules.Order) -> bool {
+	// Command failures affect this attempt only, never disabledFns.
+	var error=""
+	project_state.prepare_args(h)
+	if let args=inputs.order(h,g,o) {
+		if let result=_run(h,g,args) { return !_refused(result) }
+		else why { error=why }
+	} else why { error=why }
+	rules._say(rules._of(g),true,g.tick,error+" [command "+o.id+", player "+str(o.player)+"]")
+	return false
+}
+
+fn register(s:rules.Scripts,name:str,h:vm.Hook) {
+	rules.on_order(s,name,(g,o)=>_order(h,g,o))
+	rules.veto(s,name,(g,p,arg)=>_veto(h,g,name,p,(hook,world)=>inputs.named(hook,world,p,arg)))
+	if name=="before_damage" {
+		rules.before_damage(s,(g,b)=>_damage(h,g,b))
+	} else if name=="before_command" {
+		rules.before_command(s,(g,c)=>_veto(h,g,name,c.player,(hook,world)=>inputs.before_command(hook,world,c)))
+	} else if name=="can_build" {
+		rules.can_build(s,(g,p,t,at,builder)=>_veto(h,g,name,p,(hook,world)=>inputs.can_build(hook,world,p,t,at,builder)))
+	} else if name=="can_train" {
+		rules.can_train(s,(g,p,t,producer)=>_veto(h,g,name,p,(hook,world)=>inputs.can_train(hook,world,p,t,producer)))
+	} else if name=="can_cast" {
+		rules.can_cast(s,(g,caster,i,target,at)=>_veto(h,g,name,api.owner(g,caster),(hook,world)=>inputs.can_cast(hook,world,caster,i,target,at)))
+	}
+}
