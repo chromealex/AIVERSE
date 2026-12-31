@@ -3,6 +3,8 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-box-library.md",
+    "tests/fledge/box_index.cpp",
     "docs/agent-handoffs/fledge-core-actor-pack-root.md",
     "tests/fledge/modules/actor_content_test.fdg",
     "tests/fledge/modules/actor_pack_root_test.fdg",

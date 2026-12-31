@@ -585,8 +585,10 @@ else()
 endif()
 add_test(NAME library_behavior_simulation_lod COMMAND nemi_behavior_simulation_lod_tests)
 
-add_executable(nemi_spatium_tests spatium.cpp)
-target_link_libraries(nemi_spatium_tests PRIVATE NEMI::lib_spatial)
+# AdaptiveSpatial moved to box_search.fdg. Exercise the same public index as the engine.
+add_executable(nemi_spatium_tests ../fledge/box_index.cpp)
+target_compile_features(nemi_spatium_tests PRIVATE cxx_std_20)
+target_link_libraries(nemi_spatium_tests PRIVATE nemi_fledge Threads::Threads)
 if(MSVC)
     target_compile_options(nemi_spatium_tests PRIVATE /W4 /WX)
 else()
