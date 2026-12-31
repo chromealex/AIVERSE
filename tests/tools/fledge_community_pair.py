@@ -109,6 +109,8 @@ def exercise(args, work):
     configure("OFF")
     gather_arm.rename(work / "rejected")
     (work / "saved").rename(gather_arm)
+    pin(gather_arm)
+    configure("ON")
     # A matching pin and valid per-file digests are insufficient when the
     # codecs would be substituted across two different runtimes.
     codec = gather_intel / "std/lib/jpeg.c"
