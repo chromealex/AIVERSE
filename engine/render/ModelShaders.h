@@ -663,7 +663,9 @@ void main() {
         float juvenile = max(0.0,1.0-ocularPhase);
         vec3 contactLoss = vec3(0.33,0.37,0.39)*juvenile+0.16*elder;
         vec3 scleraLight = bounce*(1.0-contactLoss*exp(-lidDistance*lidDistance/2.25));
-        transmission *= mix(vec3(1.0),scleraLight,smoothstep(0.94,1.10,eyeR));
+        // A submillimetre slit no longer exposes diffuse sclera.
+        float rimExposure = smoothstep(0.02,0.40,gap.x+gap.y);
+        transmission *= mix(vec3(1.0),scleraLight,rimExposure*smoothstep(0.94,1.10,eyeR));
     }
     base.rgb *= mix(vec3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);
@@ -1873,7 +1875,9 @@ fragment float4 fs_main(
         float juvenile = max(0.0,1.0-ocularPhase);
         float3 contactLoss = float3(0.33,0.37,0.39)*juvenile+0.16*elder;
         float3 scleraLight = bounce*(1.0-contactLoss*exp(-lidDistance*lidDistance/2.25));
-        transmission *= mix(float3(1.0),scleraLight,smoothstep(0.94,1.10,eyeR));
+        // A submillimetre slit no longer exposes diffuse sclera.
+        float rimExposure = smoothstep(0.02,0.40,gap.x+gap.y);
+        transmission *= mix(float3(1.0),scleraLight,rimExposure*smoothstep(0.94,1.10,eyeR));
     }
     base.rgb *= mix(float3(1.0),transmission,lidWeight);
     float lidWindow = mix(1.0,available,lidWeight);

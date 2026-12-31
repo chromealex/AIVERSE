@@ -1845,7 +1845,7 @@ void test() {
             expect(shader.find("rimMm*rimMm+")!=std::string::npos &&
                    shader.find("0.28+0.72*rimAO")!=std::string::npos &&
                    shader.find("contactLoss*exp(-lidDistance*lidDistance/2.25)")!=std::string::npos &&
-                   shader.find("scleraLight,smoothstep(0.94,1.10,eyeR)")!=std::string::npos,
+                   shader.find("scleraLight,rimExposure*smoothstep(0.94,1.10,eyeR)")!=std::string::npos,
                    "Missing two-rim sclera occlusion twin");
             expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
                    shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
