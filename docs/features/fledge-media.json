@@ -3,6 +3,10 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/city_mirror.fdg",
+    "tests/fledge/modules/city_mirror_test.fdg",
+    "tests/tools/fledge_city_mirror.py",
+    "docs/agent-handoffs/fledge-media-city-mirror.md",
     "tests/fledge/modules/city_accounts_test.fdg",
     "docs/agent-handoffs/fledge-media-city-accounts.md",
     "docs/agent-handoffs/fledge-media-city-direction.md",

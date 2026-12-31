@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Apply CityNet snapshots to a local ECS match with prediction, events and account state. See [checks](../agent-handoffs/fledge-media-city-mirror.md).
+
 Check the final CityNet account lifecycle across server restart, seat changes and offline sale. See [checks](../agent-handoffs/fledge-media-city-accounts.md).
 
 Compare every direct-control direction with the native input helper and verify unbroken city movement through tick 80. See [checks](../agent-handoffs/fledge-media-city-direction.md).
