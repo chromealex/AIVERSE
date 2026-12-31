@@ -2,6 +2,8 @@
 
 Pin the reachable simulation source inventory of dynamic project callbacks and validate loaded imports before admission. See [checks](../agent-handoffs/fledge-core-project-imports.md).
 
+Validate project Lua inventories during source kit creation and verify the same inventory offline. See [checks](../agent-handoffs/fledge-core-catalog-kit.md).
+
 Bind module export tables before their methods and guard shared exports against runtime edits. See [checks](../agent-handoffs/fledge-core-project-exports.md).
 
 Share callback closures during synchronous nested project calls and release them at the outer boundary. See [checks](../agent-handoffs/fledge-core-project-closures.md).
