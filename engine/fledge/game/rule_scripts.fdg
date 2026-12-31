@@ -754,8 +754,10 @@ fn may(g: game.Game, s: Scripts, name: str, player: int, arg: str) -> bool {
 // Seconds until a player may give a command again.
 fn cooldown(g: game.Game, player, index: int) -> num.Num {
 	if let s = of(g) {
-		if player<1||player>len(s.ready)||index<0||index>=len(s.commands) { return num.zero() }
-		let at = s.ready[player-1][index]
+		if player<1||player>len(s.ready)||player>=sides.slots(g)||g.tick_rate==0||index<0||index>=len(s.commands) { return num.zero() }
+		let row = s.ready[player-1]
+		if index>=len(row) { return num.zero() }
+		let at = row[index]
 		if at>g.tick { return num.ratio(at-g.tick, g.tick_rate) }
 	}
 	return num.zero()
@@ -957,17 +959,34 @@ fn _io_timer(a: archive.Archive, t: Timer) -> Timer {
 // One row more than there are seats: the first one is of no player.
 fn _io_ready(a: archive.Archive, s: Scripts, seats: int) {
 	let many = len(s.commands)
-	let n = archive.count(a, len(s.ready)==0 ? 0 : (seats+1)*many, 4)
+	let rows = len(s.ready)
+	// Save.cpp ioCooldowns: once present there is one complete row per
+	// permanent seat, even for players no longer alive.
+	if a.writing&&rows!=0&&(rows!=seats||many==0) {
+		archive.fail(a)
+		return
+	}
+	let n = archive.count(a, rows==0 ? 0 : (seats+1)*many, 4)
 	if !a.ok||n!=0&&n!=(seats+1)*many {
 		archive.fail(a)
 		return
 	}
 	if !a.writing { s.ready = [] }
 	if n==0 { return }
-	for _ in 0..many { if archive.half(a, 0)!=0 { archive.fail(a) } }
+	for _ in 0..many {
+		if archive.half(a,0)!=0||!a.ok { archive.fail(a); return }
+	}
 	for p in 0..seats {
-		if !a.writing { push(s.ready, array(many, long(0))) }
-		for i in 0..many { s.ready[p][i] = archive.half(a, s.ready[p][i]) }
+		if a.writing {
+			let row=s.ready[p]
+			if len(row)!=many { archive.fail(a); return }
+			for t in row { archive.half(a,t) }
+		} else {
+			let row:[long]=array(many,0)
+			for i in 0..many { row[i]=archive.half(a,0) }
+			if !a.ok { return }
+			push(s.ready,row)
+		}
 	}
 }
 
