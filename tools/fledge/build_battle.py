@@ -244,7 +244,7 @@ def stage_rules(folder, module, project, rules_map=None):
         out.write("]\n\t}\n}\n")
 
 
-NETWORK = ("battle", "server", "netbot", "voxel-server", "actor-server", "actor-probe")
+NETWORK = ("battle", "city", "server", "netbot", "voxel-server", "actor-server", "actor-probe")
 
 
 def stage_host(folder, app):
@@ -281,15 +281,15 @@ def main():
     parser.add_argument("--rules-map", type=Path, help="map under --rules-project whose scripts follow the rules entries")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
-    if args.app in NETWORK and args.app != "voxel-server" and args.numeric_mode == "float":
-        parser.error("float mode requires --app headless, community or voxel-server")
+    if args.app in NETWORK and args.app not in ("voxel-server", "city") and args.numeric_mode == "float":
+        parser.error("float mode requires --app headless, community, city or voxel-server")
     if args.emit_c_only and not args.release:
         parser.error("--emit-c-only requires --release")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
     if args.rules or args.rules_project or args.rules_map:
-        if args.app not in ("headless", "battle", "server", "netbot") or not args.rules or not args.rules_project:
-            parser.error("--rules and --rules-project must be paired with --app headless, battle, server or netbot")
+        if args.app not in ("headless", "battle", "server", "netbot", "city") or not args.rules or not args.rules_project:
+            parser.error("--rules and --rules-project must be paired with --app headless, battle, server, netbot or city")
         sys.path.insert(0, str(ROOT))
     if args.native and (args.app != "headless" or not args.native.is_file() or args.native.suffix != ".fdg"):
         parser.error("--native requires --app headless and an existing .fdg installer")
@@ -319,7 +319,7 @@ def main():
             except (OSError, ValueError) as error:
                 parser.error(str(error))
         stage_host(folder, args.app)
-        if args.app not in ("battle", "netbot", "voxel-server"):
+        if args.app not in ("battle", "netbot", "voxel-server", "city"):
             # Replay::currentBuildId takes the same engine version as the CMake project.
             release = ROOT / "tools/release/release_assets.py"
             engine = subprocess.check_output([sys.executable, "-B", release, "version"], text=True).strip()
