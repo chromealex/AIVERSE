@@ -10947,6 +10947,16 @@
           "date": "2026-12-06"
         },
         {
+          "id": "android-startup-recovery",
+          "status": "done",
+          "date": "2026-12-30",
+          "target": "5.2.2",
+          "title": "Восстановление запуска и диагностика Android",
+          "titleEn": "Android startup recovery and diagnostics",
+          "text": "Повтор открытия экрана, защита ввода, восстановление поверхности, повторное использование ресурсов и диагностика этапов запуска.",
+          "textEn": "Recover screen and surface transitions, service stalled input, reuse graphics resources and trace startup stages."
+        },
+        {
           "id": "android-gpu-exit",
           "status": "done",
           "date": "2026-12-06",

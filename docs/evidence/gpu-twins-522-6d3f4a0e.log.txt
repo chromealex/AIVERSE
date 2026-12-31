@@ -1,0 +1,12 @@
+1/2 Test #1155: cloth_gpu ........................   Passed    0.51 sec
+2/2 Test #1157: cloth_gpu_parity_metal ...........   Passed    3.61 sec
+100% tests passed, 0 tests failed out of 2
+Total Test time (real) =   4.53 sec
+1/6 Test #239: webgpu_twin_results ..............   Passed    0.20 sec
+2/6 Test #593: compute_profile ..................   Passed    0.09 sec
+3/6 Test #594: compute_policy ...................   Passed    0.10 sec
+4/6 Test #613: compute_twin_catalog .............   Passed    0.51 sec
+5/6 Test #699: gl_program_build_pool ............   Passed    0.57 sec
+6/6 Test #874: gles_compute_source ..............   Passed    0.34 sec
+100% tests passed, 0 tests failed out of 6
+Total Test time (real) =   2.23 sec

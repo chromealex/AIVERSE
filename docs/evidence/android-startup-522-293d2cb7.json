@@ -1,0 +1,10 @@
+{
+  "sha": "293d2cb73f5ab6faefc439b9053364be0ca7917b",
+  "argv": [
+    "bash",
+    "tests/android_startup_checks.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/android-startup-522-293d2cb7.log.txt",
+  "sha256": "7a00df24174f54a06b0f02f85871b1840cb007a72a932b978aa45bf59bb5b1b1"
+}

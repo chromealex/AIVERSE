@@ -135,6 +135,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("diagnostics.pulse_platform_timing", "diagnostics", "engine/pulse/PlatformTiming.h", "", Exempt) \
     X("diagnostics.pulse_source_scopes", "diagnostics", "engine/pulse/SourceScopes.h", "", Exempt) \
     X("diagnostics.thread_cpu_clock", "diagnostics", "engine/platform/ThreadCpuClock.h", "", Exempt) \
+    X("diagnostics.android_startup_trace", "diagnostics", "engine/platform/android/StartupTrace.h", "", Exempt) \
     X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
     X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
     X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \

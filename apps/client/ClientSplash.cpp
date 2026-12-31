@@ -1,3 +1,7 @@
+#ifdef __ANDROID__
+#include <chrono>
+#include "engine/platform/android/StartupTrace.h"
+#endif
 #include "ClientSplash.h"
 
 namespace nemi::client {
@@ -13,7 +17,17 @@ void ClientBoot::init(gfx::Device& dev, GameClient& client, Mode mode, std::func
     if (contentWait) platform::requestAllContent();
     splash::Boot::Hooks h;
     h.steps = GameClient::kInitSteps;
-    h.step = [&client](gfx::Device& d, int i) { client.initStep(d, i); };
+    h.step = [&client](gfx::Device& d, int i) {
+#ifdef __ANDROID__
+        static const char* const names[GameClient::kInitSteps] = {"rules", "renderer", "view", "effects", "audio", "interface"};
+        const auto from = std::chrono::steady_clock::now();
+#endif
+        client.initStep(d, i);
+#ifdef __ANDROID__
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from);
+        platform::startup::trace().mark(names[i], int(ms.count()));
+#endif
+    };
     h.weight = [](int i) { return GameClient::initWeight(i); };
     h.frame = [&client](gfx::Device& d, double dt) { client.frame(d, dt); };
     h.overlay = [&client](gfx::Device& d, double dt, float shown, int step) {

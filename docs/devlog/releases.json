@@ -18,6 +18,36 @@
   ],
   "releases": [
     {
+      "version": "5.2.2",
+      "tag": "v5.2.2",
+      "date": "2026-12-30",
+      "commit": "2bc6b8b5",
+      "title": "Восстановление запуска на Android",
+      "titleEn": "Android startup recovery",
+      "summary": "Если первый экран не открылся, движок повторяет попытку. Разработчики могут узнать, до какого этапа дошла загрузка и почему завершился предыдущий процесс.",
+      "summaryEn": "The engine retries a failed opening screen. Developers can see how far startup progressed and, when available, why the previous process ended.",
+      "highlights": [
+        {
+          "title": "Повторное открытие экрана",
+          "titleEn": "Retrying a screen",
+          "text": "При ошибке загрузки документа или обработчика открытия движок делает до трёх повторных попыток, затем возвращается к стартовому экрану или меню.",
+          "textEn": "If the document fails to load or its open callback fails, the engine retries up to three times before returning to the entry screen or menu."
+        },
+        {
+          "title": "Графика при запуске",
+          "titleEn": "Graphics during startup",
+          "text": "Движок восстанавливает поверхность OpenGL ES после временных ошибок. Заставка и интерфейс могут использовать одну текстуру для одной и той же картинки в исходном размере.",
+          "textEn": "The engine recreates the OpenGL ES surface after transient errors. The splash and UI can share a texture for the same full-size image."
+        },
+        {
+          "title": "Диагностика с согласия игрока",
+          "titleEn": "Diagnostics with player consent",
+          "text": "Событие startup_stage отмечает этапы запуска вплоть до показа экрана. При следующем запуске startup_previous передаёт последнюю сохранённую отметку и доступную на Android 11 и новее причину завершения процесса.",
+          "textEn": "The startup_stage event tracks startup through screen presentation. On the next launch, startup_previous reports the last saved checkpoint and the process exit reason when available on Android 11 or later."
+        }
+      ]
+    },
+    {
       "version": "5.2.1",
       "tag": "v5.2.1",
       "date": "2026-12-29",

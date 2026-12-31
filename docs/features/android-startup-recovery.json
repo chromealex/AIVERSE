@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "id": "android-startup-recovery",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/ClientScript.cpp",
+    "apps/client/ClientSplash.cpp",
+    "docs/agent-handoffs/android-startup-recovery-522.md",
+    "docs/agent-handoffs/android-startup-recovery-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/android-startup.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/android-startup-522-5653360f.json",
+    "docs/evidence/android-startup-522-5653360f.log.txt",
+    "docs/features/android-startup-recovery.json",
+    "engine/assets/ui/lib/meta.lua",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/gfx/StartupImage.h",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "engine/platform/android/StartupTrace.h",
+    "engine/platform/android/SurfaceRecovery.h",
+    "engine/services/Privacy.cpp",
+    "engine/splash/SplashScreen.cpp",
+    "engine/splash/SplashScreen.h",
+    "engine/ui/UiInternal.h",
+    "engine/ui/UiLayer.cpp",
+    "engine/ui/UiRender.cpp",
+    "platform/android/template/app/src/main/java/software/nemi/platform/NemiActivity.java",
+    "skills/verification/nemi-mobile-perf/SKILL.md",
+    "tests/android_startup.lua",
+    "tests/android_startup_checks.sh",
+    "tests/android_startup_trace.cpp",
+    "tests/android_surface_recovery.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Android screen recovery, surface retries, input watchdog, program cache, shared splash images and consented startup diagnostics.",
+      "evidence": [
+        "engine/platform/android/PlatformAndroid.cpp",
+        "engine/assets/ui/lib/meta.lua"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Register the Android checkpoint writer as diagnostic file I/O in the compute catalog. No per-element workload.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The platform loop uses the existing Android activity, analytics and render callbacks. No game ABI change.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The mobile performance skill links to the startup workflow. Catalog check passed.",
+      "evidence": [
+        "skills/verification/nemi-mobile-perf/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No authored setting or editor operation.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Runtime-only change without an editable surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No new scene component or inspector property.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Host checks cover consent, checkpoint recovery and time limits.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md",
+        "docs/evidence/android-startup-522-5653360f.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring or execution changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Trace bounds and retries tested. Prior device observations are separate. No benchmark on this port.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "NDK 27 arm64 API 26 object compilation and Java API 35 compilation. Device check pending on this port.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the existing Android framework, RmlUi and analytics bridge. No new SDK.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No simulation or server behavior.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The Lua failure fixture shows transient, persistent and superseded root changes.",
+      "evidence": [
+        "tests/android_startup.lua"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Five C++ host checks and Lua screen recovery fixtures passed.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md",
+        "docs/evidence/android-startup-522-5653360f.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Tested source revision, real results, failure history, paths and remaining limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/android-startup-recovery-522.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Explains stages, checkpoint lifetime, exit attribution and limitations.",
+      "evidence": [
+        "docs/android-startup.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Android reliability and diagnostics. No new site content or changed visual design.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "nemi-mobile-perf"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/android-startup-522-5653360f.json"
+  ]
+}

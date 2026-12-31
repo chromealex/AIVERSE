@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine/gfx/Gfx.h"
+#include "engine/gfx/StartupImage.h"
 #include "engine/ui/UiSpareBuffers.h"
 #include "engine/ui/UiLayer.h"
 
@@ -60,7 +61,7 @@ private:
     uint32_t frame_ = 0;
     void applyScissor();
     // linear: RGBA8_sRGB premultiplied in linear light (no decode in the shader)
-    struct Texture { gfx::TextureHandle tex; bool owned = false; bool linear = false; std::string dynamicName; bool flipY = false; };
+    struct Texture { gfx::TextureHandle tex; bool owned = false; bool linear = false; std::string dynamicName; bool flipY = false; std::shared_ptr<gfx::StartupImage> splash; };
     Rml::TextureHandle createLinearImage(unsigned char* rgba, Rml::Vector2i dims);
     template <class T> static uintptr_t put(std::vector<T>& v, std::vector<uintptr_t>& freeList, T item);
 
