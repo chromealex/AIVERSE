@@ -3,6 +3,8 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/city_accounts_test.fdg",
+    "docs/agent-handoffs/fledge-media-city-accounts.md",
     "docs/agent-handoffs/fledge-media-city-direction.md",
     "engine/fledge/game/direct_control_input.fdg",
     "tests/fledge/modules/direct_control_direction_test.fdg",
