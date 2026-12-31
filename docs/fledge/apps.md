@@ -295,7 +295,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
 | Map layers as texts of its document, with the discs and rectangles of old maps | `apps/editor/fledge/cell_rows.fdg` | the layers of `MapDoc::parseJson`, `toJson` and of the bodies in `MapDocPlanet.cpp` |
-| The report of a playtest, classes of runs, balance and pages ([checks](../agent-handoffs/fledge-apps-playtest-docs.md)) | `engine/fledge/playtest_report.fdg` | `engine/playtest/PlaytestReport.cpp` (rest of it: the calls) |
+| The report of a playtest, classes of runs, balance and pages ([checks](../agent-handoffs/fledge-apps-playtest-docs.md)) | `engine/fledge/playtest_report.fdg` | `game/offline_reports.fdg` for direct document input, native callers remain |
 | Who is stuck, idle or at a dead end in a playtest, its pictures from above (docs/playtest.md) | `engine/fledge/playtest_watch.fdg`, `playtest_frame.fdg` | `engine/playtest/Playtest.cpp` (rest of it: reading the simulation and encoding PNG) |
 | Mechanics from a description, typed parts, atomic changes and undo ([checks](../agent-handoffs/fledge-apps-mechanic-composer.md)) | `engine/fledge/mechanic_blocks.fdg`, `mechanic_words.fdg`, `mechanic_plan.fdg`, `mechanic_composer.fdg` | Existing editor and demo C++ callers |
 | Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | the search of `engine/playtest/SoftlockCheck.cpp` (rest of it: the calls) |
@@ -433,6 +433,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - The mark of a World Process follows the numbers of a map with less than one pixel of difference; a group of areas with a member that may not be scaled shows no preview of a part of it.
 
 ## Ready, waits for its callers
+
+- `engine/playtest/PlaytestReport.cpp`: `playtest_report.fdg` and `game/offline_reports.fdg` cover classification, summary, Markdown and HTML from parsed runs. [Checks](../agent-handoffs/fledge-apps-playtest-docs.md).
 
 - `engine/playtest/MechanicComposer.cpp`: `mechanic_composer.fdg`, `mechanic_plan.fdg`, `mechanic_words.fdg`, `mechanic_blocks.fdg`. JSON validation, typed planning, changes and undo. [Native matrix](../agent-handoffs/fledge-apps-mechanic-composer.md).
 - `engine/playtest/MechanicComposer.h`: `mechanic_composer.fdg` exposes the typed authoring API. Editor, trials and demo migration remain with their callers.
