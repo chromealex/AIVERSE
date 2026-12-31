@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Convert twin tables with the Script.cpp safe_tostring prelude and Lua result rules. Compare real income twin logs and state with the [native runner](../agent-handoffs/fledge-world-twin-tostring.md).
+
 Reduce building route query cost in both modes. Keep complete native digests and compare a second trace with no path or state hashing. See [checks](../agent-handoffs/fledge-world-agent-query-cost.md).
 
 Connect ECS building agent routes to the shared walker and rider steps. Compare generated and authored routes with the native agent traces. See [checks](../agent-handoffs/fledge-world-building-agents.md).

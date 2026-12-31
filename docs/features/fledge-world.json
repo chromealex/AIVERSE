@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-twin-tostring.md",
+    "tests/fledge/modules/twin_tostring_test.fdg",
     "docs/agent-handoffs/fledge-world-agent-query-cost.md",
     "engine/fledge/game/building_agents.fdg",
     "engine/fledge/game/building_agent_systems.fdg",
