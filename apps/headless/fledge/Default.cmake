@@ -239,7 +239,8 @@ function(nemi_headless_sample_factory result directory)
         endif()
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${twin}" "${engine}/tools/income_catalog.fdg" "${engine}/game/lua_tokens.fdg"
-            "${engine}/game/twin_syntax.fdg" "${engine}/game/twin_tick.fdg" "${engine}/game/twin_format.fdg")
+            "${engine}/game/twin_syntax.fdg" "${engine}/game/twin_tick.fdg" "${engine}/game/twin_format.fdg"
+            "${engine}/game/twin_fields.fdg" "${engine}/game/rule_fields.fdg")
         set(features)
         if(NEMI_NUMERIC_MODE STREQUAL "float")
             list(APPEND features --feature float)
@@ -460,6 +461,8 @@ function(nemi_headless_default result)
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_map.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_tick.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_format.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_fields.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/rule_fields.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_syntax.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_sandbox.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_binding.fdg"
