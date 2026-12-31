@@ -1,0 +1,213 @@
+// Startup tick of ActionBotsConsumer.cpp::physicalInteractionConsumerExample.
+// GPU-TWIN: exempt. One object of each kind and a single ground collider.
+use archive
+use breaking_things as breaking
+use carrying
+use door_moves as doors
+use game/digest
+use game/library_settings as settings
+use game/native_fields as saved
+use game/num
+use gameplay_settings
+use handling
+use platforms
+use state_saves as records
+use world_solids as solids
+
+struct Config { n:[num.Num], c:[long] }
+
+fn _config(text:str) -> Config! {
+	let errors:[str] = []
+	let p = gameplay_settings.section(text,"interaction",errors)?
+	if len(errors)>0 { fail(errors[0]) }
+	let n:[num.Num] = []
+	for key in ["gravityMilli","skinMilli","carryMaxMassMilli","carryReachMilli","carryHoldDistanceMilli","carryHoldHeightMilli",
+		"carryFollowSpeedMilli","carryBreakDistanceMilli","throwMinImpulseMilli","throwMaxImpulseMilli","pushMaxSpeedMilli"] { push(n,num.ratio(p[key],1000)) }
+	let c = [p["carrySpeedPenaltyMilli"],p["carryMinSpeedMilli"],p["throwChargeTicks"],p["flightMaxTicks"],p["pushGridMoveTicks"],p["ropeIterations"],p["ropeDampingMilli"]]
+	if !handling.sound(n,c) { fail("interaction: invalid settings") }
+	return Config {n,c}
+}
+
+fn _config_hash(cfg:Config) -> long {
+	let h = digest.new_hasher()
+	for v in cfg.n { digest.number(h,v) }
+	for i in [handling.SLOWED,handling.LEAST_SPEED,handling.DAMPING] { digest.signed_wide(h,cfg.c[i]) }
+	for i in [handling.CHARGE,handling.FLIGHT,handling.CELL_TICKS,handling.ROUNDS] { digest.narrow(h,cfg.c[i]) }
+	return digest.value_of(h)&0x7fffffffffffffff
+}
+
+struct Definitions {
+	item:carrying.Things[num.Num]
+	door:doors.Doors[num.Num]
+	lift:platforms.Platforms[num.Num]
+	object:breaking.Things
+}
+
+fn _definitions() -> Definitions {
+	let z = num.zero()
+	let half = num.ratio(1,5)
+	let side = num.ratio(1,10)
+	let door = [num.of(3),z,num.of(-1)*side,num.of(5),num.of(2),side,z,z,z,num.of(2),z,z,num.ratio(1,4)]
+	return Definitions {
+		item:carrying.Things {words:[1,0,1,0],numbers:[num.of(6),half,half,half]},
+		door:doors.Doors {words:[2,0,1,12,12,0,1,0,0,0],numbers:door},
+		lift:platforms.Platforms {words:[3,platforms.BACK_AND_FORTH,0,2,0,1,0],numbers:[num.one(),num.ratio(1,4),num.one(),num.ratio(3,2)],
+			places:[z,z,num.of(8),z,num.of(4),num.of(8)],waits:[20]},
+		object:breaking.Things {things:[4,50,1000,0,0,0,0,1,1,2],rules:[],steps:[1,20,0,1],pieces:[1,2,2,4]}
+	}
+}
+
+// InteractionPersistence.h hashes the four immutable definitions in map order.
+// The pushable and rope maps are empty but retain their separators.
+fn _identity(d:Definitions) -> long {
+	let h = digest.new_hasher()
+	digest.signed_wide(h,d.item.words[0])
+	digest.narrow(h,d.item.words[1])
+	for v in d.item.numbers { digest.number(h,v) }
+	digest.narrow(h,d.item.words[2])
+	for _ in 0..3 { digest.narrow(h,0xc0ffee) }
+	let w = d.door.words
+	digest.signed_wide(h,w[0])
+	digest.narrow(h,w[1])
+	digest.narrow(h,w[2])
+	for v in d.door.numbers { digest.number(h,v) }
+	for v in [w[3],w[4],w[5],0,w[6]] { digest.narrow(h,v) }
+	digest.signed_wide(h,w[7])
+	digest.signed_narrow(h,w[8])
+	digest.narrow(h,0xc0ffee)
+	let lift = d.lift
+	digest.signed_wide(h,lift.words[0])
+	digest.narrow(h,0)
+	for i in 0..3 { digest.number(h,lift.numbers[i]) }
+	digest.narrow(h,len(lift.places)/3)
+	for v in lift.places { digest.number(h,v) }
+	digest.narrow(h,lift.words[1])
+	digest.number(h,lift.numbers[3])
+	digest.narrow(h,len(lift.waits))
+	for v in lift.waits { digest.narrow(h,v) }
+	digest.narrow(h,1)
+	digest.narrow(h,0xc0ffee)
+	let obj = d.object
+	for i in 0..3 { digest.signed_wide(h,obj.things[i]) }
+	digest.narrow(h,0)
+	digest.narrow(h,1)
+	digest.signed_wide(h,obj.steps[0])
+	digest.signed_wide(h,obj.steps[1])
+	for i in 0..2 {
+		digest.narrow(h,1)
+		digest.signed_wide(h,obj.pieces[2*i])
+		digest.narrow(h,obj.pieces[2*i+1])
+	}
+	return digest.value_of(h)&0x7fffffffffffffff
+}
+
+fn _events() -> handling.Told[num.Num] = handling.Told {words:array(20,long(0)),places:array(12,num.zero()),many:[0]}
+
+fn _world(w:solids.Solids[num.Num],sweep:bool) -> handling.World[num.Num] {
+	let ask = array(13,num.zero())
+	return handling.World {ask,look:(self,other)=>_look(w,ask,sweep,self,other)}
+}
+
+fn _look(w:solids.Solids[num.Num],ask:[num.Num],sweep:bool,self,other:long) -> long {
+	if sweep {
+		if let hit = solids.cast(w,solids.three(ask,0),solids.three(ask,3),solids.three(ask,6)) {
+			if hit.id!=self&&hit.id!=other {
+				ask[9] = hit.part
+				handling.put(ask,10,hit.normal)
+				return hit.id
+			}
+		}
+	} else {
+		for id in solids.query(w,solids.Sides {low:solids.three(ask,0),high:solids.three(ask,3)}) {
+			if id!=self&&id!=other { return id }
+		}
+	}
+	return long(-1)
+}
+
+// These records all describe the first completed tick.
+fn _end(a:archive.Archive) {
+	archive.wide(a,0,4)
+	archive.flag(a,true)
+}
+
+fn _table(a:archive.Archive,x:[long],sizes:[int]) {
+	records.rows(a,x,sizes,true)
+	_end(a)
+}
+
+fn _held(a:archive.Archive,s:carrying.Carried[num.Num]) {
+	archive.count(a,s.many_held,1)
+	records.row(a,s.held,0,[8,8])
+	for v in s.held_at { archive.number(a,v) }
+	records.row(a,s.held,2,[4,4,0])
+	archive.count(a,s.many_flying,1)
+	_end(a)
+}
+
+fn _carry(c:Config,d:Definitions,w:solids.Solids[num.Num]) -> [u8]! {
+	let z = num.zero()
+	let s = carrying.Carried {held:array(carrying.HELD,long(0)),held_at:array(3,z),flying:[],flying_at:[],many_held:0,many_flying:0}
+	let who = carrying.Things {words:[10,0,1,0,0],numbers:array(carrying.HANDS_NUMBERS,z)}
+	let free = carrying.Things {words:[1],numbers:[z,num.ratio(1,5),num.one()]}
+	let out = carrying.Things {words:array(carrying.DOES,long(0)),numbers:array(carrying.DOES_NUMBERS,z)}
+	let many = [0,0]
+	if !carrying.step(c.n,c.c,d.item,s,0,0,num.ratio(1,60),who,free,_world(w,true),out,many,_events())||
+		many[0]!=1||many[1]!=0||s.held[1]!=1 { fail("interaction: pickup failed") }
+	s.many_held = many[0]
+	return records.save(80,s,x=>carrying.sound(x,d.item,0),_held)
+}
+
+fn _open(c:Config,d:Definitions,w:solids.Solids[num.Num]) -> [u8]! {
+	let s:[long] = [2,doors.SHUT,0,0,0,0,0]
+	let order = doors.Doors {words:[10,2,doors.TO_OPEN,0,0,0],numbers:array(3,num.zero())}
+	if !doors.step(c.n,c.c,d.door,s,0,0,order,[],_world(w,false),[0],array(6,num.zero()),_events()) { fail("interaction: door step failed") }
+	return records.save(83,s,x=>doors.sound(x,d.door.words,0),(a,x)=>_table(a,x,[8,1,8,4,8,0,0]))
+}
+
+fn _ride(a:archive.Archive,g:platforms.Going[num.Num]) {
+	archive.count(a,1,1)
+	archive.wide(a,g.words[0],8)
+	for v in g.numbers { archive.number(a,v) }
+	records.row(a,g.words,1,[4,4,1,0,0,0])
+	records.rows(a,g.riders,[8],false)
+	_end(a)
+}
+
+fn _move(c:Config,d:Definitions) -> [u8]! {
+	let n = array(platforms.GOES_NUMBERS,num.zero())
+	for i in 0..3 { n[i] = d.lift.places[i] }
+	let g = platforms.Going {words:[3,1,0,1,1,0,0,0,0],numbers:n,riders:[]}
+	let aboard:[long] = [0]
+	if !platforms.step(c.n,c.c,d.lift,g,0,num.ratio(1,60),[],[10,3],aboard,_events())||
+		g.words[8]-g.words[7]!=1||aboard[0]!=10 { fail("interaction: platform step failed") }
+	g.riders = aboard
+	return records.save(84,g,x=>platforms.sound(x,d.lift.words),_ride)
+}
+
+fn _damage(d:Definitions) -> [u8]! {
+	let s:[long] = [4,d.object.things[1],0,0,0]
+	let debris:[long] = []
+	if !breaking.step(d.object,s,[1,4,1,35,0],[],debris)||len(debris)!=breaking.FALLS { fail("interaction: damage step failed") }
+	return records.save(85,s,x=>breaking.sound(x,d.object.things),(a,x)=>_table(a,x,[8,8,8,8,0]))
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	let c = _config(document)?
+	let d = _definitions()
+	let w = solids.solids(32,num.zero())
+	let floor = solids.Sides {low:solids.point(num.of(-20),num.of(-1),num.of(-20)),high:solids.point(num.of(20),num.zero(),num.of(20))}
+	if !solids.put(w,1,floor,1) { fail("interaction: ground unavailable") }
+	let data = [_carry(c,d,w)?,_open(c,d,w)?,_move(c,d)?,_damage(d)?]
+	let names = ["carry","doors","platforms","breakables"]
+	let h = digest.new_hasher()
+	let stored:[[long]] = []
+	for row in data {
+		push(stored,settings.stored(row)?)
+		digest.written(h,row[6..])
+	}
+	x.fields["mechanics.interaction.hash"] = digest.value_of(h)&0x7fffffffffffffff
+	x.fields["mechanics.interaction.config"] = _config_hash(c)
+	x.fields["mechanics.interaction.defs"] = _identity(d)
+	for i in 0..len(data) { x.arrays["mechanics.interaction."+names[i]] = stored[i] }
+}
