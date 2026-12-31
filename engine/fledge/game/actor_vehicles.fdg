@@ -380,11 +380,12 @@ fn interact(h: host.Host, k: int) -> bool {
 }
 
 fn sound_state(s: cars.VehicleState) -> bool {
-	let numbers = [
-		s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel,
-		s.track_left, s.track_right
-	]
-	return engine_vehicle.sound_state(numbers, [s.gear, s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0])
+	return engine_vehicle._sound_ride(engine_vehicle.Ride {
+		x:s.position.x,y:s.position.y,z:s.position.z,vx:s.velocity.x,vy:s.velocity.y,vz:s.velocity.z,
+		yaw:s.yaw,turning:s.yaw_rate,pitch:s.pitch,roll:s.roll,steer:s.steer,rpm:s.rpm,air:s.airspeed,
+		sink:s.sink,pull:s.long_accel,left:s.track_left,right:s.track_right,gear:s.gear,until:s.shift_until,
+		slips:s.slip_mask,last:s.last_tick,grounded:s.grounded,drifting:s.drifting,stalled:s.stalled,begun:s.initialized
+	})
 }
 
 fn _free(h: host.Host, point: [num.Num]) -> bool {
@@ -393,13 +394,55 @@ fn _free(h: host.Host, point: [num.Num]) -> bool {
 	return !host.blocked(h, low, host.body_high(h, at, h.rules.motor.height))&&num.size(at.x)<h.rules.limit&&num.size(at.z)<h.rules.limit
 }
 
+// Occupants in definition order. A zero actor or an unknown seat must
+// reject the tick, even when nobody asked to enter or leave.
+fn _occupants(def:seats.VehicleSeatsDef,s:seats.VehicleSeatState) -> [long]? {
+	let who:[long] = array(len(def.seats),0)
+	var found = 0
+	for i in 0..len(def.seats) {
+		let k = get(s.occupants,def.seats[i].id,long(0))
+		who[i] = k
+		if k!=0 { found++ }
+	}
+	if found!=len(s.occupants) { return none }
+	return who
+}
+
+fn _ready_for_seats(def:seats.VehicleSeatsDef,d:vehicles.VehicleDrive,tick:long) -> bool =
+	len(def.seats)<=engine_seats.MAX_SEATS&&len(d.seats.occupants)<=len(def.seats)&&cars.tick_ok(d.seats.initialized,d.seats.last_tick,tick)&&sound_state(d.controller)
+
+// Without requests the sole transition is advancing the seat clock.
+// Check the current definition directly, including every exit, without
+// building request rows or mutating the occupants map.
+fn _idle_seats(def:seats.VehicleSeatsDef,d:vehicles.VehicleDrive,tick:long) -> bool {
+	if !_ready_for_seats(def,d,tick)||!engine_seats.sound_limits(len(def.seats),def.max_enter_speed,def.max_exit_speed) { return false }
+	var previous:long = 0
+	for seat in def.seats {
+		let p = seat.entry
+		if !engine_seats.sound_seat(previous,seat.id,seats.ordinal_vehicle_seat_role(seat.role),p.x,p.y,p.z,seat.enter_radius,len(seat.exits)) { return false }
+		previous = seat.id
+		for e in seat.exits { if !engine_seats.sound_point(e.x,e.y,e.z) { return false } }
+	}
+	let s = d.seats
+	if !engine_seats.sound_identity(s.team,s.last_request) { return false }
+	if len(s.occupants)>0 {
+		if let who = _occupants(def,s) {
+			if !engine_seats.sound_occupants(who) { return false }
+		} else { return false }
+	}
+	s.last_tick = tick
+	s.initialized = true
+	return true
+}
+
 // The requests of this tick; events of four numbers, then who got out and of which seat, their places in `places`. Nothing: something is not sound.
 fn step_seats(def: seats.VehicleSeatsDef, d: vehicles.VehicleDrive, asks: [seats.VehicleSeatRequest], tick: long, point: [num.Num], free: fn(long) -> bool, places: [num.Num]) -> [long] {
+	if len(asks)==0 { return _idle_seats(def,d,tick) ? [long(0)] : [] }
 	let s = d.seats
 	let c = d.controller
-	if len(def.seats)>32||len(s.occupants)>len(def.seats)||!sound_state(c)||len(asks)>256||!cars.tick_ok(s.initialized, s.last_tick, tick) { return [] }
-	let who = map(def.seats, x => has(s.occupants, x.id) ? s.occupants[x.id] : long(0))
-	if len(filter(who, x => x!=0))!=len(s.occupants) { return [] }
+	if len(asks)>engine_seats.MAX_REQUESTS||!_ready_for_seats(def,d,tick) { return [] }
+	let who = _occupants(def,s)??[]
+	if len(who)!=len(def.seats) { return [] }
 	let words: [long] = array(engine_seats.REQUEST*len(asks), 0)
 	let n = array(engine_seats.REQUEST*len(asks), num.zero())
 	let marks: [u8] = array(8*engine_seats.REQUEST*len(asks), 0)
@@ -415,7 +458,7 @@ fn step_seats(def: seats.VehicleSeatsDef, d: vehicles.VehicleDrive, asks: [seats
 		actor_people.put(n, a+engine_seats.R_PLACE, x.actor_position)
 	}
 	let state: [long] = [s.team, s.last_request, s.locked ? 1 : 0]
-	let v = [c.position.x, c.position.y, c.position.z, c.yaw, len(asks)==0 ? num.zero() : vec.length(c.velocity), def.max_enter_speed, def.max_exit_speed]
+	let v = [c.position.x, c.position.y, c.position.z, c.yaw, vec.length(c.velocity), def.max_enter_speed, def.max_exit_speed]
 	let told = engine_seats.step(vehicle_files.seat_rows(def), v, who, state, words, n, marks, point, free, places)
 	if len(told)==0 { return told }
 	s.team = state[0]
@@ -423,6 +466,7 @@ fn step_seats(def: seats.VehicleSeatsDef, d: vehicles.VehicleDrive, asks: [seats
 	s.locked = state[2]!=0
 	s.last_tick = tick
 	s.initialized = true
+	if told[0]==0 { return told }
 	for i in 0..len(who) { if who[i]!=0 { s.occupants[def.seats[i].id] = who[i] } else if has(s.occupants, def.seats[i].id) { remove(s.occupants, def.seats[i].id) } }
 	return told
 }
@@ -434,14 +478,29 @@ fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 	let wreck = host.car_health(h.cars, row)<=0
 	let def = _of(h, d).seats
 	let asks = d.requests
-	d.requests = []
-	for seat in pairs.in_order_of_keys(d.seats.occupants) {
-		let k = int(d.seats.occupants[seat])
-		if !wreck&&actor_people.health(p, k)>0&&!actor_people.downed(p, k)&&actor_people.vehicle(p, k)==id { continue }
-		push(asks, seats.VehicleSeatRequest {
-			id: d.seats.last_request+1+len(asks), actor: k, action: seats.VehicleSeatAction.Eject, seat, preferred: seats.VehicleSeatRole.Driver, actor_position: vec.new_v3(), team: 0
-		})
+	if len(d.seats.occupants)>0 {
+		for seat in pairs.in_order_of_keys(d.seats.occupants) {
+			let k = int(d.seats.occupants[seat])
+			if !wreck&&actor_people.health(p, k)>0&&!actor_people.downed(p, k)&&actor_people.vehicle(p, k)==id { continue }
+			push(asks, seats.VehicleSeatRequest {
+				id: d.seats.last_request+1+len(asks), actor: k, action: seats.VehicleSeatAction.Eject, seat, preferred: seats.VehicleSeatRole.Driver, actor_position: vec.new_v3(), team: 0
+			})
+		}
 	}
+	if len(asks)==0 {
+		_idle_seats(def,d,h.g.tick)
+	} else {
+		d.requests = []
+		_seat_requests(h,d,def,asks,id,wreck)
+	}
+	let driver = _driver(def, d.seats)
+	h.cars.b[row*m.CAR1+m.C_DRIVER] = driver
+	d.player = driver
+	d.driver = driver!=0 ? h.who[driver-1] : pools.nobody()
+}
+
+fn _seat_requests(h:host.Host,d:vehicles.VehicleDrive,def:seats.VehicleSeatsDef,asks:[seats.VehicleSeatRequest],id:int,wreck:bool) {
+	let p = h.people
 	let point = array(3, num.zero())
 	let places = array(3*len(asks), num.zero())
 	let told = step_seats(def, d, asks, h.g.tick, point, who => _free(h, point), places)
@@ -462,10 +521,6 @@ fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
 			if wreck { actor_play.damage(h, 0, k, 1000, false) }
 		}
 	}
-	let driver = _driver(def, d.seats)
-	h.cars.b[row*m.CAR1+m.C_DRIVER] = driver
-	d.player = driver
-	d.driver = driver!=0 ? h.who[driver-1] : pools.nobody()
 }
 
 // ---- the tick ----
