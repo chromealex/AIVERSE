@@ -5,6 +5,8 @@
   "changed_paths": [
     "docs/agent-handoffs/fledge-apps-universal-catalog.md",
     "docs/agent-handoffs/fledge-apps-offline-catalog.md",
+    "tests/tools/fledge_project_kit_auto.py",
+    "docs/agent-handoffs/fledge-apps-project-kit-auto.md",
     "docs/agent-handoffs/fledge-apps-handler-imports.md",
     "tests/tools/fledge_project_late_require.py",
     "docs/agent-handoffs/fledge-apps-project-late-require.md",

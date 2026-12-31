@@ -1,6 +1,7 @@
 # Fledge in the engine: apps
 
 Select validated project kits for offline headless builds and recheck all Lua bytes and ordered map bindings on rebuild. See [checks](../agent-handoffs/fledge-apps-offline-catalog.md).
+Verify compiler-free headless AUTO selection and stale-input guards for project Lua kits. See [checks](../agent-handoffs/fledge-apps-project-kit-auto.md).
 
 Resolve literal module imports in handlers after project registration and preserve nested callback identity. See [checks](../agent-handoffs/fledge-apps-handler-imports.md).
 Verify callback-local Lua imports, alias identity and cached false results across save and replay. See [checks](../agent-handoffs/fledge-apps-project-late-require.md).
