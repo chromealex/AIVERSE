@@ -1,6 +1,6 @@
 # Runtime comparison for a copied world_processes module
 
-Base 5d4efa958b, test 11b1562676. Last shared progress.py result
+Base d0aca2d883, test 590ceb9ab4. Last shared progress.py result
 was 31.4% switched and 59.3% written.
 
 ## Setup
