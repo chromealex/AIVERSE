@@ -77,6 +77,80 @@ else:
         self.assertEqual(result.returncode == 0, success, output)
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_distribution_target(self):
+        fixture = "tests/tools/fledge_headless_targets"
+        shutil.copytree(REPO / fixture, self.repo / fixture)
+        app = Path("apps/headless/fledge")
+        for script in (REPO / app).glob("*.cmake"):
+            shutil.copyfile(script, self.repo / app / script.name)
+        env = dict(os.environ, FLEDGE_HOME=str(self.root / "empty"), FLEDGE=str(self.root / "missing"))
+        env.pop("NEMI_FLEDGE_SOURCE", None)
+        build = self.root / "distribution build"
+        hook = self.root / "processor.cmake"
+        hook.write_text('set(CMAKE_SYSTEM_PROCESSOR "x86_64")\n')
+
+        def configure(*extra):
+            result = subprocess.run(["cmake", "-S", self.repo / fixture, "-B", build,
+                                     "-DEXPECT=ON", "-DNEMI_FLEDGE_HEADLESS=ON", "-DNEMI_NUMERIC_MODE=float",
+                                     f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={hook}",
+                                     "-DNEMI_FLEDGE_COMMUNITY_HOST=OFF",
+                                     f"-DNEMI_FLEDGE_SOURCE:PATH={self.checkout}", *extra],
+                                    capture_output=True, text=True, env=env, timeout=120)
+            self.assertEqual(result.returncode, 0, "source kit fixture failed to configure")
+
+        def run(expected, ok=False):
+            result = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_distribution"],
+                                    capture_output=True, text=True, env=env, timeout=120)
+            self.assertEqual(result.returncode == 0, ok, expected)
+            self.assertTrue(expected in result.stdout + result.stderr, expected)
+
+        configure()
+        parent = build / "headless-distribution"
+        dest = parent / f"{sys.platform}-x86_64-float"
+        self.assertFalse(parent.exists())
+        run("Headless distribution: create", True)
+        manifest = dest / "manifest.json"
+        original = manifest.read_bytes()
+        self.assertEqual(original, (self.kit / "manifest.json").read_bytes())
+        self.assertFalse((build / "headless-fledge/float/x86_64/program.c").exists())
+        run("Headless distribution: verify", True)
+        native = self.root / "project/native"
+        native.mkdir(parents=True)
+        (native / "project_native.fdg").write_text("install")
+        configure(f"-DNEMI_NATIVE_DIR:PATH={native}")
+        run("without project bindings")
+        configure("-DNEMI_NATIVE_DIR=", f"-DNEMI_CONTENT_DIR:PATH={native.parent}")
+        run("without project bindings")
+        game = self.root / "rules project"
+        game.mkdir()
+        for name in ("game.json", "rules.json"):
+            (game / name).write_text("{}")
+        module = game / "rules.fdg"
+        module.write_text("test rules")
+        configure(f"-DNEMI_CONTENT_DIR:PATH={game}", f"-DNEMI_FLEDGE_RULES:FILEPATH={module}")
+        run("without project bindings")
+        configure("-DNEMI_CONTENT_DIR:STRING=templates/skirmish", "-DNEMI_FLEDGE_RULES=",
+                  "-DNEMI_FLEDGE_SOURCE:PATH=", f"-DNEMI_FLEDGE_HEADLESS_KIT={self.kit}")
+        run("needs a source checkout")
+        configure("-DNEMI_FLEDGE_HEADLESS_KIT=")
+        (dest / "program.c").write_text("changed")
+        run("Headless distribution: verify")
+        self.assertEqual(manifest.read_bytes(), original)
+        self.assertEqual((dest / "program.c").read_text(), "changed")
+        dest.rename(parent / "old")
+        dest.mkdir()
+        (dest / "foreign").write_text("keep")
+        run("Headless distribution: verify")
+        self.assertEqual(list(dest.iterdir()), [dest / "foreign"])
+        dest.rename(parent / "foreign")
+        dest.symlink_to(self.kit, target_is_directory=True)
+        run("Refusing a linked")
+        parent.rename(build / "old distribution")
+        parent.symlink_to(self.root / "missing directory", target_is_directory=True)
+        run("Refusing a linked")
+        self.assertFalse((self.root / "missing directory").exists())
+
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_offline_distribution(self):
         fixture = "tests/tools/fledge_headless_targets"
         shutil.copytree(REPO / fixture, self.repo / fixture)

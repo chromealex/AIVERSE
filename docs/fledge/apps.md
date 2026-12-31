@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Headless distribution target](../agent-handoffs/fledge-apps-distribution-target.md) creates a portable source kit from a generic standalone configuration. Verify existing kits on every invocation, reject project bindings and leave foreign outputs untouched.
+
 [Sequential generation](../agent-handoffs/fledge-apps-serial-generation.md) limits concurrent compiler scratch files during headless integration. Compare all generated files with the parallel build before landing.
 
 [Replay checkpoints](../agent-handoffs/fledge-apps-replay-checks.md) share the playback cursor, first mismatch and terminal checksum log in Fledge. Check both hosts against the C++ runner including stale and duplicate ticks.

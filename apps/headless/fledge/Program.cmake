@@ -46,6 +46,21 @@ if(NOT _nemi_headless_kit)
     file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
     nemi_fledge_standalone_program(nemi_headless headless headless/main program)
 endif()
+# Explicit packaging only. Do not mark the kit as a build byproduct:
+# another run may find an existing distribution and must never clean it.
+set(_distribution_kind generic)
+if(_nemi_headless_kit)
+    set(_distribution_kind imported)
+elseif(NEMI_NATIVE_DIR OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP OR _rules_args OR _project_fledge)
+    set(_distribution_kind bound)
+endif()
+add_custom_target(nemi_headless_distribution
+    COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+        "${CMAKE_COMMAND}" "-DKIND=${_distribution_kind}" "-DPYTHON=${Python3_EXECUTABLE}"
+        "-DARCH=${_headless_arch}" "-DMODE=${NEMI_NUMERIC_MODE}"
+        "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
+        -P "${CMAKE_CURRENT_LIST_DIR}/Distribution.cmake"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
 get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
 if(_data_only)
     # A same-timestamp edit can escape CMake's reconfigure check on
