@@ -501,3 +501,27 @@ Use the Nobody portrait fixation point relative to the eye midpoint
 on unrigged measured and fitted heads in Studio and HTML5. Retain
 viewer tracking during idle motion and manual angular adjustment.
 Compare the original and updated eye positions across ages.
+
+### Portrait fixation · 15e6df6483
+
+Computed PORTRE_BAKIS minus the mean yasGozler position at ages
+8, 24, 58 and 90. The two middle ages coincide. The blink binding
+provides the same weights on measured and transferred heads.
+Rigid Studio portrait loads and edits use this target before fitting
+margin distances. HTML5 idle retains viewer tracking and gaze offsets.
+The native test checks horizontal binocular convergence after removing
+kappa and verifies that the rigid pose leaves rigged eyes alone.
+
+Compared to 15cada0779, both irises shifted 6 to 7 pixels to the left
+at the home angle on the measured portrait (1262 px). The initial
+exact RGB comparison on fully closed eyes failed with up to 137 changed
+pixels at a peak of one 8-bit step. The regression logs changes, bounds
+them to the eye region and rejects any larger magnitude. The separate
+iris-light comparison above had no geometry change and remains exact.
+Three web profiles, twelve linked previews and nine native checks passed.
+See docs/evidence/vivid-living-face-fixation-{web,catalog,native}.log.txt.
+The paired views in fixation.html are local. The iris is still warm,
+the eyelid edges look too hard and the elder folds have excessive relief.
+The three-head comparison in actors.html also shows persistent adult
+features on the younger catalog heads. Check transferred facial volume
+and shading at 8 alongside lid and skin shading under matched light.

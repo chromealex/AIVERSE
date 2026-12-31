@@ -1,0 +1,11 @@
+{
+  "sha": "15e6df64837b91a5bebe92e447cb92435c39147e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-fixation build/output/playwright/nobody-fixation-check; python3 -B tests/vivid/portrait_fixation.py build/output/playwright nobody;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fixation-web.log.txt",
+  "sha256": "7378a02cf3b3b867d6ab04be21b78b9ff5cf33ed71098d2f4e3d858f7fe7576c"
+}
