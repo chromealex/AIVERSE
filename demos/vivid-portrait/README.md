@@ -684,3 +684,23 @@ three signed shapes for the mouth corners and cheeks, brows and sliding
 jaw. Facial ribbon roots follow the head pose. The CPU source keeps the
 identity and age shapes. Channel pairing is bilateral. The projection
 does not include a full muscle solve, teeth, tongue or lip contact.
+
+### Eyelid response
+
+With a full portrait, Smile and Anger narrow the eyelid opening.
+Surprise lifts the upper rim. The two eyes share the mean face signal.
+The Nobody AU6, AU7 and AU12 mix controls squint. AU5 extrapolates
+the measured blink by up to 16% because there is no separate raised
+lid target. Closure fades both contributions to zero. Wet lash fibres
+follow the signed lid movement while their wetness correction stays
+between the captured open and closed states. Imported Studio clips
+retain their original eyelid weights.
+
+For comparison serve the previous build at `<actor>-motion/` and
+the candidate at `<actor>-squint/`. Use the same WebGL device and DPR.
+The capture run records both builds under `$FRAMES/<actor>/`.
+
+```sh
+VIVID_SQUINT=1 node tests/vivid/portrait_arcs.cjs "$URL" "$FRAMES" nobody iris omar
+python3 tests/vivid/portrait_squint.py "$FRAMES" nobody iris omar
+```

@@ -746,3 +746,11 @@ new screenshots are published. Native code did not change in this stage.
 The reference lighting and materials still differ. Next couple squint and
 eye widening to eyelids and wet lash roots on the rigid portraits and
 check full blink priority. The oral cavity remains open work.
+
+### Expression-driven eyelid aperture
+
+Use the Nobody AU6, AU7 and AU12 squint mix and AU5 elevation signal
+on measured and transferred portrait eyelids. Preserve full closure,
+wet lash attachment and authored clips. Compare against the previous
+expression frames on all three heads at 8, 34 and 90 in HTML5.
+Verify preview weights through Studio and the shared native owner.

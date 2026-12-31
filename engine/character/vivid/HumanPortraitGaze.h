@@ -100,6 +100,28 @@ public:
         }
         return true;
     }
+    // Compose once on a freshly sampled blink. A positive offset closes
+    // the remaining aperture. A small negative one raises the upper rim.
+    // The dry lash follows that signed excursion while the wet correction
+    // stays within its measured open/closed interval.
+    bool express(render::Pose& target,float offset,float moisture) const {
+        if(!available() || target.size()!=pose.size() || !std::isfinite(offset) ||
+           !std::isfinite(moisture) || offset==0)return false;
+        auto& weights=target[node].w;
+        offset=std::clamp(offset,-.16f,.48f);
+        for(size_t i=0;i<slots.size();++i){
+            auto& w=weights[slots[i]];
+            w+=offset*std::max(0.f,factors[i]-w);
+        }
+        if(hasWetLashes())applyLashes(target,moisture);
+        return true;
+    }
+    float closure(const render::Pose& target) const {
+        if(!available() || target.size()!=pose.size())return 0;
+        float sum=0;
+        for(auto slot:slots)sum+=target[node].w[slot];
+        return sum;
+    }
     bool apply(render::Pose& target,float amount,float moisture=0) const {
         if(!std::isfinite(moisture) || !available() || target.size()!=pose.size() || !std::isfinite(amount))return false;
         for(size_t i=0;i<slots.size();++i)

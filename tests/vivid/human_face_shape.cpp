@@ -85,6 +85,18 @@ int main(){try{
   auto raised=motion.overlay(blink,f,lids);
   check(raised && raised->front().w[2]>.2f && raised->front().w[1]>.2f &&
         raised->front().w[4]==blink->front().w[4],"expression and blink");
+  f={};
+  f.values[size_t(C::EyeWideLeft)]=f.values[size_t(C::EyeWideRight)]=.8f;
+  auto wide=motion.overlay(nullptr,f,lids);
+  check(wide && std::abs(lids.closure(*wide)+.128f)<1e-5f,"isolated AU5 lift");
+  auto clip=*lids.sample(.75f);
+  check(!motion.apply(clip,f,lids,0,false) && std::abs(lids.closure(clip)-.75f)<1e-5f,"authored clip");
+  auto shut=motion.overlay(lids.sample(1),f,lids);
+  check(shut && std::abs(lids.closure(*shut)-1)<1e-5f,"blink overrides lift");
+  f={};
+  f.values[size_t(C::EyeSquintLeft)]=f.values[size_t(C::EyeSquintRight)]=.45f;
+  auto narrowed=motion.overlay(lids.sample(.5f),f,lids);
+  check(narrowed && std::abs(lids.closure(*narrowed)-.5864f)<1e-5f,"AU7 remaining aperture");
   check(!motion.overlay(nullptr,{},lids),"motion reset");
  }
  {
@@ -117,6 +129,12 @@ int main(){try{
    check(coupled.bind(m,{{"VIVID_AGE_24",.75f}}) && coupled.hasWetLashes(),"lash bind");
    const auto open=*coupled.sample(0,1);
    check(open[1].w[7]==.75f && open[1].w[9]==.25f && open[1].w[8]==0,"wet rest");
+   auto raised=open;
+   check(coupled.express(raised,-.12f,1) && raised[1].w[4]==raised[0].w[4] &&
+         raised[1].w[4]<0 && raised[1].w[7]==.75f && raised[1].w[8]==0,"wet lifted rim");
+   auto narrowed=open;
+   check(coupled.express(narrowed,.25f,1) && narrowed[1].w[4]==.1875f &&
+         narrowed[1].w[8]==.1875f && narrowed[1].w[7]==.5625f,"wet squint");
    auto mid=*coupled.sample(.5f,.5f);
    check(mid[1].w[4]==mid[0].w[4] && mid[1].w[7]==.1875f && mid[1].w[8]==.1875f &&
          mid[1].w[9]==.0625f && mid[1].w[10]==.0625f,"partial wet closure");

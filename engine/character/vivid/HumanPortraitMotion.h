@@ -189,7 +189,8 @@ public:
         return true;
     }
 
-    bool apply(render::Pose& pose,const FaceFrame& f,const HumanPortraitBlink& lids) const {
+    bool apply(render::Pose& pose,const FaceFrame& f,const HumanPortraitBlink& lids,
+               float moisture=0,bool animateLids=true) const {
         if(!available() || !lids.available() || size_t(node_)>=pose.size())return false;
         for(float x:f.values)if(!std::isfinite(x))return false;
         using C=Channel;
@@ -202,13 +203,22 @@ public:
         w[1]=scale*(.25f*(f.value(C::BrowInnerUp)+pair(C::BrowOuterUpLeft,C::BrowOuterUpRight))
                    -.46f*pair(C::BrowDownLeft,C::BrowDownRight));
         w[2]=scale*.68f*f.value(C::JawOpen)*(1-f.value(C::MouthClose));
-        return w[0]!=0 || w[1]!=0 || w[2]!=0;
+        // Nobody fizik/denetim.ts kisma and kapakIstek. Both lids
+        // travel 2.4 mm at full squint (goz/kapak_oynat.ts). Project
+        // that span onto a nominal 10 mm aperture. Limit AU5 lift
+        // to 1.6 mm since only the closing shape is measured.
+        const float squint=std::clamp(.5f*pair(C::CheekSquintLeft,C::CheekSquintRight)
+                                    +.8f*pair(C::EyeSquintLeft,C::EyeSquintRight)
+                                    +.15f*pair(C::MouthSmileLeft,C::MouthSmileRight),0.f,1.f);
+        const float lift=std::clamp(pair(C::EyeWideLeft,C::EyeWideRight),0.f,1.f);
+        const bool changed=animateLids && lids.express(pose,.48f*squint-.16f*lift,moisture);
+        return changed || w[0]!=0 || w[1]!=0 || w[2]!=0;
     }
-    const render::Pose* overlay(const render::Pose* source,const FaceFrame& f,const HumanPortraitBlink& lids) {
+    const render::Pose* overlay(const render::Pose* source,const FaceFrame& f,const HumanPortraitBlink& lids,float moisture=0) {
         if(!available())return source;
         if(source)overlay_=*source;
         else for(auto& n:overlay_)std::fill_n(n.w,render::kMaxMorphTargets,0.f);
-        return apply(overlay_,f,lids)?&overlay_:source;
+        return apply(overlay_,f,lids,moisture)?&overlay_:source;
     }
 };
 } // namespace nemi::vivid

@@ -337,11 +337,12 @@ int nemiMain(int,char**){
         draw.model=visible.get();
         if(contact.lids.available())draw.flags|=render::kDrawKeepMorphPipeline;
         auto& weather=scene.get<vivid::FaceWeather>(subject);
-        draw.pose=contact.lids.sample(blink,weather.film*(1.f-weather.frost));
-        if(!contact.hair.step(weather.wind.x,weather.film*(1.f-weather.frost),weather.frost,dt))
+        const float wet=weather.film*(1.f-weather.frost);
+        draw.pose=contact.lids.sample(blink,wet);
+        if(!contact.hair.step(weather.wind.x,wet,weather.frost,dt))
             throw std::runtime_error("Invalid portrait wind");
         draw.pose=contact.hair.overlay(draw.pose,contact.lids);
-        draw.pose=contact.motion.overlay(draw.pose,frame,contact.lids);
+        draw.pose=contact.motion.overlay(draw.pose,frame,contact.lids,wet);
         draw.world=render::mat4::identity();
         const auto elapsed=std::clamp(dt,0.,.1);
         contact.releases.clear();

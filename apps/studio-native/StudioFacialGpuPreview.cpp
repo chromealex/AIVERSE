@@ -611,13 +611,14 @@ bool StudioFacialGpuPreview::submit(
             return false;
         }
         portraitHair_.apply(pose_,lids_);
-        portraitMotion_.apply(pose_,expression,lids_);
+        portraitMotion_.apply(pose_,expression,lids_,wet,animation.clip.empty());
         static const bool traceMotion=std::getenv("NEMI_VIVID_MOTION_TRACE")!=nullptr;
         if(traceMotion && portraitMotion_.available()) {
             const auto* w=pose_[portraitMotion_.node()].w;
             const auto& id=animation.expression;
-            if((id=="smile" && w[0]>.3f) ||
-               (id=="surprise" && w[1]>.3f && w[2]>.17f) ||
+            const auto closure=lids_.closure(pose_);
+            if((id=="smile" && w[0]>.3f && closure>.12f) ||
+               (id=="surprise" && w[1]>.3f && w[2]>.17f && closure<-.06f) ||
                (id=="idle" && w[0]==0 && w[1]==0 && w[2]==0))
                 std::fprintf(stderr,"[vivid-motion] %s ready\n",id.c_str());
         }
