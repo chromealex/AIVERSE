@@ -1,6 +1,6 @@
 # World component changes
 
-Base 7e61aefff2, registration 6ba8ff16a6, implementation 195ab8d0b4.
+Base 7e61aefff2, registration fdf10aa14c, implementation 2e3758ab70.
 Last shared progress was 31.4% switched and 59.3% written. The progress
 script's ready-name and line helpers count 801 outstanding lines for
 engine/core/ECS.h on this base.

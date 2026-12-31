@@ -1,6 +1,6 @@
 # Ordinary world_processes copies in standalone headless
 
-Base 7e61aefff2, implementation c51a30cd86. Shared progress.py
+Base 7e61aefff2, implementation a863b79a50. Shared progress.py
 measurement was 31.4% switched and 59.3% written.
 
 ## Scope and comparison

@@ -1,7 +1,7 @@
 # JSON tool numbers
 
-Base 7e61aefff2. Registrations 38b49d67a0 and 4bd9c37d07. Implementation
-9fddec5235. Shared progress measurement 31.4% switched, 59.3% written.
+Base 7e61aefff2. Registrations 70fe84424e and ce0bc89aeb. Implementation
+89c843f7cc. Shared progress measurement 31.4% switched, 59.3% written.
 
 ## Native comparison
 
