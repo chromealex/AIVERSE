@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Move the city load loop, reconnects and simulation reporting to Fledge. See [checks](../agent-handoffs/fledge-apps-city-load.md).
+
 Build macOS headless for both CPUs with per-slice replay identities. See [checks](../agent-handoffs/fledge-apps-universal.md).
 Build Gather from the pinned compiler for universal macOS targets and check each slice's spool and replay identity. See [checks](../agent-handoffs/fledge-apps-community-universal.md).
 Check all sources in the four built-in lab factories for checkout and kit AUTO, with explicit and implicit native directories. See [checks](../agent-handoffs/fledge-apps-lab-kits.md).

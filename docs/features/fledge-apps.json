@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/city_load_run.fdg",
+    "engine/fledge/game/city_server.fdg",
+    "tests/tools/fledge_city_load.py",
+    "tests/fledge/modules/city_load_run_test.fdg",
+    "docs/agent-handoffs/fledge-apps-city-load.md",
     "docs/agent-handoffs/fledge-apps-universal.md",
     "tests/tools/fledge_community_universal.py",
     "docs/agent-handoffs/fledge-apps-community-universal.md",
