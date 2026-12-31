@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Test a renamed project with the two-file world_processes factory against native and generic headless. See [checks](../agent-handoffs/fledge-world-process-copy-runtime.md).
+
 Verify save-version selection and reject incomplete command cooldown rows in native and scripted matches. See [checks](../agent-handoffs/fledge-world-native-cooldowns.md).
 
 Check the direct trigger diagnostics with and without a named project source, including per-handler disablement. See [checks](../agent-handoffs/fledge-world-project-trigger-errors.md).

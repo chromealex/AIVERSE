@@ -38,8 +38,19 @@ def populate(level):
         level["entities"][index].update(row)
 
 
-def check(program, root, floating):
-    project = root / "skirmish"
+def copied_project(source, root):
+    project = root / "World Processes Copy"
+    shutil.copytree(source, project, ignore=shutil.ignore_patterns("native"))
+    factory = ROOT / "examples/native/world_processes"
+    native = project / "native"
+    native.mkdir()
+    for name in ("CMakeLists.txt", "WorldProcessesModule.cpp"):
+        shutil.copyfile(factory / name, native / name)
+    return project
+
+
+def check(program, project, floating):
+    root = project.parent
     rules_path = project / "rules.json"
     rules = read_json(rules_path)
     level_path = project / "maps/valley.json"
@@ -50,7 +61,7 @@ def check(program, root, floating):
         rules_path.write_text(json.dumps(rules), encoding="utf-8")
 
     def run(*options, error=None):
-        result = subprocess.run([program, "--project", "skirmish", "--quiet", "--seed", "7",
+        result = subprocess.run([program, "--project", project.name, "--quiet", "--seed", "7",
                                  "--max-seconds", "6", *options], cwd=root,
                                 timeout=120, text=True, capture_output=True)
         if error is not None:
@@ -106,8 +117,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        shutil.copytree(args.skirmish, folder / "skirmish", ignore=shutil.ignore_patterns("native"))
-        check(args.runner.resolve(), folder, args.float)
+        project = copied_project(args.skirmish, folder)
+        check(args.runner.resolve(), project, args.float)
         if args.native:
-            compare(args.native.resolve(), args.runner.resolve(), folder / "skirmish", folder,
+            with tempfile.TemporaryDirectory(dir=folder) as reference:
+                check(args.native.resolve(), copied_project(args.skirmish, Path(reference)), args.float)
+            compare(args.native.resolve(), args.runner.resolve(), project, folder,
                     "float" if args.float else "deterministic")
