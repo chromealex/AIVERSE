@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Parse game.after and named project callbacks with a serialized argument. Keep tick parameters distinct from timer payloads. See [checks](../agent-handoffs/fledge-world-project-after-syntax.md).
+
 Parse persistent project state and game.data fields through the ordinary Lua table operations. Keep direct native state separate. See [checks](../agent-handoffs/fledge-world-project-table-syntax.md).
 
 Expose core.trig_started and direct std.triggers schedules to project Lua callbacks while keeping native twins isolated. See [checks](../agent-handoffs/fledge-world-project-triggers.md).

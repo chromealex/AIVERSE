@@ -32,9 +32,11 @@ fn _need(r: _Reader, word: str) -> ! {
 	if !_take(r,word) { fail("twin: expected "+word+" at token "+str(r.at+1)) }
 }
 
+fn _keyword(name:str) -> bool = contains(["and","break","do","else","elseif","end","false","for","function","goto","if","in","local","nil","not","or","repeat","return","then","true","until","while"],name)
+
 fn _name(r: _Reader) -> str! {
 	let name = _peek(r)
-	if name==""||!_letter(name[0])||contains(["and","break","do","else","elseif","end","false","for","function","goto","if","in","local","nil","not","or","repeat","return","then","true","until","while"],name) {
+	if name==""||!_letter(name[0])||_keyword(name) {
 		fail("twin: expected identifier at token "+str(r.at+1))
 	}
 	r.at++
@@ -343,7 +345,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = r.project&&(name=="core.trig_started"||name=="std.triggers")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = r.project&&(name=="core.trig_started"||name=="std.triggers"||name=="game.after")||ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||rule_lookup(name)||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {
@@ -704,18 +706,39 @@ fn _body(r: _Reader) -> Node! {
 // Parse exactly one callback, leaving its enclosing call or the next
 // definition to the project loader. Native hooks never enter this mode.
 struct ProjectBody { body:Node, next:int }
-fn project_body(tokens:[str],lines:[int],start:int,parameter:str) -> ProjectBody! {
+fn project_body(tokens:[str],lines:[int],start:int,parameter:str) -> ProjectBody! =
+	_project_body(tokens,lines,start,parameter,false)?
+
+// ScriptEngine calls a named timer with one restored value, nil when
+// omitted. A function without a parameter simply ignores that value.
+fn project_function(tokens:[str],lines:[int],start:int,parameter:str) -> ProjectBody! =
+	_project_body(tokens,lines,start,parameter,true)?
+
+fn _identifier(name:str) -> bool {
+	if name==""||!_letter(name[0])||_keyword(name) { return false }
+	for i in 1..len(name) { if !_letter(name[i])&&!_digit(name[i]) { return false } }
+	return true
+}
+
+// Global callbacks cannot replace the shared sandbox or registration API.
+fn project_name(name:str) -> bool = _identifier(name)&&!builtin(name)&&!contains([
+	"_ENV","_G","_VERSION","game","state","core","std","twin","fx","math","f32","f64",
+	"table","string","utf8","assert","error","select","tostring","print","require",
+	"on","every","on_area","on_field_threshold","nemi_sorted_pairs"],name)
+
+fn _project_body(tokens:[str],lines:[int],start:int,parameter:str,named:bool) -> ProjectBody! {
 	if start<0||start>=len(tokens)||len(lines)!=len(tokens)||tokens[len(tokens)-1]!="" { fail("invalid project body") }
 	let r=_Reader {id:"",lines,tokens,at:start,loops:0,project:true,helper:false,variadic:false,
 		extended:true,state:"",command:"",definition:""}
 	let body=_body(r)?
 	body.line=lines[start]
 	if parameter!="" {
+		if !_identifier(parameter) { fail("invalid project parameter") }
 		let p=_Reader {id:"",lines:[1,1],tokens:[parameter,""],at:0,loops:0,project:true,helper:false,variadic:false,
 			extended:true,state:"",command:"",definition:""}
 		let name=_loop_name(p)?
-		let clock=Node {line:body.line,op:"call",text:"game.tick",args:[]}
-		let args=[Node {line:body.line,op:"local",text:name,args:[clock]}]
+		let value=Node {line:body.line,op:named ? "project_arg" : "call",text:named ? "" : "game.tick",args:[]}
+		let args=[Node {line:body.line,op:"local",text:name,args:[value]}]
 		for child in body.args { push(args,child) }
 		body.args=args
 	}
