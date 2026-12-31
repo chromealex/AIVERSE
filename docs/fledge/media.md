@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Serialize captured actor snapshots with the live record codec and count only published packets. Compare with Session.cpp. See [checks](../agent-handoffs/fledge-media-actor-snapshot-records.md).
+
 Share [desync reports](../agent-handoffs/fledge-media-desync-shared.md) across the native lockstep and Fledge runners. Compare detailed snapshots and diff exit codes.
 
 [Streamed authority worlds](../agent-handoffs/fledge-media-authority-stream.md)

@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/actor_vehicles.fdg",
+    "engine/fledge/vehicle_seats.fdg",
+    "tests/fledge/modules/vehicle_idle_test.fdg",
+    "docs/agent-handoffs/fledge-world-vehicle-idle.md",
+    "tests/fledge/modules/race_session_test.fdg",
+    "docs/agent-handoffs/fledge-world-race-session.md",
     "engine/fledge/game/vehicle_step.fdg",
     "engine/fledge/game/vehicle_controllers.fdg",
     "docs/agent-handoffs/fledge-world-wheel-rows.md",

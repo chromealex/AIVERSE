@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Switch game and voxel projects with loose extensions and auxiliary public packs to standalone headless. Check changes to pack headers and loose dependencies. See [checks](../agent-handoffs/fledge-apps-packed-extensions.md).
+
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 [Built-in factories in kits](../agent-handoffs/fledge-apps-factory-kits.md) verify explicit demo and RTS native directories against their Fledge implementations. Reject changes to source or declarations.

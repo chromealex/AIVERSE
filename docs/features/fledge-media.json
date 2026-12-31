@@ -3,6 +3,8 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/actor_snapshot_records_test.fdg",
+    "docs/agent-handoffs/fledge-media-actor-snapshot-records.md",
     "tests/tools/fledge_headless_desync.py",
     "tests/fledge/modules/desync_shared_test.fdg",
     "tests/tools/fledge_desync_shared.py",

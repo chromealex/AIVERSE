@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-packed-extensions.md",
     "docs/agent-handoffs/fledge-apps-generation-retry.md",
     "tests/tools/fledge_voxel_server.py",
     "tests/fledge/voxel_live.cpp",

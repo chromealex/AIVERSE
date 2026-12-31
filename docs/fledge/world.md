@@ -1,5 +1,9 @@
 # Fledge in the engine: world
 
+Check idle cars against the seat solver including occupant validation and forced ejections. See [checks](../agent-handoffs/fledge-world-vehicle-idle.md).
+
+Reuse validated course rows in a single session step. Check invalid drivers and compare race archives. See [checks](../agent-handoffs/fledge-world-race-session.md).
+
 Finish [bot settings](../agent-handoffs/fledge-world-bot-config.md), [combat decisions](../agent-handoffs/fledge-world-combatant.md), [waypoint navigation](../agent-handoffs/fledge-world-bot-navigation.md) and [race tracks](../agent-handoffs/fledge-world-race-bot.md). Check native output and [match timings](../agent-handoffs/fledge-world-bot-hosts.md) before retiring any callers.
 
 Release measurements for the [bot hosts](../agent-handoffs/fledge-world-bot-hosts.md) on seed 1, workers 0, up to 120 seconds. Median deterministic simulation in ms, original C++ to Fledge. fps_survival 1968 to 1375, road_race 25 to 28, racing 57 to 73. Both races still need work. The native headers remain for callers. Ready below records implementation and parity, with the remaining speed gap tracked here.
