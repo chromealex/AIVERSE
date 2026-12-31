@@ -939,7 +939,7 @@ fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","f
 // Keep each overwritten initializer in the chunk, under an internal
 // name that cannot appear in Lua. The final global keeps its public name.
 // A negative index refers to a callback rather than a declaration.
-struct _Globals { replacing:bool, latest:{str:int}, locals:{str:bool}, id:str }
+struct _Globals { replacing:bool, latest, locals:{str:int}, fixed:{str:bool}, id:str }
 
 fn _replaceable(g:_Globals,name:str) -> bool = g.replacing&&(_hook_name(name)||_retired(name)!="")
 
@@ -949,23 +949,40 @@ fn _bind(g:_Globals,name:str,index:int,declarations:[Node]) {
 	g.latest[name] = index
 }
 
+// Keep each local hook in a distinct lexical cell. An assignment changes
+// that cell, whereas a new local shadows it. RHS slots stay immutable so
+// aliases already taken still refer to the original function or scalar.
+fn _publish(g:_Globals,declarations:[Node],name:str,source:int,declaring:bool) {
+	let slots = [Node {line:0,op:"slot",text:str(source),args:[]}]
+	if declaring { g.locals[name] = len(declarations) }
+	else { push(slots,Node {line:0,op:"slot",text:str(g.locals[name]),args:[]}) }
+	push(declarations,Node {line:0,op:"reuse",text:name,args:slots})
+}
+
+fn _writable(r:_Reader,g:_Globals,name:str) -> ! {
+	if get(g.fixed,name,false) { fail(source_name(g.id)+":"+str(r.lines[r.at])+": attempt to assign to const variable '"+name+"'") }
+}
+
 // Keep declaration slots when consuming the RHS. Function values
 // occupy one position even next to an expanding final scalar call.
 fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Globals,
 		helpers:{str:int},definitions:[Definition]) -> ! {
-	let rebind = !declaring&&has(g.locals,_peek(r))
-	let local = declaring||rebind
+	let local_targets:[bool] = []
 	let targets:[str] = []
 	let seen:{str:bool} = {}
 	var closing = -1
 	while true {
+		let local = declaring||has(g.locals,_peek(r))
+		push(local_targets,local)
 		let name = (!local||g.id!="")&&_hook_name(_peek(r)) ? (_name(r)?) : (_local(r)?)
 		if local&&g.id==""&&_hook_name(name) { fail("twin: reserved hook name "+name) }
-		if !declaring&&has(g.locals,name)!=rebind { fail("twin: mixed local and global hook assignment") }
-		let replace = !local&&_replaceable(g,name)
+		if !declaring&&local { _writable(r,g,name)? }
+		let replace = !local&&_replaceable(g,name)||local&&!declaring
 		if (!local&&has(names,name)||has(seen,name))&&!replace { fail("twin: duplicate declaration "+name) }
 		seen[name] = true
-		if local&&_attribute(r)?=="close" {
+		let attr = declaring ? (_attribute(r)?) : "local"
+		if declaring&&g.id!="" { g.fixed[name] = attr!="local" }
+		if attr=="close" {
 			if closing>=0 { _duplicate_close(r)? }
 			closing = len(targets)
 		}
@@ -995,6 +1012,7 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 			let i = len(values)
 			let line = r.lines[r.at]
 			let name = i<len(targets) ? targets[i] : ""
+			let local = i<len(targets)&&local_targets[i]
 			let can_bind = name==""||local||_hook_name(name)||g.id!=""&&_retired(name)!=""
 			let paren = can_bind&&g.id!=""&&_peek(r)=="("&&r.tokens[r.at+1]=="function"
 			if paren { r.at++ }
@@ -1048,7 +1066,9 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 	}
 	if len(values)>count||len(slots)+len(hooks)<count {
 		for i in 0..count {
-			let key = has(slots,i)||has(hooks,i) ? "@"+str(start+i) : targets[i]
+			let local = local_targets[i]
+			let private_ = local&&g.id!=""&&(!declaring||_replaceable(g,targets[i]))&&closing!=i
+			let key = has(slots,i)||has(hooks,i) ? "@"+str(start+i) : (private_ ? "~"+str(start+i) : targets[i])
 			push(declarations,Node {line:i==closing ? r.lines[r.at-1] : 0,op:i==closing ? "file_close" : (local ? "constant" : "global_constant"),text:key,args:[]})
 		}
 		push(declarations[start].args,Node {line:0,op:"initializers",text:str(count),args:values})
@@ -1058,7 +1078,14 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 	while i>0 {
 		i--
 		let name = targets[i]
-		if declaring&&g.id!=""&&_replaceable(g,name) { g.locals[name] = true }
+		let local = local_targets[i]
+		if local&&g.id!=""&&(!declaring||_replaceable(g,name)&&closing!=i) {
+			names[name] = has(slots,i)
+			if has(slots,i) { helpers[name] = slots[i] }
+			else if has(helpers,name) { remove(helpers,name) }
+			_publish(g,declarations,name,get(slots,i,start+i),declaring)
+			continue
+		}
 		if has(hooks,i) {
 			if !g.replacing&&has(g.latest,name) { fail("twin: duplicate hook "+name) }
 			_bind(g,name,-1-len(definitions),declarations)
@@ -1066,8 +1093,10 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 		} else if has(slots,i) {
 			names[name] = true
 			helpers[name] = slots[i]
+			if g.id!="" { g.locals[name] = len(declarations) }
 			// A single literal needs no extra alias in the call frame.
 			if slots[i]==before&&start==before+1 {
+				if g.id!="" { g.locals[name] = before }
 				declarations[before].text = name
 				continue
 			}
@@ -1075,10 +1104,10 @@ fn _bindings(r:_Reader,declaring:bool,names:{str:bool},declarations:[Node],g:_Gl
 			push(declarations,Node {line:values[i].line,op:"reuse",text:name,args:[source_]})
 		} else {
 			if local&&has(names,name) {
-				if !rebind||!names[name] { fail("twin: duplicate declaration "+name) }
-				if has(helpers,name) { remove(helpers,name) }
+				fail("twin: duplicate declaration "+name)
 			}
 			names[name] = false
+			if local&&g.id!="" { g.locals[name] = start+i }
 			if !local&&_replaceable(g,name) { _bind(g,name,start+i,declarations) }
 		}
 	}
@@ -1198,7 +1227,7 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
-	let globals = _Globals {replacing,latest:{},locals:{},id}
+	let globals = _Globals {replacing,latest:{},locals:{},fixed:{},id}
 	let definitions:[Definition] = []
 	let helpers:{str:int} = {}
 	while _peek(r)!="" {
@@ -1226,8 +1255,8 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 		// In a module a file-local hook spelling is just a helper.
 		// A later function declaration can rebind that local, but cannot
 		// replace a previously published global of the same name.
-		if id!=""&&_replaceable(globals,name)&&(local||has(globals.locals,name)) {
-			globals.locals[name] = true
+		if id!=""&&(local&&_replaceable(globals,name)||!local&&has(globals.locals,name)) {
+			if local { globals.fixed[name] = false } else { _writable(r,globals,name)? }
 			let line = r.lines[r.at-1]
 			r.at++
 			r.helper = true
@@ -1236,7 +1265,14 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 			_check(f,1)?
 			names[name] = true
 			helpers[name] = len(declarations)
-			push(declarations,f)
+			if local {
+				globals.locals[name] = len(declarations)
+				push(declarations,f)
+			} else {
+				f.text = "~"+str(len(declarations))
+				push(declarations,f)
+				_publish(globals,declarations,name,helpers[name],false)
+			}
 			continue
 		}
 		if !_hook_name(name) {
@@ -1249,6 +1285,7 @@ fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 			_check(fn_,1)?
 			names[name] = true
 			if _retired(name)=="" { helpers[name] = len(declarations) }
+			if local&&id!="" { globals.locals[name] = len(declarations) }
 			push(declarations,Node {line:fn_.line,op:local ? fn_.op : "global",text:name,args:fn_.args})
 			continue
 		}

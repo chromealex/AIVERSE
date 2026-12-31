@@ -49,7 +49,7 @@ const TWIN_LIMIT = 1000000
 // NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
 // before joining, including the case where a loop doubles a string.
 struct Strings { left:int }
-struct Initializers { hook:Hook, shadowed:{str:bool} }
+struct Initializers { hook:Hook, shadowed:{str:bool}, aliases:{str:str} }
 
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
@@ -110,7 +110,7 @@ fn _constant(f:syntax.Node) -> bool = f.op=="constant"||f.op=="global_constant"|
 
 // '#' cannot occur in an identifier. Keep a constant distinct
 // from a parameter or an ordinary local that shadows it.
-fn _binding(f:syntax.Node) -> str = _constant(f)||f.op=="const"||f.op=="close" ? "#"+f.text : f.text
+fn _binding(f:syntax.Node) -> str = _constant(f)||f.op=="reuse"||f.op=="const"||f.op=="close" ? "#"+f.text : f.text
 fn _resolve(names:[str],name:str) -> str {
 	let key = "#"+name
 	var i = len(names)
@@ -262,11 +262,15 @@ fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node
 	if len(bodies)==0&&len(declarations)>0 {
 		_check(syntax.Node {line:0,op:"file",text:"0",args:declarations},[],0,id)?
 	}
-	let scope = Initializers {hook,shadowed:{}}
+	let scope = Initializers {hook,shadowed:{},aliases:{}}
 	for i in 0..len(declarations) {
 		let f = declarations[i]
 		if !_constant(f) {
 			scope.shadowed[f.text] = true
+			if f.op=="reuse" {
+				let origin = declarations[int(f.args[0].text)]
+				scope.aliases[f.text] = origin.text
+			} else if has(scope.aliases,f.text) { remove(scope.aliases,f.text) }
 			continue
 		}
 		if has(constants,f.text) { continue }
@@ -307,7 +311,7 @@ fn _compact(h:Hook,declarations:[syntax.Node]) {
 	}
 	// Rebase helper references once, alongside the lexical offsets.
 	for d in live {
-		if d.op=="reuse" { d.args[0].text = str(offsets[int(d.args[0].text)]) }
+		if d.op=="reuse" { for slot in d.args { slot.text = str(offsets[int(slot.text)]) } }
 	}
 	for name in keys(h.bodies) {
 		let body = h.bodies[name]
@@ -672,7 +676,10 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 		fail("attempt to index a nil value (global 'game')")
 	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
-	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+	if op=="var" {
+		let slot = get(scope.aliases,name,name)
+		if has(scope.hook.constants,slot) { return scope.hook.constants[slot] }
+	}
 	// NativeLua installs these pure queries before loading the chunk.
 	// References may be captured then, but no simulation is bound yet.
 	if op=="var"&&syntax.rule_lookup(name)&&!has(scope.hook.constants,"twin")&&!has(scope.shadowed,"twin") {
@@ -845,7 +852,7 @@ fn _define(h:Hook,node:syntax.Node) -> ! {
 // Bind in source order. Each import sees only its own locals. Reusing the
 // exported cell value preserves Lua function identity across aliases.
 fn _module(h:Hook,g:game.Game,f:syntax.Node) -> Value! {
-	if f.op=="constant" { return _initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{}})? }
+	if f.op=="constant" { return _initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{},aliases:{}})? }
 	let path=f.args[0].text
 	let loaded=h.session.loaded
 	if !has(loaded,path) {
@@ -898,10 +905,16 @@ fn _file(h:Hook,node:syntax.Node) -> ! {
 		let cell = Local {name:f.text,value}
 		push(all,cell)
 		if _global(f) { push(file,cell) }
-		if _global(f)||i<before { push(h.locals,cell) }
+		if _global(f)||i<before&&!(f.op=="reuse"&&len(f.args)==2) { push(h.locals,cell) }
 	}
 	for i in 0..len(node.args) {
 		let f = node.args[i]
+		// Resolve aliases before applying writes, including swaps. A
+		// callback may have captured the cell before the assignment.
+		if f.op=="reuse"&&len(f.args)==2 {
+			all[int(f.args[1].text)].value = all[i].value
+			continue
+		}
 		if !_global(f)&&f.op!="lambda" { push(file,all[i]) }
 		if _constant(f)||f.op=="reuse" { continue }
 		_slots(h,len(file)+1)?
