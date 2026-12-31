@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Allow equivalent LF and CRLF terminators on the single compiler pin line when verifying an offline source kit. See [checks](../agent-handoffs/fledge-apps-kit-pin-lines.md).
+
 Run copied games with the verified built-in Fledge factory and check that native registration and all project inputs still match. See [checks](../agent-handoffs/fledge-apps-sample-copies.md).
 
 Build the city tool with the standalone network programs and compare mixed C++ and Fledge sessions over loopback UDP. See [checks](../agent-handoffs/fledge-apps-city-udp.md).
