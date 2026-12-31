@@ -29,8 +29,11 @@ def _lab_pins(text, sequence):
         hashes = {ordered[0]: match[1]}
     else:
         end = text.index("},register:lab_rules.register}")
-        start = text.rindex("let ordered = ", 0, end) + len("let ordered = ")
-        ordered = json.loads(text[start:end].splitlines()[0])
+        start = text.rindex("let ordered = lab_rules.files()", 0, end)
+        source = Path(__file__).resolve().parents[2] / "engine/fledge/game/lab_rules.fdg"
+        definition = source.read_text(encoding="utf-8")
+        marker = "fn files() -> [str] = "
+        ordered = json.loads(definition[definition.index(marker) + len(marker):].splitlines()[0])
         hashes = json.loads(text[text.rindex("hashes:{", start, end) + len("hashes:"):end + 1])
     if list(sequence) != ordered:
         raise ValueError("lab registration changed")
