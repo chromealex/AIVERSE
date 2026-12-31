@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/fledge/world.md",
+    "docs/agent-handoffs/fledge-apps-retire-lua.md",
     "engine/game/Triggers.cpp",
     "engine/fledge/game/game_core.fdg",
     "engine/game/lua/triggers.lua",

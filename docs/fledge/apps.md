@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Remove the unused Lua trigger implementation and embedding command after comparing the compiled match and project overrides. See [checks](../agent-handoffs/fledge-apps-retire-lua.md).
+
 Retire standard Lua startup for the Fledge trigger system while preserving project overrides, direct script calls and scheduling. See [checks](../agent-handoffs/fledge-apps-trigger-dispatch.md).
 
 Keep C-only headless module defaults and packaging errors aligned with the full desktop runner. Verify all disabled switches and the explicit voxel host in the [configuration checks](../agent-handoffs/fledge-apps-headless-only-modules.md).
