@@ -81,6 +81,15 @@ FL_STATIC_ASSERT(FL_ALIGNOF(ActorBoundary) == 8);
 FL_STATIC_ASSERT(offsetof(ActorBoundary, tick) == 0);
 FL_STATIC_ASSERT(offsetof(ActorBoundary, verify) == 8);
 FL_STATIC_ASSERT(offsetof(ActorBoundary, save) == 9);
+typedef struct OutcomeRow { int32_t slot; int32_t team; int32_t alive; int64_t units; int64_t structures; int64_t score; } OutcomeRow; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(OutcomeRow) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(OutcomeRow) == 8);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, slot) == 0);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, team) == 4);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, alive) == 8);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, units) == 16);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, structures) == 24);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, score) == 32);
 #ifndef FL_TYPE_fl_fn_int_long_ptr_long__long
 #define FL_TYPE_fl_fn_int_long_ptr_long__long
 typedef struct { int64_t (*fn)(void *ctx, int32_t, int64_t, void *, int64_t); void *ctx; } fl_fn_int_long_ptr_long__long;
@@ -135,6 +144,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_fn_int__int
 typedef struct { int32_t (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__int;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_OutcomeRow
+#define FL_TYPE_fl_arr_OutcomeRow
+typedef struct { OutcomeRow *ptr; int64_t len; } fl_arr_OutcomeRow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_OutcomeRow) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
@@ -192,6 +206,9 @@ fl_str nemi_game_fdg_float_literal(fl_str text);
 bool nemi_game_fdg_blob_has_key(fl_arr_u8 blob, fl_arr_u8 key);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_arr_str nemi_game_fdg_required_files(fl_arr_u8 text, int32_t first, fl_fn_int__int next_at);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_event_names(void);
+bool nemi_game_fdg_outcome_write(int32_t result, int64_t tick, fl_arr_OutcomeRow rows, fl_arr_u8 a3);
 
 #ifdef __cplusplus
 }

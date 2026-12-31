@@ -5315,6 +5315,29 @@ FL_STATIC_ASSERT(offsetof(PlayerSeen, serial) == 0);
 FL_STATIC_ASSERT(offsetof(PlayerSeen, dropped) == 8);
 FL_STATIC_ASSERT(offsetof(PlayerSeen, decoded) == 16);
 FL_STATIC_ASSERT(offsetof(PlayerSeen, shown) == 24);
+typedef struct DesyncLine { DesyncValue a; DesyncValue b; uint64_t id; int32_t kind; int32_t index; int32_t count_a; int32_t count_b; bool has_value; } DesyncLine; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DesyncLine) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(DesyncLine) == 8);
+FL_STATIC_ASSERT(offsetof(DesyncLine, a) == 0);
+FL_STATIC_ASSERT(offsetof(DesyncLine, b) == 24);
+FL_STATIC_ASSERT(offsetof(DesyncLine, id) == 48);
+FL_STATIC_ASSERT(offsetof(DesyncLine, kind) == 56);
+FL_STATIC_ASSERT(offsetof(DesyncLine, index) == 60);
+FL_STATIC_ASSERT(offsetof(DesyncLine, count_a) == 64);
+FL_STATIC_ASSERT(offsetof(DesyncLine, count_b) == 68);
+FL_STATIC_ASSERT(offsetof(DesyncLine, has_value) == 72);
+typedef struct DesyncChange { DesyncLine line; uint64_t hash_a; uint64_t hash_b; int32_t name; int32_t size; int32_t label; int32_t label_size; bool name_b; bool label_b; } DesyncChange; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DesyncChange) == 120);
+FL_STATIC_ASSERT(FL_ALIGNOF(DesyncChange) == 8);
+FL_STATIC_ASSERT(offsetof(DesyncChange, line) == 0);
+FL_STATIC_ASSERT(offsetof(DesyncChange, hash_a) == 80);
+FL_STATIC_ASSERT(offsetof(DesyncChange, hash_b) == 88);
+FL_STATIC_ASSERT(offsetof(DesyncChange, name) == 96);
+FL_STATIC_ASSERT(offsetof(DesyncChange, size) == 100);
+FL_STATIC_ASSERT(offsetof(DesyncChange, label) == 104);
+FL_STATIC_ASSERT(offsetof(DesyncChange, label_size) == 108);
+FL_STATIC_ASSERT(offsetof(DesyncChange, name_b) == 112);
+FL_STATIC_ASSERT(offsetof(DesyncChange, label_b) == 113);
 typedef struct BrushTouch { vec3 center; vec3 normal; float radius; float strength; float way; int32_t brush; int32_t sides; } BrushTouch; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(BrushTouch) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(BrushTouch) == 4);
@@ -22607,6 +22630,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MediaTime) == FL_ALIGNOF(int64_t));
 typedef struct { PlayerSeen *ptr; int64_t len; } fl_arr_PlayerSeen;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PlayerSeen) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_DesyncChange
+#define FL_TYPE_fl_arr_DesyncChange
+typedef struct { DesyncChange *ptr; int64_t len; } fl_arr_DesyncChange;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_DesyncChange) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int__DesyncLine
+#define FL_TYPE_fl_fn_int__DesyncLine
+typedef struct { DesyncLine (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__DesyncLine;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__DesyncLine) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_bool__str
+#define FL_TYPE_fl_fn_int_bool__str
+typedef struct { fl_str (*fn)(void *ctx, int32_t, bool); void *ctx; } fl_fn_int_bool__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_bool__str) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_BrushTouch
 #define FL_TYPE_fl_arr_BrushTouch
 typedef struct { BrushTouch *ptr; int64_t len; } fl_arr_BrushTouch;
@@ -29500,6 +29538,14 @@ void nemi_fdg_online_measure(fl_arr_int best, fl_fn_void__long now, fl_fn_int__v
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_fn_PlayerOp_long_long__long nemi_fdg_video_player(fl_arr_MediaTime clock, fl_arr_PlayerSeen seen, int32_t ahead);
 int64_t nemi_fdg_video_sound_before(int64_t offset, int64_t rate, int64_t scale);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_desync_read_problem(int32_t fate);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_desync_problem(int64_t tick_a, int64_t tick_b, uint64_t data_a, uint64_t data_b, uint64_t seed_a, uint64_t seed_b);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_DesyncChange nemi_fdg_desync_changes(fl_arr_u8 a_text, fl_arr_DesyncPart a, fl_arr_DesyncLabel a_labels, fl_arr_DesyncValue a_values, fl_arr_u8 b_text, fl_arr_DesyncPart b, fl_arr_DesyncLabel b_labels, fl_arr_DesyncValue b_values, bool values);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_desync_format(bool comparable, fl_str why, bool changed, int32_t count, int32_t limit, fl_fn_int__DesyncLine line, fl_fn_int_bool__str name);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_BrushTouch nemi_fdg_brush_touches(BrushStroke s, fl_arr_BrushPoint points);
 void nemi_fdg_brush_apply(fl_arr_vec4 state, fl_arr_int starts, fl_arr_int neighbours, fl_arr_BrushTouch touches);
