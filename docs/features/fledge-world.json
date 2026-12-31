@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-project-config.md",
+    "tests/fledge/modules/project_config_test.fdg",
     "docs/agent-handoffs/fledge-world-lab-programs.md",
     "tests/fledge/modules/project_programs_test.fdg",
     "docs/agent-handoffs/fledge-world-lab-attrition.md",

@@ -75,6 +75,24 @@ fn _library(f:syntax.Node) -> bool {
 	return f.args[1].args[int(f.args[2].text)].op=="export_table"
 }
 
+fn _exports(f:syntax.Node) -> syntax.Node {
+	return f.op=="import" ? f.args[1].args[int(f.args[2].text)] : f
+}
+
+fn _has_rows(f:syntax.Node) -> bool = _library(f)&&any(_exports(f).args,a=>a.op=="list")
+
+// Also support ipairs(settings.rows or {}) on immutable module data.
+// The fallback must be empty and reading the key must have no effects.
+fn _row_input(arg:syntax.Node,programs,lists:{str:bool}) -> bool {
+	if arg.op=="var" { return has(lists,arg.text) }
+	var value=arg
+	if arg.op=="or" {
+		if arg.args[1].op!="list"||len(arg.args[1].args)!=0 { return false }
+		value=arg.args[0]
+	}
+	return value.op=="index"&&value.args[0].op=="var"&&has(programs,value.args[0].text)&&value.args[1].op=="string"
+}
+
 fn _reads(n:syntax.Node,tables:{str:bool},allowed:bool) -> ! {
 	if (n.op=="assign"||n.op=="var"&&!allowed)&&has(tables,n.text) { fail("module table must be read only") }
 	for i in 0..len(n.args) {
@@ -103,7 +121,7 @@ fn _program_reads(n:syntax.Node,programs,lists,rows:{str:bool},parent:str,index:
 	}
 	if n.op=="generic"&&len(n.args[0].args)==1 {
 		let call=n.args[0].args[0]
-		if call.op=="apply"&&call.text=="ipairs"&&len(call.args)==2&&call.args[1].op=="var"&&has(lists,call.args[1].text) {
+		if call.op=="apply"&&call.text=="ipairs"&&len(call.args)==2&&_row_input(call.args[1],programs,lists) {
 			let row=n.args[1]
 			if row.text==""||len(row.args)>0||n.text=="ipairs"||row.text=="ipairs" { fail("expected program row") }
 			rows[row.text]=true
@@ -159,11 +177,18 @@ fn _table(r:Reader,scope:Scope,name:str,project:bool) -> ! {
 	if expr.op!="record"&&!(expr.op=="list"&&len(expr.args)==0) { fail("expected module record") }
 	if has(scope.names,name) { fail("duplicate module table") }
 	let table=syntax.Node {line:expr.line,op:"export_table",text:name,args:[]}
+	let config=name=="@export"&&any(expr.args,a=>a.op=="list")
 	var i=0
 	while i<len(expr.args) {
 		let key=expr.args[i]
 		let value=expr.args[i+1]
-		if project&&expr.args[1].op=="list" {
+		if config {
+			if key.op!="string"||key.text=="" { fail("expected named config field") }
+			if value.op=="list" { _program(value)? }
+			else if !contains(["string","int","bool","nil"],value.op) { fail("expected literal config field") }
+			push(table.args,key)
+			push(table.args,value)
+		} else if project&&expr.args[1].op=="list" {
 			if key.op!="string"||key.text==""||has(scope.names,"ipairs") { fail("expected named program") }
 			_program(value)?
 			scope.programs[name]=true
@@ -369,6 +394,38 @@ fn _no_self(n:syntax.Node,name:str) -> ! {
 	for child in n.args { _no_self(child,name)? }
 }
 
+// Fold only immutable fields of completed module imports. In Lua, false
+// and nil select the fallback while zero and the empty string do not.
+fn _setting(r:Reader,scope:Scope,name:str,line:int) -> syntax.Node! {
+	let source=_take(r)?
+	_need(r,".")?
+	let key=_take(r)?
+	if !syntax._identifier(key) { fail("expected config key") }
+	let result=syntax.project_constant(name,"nil",line)?
+	var i=len(scope.declarations)
+	while i>0 {
+		i--
+		let decl=scope.declarations[i]
+		if decl.text!=source { continue }
+		if decl.op!="import"||!_library(decl) { fail("expected imported settings") }
+		let fields=_exports(decl).args
+		for j in 0..len(fields)/2 {
+			if fields[2*j].text!=key { continue }
+			let value=fields[2*j+1]
+			if !contains(["string","int","bool","nil"],value.op) { fail("expected scalar config value") }
+			result.args[0].args[0]=_copy(value)
+		}
+		break
+	}
+	if r.tokens[r.at]=="or" {
+		r.at++
+		let fallback=syntax.project_constant(name,_literal(r)?,line)?
+		let selected=result.args[0].args[0]
+		if selected.op=="nil"||selected.op=="bool"&&selected.text=="false" { return fallback }
+	}
+	return result
+}
+
 // Bind file locals in source order. Simultaneous scalar declarations
 // cannot read siblings. Keep records separate so field captures always
 // see the preceding frame. Module imports use the shared require cache.
@@ -403,10 +460,15 @@ fn _locals(r:Reader,scope:Scope,l:Loader) -> ! {
 	for i in 0..len(names) {
 		let name=names[i]
 		let line=r.lines[r.at-1]
-		if next&&r.tokens[r.at]=="require" {
+		if len(names)==1&&has(scope.tables,r.tokens[r.at]) {
+			let constant=_setting(r,scope,name,line)?
+			scope.names[name]=false
+			push(scope.declarations,constant)
+		} else if next&&r.tokens[r.at]=="require" {
 			r.at++
 			let value=_require(r,l)?
 			if _library(value) { scope.tables[name]=true }
+			if _has_rows(value) { scope.programs[name]=true }
 			scope.names[name]=value.op=="import"&&!has(scope.tables,name)
 			push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
 			if i+1<len(names)&&r.tokens[r.at]!="," { fail("expected another initializer after require") }
@@ -544,6 +606,7 @@ fn _link(n:syntax.Node,l:Loader,modules:{str:syntax.Node},todo:[syntax.Node],tab
 		if !has(modules,n.text) {
 			let before=len(l.out)
 			let value=_load(required_files.module_path(n.text),l)?
+			if _has_rows(value) { fail("import configuration before registering callbacks") }
 			if len(l.out)!=before { fail("registration in delayed module") }
 			let remaining=_remaining(value,65536)?
 			let module_=_copy(value)

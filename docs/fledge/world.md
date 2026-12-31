@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Import immutable configuration rows and resolve scalar defaults for user scripts. Verify the copied Wizard meta bonus through the generic project VM. See [checks](../agent-handoffs/fledge-world-project-config.md).
+
 Allow read-only program rows and anonymous callbacks in project settings and run the original programs.lua. See [checks](../agent-handoffs/fledge-world-lab-programs.md).
 
 Allow immutable file integers in registration arguments and execute the original attrition script and grid helper through the generic project VM. See [checks](../agent-handoffs/fledge-world-lab-attrition.md).
