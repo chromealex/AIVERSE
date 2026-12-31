@@ -315,7 +315,10 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 		if standard {
 			if mode=="std" {
 				for word in [".","period",".","triggers","="] { _need(r,word)? }
-				period=_period(r)?
+				// ScriptEngine stores a nonnegative Lua integer as uint32_t.
+				let word=_literal(r)?
+				if !is_long(word) { fail("invalid period") }
+				period=max(long(0),long(word))&4294967295
 			} else {
 				if mode!="function"||len(out)!=before { fail("expected one trigger override") }
 				for word in ["std",".","triggers"] { _need(r,word)? }
@@ -520,9 +523,12 @@ fn _event(h:vm.Hook,g:game.Game,e:rules.Event,index:int) {
 	else if e.name!="start" { h.project_args=[project_events.argument(h,g,e,rules._named(e.name)>=0)] }
 	_invoke(h,g)
 	if h.errors!=before {
-		rules._of(g).disabled[index]=1
+		let s=rules._of(g)
+		s.disabled[index]=1
+		// kEvNames[EvSim] is "event". The payload retains the simulation name.
+		let label=s.handlers[index].when==rules.When.Any ? "event" : e.name
 		let where=h.module_id+":"+str(h.bodies["tick"].line)
-		rules.mistake(g,h.last+" ["+e.name+" handler "+where+" disabled]")
+		rules.mistake(g,h.last+" ["+label+" handler "+where+" disabled]")
 	}
 }
 

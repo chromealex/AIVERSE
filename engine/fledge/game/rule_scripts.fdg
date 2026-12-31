@@ -147,7 +147,7 @@ struct Scripts {
 	errors: long // lifetime of ScriptEngine, outside snapshots and checksums
 	missing_command_logged: bool
 	// Ephemeral work limits. Neither the save nor the checksum owns a VM counter.
-	script_limit,command_limit:int
+	script_limit,command_limit:long
 	budget_tick:long
 	shared_budget:budget.Budget
 	player_budgets:{int:budget.Budget}

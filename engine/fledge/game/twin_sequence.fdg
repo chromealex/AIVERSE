@@ -44,7 +44,8 @@ fn _width(h:vm.Hook,first,last:long,unpack:bool) -> int! {
 	if first>last { return 0 }
 	let delta = unchecked(u64(last)-u64(first))
 	if unpack&&delta>=999999 { fail("too many results to unpack") }
-	if delta>=u64(h.budget) { vm._exhausted(h)? }
+	// The instruction counter is 64-bit, but list ranges use int indices.
+	if delta>=2147483647||delta>=u64(h.budget) { vm._exhausted(h)? }
 	let n = int(delta)+1
 	vm._slots(h,n)?
 	return n

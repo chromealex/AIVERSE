@@ -83,7 +83,7 @@ struct Hook {
 	closing:[Value]
 	constants:{str:Value}
 	depth,line:int
-	budget:int
+	budget:long
 	strings:Strings
 	available:int
 	errors:long
@@ -1729,7 +1729,7 @@ fn _limited(h:Hook,g:game.Game,reply:[Value]?,b:project_budget.Budget) -> bool {
 	return result
 }
 
-fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?,remaining:int) -> bool {
+fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?,remaining:long) -> bool {
 	let outer=h.project&&!h.session.active
 	if outer {
 		h.session.active=true

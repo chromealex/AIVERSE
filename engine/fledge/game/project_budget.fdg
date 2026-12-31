@@ -1,4 +1,4 @@
 // ScriptEngine::runCommand and the scripts phase own separate counters.
 // Zero is still a valid balance. Negative means the last call exceeded it.
 // The deterministic VM charges Fledge operations, not Lua bytecode counts.
-struct Budget { remaining:int }
+struct Budget { remaining:long }

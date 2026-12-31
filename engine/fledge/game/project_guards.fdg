@@ -20,7 +20,8 @@ fn disable(g:game.Game,name,why:str) {
 }
 
 fn exhausted(s:rules.Scripts) -> str {
-	let limit=s.active_command==none ? s.script_limit : s.command_limit
+	// Script.cpp countHook narrows only for the Lua diagnostic's %d.
+	let limit=unchecked(int(s.active_command==none ? s.script_limit : s.command_limit))
 	return $"instruction budget exceeded ({limit} per tick): endless loop?"
 }
 
