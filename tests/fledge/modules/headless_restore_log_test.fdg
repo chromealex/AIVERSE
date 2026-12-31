@@ -1,0 +1,44 @@
+use game/headless_cli as cli
+use match_bytes as bytes
+
+// ScriptEngine::logLine keeps the last 501 entries. A separate tick
+// callback still runs after the first handler is disabled by an error.
+fn _verify(tick:int,cow:bool) -> cli.Reply {
+	let log_tick=tick==99 ? 0 : tick
+	let source="on('tick',function(t) if t=="+str(tick)+" then error('evicted failure') end end)\n"+
+		"on('tick',function(t) if t=="+str(log_tick)+" then for i=1,501 do game.log('ok') end end end)"
+	let files={
+		"p/game.json":bytes.letters(@"{""maps"":[{""file"":""map.json""}]}"),
+		"p/map.json":bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+			""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[8,8]}]}"),
+		"p/rules.json":bytes.letters(@"{""scripts"":[""scripts/direct.lua""],""victory"":{""mode"":""score"",""seconds"":100000,""keyLoses"":false},
+			""types"":{""hall"":{""structure"":true,""health"":{""max"":500},""footprint"":[2,2]}}}"),
+		"p/scripts/direct.lua":bytes.letters(source)
+	}
+	let args=["--quiet","--workers","0","--seed","1","--max-seconds","1","--verify-restore-ticks","1"]
+	if cow { push(args,"--cow-snapshots") }
+	return cli.run(args,"p","test",name=>has(files,name) ? files[name] : fail(name),(name,raw)=>false)
+}
+
+test "restore rejects an evicted error on the snapshot or after successful checks" {
+	for cow in [false,true] {
+		let first=_verify(0,cow)
+		assert first.code==1&&first.error==""
+		assert ends_with(first.out,"Restore FAILED (snapshot): script errors")
+		assert !contains(first.out,"Restore OK")
+		let late=_verify(2,cow)
+		assert late.code==1&&late.error=="restore verification encountered script errors"
+		assert contains(late.out,"Restore OK (fresh serialized)")
+	}
+}
+
+test "restore accepts a full log of harmless messages" {
+	for cow in [false,true] {
+		let reply=_verify(99,cow)
+		assert reply.code==0&&reply.error==""
+		for name in ["snapshot","serialized","fresh serialized"] {
+			assert contains(reply.out,$"Restore OK ({name}): 1 per-tick checks, from tick 0")
+		}
+		assert contains(reply.out,"Checksum: ")
+	}
+}

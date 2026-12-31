@@ -38,7 +38,8 @@ fn before(c:Check,r:run.Run) -> ! {
 }
 
 fn _errors(r:run.Run) -> bool {
-	if let s=rule_scripts.of(r.g) { return any(s.said,x=>x.wrong) }
+	// ScriptEngine::errorCount survives eviction from the bounded diagnostic log.
+	if let s=rule_scripts.of(r.g) { return s.errors>0 }
 	return false
 }
 

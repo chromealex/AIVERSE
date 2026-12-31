@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Reject restore verification after script errors leave the visible log. See [checks](../agent-handoffs/fledge-world-restore-error-count.md).
+
 Parse literal require expressions and standalone calls in project callbacks. See [checks](../agent-handoffs/fledge-world-project-require.md).
 
 Parse project module table functions, export values and indexed calls for lua_lab. See [checks](../agent-handoffs/fledge-world-project-methods.md).
