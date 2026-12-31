@@ -788,7 +788,9 @@ size_t deserialize(lua_State* L, const std::string& in, size_t pos, int depth) {
 
 std::string findFloatLiteral(const std::string& s) {
     // Lua chunks can contain embedded NUL bytes. Pass the explicit byte count.
+    if (s.size() > INT32_MAX) return "line 1: script source too large";
     const auto error = nemi_game_fdg_float_literal({s.data(), int64_t(s.size())});
+    if (!error.ptr) return "line 1: script literal scan failed";
     return error.len ? std::string(error.ptr, size_t(error.len)) : std::string{};
 }
 
@@ -904,6 +906,7 @@ namespace {
 // require("x") / require "x" / require('x') in a source (the files to embed with it)
 void requiredFiles(std::string& text, std::vector<std::string>& todo) {
     // Skip the ABI for chunks without any marker. Lend the source only during this call.
+    if (text.size() > INT32_MAX) throw std::length_error("script source too large");
     const auto at = text.find("require");
     if (at == std::string::npos) return;
     auto next = [](void* ctx, int32_t from) noexcept {
