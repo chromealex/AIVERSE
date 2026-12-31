@@ -107,7 +107,8 @@
     "tools/vivid-creator/lashes.mjs",
     "tools/vivid-creator/transfer_lashes.py",
     "tests/vivid/portrait_lashes.py",
-    "tests/vivid/portrait_beard.py"
+    "tests/vivid/portrait_beard.py",
+    "tests/vivid/portrait_coverage.py"
   ],
   "traits": {
     "editable": true,

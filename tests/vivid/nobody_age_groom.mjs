@@ -46,7 +46,9 @@ assert(aSkin.subarray(aSkin.length/2).equals(bSkin.subarray(bSkin.length/2)));
 let changedSkin=0;
 for(let i=0;i<aSkin.length/2;i++)if(aSkin[i]!==bSkin[i])changedSkin++;
 console.log('Youth fringe shadow changed channels',changedSkin);
-assert.deepEqual(old.g.meshes[0].extras,now.g.meshes[0].extras);
+const {vividPortraitFibres, ...extras}=now.g.meshes[0].extras;
+assert(vividPortraitFibres===undefined || vividPortraitFibres===true);
+assert.deepEqual(old.g.meshes[0].extras,extras);
 function same(a,b) {
   const bytes=now.buffers(b);
   old.buffers(a).forEach((buffer,i)=>assert(buffer.equals(bytes[i]),'unrelated geometry or blink changed'));

@@ -148,7 +148,7 @@ def bind_group(source, part, skin, faces, catalog, uv, shadow, arch=None, youth=
         new = unit(sample(directions))
         shift = sample(points)
         delta = turn(pos-roots[lane], old[lane], new[lane])
-        if youth and arch is not None and age == 8:
+        if youth and arch is not None and age == 8 and not source.mesh['extras'].get('vividPortraitFibres'):
             # Remove the adult preview width boost while preserving the
             # measured centreline, curvature and dormant fibre records.
             center = np.repeat((delta[::2]+delta[1::2])*.5, 2, axis=0)
@@ -253,6 +253,8 @@ def bake(live, pack, output, brows=False):
         parts.append(dict(attributes=attributes, indices=append(indices, True),
                           material=material, targets=targets))
         look['materials'][name] = 'hair'
+    if brows and source.mesh['extras'].get('vividPortraitFibres'):
+        head.mesh['extras']['vividPortraitFibres'] = True
     binary = 'brows.bin' if brows else 'strands.bin'
     doc['buffers'].append(dict(uri=binary, byteLength=len(extra)))
     with Image.open(path.parent/'age-pigment.png') as image:

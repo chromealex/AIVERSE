@@ -570,3 +570,11 @@ new pack. Append those two frame directories in that order to the
 portrait_beard.py command. Compare the lower face in the same light,
 at both side angles, at 2x and during cheek pressure. These frames
 check where the image changed. They cannot establish reference parity.
+
+For the default 385 mm field, compare the Creator `--portrait-fibres`
+conversion against the same age-groom pack without that switch. Use
+DPR 2 for the measured portrait and DPR 1 for Iris and Omar. Use
+the same device scale within each pair. The catalog pairs include
+the brow shadow on the age atlas. The measured pair also covers
+fine hairs on the child's cheeks. This pass retains a fixed footprint
+when zooming in.

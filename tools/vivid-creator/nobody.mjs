@@ -602,7 +602,13 @@ async function groomForExport() {
         const size=measured ? (live ? 1 : .001) : Math.max(0.001,visibility);
         const span=(measured ? h[at+8]*.001 : length)*size;
         // Decimation affects width only, never the source centreline.
-        const coverage=beard ? 1 : hair ? (elder ? 1.65 : Math.min(stride,age===90 ? 3.2 : 8)) :
+        // kil.wgsl r0 at the home view (yakV >= 350 mm). Younger
+        // translucent cheek fibres narrow with their packed root offset.
+        // Dense beard rows and terminal stubble keep their full diameter.
+        const vellus=portraitFibres && beard && h[at+19]<=0 && h[at+7]>0;
+        const lift=vellus ? h[at+7]/.002 : 0;
+        const coverage=vellus ? 1/((1+2.3*lift)*(1+.8*lift)) :
+          portraitFibres && brow ? 1 : beard ? 1 : hair ? (elder ? 1.65 : Math.min(stride,age===90 ? 3.2 : 8)) :
           elder ? 1.65 : age===58 ? 2.4 : 1.35;
         const ribbon=measured ? h[at+9]*1e-6*coverage*(fine ? .5 : 1) : radius;
         // kil.wgsl integrates a constant curvature vector in the plane
@@ -849,6 +855,8 @@ const flowIndex=process.argv.indexOf('--age-groom');
 const ageGroom=flowIndex<0 ? null : process.argv[flowIndex+1];
 assert(flowIndex<0 || (strandLight && includeGroom && ageGroom && !ageGroom.startsWith('--')),
   '--age-groom needs --strand-light and the computed table directory');
+const portraitFibres=process.argv.includes('--portrait-fibres');
+assert(!portraitFibres || ageGroom,'--portrait-fibres requires --age-groom');
 const fineGroom=process.argv.includes('--fine-groom');
 assert(!fineGroom || ageGroom,'--fine-groom requires --age-groom');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
@@ -1056,6 +1064,7 @@ for (const age of [8, 24, 90, 58]) {
       size+=data.byteLength;
       return view;
     });
+    if(portraitFibres)mesh.extras.vividPortraitFibres=true;
     gltf.buffers[0].byteLength = size;
     writeAsset(live, Boolean(skin));
     for (const years of [8, 16, 24, 34, 58, 70, 90]) {

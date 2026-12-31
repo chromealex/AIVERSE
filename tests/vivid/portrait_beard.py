@@ -68,7 +68,12 @@ def verify(table, export, live):
         # Match by both packed seed and surface position. Seed alone collides.
         error, hit = cKDTree(data[:, :4]).query(np.column_stack((origin, base[active, 7] >> 16)))
         assert error.max() < 1e-7 and len(np.unique(hit)) == len(data)
-        assert np.max(abs(data[hit, 4]-samples[:, 9]*1e-6)) < 3e-8
+        radius = samples[:, 9]*1e-6
+        if head.mesh['extras'].get('vividPortraitFibres'):
+            lifted = (samples[:, 19] <= 0) & (samples[:, 7] > 0)
+            b8 = samples[lifted, 7]/.002
+            radius[lifted] /= (1+2.3*b8)*(1+.8*b8)
+        assert np.max(abs(data[hit, 4]-radius)) < 3e-8
         # Reconstruct the end of the circular arc from the local triangle
         # frame and the two curvature components, independent of tessellation.
         ab = pos[tri[:, 1]]-pos[tri[:, 0]]

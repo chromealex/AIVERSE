@@ -1604,6 +1604,25 @@ on the conversion above. For final budget checks replace the last
 argument with the live directory after the scalp and eyelash passes.
 Keep the four static age exports for their geometric surface normals.
 
+For the home framing, add `--portrait-fibres` to an `--age-groom`
+export. This samples Nobody's kil.wgsl at a visible height of at least
+350 mm. The lifted vellus rows use the home-view radius reduction.
+Brow fibres use the packed radius directly at every age. The mesh
+flag `extras.vividPortraitFibres` tells transfer_strands.py --brows
+to skip the earlier child width compensation and regenerate contact
+shadows from the adjusted geometry. Use the same flag for both source
+and catalog comparisons. The flag is baked into the measured export
+and inherited by the catalog automatically.
+
+This is a fixed optical footprint. Changing zoom in the demo does
+not resample the source kernel. Preserve the unflagged conversion
+to compare close-ups. The opaque material does not sample the skin
+under translucent fibres. tests/vivid/portrait_coverage.py takes
+the control and portrait pack directories. Add `--table build/nb-flow`
+to compare each radius distribution against the upstream rows and
+`--frames "$BEFORE" "$AFTER"` to check two matching portrait_bench.cjs
+frame folders.
+
 For close-ups, append `--fine-groom` to the `--age-groom` export
 above and choose a fresh destination. The ordinary preview selects
 one seed class out of five or twelve on the scalp. The fine setting

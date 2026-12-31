@@ -342,3 +342,10 @@ age-groom path with the measured active union of beard follicles.
 Keep the four age anchors and catalog scalp and brow selection stable.
 Check the exported roots, radius, pigment, active counts, texture budget
 and the portrait at fit and close range against the previous export.
+
+### Facial hair at portrait distance
+
+Apply the source home-view vellus radius and measured brow radius.
+Carry the coverage through the catalog brow transfer. Compare roots,
+centrelines and isolated image changes for all three heads. Keep the
+unmodified export as the control for close-range work.
