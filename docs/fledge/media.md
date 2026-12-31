@@ -5,6 +5,8 @@ Run the distributed ECS server on the shared journal and packet layer with resta
 Bind shard rules to ECS pools and compare tick queries, emitted effects and child IDs to WorldShard.cpp. See [checks](../agent-handoffs/fledge-media-shard-step.md).
 
 Move WorldShard tick message and component archives to Fledge with native byte comparisons. See [checks](../agent-handoffs/fledge-media-shard-codec.md).
+Run the crowd rules through a real shard tick and compare each serialized walker, purse and emitted effect with the C++ world. See [checks](../agent-handoffs/fledge-media-shard-trial.md).
+
 Exercise shard journal leases, crash recovery and C++ compatibility using the shared world WAL. See [checks](../agent-handoffs/fledge-media-shard-journal.md).
 
 Run the city authority with timed admissions, account sweeps, durable state and live reports. See [checks](../agent-handoffs/fledge-media-city-serve.md).

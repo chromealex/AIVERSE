@@ -1,0 +1,186 @@
+// ShardTrial.cpp. GPU-TWIN and SIMD exempt for this serial, deterministic
+// reference and crash-injection test of server ordering and ownership.
+use ecs
+use ecs_world as world
+use game/archive as ar
+use game/num
+use game/vec
+use game/world_shard as w
+use hashes
+
+const COIN=1
+const CALL=2
+
+struct CrowdOptions { people,reach,cell_size:int, seed:u64,gather:bool,balance_every:int }
+fn crowd() -> CrowdOptions = CrowdOptions {people:200,reach:2,cell_size:16,seed:1,gather:false,balance_every:0}
+
+value struct Walker { at,speed,goal:vec.V3,stage,leaving:long }
+value struct Purse { coins,given,got:long }
+struct Crowd { ecs:world.World,walkers:world.Pool[Walker],purses:world.Pool[Purse] }
+
+fn _world() -> Crowd {
+	let e=world.world()
+	return Crowd {ecs:e,walkers:world.member(e),purses:world.member(e)}
+}
+
+fn _walker(a:ar.Archive,v:Walker) -> Walker {
+	let at=ar.point(a,v.at)
+	let speed=ar.point(a,v.speed)
+	let goal=ar.point(a,v.goal)
+	let stage=ar.half(a,v.stage)
+	let leaving=ar.half(a,v.leaving)
+	return Walker {at,speed,goal,stage,leaving}
+}
+
+fn _purse(a:ar.Archive,p:Purse) -> Purse {
+	let coins=ar.half(a,p.coins)
+	let given=ar.half(a,p.given)
+	let got=ar.half(a,p.got)
+	return Purse {coins,given,got}
+}
+
+fn _write[T](p:world.Pool[T],e:ecs.Entity,save:fn(ar.Archive,T)->T) -> [u8]? {
+	let row=world.row(p,e)
+	if row<0 { return none }
+	let a=ar.writer()
+	let _=save(a,p.data[row])
+	return a.data
+}
+
+fn _read[T](p:world.Pool[T],e:ecs.Entity,b:[u8],empty:T,load:fn(ar.Archive,T)->T) -> bool {
+	let a=ar.reader(b)
+	let v=load(a,empty)
+	if !a.ok||ar.left(a)!=0 { return false }
+	world.put(p,e,v)
+	return true
+}
+
+fn _draw(id,salt:u64) -> u64 = hashes.split_mix(hashes.mix64(hashes.split_mix(id),salt))
+
+fn _place(r:u64,o:CrowdOptions,gather:bool) -> vec.V3 {
+	if gather {
+		let mid=num.of(o.reach*o.cell_size/2)-num.of(4)
+		return vec.V3 {x:num.of(long(r%9))+mid,y:num.zero(),z:num.of(long((r>>8)%9))+mid}
+	}
+	let side=long(o.reach)*o.cell_size*2-2
+	return vec.V3 {x:num.ratio(long(r%1000)*side,1000)-num.of(side/2),y:num.zero(),
+		z:num.ratio(long((r>>20)%1000)*side,1000)-num.of(side/2)}
+}
+
+fn _populate(o:CrowdOptions,c:Crowd,create:fn(u64)->ecs.Entity) {
+	for i in 0..o.people {
+		let id=u64(i+1)
+		let e=create(id)
+		let at=_place(_draw(id,o.seed),o,false)
+		let goal=_place(_draw(id,unchecked(o.seed+1)),o,o.gather)
+		world.put(c.walkers,e,Walker {at,speed:vec.new_v3(),goal,stage:0,leaving:0})
+		world.put(c.purses,e,Purse {coins:10,given:0,got:0})
+	}
+}
+
+fn _coins(n:long) -> [u8] {
+	let a=ar.writer()
+	ar.half(a,n)
+	return a.data
+}
+
+fn _value(effect:w.Effect) -> long = ar.half(ar.reader(effect.value),0)
+
+fn _apply(t:w.Tick[Crowd],id:u64,e:ecs.Entity,effect:w.Effect) {
+	if effect.kind==COIN {
+		let p=t.world.purses
+		let at=world.row(p,e)
+		let n=_value(effect)
+		p.data[at].coins=(p.data[at].coins+n)&0xffffffff
+		p.data[at].got=(p.data[at].got+n)&0xffffffff
+	}
+	if effect.kind==CALL {
+		let v=t.world.walkers
+		let at=world.row(v,e)
+		v.data[at].goal=ar.point(ar.reader(effect.value),v.data[at].goal)
+	}
+}
+
+fn _at(c:Crowd,e:ecs.Entity) -> Walker = c.walkers.data[world.row(c.walkers,e)]
+
+fn _step(o:CrowdOptions,t:w.Tick[Crowd]) {
+	let walkers=t.world.walkers
+	let purses=t.world.purses
+	// Both views use ascending entity IDs. Skip ghosts once instead of
+	// performing a new binary search for every owned entity.
+	var cursor=0
+	let dt=num.ratio(1,20)
+	let near_limit=num.ratio(1,100)
+	let force=num.ratio(3,2)
+	let soft=num.ratio(1,4)
+	let smooth=num.ratio(1,5)
+	for id in t.ids {
+		let e=t.owned[id]
+		while cursor<len(t.list)&&t.list[cursor].id<id { cursor++ }
+		if cursor==len(t.list)||t.list[cursor].id!=id { t.fault="missing visible walker"; return }
+		var person=_at(t.seen,t.list[cursor].entity)
+		person.goal=_at(t.world,e).goal
+		let row=world.row(purses,e)
+		var purse=purses.data[row]
+		var way=person.goal-person.at
+		let far=vec.length(way)
+		if far<num.one() {
+			person.stage=(person.stage+1)&0xffffffff
+			person.goal=_place(_draw(id,unchecked(o.seed+2+u64(person.stage))),o,o.gather)
+			way=vec.new_v3()
+		} else { way=way*(num.of(3)/far) }
+		var friendly=-1
+		let count=w.nearby(t,person.at,num.of(2))
+		for k in 0..count {
+			let n=t.list[t.found[k]]
+			if n.id==id { continue }
+			let off=person.at-n.at
+			let d2=vec.square(off)
+			if d2>near_limit { way=way+off*(force/(d2+soft)) }
+			else { way.x=way.x+(id<n.id ? num.one() : -num.one()) }
+			if friendly<0&&_at(t.seen,n.entity).leaving==0 { friendly=t.found[k] }
+		}
+		person.speed=person.speed+(way-person.speed)*smooth
+		person.at=person.at+person.speed*dt
+		let luck=_draw(id,unchecked(t.tick*4+1000))
+		if friendly>=0 {
+			if purse.coins!=0&&luck%40==0 {
+				purse.coins-=1
+				purse.given=(purse.given+1)&0xffffffff
+				w.emit(t,id,t.list[friendly].id,COIN,_coins(1))
+			}
+		}
+		if luck%6000==77 {
+			let child=w.spawn(t,id)
+			var young=person
+			young.at.x=young.at.x+num.one()
+			young.stage=0
+			young.leaving=0
+			let half=purse.coins/2
+			purse.coins-=half
+			world.put(walkers,child,young)
+			world.put(purses,child,Purse {coins:half,given:0,got:0})
+		}
+		if person.leaving>0||luck%6000==99 { person.leaving=(person.leaving+1)&0xffffffff }
+		purses.data[row]=purse
+		walkers.data[world.row(walkers,e)]=person
+		if person.leaving>3 {
+			if friendly>=0 {
+				w.emit(t,id,t.list[friendly].id,COIN,_coins(purse.coins))
+				w.retire(t,id)
+			}
+		}
+	}
+}
+
+fn rules(o:CrowdOptions) -> w.Rules[Crowd] {
+	let empty=Walker {at:vec.new_v3(),speed:vec.new_v3(),goal:vec.new_v3(),stage:0,leaving:0}
+	let zero=Purse {coins:0,given:0,got:0}
+	let walker=w.Component[Crowd] {id:"walker",version:1,visible:true,
+		write:(c,e)=>_write(c.walkers,e,_walker),read:(c,e,b)=>_read(c.walkers,e,b,empty,_walker)}
+	let purse=w.Component[Crowd] {id:"purse",version:1,visible:false,
+		write:(c,e)=>_write(c.purses,e,_purse),read:(c,e,b)=>_read(c.purses,e,b,zero,_purse)}
+	return w.Rules[Crowd] {name:"crowd",version:1,cell_size:o.cell_size,halo:num.of(3),snapshot_every:32,
+		checksum_every:1,balance_every:o.balance_every,components:[walker,purse],world:_world,ecs:c=>c.ecs,
+		position:(c,e)=>_at(c,e).at,populate:(c,create)=>_populate(o,c,create),apply:_apply,step:t=>_step(o,t)}
+}
