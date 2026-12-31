@@ -2,6 +2,7 @@
 use game/components
 use game/game
 use game/game_core
+use game/grid_fields
 use game/game_data
 use game/gameplay_actions as actions
 use game/num
@@ -76,16 +77,27 @@ fn trees(g: game.Game) -> api.Filter {
 fn fire(s: rules.Scripts) {
 	rules.on(s, "start", lay_fuel)
 	rules.on_field_threshold(s, "fuel", num.of(1), true, burnt)
-	rules.every(s, sec(60), (g, e) => rules.say(g, $"fire: trees={tables.whole(tables.group(rules.state(g), "fire_stats"), "trees")}"))
+	rules.every(s, sec(60), report_fire)
+}
+
+fn report_fire(g:game.Game,e:rules.Event) {
+	let f=fields.field(g,"fire")
+	if f<0 { return }
+	let grid=game_core.state(g).grid
+	let size=api.at(num.of(grid.w),num.of(grid.h))
+	let burning=fields.sum(g,f,vec.new_v3(),size,num.of(1),fields.ALL).cells
+	rules.say(g,$"fire: burning={burning} trees={tables.whole(tables.group(rules.state(g), "fire_stats"), "trees")}")
 }
 
 fn lay_fuel(g: game.Game, e: rules.Event) {
 	tables.set_whole(tables.group(rules.state(g), "fire_stats"), "trees", 0)
 	let map = game_core.state(g).grid
 	let fuel = fields.field(g, "fuel")
+	if fuel<0 { return }
+	let data=fields._data(g)
 	for z in 0..map.h {
 		for x in 0..map.w {
-			let c = vec.V3 { x: num.of(x)+num.ratio(1, 2), y: num.zero(), z: num.of(z)+num.ratio(1, 2) }
+			let c = grid_fields.grid_field_center_of(data,fuel,x,z)
 			if api.passable(g, c, game_data.LAYER_GROUND) { fields.write_cell(g, fuel, x, z, 0, num.of(8), fields.Way.Set) }
 		}
 	}

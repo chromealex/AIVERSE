@@ -30,6 +30,7 @@ use game/twin_pairs
 use game/twin_sequence
 use game/twin_sort
 use game/twin_format
+use game/twin_fields
 
 const NIL = 0
 const INTEGER = 1
@@ -190,12 +191,13 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 			callee.args=twin_format.compile(node.args[1].text)?
 		}
 	}
-	if node.op=="var"&&syntax.table_call(node.text)&&_resolve(names,"table")!="" {
-		// An ordinary local named table still owns its fields.
+	if node.op=="var"&&(syntax.table_call(node.text)||syntax.field_call(node.text))&&_resolve(names,node.text[..5])!="" {
+		// An ordinary local named table or field still owns its members.
+		let owner=node.text[..5]
 		let field = node.text[6..]
 		node.op = "index"
 		node.text = ""
-		node.args = [syntax.Node {line:node.line,op:"var",text:"table",args:[]},
+		node.args = [syntax.Node {line:node.line,op:"var",text:owner,args:[]},
 			syntax.Node {line:node.line,op:"string",text:field,args:[]}]
 	}
 	if node.op=="each"||node.op=="ordered"||node.op=="generic"||node.op=="range" {
@@ -1142,6 +1144,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+name) }
 	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
 	if callee.n== -5 {
+		if starts_with(callee.text,"field.") { return twin_fields.call(h,g,callee.text,arguments)? }
 		if syntax.rule_lookup(callee.text) { return [_lookup(g,callee.text,_at(arguments,0))?] }
 		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
 		if callee.text=="table.sort" { return twin_sort.run(h,g,name,arguments)? }
