@@ -7,6 +7,7 @@ use game/project_tables as codec
 use game/rule_api as api
 use game/rule_scripts as scripts
 use game/twin_tick as vm
+use game/twin_syntax as syntax
 use game/twin_units as units
 
 // A synchronous game.damage or std.triggers call may enter a second
@@ -16,10 +17,12 @@ struct Session {
 	active:bool
 	records:[vm.Record]
 	closures:[vm.Closure]
+	modules:{str:syntax.Node}
+	loaded:{str:vm.Value}
 	meta:{int:vm.Value}
 	cache:Cache?
 }
-fn session() -> Session = Session {active:false,records:[],closures:[],meta:{},cache:none}
+fn session() -> Session = Session {active:false,records:[],closures:[],modules:{},loaded:{},meta:{},cache:none}
 
 fn prepare_args(h:vm.Hook) {
 	if h.session.active {

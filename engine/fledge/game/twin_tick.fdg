@@ -807,7 +807,25 @@ fn _define(h:Hook,node:syntax.Node) -> ! {
 // Project modules have no global declarations in the lexical frame.
 // Bind in source order. Each import sees only its own locals. Reusing the
 // exported cell value preserves Lua function identity across aliases.
-fn _project_file(h:Hook,g:game.Game,node:syntax.Node,loaded:{str:Value}) -> ! {
+fn _module(h:Hook,g:game.Game,f:syntax.Node) -> Value! {
+	if f.op=="constant" { return _initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{}})? }
+	let path=f.args[0].text
+	let loaded=h.session.loaded
+	if !has(loaded,path) {
+		let outer=h.locals
+		h.locals=[]
+		if let _=_project_file(h,g,f.args[1]) {
+			loaded[path]=h.locals[int(f.args[2].text)].value
+		} else why {
+			h.locals=outer
+			fail(why)
+		}
+		h.locals=outer
+	}
+	return loaded[path]
+}
+
+fn _project_file(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 	for f in node.args {
 		if f.op=="function" { _define(h,f)?; continue }
 		_slots(h,1)?
@@ -823,20 +841,7 @@ fn _project_file(h:Hook,g:game.Game,node:syntax.Node,loaded:{str:Value}) -> ! {
 			h.records[int(table.n)].frozen=true
 			continue
 		}
-		var value=_nil()
-		if f.op=="import" {
-			let path=f.args[0].text
-			if !has(loaded,path) {
-				let outer=h.locals
-				h.locals=[]
-				_project_file(h,g,f.args[1],loaded)?
-				loaded[path]=h.locals[int(f.args[2].text)].value
-				h.locals=outer
-			}
-			value=loaded[path]
-		} else {
-			value=_initial_scalar(f.args[0].args[0],Initializers {hook:h,shadowed:{}})?
-		}
+		let value=_module(h,g,f)?
 		push(h.locals,Local {name:f.text,value})
 	}
 }
@@ -1256,6 +1261,10 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
+	if op=="project_require" {
+		if !h.project||!has(h.session.modules,name) { fail("missing project module "+name) }
+		return _module(h,g,h.session.modules[name])?
+	}
 	if op=="anonymous" {
 		_slots(h,len(h.locals)+1)?
 		let id = long(len(h.closures))
@@ -1595,7 +1604,7 @@ fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 		if statement.line>0 { h.line = statement.line }
 		_spend(h)?
 		if statement.op=="file" { _file(h,statement)?; continue }
-		if statement.op=="project_file" { _project_file(h,g,statement,{})?; continue }
+		if statement.op=="project_file" { _project_file(h,g,statement)?; continue }
 		if statement.op=="hook_tail" {
 			for arg in statement.args { push(h.extra,_expr(h,g,arg)?) }
 			continue
@@ -1651,7 +1660,7 @@ fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
 			let value = _expr(h,g,node.args[len(node.args)-1])?
 			_store(h,node,index,value)?
-		} else if node.op=="call"||node.op=="apply"||node.op=="method"||node.op=="query" {
+		} else if node.op=="call"||node.op=="apply"||node.op=="method"||node.op=="query"||node.op=="project_require" {
 			_expr(h,g,node)?
 		} else { fail("unsupported tick statement") }
 	}
@@ -1743,6 +1752,7 @@ fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?) -> 
 		h.session.active=false
 		h.session.records=[]
 		h.session.closures=[]
+		if len(h.session.loaded)>0 { h.session.loaded={} }
 		h.session.meta={}
 	}
 	while len(h.locals)>0 { pop(h.locals) }

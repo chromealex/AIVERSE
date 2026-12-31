@@ -87,6 +87,11 @@ def exercise(work, checkout):
         entry = f"maps/{script}.json"
         (game / entry).write_text(json.dumps({"scripts": [name]}))
         entries.append({"file": entry})
+    # The same grid library also loads on demand from an event callback.
+    from fledge_project_late_require import SCRIPTS as late
+    (game / "scripts/deferred.lua").write_bytes(late["scripts/cells.lua"].encode())
+    (maps / "late.json").write_text(json.dumps({"scripts": ["scripts/deferred.lua"]}))
+    entries.append({"file": "maps/late.json"})
     (game / "game.json").write_text(json.dumps({"maps": entries}))
     (game / "rules.json").write_text("{}")
     configure("ON", "float")

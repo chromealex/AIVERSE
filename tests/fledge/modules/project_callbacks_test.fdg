@@ -229,3 +229,51 @@ test "project libraries reject mutable exports before installation" {
 		if let _=_library_plan(code,"state.x=lib.n") { fail(code) }
 	}
 }
+
+fn _late(source,library:str) -> attached.Factory! {
+	let files=data.new_object()
+	data.put(files,"scripts/main.lua",data.text_of(source))
+	data.put(files,"scripts/lib/tool.lua",data.text_of(library))
+	return attached.factory(["scripts/main.lua"],none,files,"headless")?
+}
+
+test "project delayed loads share exports with later top-level registrations" {
+	let f=_late(@"
+		on('start',function()
+			require 'lib.tool'
+			local a=require('lib.tool')
+			state.order=a.add(4)
+		end)
+		local eager=require 'scripts/lib/tool.lua'
+		on('tick',function(t)
+			local b=require('lib.tool')
+			assert(b==eager)
+			state.order=state.order..':'..require('lib.tool').add(t)
+		end)",@"
+		local function add(x) return x+7 end
+		on('start',function() state.order=state.order..'S' end)
+		return {add=add}")?
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}")
+	w.script=attached.make(f)
+	let m=setup.begin(w)?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="11S:7"
+	let disk=run.write(m.run)
+	run.step(m.run)
+	let hash=run.checksum(m.run)
+	assert run.read(m.run,disk)==""
+	run.step(m.run)
+	assert run.checksum(m.run)==hash
+}
+
+test "project delayed module loading rejects unsafe imports before dispatch" {
+	let cb="on('tick',function() local x=require('lib.tool') end)"
+	for mod in ["on('tick',function() end)","function on_start() end","require 'missing'"] {
+		if let _=_late(cb,mod) { fail(mod) }
+	}
+	for body in ["local x=require('lib.tool') x.v=0","state.x=require('lib.tool')","require('missing')"] {
+		if let _=_late("on('tick',function() "+body+" end)","return {v=1}") { fail(body) }
+	}
+}

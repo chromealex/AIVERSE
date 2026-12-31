@@ -4,6 +4,18 @@ import fledge_project_library as library
 import fledge_project_require as modules
 
 SCRIPTS = {
+    "scripts/nested_import.lua": """function before_damage(info)
+  local inner = require("scripts/lib/add.lua")
+  if inner == state.outer then game.log("dispatch=nested", inner(5)) end
+  return 1
+end
+on("start", function()
+  local u = game.spawn("footman", 1, 12, 12)
+  state.outer = require("lib.add")
+  game.damage(u, 5)
+  state.outer = nil
+end)
+""",
     "scripts/call.lua": """on("start", function()
   local f = require("lib.add")
   local other = require("scripts/lib/add.lua")
@@ -41,6 +53,12 @@ end)
 
 
 def project(folder, name, source):
+    if name == "scripts/nested_import.lua":
+        game = hooks.project(folder, name, source)
+        lib = game / "scripts/lib"
+        lib.mkdir()
+        (lib / "add.lua").write_bytes(modules.LIBRARIES["scripts/call.lua"]["add"].encode())
+        return game
     if name == "scripts/call.lua":
         return modules.project(folder, name, source)
     if name == "scripts/cells.lua":
@@ -55,6 +73,7 @@ def project(folder, name, source):
 # Script.cpp sbRequire resolves both names to the same entry in game.loaded,
 # including false. A second load of disabled.lua would register after startup.
 EXPECTED = {
+    "scripts/nested_import.lua": [(0, "nested 9")],
     "scripts/call.lua": [(0, "start 7"), (20, "every 20 11"), (40, "every 40 15")],
     "scripts/cells.lua": [(0, "grid 0 0.5 4.5"), (20, "grid 20 20.5 4.5"), (40, "grid 40 40.5 4.5")],
     "scripts/registered.lua": [(0, "disabled"), (0, "start"), (20, "cached 20"), (40, "cached 40")],

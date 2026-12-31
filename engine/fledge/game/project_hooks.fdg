@@ -282,6 +282,10 @@ fn _require(r:Reader,l:Loader) -> syntax.Node! {
 	if parens { r.at++ }
 	let path=required_files.module_path(_text(r)?)
 	if parens { _need(r,")")? }
+	return _load(path,l)?
+}
+
+fn _load(path:str,l:Loader) -> syntax.Node! {
 	if has(l.loaded,path) { return l.loaded[path] }
 	if contains(path,"\0")||!candidate([path])||path==STANDARD||starts_with(path,"scripts/view/")||!data.has_name(l.sources,path) { fail("unsupported or missing module") }
 	if has(l.active,path)||l.depth>=32 { fail("cyclic or deep module import") }
@@ -418,9 +422,54 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	return syntax.project_constant("result","true",0)?
 }
 
-fn read(names:[str],sources:data.Node) -> [Callback]! = read_with_imports(names,sources,[])?
+// Resolve handler imports only after all root chunks have registered.
+// A cached result may come from a later chunk. A first load at runtime
+// cannot install handlers or replace globals once ScriptEngine locks them.
+struct Plan { callbacks:[Callback], modules:{str:syntax.Node} }
 
-fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> [Callback]! {
+fn _link(n:syntax.Node,l:Loader,modules:{str:syntax.Node},todo:[syntax.Node],tables:{str:bool},parent:str,first:bool) -> ! {
+	if n.op=="project_require" {
+		if !has(modules,n.text) {
+			let before=len(l.out)
+			let value=_load(required_files.module_path(n.text),l)?
+			if len(l.out)!=before { fail("registration in delayed module") }
+			let remaining=_remaining(value,65536)?
+			let module_=_copy(value)
+			vm._check(module_,[],0,"")?
+			modules[n.text]=module_
+			push(todo,module_)
+		}
+		if _library(modules[n.text])&&parent!="local"&&parent!="const"&&parent!="block"&&parent!="cleanup"&&
+			parent!="=="&&parent!="~="&&!(parent=="index"&&first) { fail("mutable module reference") }
+	}
+	if (n.op=="local"||n.op=="const")&&len(n.args)==1&&n.args[0].op=="project_require" {
+		let child=n.args[0]
+		_link(child,l,modules,todo,tables,n.op,true)?
+		if _library(modules[child.text]) { tables[n.text]=true }
+		return
+	}
+	for i in 0..len(n.args) { _link(n.args[i],l,modules,todo,tables,n.op,i==0)? }
+}
+
+fn _resolve(l:Loader,standard:bool) -> Plan! {
+	let modules:{str:syntax.Node}={}
+	let todo:[syntax.Node]=[]
+	for c in l.out { push(todo,c.body) }
+	var at=0
+	while at<len(todo) {
+		let body=todo[at]
+		at++
+		let tables:{str:bool}={}
+		_link(body,l,modules,todo,tables,"",false)?
+		if len(tables)>0 { _reads(body,tables,false)? }
+		if standard&&_direct(body) { fail("custom trigger dispatch requires Lua") }
+	}
+	return Plan {callbacks:l.out,modules}
+}
+
+fn read(names:[str],sources:data.Node) -> Plan! = read_with_imports(names,sources,[])?
+
+fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> Plan! {
 	if !candidate(names) { fail("unsupported script path") }
 	let out:[Callback]=[]
 	let l=Loader {sources,out,imports,active:{},loaded:{},depth:0}
@@ -429,9 +478,7 @@ fn read_with_imports(names:[str],sources:data.Node,imports:[str]) -> [Callback]!
 		let ignored=_file(name,data.text_in(sources,name,""),name==STANDARD,l)?
 	}
 	if len(out)==0 { fail("no callbacks") }
-	// A direct call must never bypass the project's replacement function.
-	if contains(names,STANDARD)&&any(out,c=>_direct(c.body)) { fail("custom trigger dispatch requires Lua") }
-	return out
+	return _resolve(l,contains(names,STANDARD))?
 }
 
 fn _invoke(h:vm.Hook,g:game.Game) -> bool {
@@ -500,10 +547,11 @@ fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
 	else { rules.on(s,c.name,handle) }
 }
 
-fn install(s:rules.Scripts,plan:[Callback]) {
+fn install(s:rules.Scripts,plan:Plan) {
 	let globals:{str:vm.Hook}={}
 	let session=project_state.session()
-	for c in plan {
+	session.modules=plan.modules
+	for c in plan.callbacks {
 		if let h=vm.prepare_project(_copy(c.body)) {
 			h.session=session
 			h.module_id=len(c.file)>59 ? "..."+c.file[len(c.file)-56..] : c.file
