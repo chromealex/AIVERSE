@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/vehicle_batch_test.fdg",
+    "docs/agent-handoffs/fledge-world-vehicle-batch.md",
     "engine/fledge/game/vehicles.fdg",
     "tests/fledge/modules/vehicle_order_test.fdg",
     "docs/agent-handoffs/fledge-world-vehicle-order.md",
