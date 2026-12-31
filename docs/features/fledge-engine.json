@@ -3,6 +3,11 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/grid_links.fdg",
+    "engine/fledge/game/grid_line_of_sight.fdg",
+    "engine/fledge/game/ground_mesh.fdg",
+    "tests/fledge/modules/nav_links_test.fdg",
+    "docs/agent-handoffs/fledge-core-nav-links.md",
     "engine/fledge/game/composite_planner.fdg",
     "engine/fledge/game/graph_search.fdg",
     "engine/fledge/game/search_frontier.fdg",
