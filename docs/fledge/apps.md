@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select standalone headless for checked Lua Income tick edits. Parse the source as data using the pinned compiler, verify the factory again on build and compare native parity reports. See [checks](../agent-handoffs/fledge-apps-income-auto-twin.md).
+
 Compare Release simulation times for the C-only headless target against the native desktop build while preserving compiler, numeric, architecture and optimization checks. See [checks](../agent-handoffs/fledge-apps-speed-c-only.md).
 
 Select the Fledge Income owner for exact project-local copies of the reference factory, with and without its standard Lua twin. Compare saves and guard replacements. See [checks](../agent-handoffs/fledge-apps-income-copy.md).
