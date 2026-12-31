@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Exercise the standalone client against the replica authority and compare state, counters and the original packet digest. See [checks](../agent-handoffs/fledge-media-replica-guest.md).
+
 Check replica schema and server transport against ReplicaServer and ReplicaSchema with local connections. See [checks](../agent-handoffs/fledge-media-replica-authority.md).
 
 Run the native 100-client authority scenario against the same sparse world in Fledge and compare traffic and command retention. See [checks](../agent-handoffs/fledge-media-authority-stress.md).

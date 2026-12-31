@@ -1,5 +1,11 @@
 # Fledge in the engine: world
 
+Share fixed text and explicit integer conversion across the compatibility VM and standalone Fledge. Check numeric boundaries and deterministic key order. See [checks](../agent-handoffs/fledge-world-script-numbers.md).
+
+Preserve independent rewind snapshots and compare the actor history with native movement and restore checks. See [checks](../agent-handoffs/fledge-world-actor-history.md).
+
+Compare packed race data and standings with the previous implementation on real and malformed courses. See [checks](../agent-handoffs/fledge-world-race-packing.md).
+
 Check per-tick vehicle contact order and reuse entity rows while positions and health change. See [checks](../agent-handoffs/fledge-world-vehicle-frame.md).
 
 Move native match order batches into the existing Fledge worker lanes. Check the submitted job count, serial and changing widths, checksums and rollback. See [checks](../agent-handoffs/fledge-world-match-worker-lanes.md).
