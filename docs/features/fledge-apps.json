@@ -5,6 +5,11 @@
   "changed_paths": [
     "tests/tools/fledge_city_udp.py",
     "docs/agent-handoffs/fledge-apps-city-udp.md",
+    "engine/fledge/game/city_cli.fdg",
+    "apps/city/fledge/main.fdg",
+    "tests/fledge/modules/city_cli_test.fdg",
+    "tests/tools/fledge_city_cli.py",
+    "docs/agent-handoffs/fledge-apps-city-cli.md",
     "engine/fledge/tools/wizard_catalog.fdg",
     "tests/tools/fledge_wizard_auto.py",
     "docs/agent-handoffs/fledge-apps-wizard-auto.md",
