@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_voxel_server.py",
+    "tests/fledge/voxel_live.cpp",
+    "docs/agent-handoffs/fledge-apps-factory-kits.md",
+    "tests/tools/fledge_factory_kits.py",
     "games/voxel-sandbox/native/CMakeLists.txt",
     "tests/tools/fledge_voxel_target.py",
     "tests/tools/fledge_voxel_live.py",
