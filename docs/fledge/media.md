@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Move WorldShard tick message and component archives to Fledge with native byte comparisons. See [checks](../agent-handoffs/fledge-media-shard-codec.md).
+
 Run the city authority with timed admissions, account sweeps, durable state and live reports. See [checks](../agent-handoffs/fledge-media-city-serve.md).
 
 Connect runBots to the mirror and check both reports against the original client. See [checks](../agent-handoffs/fledge-media-bots-view.md).
