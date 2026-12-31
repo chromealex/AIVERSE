@@ -1,5 +1,9 @@
 # Fledge in the engine: media
 
+Compare library demo progression startup against the native consumer. See [checks](../agent-handoffs/fledge-media-library-progression.md).
+
+Compare library demo vehicles startup against the native consumer. See [checks](../agent-handoffs/fledge-media-library-vehicles.md).
+
 Measure city snapshot decoding without an intermediate array against the native client. See [checks](../agent-handoffs/fledge-media-city-snapshot-speed.md).
 
 Compare meta accounts and repeat client loopback timings across numeric modes. See [checks](../agent-handoffs/fledge-media-city-meta.md).

@@ -1,5 +1,19 @@
 # Fledge in the engine: world
 
+Compare library demo spawn startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-spawn.md).
+
+Compare library demo cinematic startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-cinematic.md).
+
+Compare library demo narrative startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-narrative.md).
+
+Compare library demo interaction startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-interaction.md).
+
+Compare library demo weapons objectives startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-weapons-objectives.md).
+
+Compare library demo production survival startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-production-survival.md).
+
+Compare library demo cards turns startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-cards-turns.md).
+
 Compare combat and senses startup records with the native library consumer. See [checks](../agent-handoffs/fledge-world-library-combat-senses.md).
 
 Check the puzzle solver projection for library startup against PuzzlesConsumer. See [checks](../agent-handoffs/fledge-world-library-puzzles.md).
