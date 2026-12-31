@@ -44,3 +44,31 @@ pools, restores during a 240-tick mixed crowd, and exercises authority
 and commander traffic. No speed comparison is possible against an
 early abort. The separate native parallel_tick matrix and a full client
 rebuild remain open. Next verify race timings and generated consumers.
+
+## Integrated standalone verification
+
+After d04de954c4 both standalone Release targets built. The first
+generation of each exhausted temporary storage and each retry on the
+same volume succeeded. CTest passed 23/23 fixed and 13/13 float.
+The full standalone parallel_tick suite passed both tests per mode
+including the template workloads. This result is for Fledge. The
+native shared_match result above exercised the mixed runner.
+
+With 3fedcf4b6c and 502507657d, nine rotated trials after warmup,
+seed 1, workers 0, maximum 120 seconds. Median simulation ms for
+original deterministic C++ 257968fad3, standalone fixed and float.
+
+| Scenario | C++ | Fixed | Float | Fixed checksum | Float checksum |
+| --- | ---: | ---: | ---: | --- | --- |
+| racing | 56 | 68 | 64 | 8736642723110005139 | 6128327186385716218 |
+| road_race | 24 | 26 | 24 | 06bbb4b8f58a824c | 94615f8195c899b9 |
+
+The previous fixed medians were 75 and 27 ms. The two-runner check
+before building float gave 56 vs 69 and 25 vs 27. Both fixed loops
+still trail the original. End-to-end fixed times were 75.9 vs 71.6 ms
+and 33.0 vs 41.1 ms respectively. The 600-tick restore scenarios at
+second 30 also matched the previous native results in both modes.
+
+The integrated replica_authority test passed with the schema and host
+of 8cc986add6, mapped by 1ee0847c19. See the separate replica handoff
+for the digest. The new server does not yet replace native consumers.
