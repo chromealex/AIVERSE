@@ -34,6 +34,8 @@ Preserve signed 64-bit Lua limits, native trigger periods and generic handler di
 
 Verify standalone Strategy from a relocated project with a complete copy of the native factory. See [checks](../agent-handoffs/fledge-core-strategy-copy.md).
 
+Observe the editor rules reader and feed the same lookups to lint, schema and default pruning. See [checks](../agent-handoffs/fledge-core-json-editor.md).
+
 Connect rule readers to original JSON objects and observe typed defaults, traversal and missing keys. See [checks](../agent-handoffs/fledge-core-json-access.md).
 
 Match the tool-facing Json number prefixes and reuse the reader in document rows, model and mechanic tools. See [checks](../agent-handoffs/fledge-core-json-prefix.md).
