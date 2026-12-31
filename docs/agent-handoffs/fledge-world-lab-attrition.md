@@ -1,6 +1,6 @@
 # Lua Lab attrition via the project VM
 
-Base a02abb8cbf integrated as 6c23399781. Implementation 09b1b5daff.
+Base a02abb8cbf. Implementation e2f088856d.
 Shared progress.py measurement was 31.4% switched and 59.3% written.
 
 ## Scope

@@ -1,6 +1,6 @@
 # Owner access diagnostics and ECS world exchange
 
-Base a02abb8cbf, registration 82526a134c, implementation 0307da6ec5.
+Base a02abb8cbf, registration 7d59aedc90, implementation bd074c6967.
 Last shared progress was 31.4% switched and 59.3% written.
 
 ## Scope

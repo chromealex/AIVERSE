@@ -1,6 +1,6 @@
 # MechanicComposer JSON and ordered patches
 
-Base a02abb8cbf. Registration d07e05f6c9. Implementation d929b54c52.
+Base a02abb8cbf. Registration b9ad959766. Implementation 7f36fe0d1c.
 Last integrated progress 31.4% switched, 59.3% written.
 
 ## Scope
