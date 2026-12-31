@@ -22,8 +22,7 @@ fn clone(s:State) -> State {
 // The caller supplies the outputs of the three startup consumers in
 // LibraryDemo::setup. Take ownership of a detached copy, including rows.
 fn setup(cfg:data.Node,fields:{str:long},arrays:{str:[long]}) -> State! {
-	let document = len(cfg.items)==0 ? "{\"schemaVersion\":1}" : data.write(cfg)
-	if let parsed = settings.parse(document) { return configured(parsed,fields,arrays)? }
+	if let parsed = settings.project(cfg) { return configured(parsed,fields,arrays)? }
 	else why { fail("library_demo: "+why) }
 }
 

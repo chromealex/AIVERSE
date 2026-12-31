@@ -15,7 +15,7 @@ fn initialize(x:saved.Projection,document:str) -> ! {
 }
 
 fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
-	let cfg = body.of_settings(parsed.row,num.zero())
+	let cfg = body.of_section(settings.section(parsed,"locomotion"),num.zero())
 	if body.wrong(cfg)!="" { fail(body.wrong(cfg)) }
 	let graph = tale.Tale {
 		places:[tale.TalePlace {key:1,id:1,text:true,choices:1}],

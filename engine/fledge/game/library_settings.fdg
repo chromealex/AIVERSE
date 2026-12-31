@@ -1,28 +1,27 @@
 // Shared settings and records of the native library startup examples.
 use feeds
+use game_data as doc
 use gameplay_settings as settings
 use stored_bytes
 
 // Read the complete document once per installation, as LibraryDemo does.
-struct Config { row:[long], table:[settings._Section] }
+struct Config { value:settings.Settings }
 
-fn parse(document:str) -> Config! {
-	let row:[long] = []
-	let table = settings._table(row)?
-	let errors = settings.read(document,row)
-	if len(errors)>0 { fail(errors[0]) }
-	return Config {row,table}
+fn parse(document:str) -> Config! = _read(doc.parse(document)??doc.nothing())?
+
+fn project(cfg:doc.Node) -> Config! {
+	// LibraryDemo::setup treats an empty config as schemaVersion 1.
+	if len(cfg.items)==0 { return Config {value:settings.defaults()?} }
+	return _read(cfg)?
 }
 
-fn section(c:Config,name:str) -> {str:long} {
-	let values:{str:long} = {}
-	for section in c.table {
-		if section.name!=name { continue }
-		for key in section.settings { values[key.name] = c.row[key.at] }
-		break
-	}
-	return values
+fn _read(root:doc.Node) -> Config! {
+	let result = settings.load(root)?
+	if let value = result.value { return Config {value} }
+	fail(result.errors[0])
 }
+
+fn section(c:Config,name:str) -> {str:long} = settings.named(c.value,name)
 
 fn feed_rules(f:{str:long}) -> [u32] {
 	let feed:[u32] = []

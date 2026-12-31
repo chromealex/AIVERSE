@@ -1,0 +1,74 @@
+use game_data as data
+use gameplay_settings as settings
+use game/library_settings as library
+use game/actor_modes as actor
+use game/num
+use game/pairs
+use locomotion_states as state
+
+const TUNED=@"{""schemaVersion"":1,""input"":{""deadzone"":10,""allowRebind"":false},""camera"":{""minPitch"":-87},""locomotion"":{""groundSpeedMilli"":7890,""maxSlopeMilliDegrees"":30123,""climbEnabled"":false,""coyoteTicks"":7,""dashTicks"":8,""glideForwardSpeedMilli"":9200},""vehicles"":{""raceLaps"":11},""perks"":{""summonCharges"":3}}"
+const BAD=@"{""schemaVersion"":2,""zzz"":{},""camera"":{""minZoom"":20,""maxZoom"":2,""minPitch"":-90},""input"":{""typo"":1,""allowRebind"":1,""groups"":1000},""inventory"":{""slots"":3.0},""vehicles"":1,""perks"":{""bad"":0}}"
+
+fn _mix(h,v:long) -> long = ((h^(v&0xffffffff))*16777619)&0xffffffff
+fn _visit(sums:[long],section,key:str,flag:bool,v:long) -> long {
+	sums[0]+=1
+	if flag { sums[1]+=1 }
+	sums[2]=_mix(sums[2],v)
+	sums[3]=_mix(sums[3],flag ? 1 : 0)
+	for c in data.bytes_of(section+"."+key+"\n") { sums[4]=_mix(sums[4],c) }
+	return v
+}
+
+// Golden rows from eachSetting(GameplaySettings&), plus the spelling of
+// each f(s.section.field) in engine/gameplay/Configuration.h.
+fn _check(s:settings.Settings,expected:long) {
+	let sums:[long]=[0,0,7,7,7]
+	settings.each_setting(s,(group,key,flag,v)=>_visit(sums,group,key,flag,v))
+	assert len(s.table)==38&&sums[0]==484&&sums[1]==46
+	assert sums[2]==expected&&sums[3]==450121751&&sums[4]==3707975167
+}
+
+test "gameplay project walks the generated settings in native order" {
+	let a=settings.defaults()?
+	let b=settings.defaults()?
+	_check(a,2796780867)
+	settings.each_setting(a,(group,key,flag,v)=>key=="allowRebind" ? -5 : key=="deadzone" ? 11 : v)
+	assert settings.named(a,"input")["deadzone"]==11&&settings.named(a,"input")["allowRebind"]==1
+	_check(b,2796780867)
+	assert settings.place("camera","typo")==-1&&settings.place("camera","minZoom")==5
+}
+
+test "gameplay project reports the native errors without publishing a partial value" {
+	let result=settings.load(data.parse(BAD)?)?
+	assert result.value==none
+	let errors=["schemaVersion: integer out of range","zzz: unknown section","input.typo: unknown field",
+		"input.groups: integer out of range","input.allowRebind: expected boolean","camera.minPitch: integer out of range",
+		"camera.minZoom: must not exceed maxZoom","inventory.slots: integer out of range","vehicles: expected object","perks.bad: unknown field"]
+	assert join(result.errors,"\n")==join(errors,"\n")
+	if let ignored=library.parse(BAD) { assert false } else why { assert why==errors[0] }
+	let wrong:[str]=[]
+	let partial=settings.section(BAD,"camera",wrong)?
+	assert partial["minZoom"]==20&&partial["minPitch"]==5&&join(wrong,"\n")==join(errors,"\n")
+	assert settings.read(BAD,[long(0)])[0]=="the settings of the host are not those of the table"
+}
+
+test "gameplay project loads the same actor movement as the native rules and ABI row" {
+	for tuned in [false,true] {
+		let text=tuned ? TUNED : "{\"schemaVersion\":1}"
+		let root=data.parse(text)?
+		let result=settings.load(root)?
+		assert len(result.errors)==0
+		let s=pairs.the(result.value)
+		_check(s,tuned ? 775051608 : 2796780867)
+		let old=array(settings.how_many(),long(0))
+		assert len(settings.read(text,old))==0
+		for i in 0..len(old) { assert old[i]==s.row[i] }
+		let parsed=library.parse(text)?
+		assert library.section(parsed,"vehicles")["raceLaps"]==(tuned ? 11 : 3)
+		let moves=actor._settings(tuned ? data.write(data.member(root,"locomotion")) : "{}")?
+		let cfg=state.Settings {ground:moves.ground,n:moves.n,w:moves.w}
+		let expected:u64=tuned ? (num.FLOAT ? 4406926124012455199 : 4259510808736847460) : (num.FLOAT ? 4412594177803264658 : 9081448796468792098)
+		assert state.sum_of_settings(cfg)==expected
+		assert state.sum_of_settings(state.of_settings(old,num.one()))==expected
+	}
+}

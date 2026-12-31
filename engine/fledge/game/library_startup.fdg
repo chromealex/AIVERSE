@@ -46,8 +46,7 @@ fn _actions(x:saved.Projection,parsed:settings.Config) -> ! {
 }
 
 fn create(cfg:data.Node) -> demo.State! {
-	let document = len(cfg.items)==0 ? "{\"schemaVersion\":1}" : data.write(cfg)
-	if let parsed = settings.parse(document) { return _create(parsed)? }
+	if let parsed = settings.project(cfg) { return _create(parsed)? }
 	else why { fail("library_demo: "+why) }
 }
 

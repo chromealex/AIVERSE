@@ -56,13 +56,12 @@ fn _named(values:{str:long}, names:[str]) -> [long] = map(names,name=>values[nam
 // Only parse the settings table once, even though the simulation stores
 // lengths, timers and switches in a different order than the file.
 fn of_settings[T: real.Real](row: [long], like: T) -> Settings[T] {
-	let values:{str:long} = {}
 	let defaults:[long] = []
-	for section in gameplay_settings._table(defaults)??[] {
-		if section.name!="locomotion" { continue }
-		for field in section.settings { values[field.name] = row[field.at] }
-		break
-	}
+	let s = gameplay_settings.Settings { row, table:gameplay_settings._table(defaults)??[] }
+	return of_section(gameplay_settings.named(s,"locomotion"),like)
+}
+
+fn of_section[T: real.Real](values:{str:long}, like:T) -> Settings[T] {
 	return _of(like, _named(values, _ground()), _named(values, _lengths()), _named(values, ["coyoteTicks", "bufferTicks", "maxJumps"]),
 		_named(values, _ticks()), _named(values, _switches()), _named(values, ["climbStamina", "climbStaminaDrain", "climbStaminaRegen"]))
 }

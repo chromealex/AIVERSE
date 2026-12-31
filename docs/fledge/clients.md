@@ -123,6 +123,7 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `engine/gameplay/Configuration.h`: gameplay_settings.fdg and gameplay_spec.fdg hold all sections, typed declaration order, defaults, validation and project results. Actor modes and library startup share the loaded settings. [Checks](../agent-handoffs/fledge-clients-gameplay-project.md).
 - `engine/strategy/ZoneGraph.h`: `zone_graph.fdg` (validation, directed moves, unsigned command order, checkpoints and softlock proofs)
 
 The [standalone presentation example](../agent-handoffs/fledge-world-library-app.md) runs outside the match.
