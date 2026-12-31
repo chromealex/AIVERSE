@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Share ammo feed settings between action bots and weapons. See [checks](../agent-handoffs/fledge-world-library-weapons-objectives.md).
+
 Compare library demo spawn startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-spawn.md).
 
 Compare library demo cinematic startup against the native consumer. See [checks](../agent-handoffs/fledge-world-library-cinematic.md).
