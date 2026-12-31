@@ -14,6 +14,8 @@ Deliver named conditions, actions, ability effects and game.after arguments thro
 
 Convert project callback state and game.data between VM records and match tables with the original key order, scalar types and omission diagnostics. See [checks](../agent-handoffs/fledge-core-project-tables.md).
 
+Count runtime errors across log eviction and rollback, separating command diagnostics from native refusals. See [checks](../agent-handoffs/fledge-core-script-errors.md).
+
 Route project callback print and game.log output through the match script log with native tick labels and history limits. See [checks](../agent-handoffs/fledge-core-project-log.md).
 
 Record reversible relaunch traces on the paused Fledge match, compare the restored build and sample native fields by module ID. See [checks](../agent-handoffs/fledge-core-match-relaunch.md).
