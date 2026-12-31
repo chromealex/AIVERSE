@@ -28,6 +28,16 @@ end)
   game.log("dispatch=" .. tick)
 end)
 """,
+    "scripts/settings.lua": """local period <const>, prefix, enabled, absent = 0x14, "dispatch=", true
+local function report(tick) game.log(prefix .. tick) end
+local cfg <const> = {period=period, report=report, enabled=enabled, unset=absent, scale=fx(1,2)}
+on("tick", function(tick)
+  if cfg.enabled and cfg.unset == nil and tick % cfg.period == 0 then
+    state.total = (state.total or 0) + cfg.scale
+    cfg.report(tick)
+  end
+end)
+""",
 }
 
 

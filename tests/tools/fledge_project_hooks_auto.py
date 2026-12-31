@@ -74,7 +74,7 @@ def exercise(work, checkout):
     leaf.write_bytes(b"return 12")
     (lib / "outer.lua").write_bytes(b"local n=require('lib.value') return n")
     (game / "scripts/entry.lua").write_bytes(
-        b"local n=require 'lib.outer' on('start',function() state.n=n end)")
+        b"local n <const>, amount=require 'lib.outer', 3 on('start',function() state.n=n+amount end)")
     (maps / "modules.json").write_text(json.dumps({"scripts": ["scripts/entry.lua"]}))
     entries.append({"file": "maps/modules.json"})
     # Load original library files via the generic project path, with no

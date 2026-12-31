@@ -44,3 +44,19 @@ test "project overrides never call the built-in trigger function by accident" {
 	data.put(sources,"scripts/start.lua",data.text_of("on('start',function() std.triggers(600) end)"))
 	if let _=attached.factory(["scripts/start.lua",hooks.STANDARD],none,sources,"headless") { assert false }
 }
+
+test "settings records capture helpers and scalar lists without permitting mutable state" {
+	let f=_plan("scripts/game.lua",@"
+		local period <const>, prefix, flag, missing = 20, 't=', true
+		local function emit(t) game.log(prefix..t) end
+		local options <const> = {every=period, enabled=flag, log=emit, absent=missing}
+		on('tick',function(t) if options.enabled and t%options.every==0 then options.log(t) end end)")?
+	assert len(attached.make(f).handlers)==1
+	for edit in ["cfg.n=3","cfg['n']=3","local alias=cfg","cfg={}","table.insert(cfg,1)","state.cfg=cfg"] {
+		if let _=_plan("scripts/game.lua","local cfg={n=2} on('start',function() "+edit+" end)") { fail(edit) }
+	}
+	for prefix in ["local n,m=n,3","local n,n=1,2","local cfg={a={}}","local cfg={n=game.tick()}",
+		"local cfg={get=function() return cfg end}","local a <close> = nil","local a=1,game.tick()","local a,b=1,"] {
+		if let _=_plan("scripts/game.lua",prefix+" on('start',function() end)") { fail(prefix) }
+	}
+}

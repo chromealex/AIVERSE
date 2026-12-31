@@ -301,6 +301,61 @@ fn _load(path:str,l:Loader) -> syntax.Node! {
 	return result
 }
 
+// Bind file locals in source order. Simultaneous scalar declarations
+// cannot read siblings. Keep records separate so field captures always
+// see the preceding frame. Module imports use the shared require cache.
+fn _locals(r:Reader,scope:Scope,l:Loader) -> ! {
+	let names:[str]=[]
+	while true {
+		if len(scope.declarations)+len(names)>=200 { fail("too many file locals") }
+		let name=_take(r)?
+		if !syntax.project_name(name)||has(scope.tables,name)||contains(names,name) { fail("invalid project local") }
+		push(names,name)
+		if r.tokens[r.at]=="<" {
+			r.at++
+			_need(r,"const")?
+			_need(r,">")?
+		}
+		if r.tokens[r.at]!="," { break }
+		r.at++
+	}
+	_need(r,"=")?
+	if len(names)==1&&r.tokens[r.at]=="{" {
+		_table(r,scope,names[0])?
+		// In a constructor Lua has not bound the new local yet. The
+		// module method VM binds the table before creating closures.
+		// Accept existing helpers here, never a self-capturing method.
+		let fields=scope.declarations[len(scope.declarations)-1].args
+		for field in fields {
+			if field.op=="anonymous" { fail("declare project helper before the record") }
+		}
+		return
+	}
+	var next=true
+	for i in 0..len(names) {
+		let name=names[i]
+		let line=r.lines[r.at-1]
+		if next&&r.tokens[r.at]=="require" {
+			r.at++
+			let value=_require(r,l)?
+			if _library(value) { scope.tables[name]=true }
+			scope.names[name]=value.op=="import"&&!has(scope.tables,name)
+			push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
+			if i+1<len(names)&&r.tokens[r.at]!="," { fail("expected another initializer after require") }
+		} else {
+			let literal=next ? (_literal(r)?) : "nil"
+			let value=syntax.project_constant(name,literal,line)?
+			scope.names[name]=false
+			push(scope.declarations,value)
+		}
+		next=r.tokens[r.at]==","
+		if next {
+			if i+1==len(names) { fail("surplus project initializer") }
+			r.at++
+		}
+	}
+}
+
 fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 	let out=l.out
 	let lines:[int]=[]
@@ -348,23 +403,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 		if mode=="local" {
 			if len(scope.declarations)>=200 { fail("too many file locals") }
 			if tokens[r.at]!="function" {
-				let name=_take(r)?
-				if !syntax.project_name(name)||has(scope.tables,name) { fail("invalid project local") }
-				_need(r,"=")?
-				let line=lines[r.at-1]
-				if tokens[r.at]=="{"&&l.depth>0 {
-					_table(r,scope,name)?
-				} else if tokens[r.at]=="require" {
-					r.at++
-					let value=_require(r,l)?
-					if _library(value) { scope.tables[name]=true }
-					scope.names[name]=value.op=="import"&&!has(scope.tables,name)
-					push(scope.declarations,syntax.Node {line,op:value.op,text:name,args:value.args})
-				} else {
-					let value=syntax.project_constant(name,_literal(r)?,line)?
-					scope.names[name]=false
-					push(scope.declarations,value)
-				}
+				_locals(r,scope,l)?
 				continue
 			}
 			let helper=syntax.project_helper(tokens,lines,r.at)?
