@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-module-tables.md",
     "engine/fledge/required_files.fdg",
     "docs/agent-handoffs/fledge-apps-module-loader.md",
     "tests/tools/fledge_project_require.py",
