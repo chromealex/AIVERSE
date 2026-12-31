@@ -73,7 +73,7 @@ def dispatch(text, name, start):
     assert lines == expected, (name, start, lines)
 
 
-def check(programs, game, name):
+def check(programs, game, name, verify=dispatch):
     def read(key):
         value = (game.parent / key).read_bytes()
         assert value, key
@@ -82,7 +82,7 @@ def check(programs, game, name):
     for i, program in enumerate(programs):
         text, _ = run(program, game, "--save", f"{i}.sav", "--save-at", "1",
                       "--record", f"{i}.rpl", "--checksum-log", f"{i}.log")
-        dispatch(text, name, 0)
+        verify(text, name, 0)
         if i == 0:
             end = checksum(text)
             lines = read("0.log").splitlines(keepends=True)
@@ -98,7 +98,7 @@ def check(programs, game, name):
     for i, program in enumerate(programs):
         other = 1 - i
         text, _ = run(program, game, "--load", f"{other}.sav", "--checksum-log", f"{i}.resume")
-        dispatch(text, name, 20)
+        verify(text, name, 20)
         assert checksum(text) == end
         assert read(f"{i}.resume") == lines[0] + b"".join(lines[2:])
         replay, _ = run(program, game, "--replay", f"{other}.rpl")
@@ -127,18 +127,18 @@ def benchmark(programs, game, repeats, seconds):
         print(label, "median ms (native, Fledge)", *(round(statistics.median(r), 2) for r in rows))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(scripts=SCRIPTS, verify=dispatch, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("native", type=Path)
     parser.add_argument("fledge", type=Path)
     parser.add_argument("--repeat", type=int, default=0, help="timed pairs after a warmup")
     parser.add_argument("--seconds", type=int, default=60, help="game seconds for timed runs")
     args = parser.parse_args()
     programs = args.native.resolve(), args.fledge.resolve()
-    for name, source in SCRIPTS.items():
+    for name, source in scripts.items():
         with tempfile.TemporaryDirectory() as work:
             game = project(Path(work), name, source)
-            check(programs, game, name)
+            check(programs, game, name, verify)
             if args.repeat:
                 benchmark(programs, game, args.repeat, args.seconds)
 
