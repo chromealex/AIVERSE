@@ -2,6 +2,8 @@
 
 Pin the reachable simulation source inventory of dynamic project callbacks and validate loaded imports before admission. See [checks](../agent-handoffs/fledge-core-project-imports.md).
 
+Bind module export tables before their methods and guard shared exports against runtime edits. See [checks](../agent-handoffs/fledge-core-project-exports.md).
+
 Share callback closures during synchronous nested project calls and release them at the outer boundary. See [checks](../agent-handoffs/fledge-core-project-closures.md).
 
 Prepare project hook arguments for damage, orders, named checks and build, train and cast admission. See [checks](../agent-handoffs/fledge-core-project-inputs.md).
