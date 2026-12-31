@@ -6,10 +6,20 @@ unchanged while the renderer receives a private copy. The demo shows static edit
 of age, left cheek pressure, initial moisture, pupil illumination and air temperature.
 Each edit samples three seconds at 120 Hz, starting from the specified moisture
 and 50% humidity. Set high moisture and move air temperature to −20 °C to see
-frost on skin and strands. The expression control isolates the material response to
-rest, smile, anger and surprise. It changes the per-draw detail uniform while
-holding head geometry fixed. Studio applies these same signals together with
-the configured actor morph targets. Compare against dry skin at the same temperature.
+frost on skin and strands. The expression control selects rest, smile, anger and surprise.
+On full portraits the lips, brows, jaw and attached facial hair move
+with the material response. Packs without the motion binding show
+only the material response.
+
+### Compare the Nobody ages
+
+On a measured Nobody pack with eyelids, use the four links below
+the age slider or append `#8`, `#24`, `#58` or `#90` to the demo URL.
+Each link resets the face and expression, turns the camera to 15°,
+sets the key to +16° and the pupil control to +18, and closes the
+lids by 10% at 8 and 24 or 3% at 58 and 90. These are comparison
+settings chosen in VIVID. Reset returns to the selected view.
+Open without a fragment for the original 34-year starting pose.
 
 The gaze control offsets both eyes horizontally by up to 12° from the
 camera target. At zero each eye aims from its own shaped socket. The

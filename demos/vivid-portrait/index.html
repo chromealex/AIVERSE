@@ -37,6 +37,8 @@ fieldset:has(#lens:not([hidden])) input[type="range"]{height:28px}
 button:hover{background:#32415b}
 footer{margin-top:15px;gap:14px;flex-wrap:wrap}
 a{color:inherit}
+.ticks a{color:#bbd9fe;padding:0 8px;text-underline-offset:3px}
+.ticks a:hover,.ticks a:focus-visible{color:white;background:#32415b;border-radius:6px}
 @media(max-width:700px){article{grid-template-columns:1fr}figure{width:min(100%,46svh);justify-self:center}h1{font-size:28px}p{margin-bottom:10px}label{margin-top:8px}}
 </style>
 <main>
@@ -88,11 +90,36 @@ const identity=document.querySelector('#identity');
 identity.oninput=()=>Module._portraitInput(15,Number(identity.value)/2);
 const idle=document.querySelector('#idle');
 idle.oninput=()=>Module._portraitInput(13,Number(idle.checked));
-panel.querySelector('button').onclick=()=>{
+function resetPortrait(){
  idle.checked=false;idle.oninput();
  identity.value="0";identity.oninput();
  controls.forEach(el=>{el.value=el.defaultValue;change(el)});
 };
+panel.querySelector('button').onclick=resetPortrait;
+function installViews(){
+ if(identity.hidden || document.querySelector('#lids').hidden)return;
+ const ticks=panel.querySelector('.ticks');
+ ticks.replaceChildren('Ракурс');
+ const ages=['8','24','58','90'];
+ const initial=new Map(Array.from(controls,el=>[el,el.defaultValue]));
+ function selectView(){
+  const age=location.hash.slice(1);
+  if(age && !ages.includes(age))return;
+  const settings=age?{age,orbit:15,key:16,light:18,blink:Number(age)<30?10:3}:{};
+  for(const [el,value] of initial)el.defaultValue=settings[el.id]??value;
+  resetPortrait();
+ }
+ for(const age of ages){
+  const link=document.createElement('a');
+  link.href='#'+age;
+  link.textContent=age;
+  link.setAttribute('aria-label','Портрет Nobody в возрасте '+age);
+  link.onclick=()=>{if(location.hash===link.hash)selectView()};
+  ticks.append(link);
+ }
+ window.addEventListener('hashchange',selectView);
+ if(location.hash)selectView();
+}
 const face=document.querySelector('#canvas');
 let pointer=null;
 function position(event,slot){
@@ -116,6 +143,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])face.addEve
 window.addEventListener('blur',release);
 window.portraitReady=(age,side,active)=>{
  face.dataset.recovering=active&&!side?"true":"false";
+ if(panel.disabled)installViews();
  panel.disabled=false;loading.hidden=true;
  state.textContent='Renderer3D · Возраст '+Math.round(age)+(side>0?' · Левая щека':side<0?' · Правая щека':'');
 };

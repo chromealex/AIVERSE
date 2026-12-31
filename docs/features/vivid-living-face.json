@@ -101,6 +101,7 @@
     "tests/vivid/portrait_arcs.py",
     "engine/character/vivid/HumanPortraitMotion.h",
     "tests/vivid/portrait_motion.py",
+    "tests/vivid/portrait_views.cjs",
     "tests/vivid/portrait_lash_coverage.cjs",
     "tests/vivid/human_import.cpp",
     "engine/render/Renderer3DModelDetails.h",

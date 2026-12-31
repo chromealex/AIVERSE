@@ -722,3 +722,10 @@ muscle fibres or lip contacts. The upper eyelids still need to follow
 eye widening and squint. The open mouth lacks a shaded cavity, teeth
 and tongue. Next compare the inner lip seam and cavity under the
 same jaw pose across ages. Test for daylight through the mesh.
+
+### Reproducible age views
+
+Move the four local comparison settings into the shipped HTML5 shell.
+Use the normal InputFlow controls and real Renderer3D output. Test
+fragment navigation, reset and cold and warm loads against the manually
+configured portrait. Leave catalog packs and unlinked defaults intact.
