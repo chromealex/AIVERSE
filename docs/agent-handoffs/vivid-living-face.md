@@ -525,3 +525,10 @@ the eyelid edges look too hard and the elder folds have excessive relief.
 The three-head comparison in actors.html also shows persistent adult
 features on the younger catalog heads. Check transferred facial volume
 and shading at 8 alongside lid and skin shading under matched light.
+
+### Lower face at eight
+
+Measure the cheek and jaw profiles at equal fractions of eye-to-chin
+height. Fit the younger transfer target to the Nobody envelope, keeping
+the eye sockets and neck seams fixed. Verify the intermediate geometry,
+blink and adult stability on Iris and Omar before updating the gallery.

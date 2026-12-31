@@ -173,9 +173,115 @@ def bake(live, pack, output):
     dest.write_text(json.dumps(h.doc, separators=(',', ':')))
 
 
+def chin_height(points):
+    # Ignore the open neck and the underside of the chin.
+    x, y, z = points.T
+    return -y[(abs(x) < .016) & (z > -.008)].min()
+
+
+def volume_fit(child, source):
+    """Match bilateral cheek fullness in a chin-relative coordinate system."""
+    height = chin_height(child)
+    ratio = chin_height(source)/height
+    if not .85 < ratio < 1.2:
+        raise ValueError('Incompatible chin landmarks')
+    scaled = child.copy()
+    scaled[:, 1] *= ratio
+    def profiles(points, axis):
+        # Front and side silhouettes on symmetric 1 mm grids. Use
+        # millimetres for chart coordinates, metres for displacements.
+        from scipy.ndimage import maximum_filter
+        x, y, z = points.T*1000
+        along, across = (abs(x), z+40) if axis == 0 else (z+40, abs(x))
+        grid = np.zeros((128, 100))
+        row, col = np.rint([-y, across]).astype(int)
+        use = (row >= 0) & (row < 128) & (col >= 0) & (col < 100) & (along > 0)
+        np.maximum.at(grid, (row[use], col[use]), along[use])
+        # Fill sparse samples before smoothing so neither topology
+        # dominates the fit by placing more vertices near the mouth.
+        grid = maximum_filter(grid, 7)
+        confidence = gaussian_filter((grid > 0).astype(float), 4)
+        return gaussian_filter(grid, 4)/np.maximum(confidence, 1.e-6), confidence
+
+    offsets = []
+    for axis in (0, 2):
+        measured, density = profiles(source, axis)
+        current, available = profiles(scaled, axis)
+        mask = smooth((np.minimum(density, available)-.2)/.65)
+        offsets.append(gaussian_filter(.008*np.tanh((measured-current)/8)*mask, 3))
+
+    def warp(points):
+        x, y, z = points.T
+        row = -1000*y*ratio
+        width = map_coordinates(offsets[0], [row, 1000*z+40], order=1, mode='nearest')
+        depth = map_coordinates(offsets[1], [row, 1000*abs(x)], order=1, mode='nearest')
+        mask = smooth((-y-.025)/.018)*smooth((y+.100)/.012)
+        mask *= smooth((z+.049)/.026)
+        # Keep the oral opening and bridge. Fade toward the centre
+        # of the chin below the lower lip.
+        lateral = smooth((abs(x)-.010)/.016)
+        mask *= lateral+(1-lateral)*smooth((-y-.061)/.016)
+        result = points.copy()
+        result[:, 0] += .72*mask*np.sign(x)*width*smooth((abs(x)-.019)/.022)
+        result[:, 2] += .72*mask*depth*smooth((z+.016)/.024)
+        return result
+
+    jac = np.stack([(warp(child+d)-warp(child-d))/.0005 for d in np.eye(3)*.00025], axis=2)
+    if np.linalg.det(jac).min() < .35:
+        raise ValueError('Child volume folds the recipient surface')
+    return warp(child), np.linalg.inv(jac).transpose(0, 2, 1)
+
+
+def volume_pack(live, pack, output):
+    """Refine the dedicated youth buffer in a separate portrait package."""
+    if (output.exists() or pack in output.parents or live in output.parents
+            or any(p.is_symlink() for p in pack.rglob('*'))):
+        raise ValueError('Expected a local pack and a new output directory')
+    path, = pack.glob('VividHeads/*/*-short.gltf')
+    actor = path.stem.split('-')[0]
+    h, ref = Mesh(path, portrait=True), Mesh(live/'head.gltf', portrait=True)
+    skin, source = h.mesh['primitives'][0], ref.mesh['primitives'][0]
+    key = 'VIVID_TRANSFER_8'
+    target = skin['targets'][h.names.index(key)]
+    if h.mesh['extras'].get('vividChildVolume'):
+        raise ValueError('Child volume already fitted')
+
+    def resolve(field):
+        return (h.channel(skin, None, field)+h.channel(skin, 'VIVID_ID_'+actor, field)
+                +h.channel(skin, key, field)-MATURE*h.channel(skin, 'VIVID_TRANSFER_58', field))
+
+    child = resolve('POSITION')
+    measured = ref.channel(source, None)+ref.channel(source, 'VIVID_AGE_8')
+    moved, inverse = volume_fit(child, measured)
+    normal = resolve('NORMAL')
+    rotated = unit((inverse@normal[..., None])[..., 0])
+    active = np.any(moved != child, axis=1)
+    data = bytearray()
+    for field, offset in [('POSITION', moved-child), ('NORMAL', rotated-normal)]:
+        channel = h.channel(skin, key, field)
+        channel[active] += offset[active]
+        a = channel.astype('<f4')
+        acc = h.doc['accessors'][target[field]]
+        view = h.doc['bufferViews'][acc['bufferView']]
+        if (h.doc['buffers'][view['buffer']]['uri'] != 'youth.bin' or
+                view.get('byteOffset', 0) != len(data) or view['byteLength'] != a.nbytes or
+                acc.get('byteOffset', 0) or not np.isfinite(a).all()):
+            raise ValueError('Expected the dedicated youth position and normal buffer')
+        acc.update(min=a.min(0).tolist(), max=a.max(0).tolist())
+        data.extend(a.tobytes())
+    if len(data) != (path.parent/'youth.bin').stat().st_size:
+        raise ValueError('Unexpected youth buffer length')
+    h.mesh['extras']['vividChildVolume'] = 1
+    shutil.copytree(pack, output)
+    dest = output/path.relative_to(pack)
+    (dest.parent/'youth.bin').write_bytes(data)
+    dest.write_text(json.dumps(h.doc, separators=(',', ':')))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('live', 'pack', 'output'):
         parser.add_argument(key, type=Path)
+    parser.add_argument('--volume', action='store_true', help='Refine the fitted child cheek and jaw profiles')
     args = parser.parse_args()
-    bake(args.live, args.pack, args.output)
+    (volume_pack if args.volume else bake)(args.live.resolve(), args.pack.resolve(), args.output.resolve())

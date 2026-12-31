@@ -415,6 +415,25 @@ The brow pass reduces the preview ribbon width at eight while retaining
 the measured fibre paths. The standard age curve interpolates these
 changes up to 24. Adult targets and pigment tiles remain unchanged.
 
+For a second fit of the lateral cheeks and jaw, keep the full catalog
+package with its original youth.bin and run the volume pass once on a
+new destination. This also works after fitting blink, brows and lashes.
+
+```sh
+python3 -B tools/vivid-creator/transfer_youth.py --volume "$ANCHORS/live" "$IRIS_FINAL" "$IRIS_VOLUME"
+python3 -B tools/vivid-creator/transfer_youth.py --volume "$ANCHORS/live" "$OMAR_FINAL" "$OMAR_VOLUME"
+```
+
+The pass compares front and side profiles in sections at equal fractions
+of the distance from the eyes to the chin. Only the eight-year position
+and normal deltas in youth.bin change. The fit keeps the vertical
+coordinates, upper face and neck seam. The ordinary age curve blends
+the correction out by 24. Use tests/vivid/portrait_child_volume.py with
+a pack root containing fibreaa-nobody, fibreaa-iris, fibreaa-omar and
+childvol-{iris,omar}. The optional second argument is a frame root with
+the baseline and updated portrait_bench.cjs captures in
+{iris,omar}-{fixation,childvol}-check.
+
 Build each final pack and repeat the same portrait benchmark. Compare
 against the ordinary brow frames at the same viewport and lighting.
 
