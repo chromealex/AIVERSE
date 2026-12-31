@@ -1,5 +1,11 @@
 // WorldShard.cpp, ShardCodec. GPU-TWIN and SIMD exempt for serial archives.
 use game/archive as ar
+use ecs
+use ecs_world as ew
+use game/num
+use game/vec
+use hashes
+use space
 use game/pairs
 use world_regions as regions
 
@@ -106,4 +112,93 @@ fn decode(bytes:[u8]) -> Message? {
 	_message(a,m)
 	if !a.ok||ar.left(a)!=0 { return none }
 	return m
+}
+
+struct Component[T] {
+	id:str
+	version:int
+	visible:bool
+	write:fn(T,ecs.Entity)->[u8]?
+	read:fn(T,ecs.Entity,[u8])->bool
+}
+
+struct Rules[T] {
+	name:str
+	version, cell_size:int
+	halo:num.Num
+	snapshot_every, checksum_every, balance_every:int
+	components:[Component[T]]
+	world:fn()->T
+	ecs:fn(T)->ew.World
+	position:fn(T,ecs.Entity)->vec.V3
+	populate:fn(T,fn(u64)->ecs.Entity)
+	apply:fn(Tick[T],u64,ecs.Entity,Effect)
+	step:fn(Tick[T])
+}
+
+struct Neighbour { id:u64, at:vec.V3, entity:ecs.Entity }
+
+struct Tick[T] {
+	tick:u64
+	world, seen:T
+	entities:ew.Entities
+	owned, fresh:{u64:ecs.Entity}
+	ids, removed:[u64]
+	emitted, born:{u64:long}
+	effects:[Effect]
+	list:[Neighbour]
+	halo:num.Num
+	places:[space.Three[num.Num]]
+	squares:[regions.ShardSquare]
+	next, found:[int]
+	fault:str
+}
+
+fn _place(v:vec.V3) -> space.Three[num.Num] = space.Three{x:v.x,y:v.y,z:v.z}
+
+// The caller has installed the visible components into a separate world.
+// Neighbours, including our own entities, refer to that world for this tick.
+fn begin[T](tick:u64,world,seen:T,entities:ew.Entities,owned:{u64:ecs.Entity},ids:[u64],list:[Neighbour],halo:num.Num) -> Tick[T] {
+	var size = 8
+	while size<len(list)*2+8 { size*=2 }
+	let places = map(list,n=>_place(n.at))
+	let squares = array(size,regions.ShardSquare{x:0,z:0,first:-1})
+	let next = array(len(list),0)
+	regions.squares(places,halo,squares,next)
+	return Tick{tick,world,seen,entities,owned,ids,list,halo,places,squares,next,found:array(len(list),0),
+		fresh:{},removed:[],emitted:{},born:{},effects:[],fault:""}
+}
+
+fn find[T](t:Tick[T],id:u64) -> Neighbour? {
+	let i = pairs.lower_by(t.list,id,(n,k)=>n.id<k)
+	if i<len(t.list)&&t.list[i].id==id { return t.list[i] }
+	return none
+}
+
+fn near[T](t:Tick[T],at:vec.V3,radius:num.Num) -> [Neighbour] {
+	if radius>t.halo { t.fault="a step looked farther than the halo" }
+	let n = regions.near(t.places,t.squares,t.next,_place(at),t.halo,radius,t.found)
+	let out:[Neighbour] = []
+	for i in 0..n { push(out,t.list[t.found[i]]) }
+	return out
+}
+
+fn emit[T](t:Tick[T],source,target:u64,kind:long,value:[u8]) {
+	let order = get(t.emitted,source,long(0))
+	t.emitted[source]=order+1
+	push(t.effects,Effect{target,source,order,kind,value})
+}
+
+fn spawn[T](t:Tick[T],parent:u64) -> ecs.Entity {
+	let serial = get(t.born,parent,long(0))
+	t.born[parent]=serial+1
+	let id = hashes.split_mix(hashes.mix64(hashes.mix64(hashes.split_mix(parent),t.tick),u64(serial)))|(u64(1)<<63)
+	let e = ew.create(t.entities)
+	if has(t.owned,id)||has(t.fresh,id) { t.fault="two new entities got one number" }
+	else { t.fresh[id]=e }
+	return e
+}
+
+fn remove[T](t:Tick[T],id:u64) {
+	if has(t.owned,id) { push(t.removed,id) }
 }

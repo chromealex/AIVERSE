@@ -1,3 +1,7 @@
+use ecs_world as ew
+use ecs
+use game/num
+use game/vec
 use game/world_shard as w
 use world_regions as r
 use digests
@@ -26,4 +30,37 @@ test "WorldShard C++ tick message, binary effects and every truncated prefix" {
 	pop(b)
 	for i in 0..4 { b[i]=255 }
 	assert w.decode(b)==none
+}
+
+test "WorldShard separate visible handles, halo, spawn identity and order" {
+	let world = ew.world()
+	let seen = ew.world()
+	let owned:{u64:ecs.Entity} = {}
+	owned[7]=ew.create(world.entities)
+	let list:[w.Neighbour] = []
+	for i in 0..4 {
+		let at = vec.V3{x:num.of(i-2),y:num.zero(),z:num.zero()}
+		push(list,w.Neighbour{id:u64(5+i),at,entity:ew.create(seen.entities)})
+	}
+	let ids:[u64] = [7]
+	let t = w.begin(37,world,seen,world.entities,owned,ids,list,num.of(2))
+	if let n = w.find(t,7) { assert n.entity.index==2&&owned[7].index==0 } else { assert false }
+	assert w.find(t,9)==none
+	let near = w.near(t,vec.new_v3(),num.one())
+	assert len(near)==3&&near[0].id==6&&near[1].id==7&&near[2].id==8
+	let first = w.spawn(t,7)
+	let second = w.spawn(t,7)
+	let third = w.spawn(t,9)
+	assert t.fresh[18386303236204105765].index==first.index
+	assert t.fresh[17700833190458180254].index==second.index
+	assert t.fresh[13285198014293147066].index==third.index
+	w.emit(t,7,8,1,[])
+	w.emit(t,9,7,1,[])
+	w.emit(t,7,6,1,[])
+	assert t.effects[0].order==0&&t.effects[1].order==0&&t.effects[2].order==1
+	w.remove(t,5)
+	w.remove(t,7)
+	assert len(t.removed)==1&&t.removed[0]==7&&len(t.ids)==1&&t.fault==""
+	w.near(t,vec.new_v3(),num.of(3))
+	assert t.fault=="a step looked farther than the halo"
 }
