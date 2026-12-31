@@ -531,3 +531,27 @@ c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_stud
 build/portrait_studio_lights
 python3 -B tests/vivid/portrait_specular.py "$OLD_FRAMES" "$NEW_FRAMES" "$MATERIAL_FRAMES"
 ```
+
+### Eyelid aperture
+
+On the measured and transferred blink packs, fitEyeMargins samples
+three vertical sections of each shaped eye opening after gaze. The
+measured head uses the actual skin edge, the transfers use LidMargin.
+The quadratic fit is an approximation to Nobody's sampled arcs. It
+expects the unpainted pair of globes in upright head-local metres.
+The preview stores signed upper and lower clearances at 1/8 mm
+precision in vertex red and green and the upper travel share in
+blue. The runtime reads closure from the 0.7 mm corneal retraction
+in the existing GPU morph. The two vertical samples approximate the
+key's exposed fraction. The live graph keeps the UV fallback for
+missing data. Portable bakes retain the resting UV treatment.
+
+Run the same pack in the previous and current build at matching
+viewport and DPR. Use the complete cold frames from portrait_bench.cjs.
+
+```sh
+python3 -B tests/vivid/portrait_aperture.py "$OLD_FRAMES" "$NEW_FRAMES"
+```
+
+The check compares both eyes at five ages, partial closure at 34,
+full closure, gaze and key sweeps. It bounds changes outside the eyes.

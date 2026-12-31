@@ -127,6 +127,7 @@ void refresh(render::float3 viewer){
             vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
         }
         if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing portrait sockets");
+        contact.lids.fitEyeMargins(*visible);
         vivid::applyHumanAppearance(*visible,look);
         overrides.bind(*visible);
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
@@ -158,6 +159,7 @@ void refresh(render::float3 viewer){
                 visible->boundsMax=work->boundsMax;
             }
             if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
+            contact.lids.fitEyeMargins(*visible);
             if(!device->waitForResourceIdle())device->waitIdle();
             device->updateBuffer(visible->vb,visible->vertices.data(),
                                  visible->vertices.size()*sizeof(render::ModelVertex));

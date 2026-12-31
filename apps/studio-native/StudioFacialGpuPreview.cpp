@@ -310,6 +310,7 @@ bool StudioFacialGpuPreview::sync(
             const auto resolved=vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr,prepared.model.get());
             nextLids.bind(*prepared.model,resolved.ageTargets);
             vivid::applyHumanFaceShape(*prepared.model,resolved);
+            if(binding.appearance())nextLids.fitEyeMargins(*prepared.model);
         }
         // Sculpt picking needs CPU triangles; GPU publication may drop them.
         vivid::HumanFacePickSurface nextPick;
@@ -402,6 +403,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
                 const auto resolved=vivid::resolveHumanAge(*shape,appearance,&work);
                 nextLids.bind(work,resolved.ageTargets);
                 vivid::applyHumanFaceShape(work,resolved);
+                if(binding.appearance())nextLids.fitEyeMargins(work);
             }
             if(work.vertices.size()*sizeof(render::ModelVertex)==0 ||
                work.vertices.size()!=pristine_->vertices.size())return false;

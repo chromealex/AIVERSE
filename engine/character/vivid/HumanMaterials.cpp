@@ -69,7 +69,8 @@ struct Nodes {
     }
     std::shared_ptr<const render::graph::Program> finish(
         const std::string& output, const std::string& roughness,
-        bool high=false, const std::string& fiber={}, const std::string& oil={}) {
+        bool high=false, const std::string& fiber={}, const std::string& oil={},
+        const std::string& aperture={}) {
         graph.set("version",Json::number(std::int64_t(1)));
         graph.set("domain",Json::string("material"));
         if(list.size()>192)throw std::runtime_error("VIVID appearance exceeds 192 graph nodes: "+std::to_string(list.size()));
@@ -79,6 +80,7 @@ struct Nodes {
         auto outs=Json::object();
         outs.set("color",Json::string(output));
         if(!roughness.empty())outs.set("roughness",Json::string(roughness));
+        if(!aperture.empty())outs.set("eyeAperture",Json::string(aperture));
         if(!oil.empty())outs.set("skinOil",Json::string(oil));
         if(!fiber.empty())outs.set("fiberTransmittance",Json::string(fiber));
         graph.set("outputs",std::move(outs));
@@ -474,7 +476,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         auto alpha=g.scalarOp("alpha",input),color=input;
         std::string faceUV=uv;
         float rough=.65f;
-        std::string surfaceRoughness,fiber;
+        std::string surfaceRoughness,fiber,aperture;
         auto c=[&](float x){return g.constant(x);};
         auto mul=[&](std::string a,std::string b){return g.binary("multiply",a,b);};
         auto add=[&](std::string a,std::string b){return g.binary("add",a,b);};
@@ -1001,6 +1003,19 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 }
                 color=mix(c(.003f),mix(irisColour,input,iris),pupil);
             }
+            if(measuredEye && liveEye && std::any_of(model.meshes.begin(),model.meshes.end(),[](const auto& mesh){
+                const auto& names=mesh.morphTargetNames;
+                return mesh.name=="VividHead" && std::find(names.begin(),names.end(),"VIVID_BLINK_58")!=names.end();
+            })) {
+                m.vertexColors=false;
+                if(value("eyes.lidShadow")>0) {
+                    const auto gaps=g.add("vertexColor");
+                    // RG at 1/8 mm with zero at byte 128. B is the
+                    // upper share. White denotes a missing fit.
+                    aperture=g.add("expression",{gaps,c(value("eyes.lidShadow"))},Json::string(
+                        "a*vec4(31.875,31.875,1,0)+vec4(-16,-16,0,1)*vec4(1,1,1,b.x*(1-step(0.94,a.z)))"));
+                }
+            }
             if(library && (name=="Eyes" || measuredEye) && value("eyes.lidShadow")>0) {
                 // Soft ocular occlusion beneath the upper lid. Positive V points
                 // down on both canonicalised islands. Leave corneal glints free.
@@ -1022,6 +1037,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     // curve so the wet reflection remains above the shadow.
                     occlusion=mul(occlusion,mix(c(1),c(.42f),lidMargin));
                 }
+                if(!aperture.empty())
+                    occlusion=mix(occlusion,c(1),smooth(.001f,.002f,g.scalarOp("alpha",aperture)));
                 color=mul(color,mix(c(1),occlusion,c(value("eyes.lidShadow"))));
             }
         }
@@ -1071,7 +1088,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         if(mapped && m.normalTex>=0)
             m.normalScale=std::min(2.f,m.normalScale*((ageAtlas?1.35f:.35f)+value("skin.pores")));
         m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness,
-                               false,fiber,fiber.empty()?std::string{}:c(value("skin.oiliness")));
+                               false,fiber,fiber.empty()?std::string{}:c(value("skin.oiliness")),aperture);
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize,pigmentPass.get());
     }
     model.materials=std::move(materials);

@@ -306,6 +306,17 @@ void test() {
             expect(eye.shading==render::ShadingModel::Eye && eye.fixedLight.x>0 &&
                    eye.fixedLight.y>0 && std::abs(eye.fixedLight.z+.625f/1.3f)<1e-5f,
                    "Measured iris lost window reflection or pupil remap");
+            expect(!eye.shaderGraph->outputs.count("eyeAperture"),"Missing geometry needs UV fallback");
+            {
+                auto shaped=m;
+                shaped.meshes[0].morphTargetNames={"VIVID_BLINK_8","VIVID_BLINK_24","VIVID_BLINK_58","VIVID_BLINK_90"};
+                applyHumanAppearance(shaped,look);
+                const auto& g=*shaped.materials[0].shaderGraph;
+                expect(g.outputs.count("eyeAperture")==size_t(strength>0) &&
+                    (!strength || (g.glsl.find("sg_color")!=std::string::npos &&
+                                   g.msl.find("sg_color")!=std::string::npos)),
+                    "Shaped eyelid aperture omitted, or enabled with zero strength");
+            }
             {
                 auto fitted=m;
                 fitted.materials[1].name="VIVID_TRANSFER_Skin";

@@ -27,6 +27,35 @@ int main(){try{
   check(lids.apply(animated,0)&&animated[0].w[4]==0&&animated[0].w[2]==0,"animated eyes reopen");
   check(animated[0].t.x==.5f&&animated[0].w[1]==.9f,"overlay changed animation");
   check(lids.bind(head,{{"VIVID_AGE_8",1}})&&lids.apply(animated,1)&&animated[0].w[3]==1&&animated[0].w[4]==0,"rebind after age edit");
+  {
+   auto m=head;
+   m.materials.resize(3);
+   m.materials[0].name="VIVID_AGE_Skin";
+   m.materials[1].name="LeftEye";
+   m.materials[2].name="RightEye";
+   auto& parts=m.meshes[0].primitives;
+   parts.resize(3);
+   for(float sign:{-1.f,1.f})
+    for(int col=-1;col<=1;++col)
+     for(float y:{.004f,-.004f})
+      m.vertices.emplace_back().pos={sign*(.032f+col*.00528f),y,.012f};
+   parts[0].vertexCount=12;
+   for(int i:{1,2}) {
+    parts[i].firstVertex=unsigned(m.vertices.size());
+    parts[i].vertexCount=3;
+    parts[i].material=i;
+    for(float x:{.02f,.032f,.044f})
+     m.vertices.emplace_back().pos={i==1?x:-x,0,.012f};
+   }
+   check(lids.fitEyeMargins(m),"missing posed margins");
+   const auto before=m.vertices[13].color;
+   check((before&65535)==0xa0a0 && ((before>>16)&255)==188,"child aperture or travel");
+   m.vertices[13].pos.y=.001f;
+   check(lids.bind(m,{}) && lids.fitEyeMargins(m),"adult margin refit");
+   const auto after=m.vertices[13].color;
+   check((after&65535)==0xa898 && ((after>>16)&255)==217,"gaze or age did not update");
+   check(m.vertices[0].color==0xffffffffu,"fitting changed the skin");
+  }
   mesh.morphTargetNames.push_back("VIVID_TRANSFER_58");
   const auto mature=vivid::portraitCatalogMatureWeight();
 #if NEMI_VIVID_AGE

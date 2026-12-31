@@ -315,3 +315,15 @@ The first light sweep reduced forehead peaks but left sockets dark.
 Match the HEYKEL key centre and camera-relative fill and rim orbits
 in PortraitCamera. Check frontal and oblique views and recover the
 original home frame on reset.
+
+### Eyelid aperture
+
+Recover the open margins from shaped portrait geometry and derive
+closure from the same GPU morph as the globe. Check eye-only changes
+at four ages, left and right gaze and key, partial and full blink,
+legacy material fallback, first interaction, Studio and HTML5.
+
+The initial fit embedded polynomial coefficients in each graph.
+Changing age linked four programs. Use the existing vertex stream
+when shaping or aiming the two unpainted globes. Keep the two-link
+age limit. Fit the measured inner landmark inside the child canthus.

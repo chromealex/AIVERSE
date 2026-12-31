@@ -154,6 +154,9 @@ out vec3 v_gia; out vec3 v_gibx; out vec3 v_giby; out vec3 v_gibz;
 #endif
 out vec3 v_wpos;
 out vec3 v_opos;
+#ifdef NEMI_EYE_APERTURE
+out float v_eyeClosure;
+#endif
 out vec3 v_nrm;
 out vec2 v_uv;
 out vec4 v_col;
@@ -174,6 +177,10 @@ void main() {
     deform(I, p, n, t);
     // SG_VERTEX
     v_opos = p.xyz;
+#ifdef NEMI_EYE_APERTURE
+    // Each age pose retracts the globe 0.7 mm at full closure.
+    v_eyeClosure = clamp((a_pos.z-p.z)/0.0007,0.0,1.0);
+#endif
     // normal matrix = cofactor of the upper 3x3 (inverse transpose up to scale)
     vec3 c0 = I.model[0].xyz, c1 = I.model[1].xyz, c2 = I.model[2].xyz;
     mat3 cof = mat3(cross(c1, c2), cross(c2, c0), cross(c0, c1));
@@ -255,6 +262,9 @@ in vec3 v_gia; in vec3 v_gibx; in vec3 v_giby; in vec3 v_gibz;
 #endif
 in vec3 v_wpos;
 in vec3 v_opos;
+#ifdef NEMI_EYE_APERTURE
+in float v_eyeClosure;
+#endif
 in vec3 v_nrm;
 in vec2 v_uv;
 in vec4 v_col;
@@ -533,6 +543,9 @@ void main() {
 #if NEMI_Q >= 2
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
+#ifdef NEMI_EYE_APERTURE
+    vec4 eyeAperture = vec4(0.0);
+#endif
     float skinOil = -1.0;
     float fiberTransmittance = 1.0;
     // SG_SURFACE
@@ -573,6 +586,28 @@ void main() {
 
     vec3 L = normalize(u_sunDir.xyz);
     vec3 V = normalize(u_camPos.xyz - v_wpos);
+#ifdef NEMI_EYE_APERTURE
+    // Approximate Nobody gzAcik at the upper and lower edges of
+    // the key. Clearances are local to the shaped head in mm.
+    float closeBy = v_eyeClosure * max(0.0,eyeAperture.x+eyeAperture.y);
+    vec2 gap = eyeAperture.xy - closeBy*vec2(eyeAperture.z,1.0-eyeAperture.z);
+    float elevation = clamp(L.y,-1.0,1.0);
+    float spread = 0.405*sqrt(max(0.0,1.0-elevation*elevation));
+    vec2 lift = 1.65*(vec2(elevation)+vec2(-spread,spread));
+    float sigma = 0.65 + 1.2*spread;
+    vec2 exposed = smoothstep(vec2(-sigma),vec2(sigma),vec2(gap.x)-lift)
+                 * smoothstep(vec2(-sigma),vec2(sigma),vec2(gap.y)+lift);
+    float available = 0.5*(exposed.x+exposed.y);
+    float edgeLight = smoothstep(-0.25,2.4,min(gap.x,gap.y));
+    float lidWeight = clamp(eyeAperture.w,0.0,1.0);
+    // The thin opening near each canthus also screens the fill.
+    // Preserve the shaded conjunctiva outside the limbus.
+    float corner = mix(0.56,1.0,smoothstep(1.0,6.0,gap.x+gap.y));
+    float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
+    socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
+    base.rgb *= mix(1.0,socket,lidWeight);
+    float lidWindow = mix(1.0,available,lidWeight);
+#endif
     float ndl = max(dot(n, L), 0.0);
     float ndv = max(dot(n, V), 1e-4);
     // Optional thin diffuse sheet: split incident diffuse energy between
@@ -632,7 +667,7 @@ void main() {
     vec3 diff = base.rgb * (1.0 - metallic);
     vec3 F0 = mix(vec3(0.04), base.rgb, metallic);
     // VIVID hair (4) and cloth (5): their own lobes below replace most of the plastic GGX lobe.
-    // Skin (2): dielectric F0 0.028 (IOR 1.4); its dual-lobe specular is added in the skin branch.
+)" R"(    // Skin (2): dielectric F0 0.028 (IOR 1.4); its dual-lobe specular is added in the skin branch.
     bool vividSkin = m_uv1.y > 1.5 && m_uv1.y < 2.5, vividHairModel = m_uv1.y > 3.5 && m_uv1.y < 4.5;
     float vividSpec = m_uv1.y > 3.5 && m_uv1.y < 5.5 ? (m_uv1.y > 4.5 ? 0.45 : 0.25) : (vividSkin ? 0.35 : 1.0);
     F0 *= vividSpec;
@@ -836,6 +871,9 @@ void main() {
                 float blur = clamp((footprint + 0.10*rough)/extent,0.08,0.95);
                 float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
                                   * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
+#ifdef NEMI_EYE_APERTURE
+                windowLight *= lidWindow;
+#endif
                 coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
                 glint *= 0.25;
             }
@@ -1093,6 +1131,9 @@ inline const char* kModelMSLPart1 =
 struct VOut {
     float4 pos [[position]];
     float3 wpos; float3 opos; float3 nrm; float2 uv; float4 col; float4 tan;
+#ifdef NEMI_EYE_APERTURE
+    float eyeClosure;
+#endif
     float4 tint [[flat]]; float4 team [[flat]]; float4 draw [[flat]]; float4 lod [[flat]];
 #if defined(MATERIAL_PALETTE)
     uint material [[flat]];
@@ -1120,6 +1161,9 @@ vertex VOut vs_main(VERTEX_ARGS) {
     float sgn = dot(c0, cross(c1, c2)) < 0.0 ? -1.0 : 1.0;
     float4 wp = I.model * d.p;
     o.opos = d.p.xyz;
+#ifdef NEMI_EYE_APERTURE
+    o.eyeClosure = clamp((in.pos.z-d.p.z)/0.0007f,0.0f,1.0f);
+#endif
     o.nrm = cof * d.n * sgn;
 #if defined(OUTLINE) && !defined(SELECTION_MASK)
     wp.xyz += normalize(o.nrm) * I.draw.z;
@@ -1637,6 +1681,9 @@ fragment float4 fs_main(
 #if NEMI_Q >= 2
     ao = mix(1.0, tex4.sample(s4, in.uv).r, m.pbr.w);
 #endif
+#ifdef NEMI_EYE_APERTURE
+    float4 eyeAperture = float4(0.0);
+#endif
     float skinOil = -1.0;
     float fiberTransmittance = 1.0;
     // SG_SURFACE
@@ -1672,6 +1719,28 @@ fragment float4 fs_main(
 
     float3 L = normalize(f.sunDir.xyz);
     float3 V = normalize(f.camPos.xyz - in.wpos);
+#ifdef NEMI_EYE_APERTURE
+    // Approximate Nobody gzAcik at the upper and lower edges of
+    // the key. Clearances are local to the shaped head in mm.
+    float closeBy = in.eyeClosure * max(0.0,eyeAperture.x+eyeAperture.y);
+    float2 gap = eyeAperture.xy - closeBy*float2(eyeAperture.z,1.0-eyeAperture.z);
+    float elevation = clamp(L.y,-1.0,1.0);
+    float spread = 0.405*sqrt(max(0.0,1.0-elevation*elevation));
+    float2 lift = 1.65*(float2(elevation)+float2(-spread,spread));
+    float sigma = 0.65 + 1.2*spread;
+    float2 exposed = smoothstep(float2(-sigma),float2(sigma),float2(gap.x)-lift)
+                 * smoothstep(float2(-sigma),float2(sigma),float2(gap.y)+lift);
+    float available = 0.5*(exposed.x+exposed.y);
+    float edgeLight = smoothstep(-0.25,2.4,min(gap.x,gap.y));
+    float lidWeight = clamp(eyeAperture.w,0.0,1.0);
+    // The thin opening near each canthus also screens the fill.
+    // Preserve the shaded conjunctiva outside the limbus.
+    float corner = mix(0.56,1.0,smoothstep(1.0,6.0,gap.x+gap.y));
+    float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
+    socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
+    base.rgb *= mix(1.0,socket,lidWeight);
+    float lidWindow = mix(1.0,available,lidWeight);
+#endif
     float ndl = max(dot(n, L), 0.0);
     float ndv = max(dot(n, V), 1e-4);
     // Optional thin diffuse sheet: split incident diffuse energy between
@@ -1912,6 +1981,9 @@ inline const char* kModelMSLPart2 =
                 float blur = clamp((footprint + 0.10*rough)/extent,0.08,0.95);
                 float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
                                   * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
+#ifdef NEMI_EYE_APERTURE
+                windowLight *= lidWindow;
+#endif
                 coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
                 glint *= 0.25;
             }

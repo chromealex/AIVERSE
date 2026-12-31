@@ -59,6 +59,84 @@ public:
     const render::Pose* sample(float amount) {
         return amount>0 && apply(pose,amount)?&pose:nullptr;
     }
+    // Refit once after a shape or gaze edit. The measured globes have
+    // no authored vertex colours. Carry signed margin distances in the
+    // existing RGBA8 stream, independent of UV and material compilation.
+    // GPU-TWIN: exempt — static authoring fit. Closure stays on GPU.
+    bool fitEyeMargins(render::Model& model) const {
+        if(!available())return false;
+        const bool catalog=model.findMaterial("VIVID_TRANSFER_Skin")>=0;
+        bool fitted=true;
+        for(int side=0;side<2;++side) {
+            // Upper travel divided by total travel in Nobody's four
+            // VIVID_BLINK channels. Same extrema as transfer_lids.py.
+            const float left[]={.737410f,.853826f,.852405f,.783758f};
+            const float right[]={.731178f,.816447f,.812259f,.759722f};
+            const auto* travel=side?right:left;
+            float upper=0;
+            const int anchors[]={0,catalog?2:1,3,catalog?1:2};
+            for(int i=0;i<4;++i)upper+=factors[i]*travel[anchors[i]];
+            fitted=fitEye(model,side!=0,catalog,upper) && fitted;
+        }
+        return fitted;
+    }
+private:
+    static bool fitEye(render::Model& model,bool right,bool catalog,float travel) {
+        const auto margin=model.findMaterial(catalog?"LidMargin":"VIVID_AGE_Skin");
+        const auto globe=model.findMaterial(right?"RightEye":"LeftEye");
+        if(margin<0 || globe<0)return false;
+        const render::Primitive *lid=nullptr,*eye=nullptr;
+        for(const auto& mesh:model.meshes)if(mesh.name=="VividHead")
+            for(const auto& part:mesh.primitives) {
+                if(part.material==margin)lid=&part;
+                if(part.material==globe)eye=&part;
+            }
+        if(!lid || !eye || size_t(lid->firstVertex)+lid->vertexCount>model.vertices.size() ||
+           size_t(eye->firstVertex)+eye->vertexCount>model.vertices.size())return false;
+        const float sign=right?-1.f:1.f;
+        float low=100,high=0,base=0;
+        const auto& span=catalog?*lid:*eye;
+        for(unsigned i=0;i<span.vertexCount;++i) {
+            const auto p=model.vertices[span.firstVertex+i].pos;
+            const float x=1000*sign*p.x;
+            if(x>0) {low=std::min(low,x);high=std::max(high,x);}
+        }
+        if(!(high-low>16 && high-low<40))return false;
+        const float center=.5f*(low+high),step=(catalog?.27f:.22f)*(high-low);
+        if(catalog) {
+            float bottom=100,top=-100;
+            for(unsigned i=0;i<lid->vertexCount;++i) {
+                const auto p=model.vertices[lid->firstVertex+i].pos;
+                if(sign*p.x<=0)continue;
+                bottom=std::min(bottom,1000*p.y);
+                top=std::max(top,1000*p.y);
+            }
+            base=.5f*(bottom+top);
+        }
+        float upper[3]={100,100,100},lower[3]={-100,-100,-100};
+        for(unsigned i=0;i<lid->vertexCount;++i) {
+            const auto p=model.vertices[lid->firstVertex+i].pos;
+            const float x=sign*1000*p.x-center,y=1000*p.y;
+            if(p.z<=0 || std::abs(y-base)>10 || std::abs(x)>1.5f*step)continue;
+            const int j=x<-.5f*step?0:x>.5f*step?2:1;
+            if(std::abs(x-(j-1)*step)>(catalog?2.f:.6f))continue;
+            if(y>base)upper[j]=std::min(upper[j],y);
+            else lower[j]=std::max(lower[j],y);
+        }
+        for(int j=0;j<3;++j)if(!(upper[j]-lower[j]>1 && upper[j]-lower[j]<16))return false;
+        auto height=[](const float* y,float t) {
+            return y[1]+.5f*t*(y[2]-y[0]+t*(y[2]+y[0]-2*y[1]));
+        };
+        auto pack=[](float x){return uint32_t(std::lround(std::clamp(x,0.f,255.f)));};
+        for(unsigned i=0;i<eye->vertexCount;++i) {
+            auto& v=model.vertices[eye->firstVertex+i];
+            const float t=(sign*1000*v.pos.x-center)/step,y=1000*v.pos.y;
+            const auto above=pack(128+8*(height(upper,t)-y));
+            const auto below=pack(128+8*(y-height(lower,t)));
+            v.color=0xff000000u|above|(below<<8)|(pack(255*travel)<<16);
+        }
+        return true;
+    }
 };
 
 // Authoring preview for unrigged VividHead assets, in head-local metres,
