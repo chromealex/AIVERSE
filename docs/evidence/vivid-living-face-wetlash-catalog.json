@@ -1,0 +1,11 @@
+{
+  "sha": "052639017c16489201ae0897f9c7495869884d44",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-wetlash\" \"build/output/playwright/$actor-wetlash-check\";done;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-wetlash-catalog.log.txt",
+  "sha256": "523eae7e3d24d578125a42b4223f44404da1a904a45960179f4511de208a1690"
+}

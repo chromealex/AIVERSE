@@ -1,0 +1,25 @@
+    Start  122: vivid_human_appearance
+1/6 Test  #122: vivid_human_appearance ............   Passed    3.86 sec
+    Start  966: vivid_face_shape
+2/6 Test  #966: vivid_face_shape ..................   Passed    1.60 sec
+    Start 1090: vivid_human_import
+3/6 Test #1090: vivid_human_import ................   Passed    0.96 sec
+    Start 1144: studio_human_appearance_session
+4/6 Test #1144: studio_human_appearance_session ...   Passed   10.66 sec
+    Start 1146: studio_human_creator
+5/6 Test #1146: studio_human_creator ..............   Passed    1.33 sec
+    Start 1158: studio_facial_gpu
+6/6 Test #1158: studio_facial_gpu .................   Passed   13.14 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+EDITOR    =  25.14 sec*proc (3 tests)
+GPU       =  13.14 sec*proc (1 test)
+
+Total Test time (real) =  31.78 sec
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed
+layer edges by debt id: {}
+engine tier inversions: 0 (debt 0)
+layers: OK
+Validated 354 skills, 28 intents and isolated library mappings

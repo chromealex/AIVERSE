@@ -1,0 +1,11 @@
+{
+  "sha": "2206089c3cbde89aaeba3e7c9a797ce157f77d48",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-tone7 build/output/playwright/nobody-tone7-check; python3 -B tests/vivid/portrait_colour.py build/nb-preview-v5/reference.jpg build/output/playwright/nobody-patch3-check build/output/playwright/nobody-tone7-check;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-palette-web.log.txt",
+  "sha256": "8788bd0c578ac1eb405ff8277bc967c890617e8481a6a70aad500f0fc980a838"
+}

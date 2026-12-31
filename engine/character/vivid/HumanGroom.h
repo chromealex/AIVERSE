@@ -122,7 +122,8 @@ public:
     // Contiguous root-to-tip curves in model metres. Use a dedicated runtime
     // for this mode and resubmit animated rest points and contacts each tick.
     bool stepAttached(float dt,std::span<const render::float3> rest,
-                      std::size_t points,std::span<const GroomCapsule> contacts);
+                      std::size_t points,std::span<const GroomCapsule> contacts,
+                      render::float3 wind={});
     bool setSelfCollision(GroomSelfCollisionConfig config) noexcept;
     GroomSelfCollisionConfig selfCollision() const noexcept {return selfCollision_;}
     GroomSelfCollisionStats selfCollisionStats() const noexcept {

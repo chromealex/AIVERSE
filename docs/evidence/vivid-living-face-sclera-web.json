@@ -1,0 +1,11 @@
+{
+  "sha": "3259b39df60d9457b0490415b7014afa208f4162",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-sclera build/output/playwright/nobody-sclera-check; python3 -B tests/vivid/portrait_sclera.py build/output/playwright nobody;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-sclera-web.log.txt",
+  "sha256": "7417f5b5f42577da3a8e671236cbca136eb3166a38f16e0d305a7e6552f6c413"
+}

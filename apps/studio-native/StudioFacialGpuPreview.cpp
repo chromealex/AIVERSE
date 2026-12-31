@@ -2,6 +2,9 @@
 #include "apps/studio-native/StudioHumanCharacterBuild.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include "engine/character/vivid/HumanHairFringe.h"
+#if NEMI_VIVID_AGE
+#include "engine/character/vivid/FaceDropEffect.h"
+#endif
 #include <chrono>
 #include "apps/studio-native/StudioContentDirectory.h"
 #include <algorithm>
@@ -91,11 +94,24 @@ bool StudioFacialGpuPreview::readProjectFile(
 
 bool StudioFacialGpuPreview::clear(
         gfx::Device& device,render::Renderer3D& renderer) noexcept {
+#if NEMI_VIVID_AGE
+    if(drops_) {
+        if(!gpuLease_.validFor(device))return false;
+        if(!device.waitForResourceIdle())device.waitIdle();
+        drops_->shutdown();
+        drops_.reset();
+        dropEffect_=-1;
+    }
+    jaw_={};headNode_=-1;departures_.clear();
+#endif
     // Detach CPU readers before the shared owner drains GPU retirements.
     appearanceOnly_=false;
     facial_.clear();
     animator_.setModel(nullptr);
     pose_.clear();
+    portraitMotion_={};
+    portraitHair_={};
+    lids_={};
     expressionTransition_={};
     nodeWorld_.clear();
     mouth_={};
@@ -201,6 +217,12 @@ bool StudioFacialGpuPreview::sync(
                 });
             appearanceOnly_=true;facial_=lib::animation::FacialPreviewSession{};
             mouth_={};
+#if NEMI_VIVID_AGE
+            resetDrops();jaw_={};headNode_=-1;
+#endif
+            portraitMotion_={};
+            portraitHair_={};
+            lids_={};
             model_=head;hair_=hair;
             modelKey_="studio-creator-head/"+serial;hairKey_=hair?"studio-creator-hair/"+serial:std::string();
             creatorRig_=creator.rigCorrections();
@@ -287,6 +309,7 @@ bool StudioFacialGpuPreview::sync(
         for(const auto& [name,v]:binding.vectors())
             ikTargets.emplace(name,render::float3{v[0],v[1],v[2]});
         // MetaHuman skeletons get presentation drivers (half/twist, jaw, eyes).
+        if(binding.appearance())vivid::HumanPortraitHair::separate(*prepared.model);
         auto nextRig=vivid::buildMetaHumanRig(*prepared.model);
         if(binding.face() && binding.face()->isPortraitLibrary()) {
             vivid::addHumanHairFringes(*prepared.model,[](const render::Material& m){
@@ -301,7 +324,15 @@ bool StudioFacialGpuPreview::sync(
             pristine=std::make_unique<render::Model>(*prepared.model);
             prepared.model->images=std::move(images);
         }
-        if(binding.face())vivid::applyHumanFaceShape(*prepared.model,*binding.face());
+        const auto* selection=binding.face()?&*binding.face():nullptr;
+        if(binding.appearance())selection=vivid::portraitSelection(*prepared.model,selection);
+        vivid::HumanPortraitBlink nextLids;
+        if(selection) {
+            const auto resolved=vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr,prepared.model.get());
+            nextLids.bind(*prepared.model,resolved.ageTargets);
+            vivid::applyHumanFaceShape(*prepared.model,resolved);
+            if(binding.appearance())vivid::fitHumanPortraitEyes(*prepared.model,nextLids);
+        }
         // Sculpt picking needs CPU triangles; GPU publication may drop them.
         vivid::HumanFacePickSurface nextPick;
         if(binding.face() && !binding.face()->meshes.empty()) {
@@ -325,8 +356,26 @@ bool StudioFacialGpuPreview::sync(
                 // A partial artist rig can still display authored clips and static poses.
             }
         }
+        vivid::HumanPortraitHair nextHair;
+        vivid::HumanPortraitMotion nextMotion;
+        if(binding.appearance() && nextHair.bind(*prepared.model,nextLids))
+            nextMotion.bind(*prepared.model,nextLids);
         vivid::ActorMouth nextMouth;
-        nextMouth.bind(*prepared.model);
+        nextMouth.bind(*prepared.model,nextMotion.node());
+#if NEMI_VIVID_AGE
+        vivid::FaceDrips nextJaw;
+        int nextHead=-1;
+        if(nextJaw.bind(*prepared.model)){
+            for(size_t n=0;n<prepared.model->nodes.size();++n){
+                const int mesh=prepared.model->nodes[n].mesh;
+                if(mesh>=0 && size_t(mesh)<prepared.model->meshes.size() &&
+                   prepared.model->meshes[mesh].name=="VividHead"){
+                    nextHead=int(n);
+                    break;
+                }
+            }
+        }
+#endif
         const int previewBase=vivid::appendHumanPreviewClips(*prepared.model);
         // CPU decoding/preparation is complete; validate the rig BEFORE any
         // GPU publication. Fresh owner keys preserve last-good on failure.
@@ -345,12 +394,18 @@ bool StudioFacialGpuPreview::sync(
         appearanceOnly_=binding.appearanceOnly();
         pickSurface_=std::move(nextPick);
         pristine_=std::move(pristine);
-        appliedFace_=binding.face()?binding.face()->toJson():Json();
+        appliedFace_=selection?selection->toJson():Json();
         appliedLook_=binding.appearance()?binding.appearance()->toJson():Json();
         appliedWardrobe_=binding.wardrobe();
         metaRig_=std::move(nextRig);
         appliedReload_=binding.reloadSerial();
         mouth_=std::move(nextMouth);
+#if NEMI_VIVID_AGE
+        resetDrops();jaw_=std::move(nextJaw);headNode_=nextHead;
+#endif
+        portraitMotion_=std::move(nextMotion);
+        portraitHair_=std::move(nextHair);
+        lids_=std::move(nextLids);
         model_=published;
         modelKey_=key;
         facial_=std::move(newSession);
@@ -374,16 +429,26 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         const bool original=binding.compareOriginal();
         const vivid::HumanFaceShape* shape=!original&&binding.face()?&*binding.face():nullptr;
         const vivid::HumanAppearance* appearance=!original&&binding.appearance()?&*binding.appearance():nullptr;
+        if(appearance)shape=vivid::portraitSelection(*pristine_,shape);
         const Json face=original?Json::string("original"):shape?shape->toJson():Json();
         const Json look=original?Json::string("original"):appearance?appearance->toJson():Json();
-        const bool faceChanged=!(face==appliedFace_);
+        const bool faceChanged=!(face==appliedFace_) ||
+            (shape && (!(look["values"]["portrait.age"]==appliedLook_["values"]["portrait.age"]) ||
+                       !(look["values"]["portrait.pressLeft"]==appliedLook_["values"]["portrait.pressLeft"]) ||
+                       !(look["values"]["portrait.pressRight"]==appliedLook_["values"]["portrait.pressRight"])));
         const bool lookChanged=!(look==appliedLook_);
         // Material roles (which source material is skin/hair/...) can change
         // the shader graph set; looks only change factors. Both are in-place.
         if(faceChanged) {
             if(!model_->vb.valid() || model_->geometryPoolPage)return false; // pooled: full reload
             render::Model work=*pristine_;
-            if(shape)vivid::applyHumanFaceShape(work,*shape);
+            vivid::HumanPortraitBlink nextLids;
+            if(shape) {
+                const auto resolved=vivid::resolveHumanAge(*shape,appearance,&work);
+                nextLids.bind(work,resolved.ageTargets);
+                vivid::applyHumanFaceShape(work,resolved);
+                if(binding.appearance())vivid::fitHumanPortraitEyes(work,nextLids);
+            }
             if(work.vertices.size()*sizeof(render::ModelVertex)==0 ||
                work.vertices.size()!=pristine_->vertices.size())return false;
             vivid::HumanFacePickSurface nextPick;
@@ -395,14 +460,23 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
             model_->boundsMin=work.boundsMin;model_->boundsMax=work.boundsMax;
             model_->markGeometryChanged();
             renderer.invalidateModelCachesFor(model_);
-            mouth_.bind(work);
+            mouth_.bind(work,portraitMotion_.node());
+#if NEMI_VIVID_AGE
+            jaw_.pose(work.vertices);
+            resetDrops();
+#endif
+            lids_=std::move(nextLids);
             pickSurface_=std::move(nextPick);
             appliedFace_=face;
         }
         if(lookChanged) {
+#if NEMI_VIVID_AGE
+            if(original || !appearance || appearance->get("skin.wetness")*(1-appearance->get("portrait.frost"))<=.06f)
+                resetDrops();
+#endif
             model_->materials=pristine_->materials;
             if(appearance)vivid::applyHumanAppearance(*model_,*appearance);
-            if(shape && shape->isPortraitLibrary())
+            if(shape && binding.face() && shape->isPortraitLibrary())
                 vivid::syncHumanHairFringes(model_->materials,vivid::HairCardLayout::FittedQuarterAtlas);
             model_->markMaterialChanged();
             renderer.invalidateModelCachesFor(model_);
@@ -413,6 +487,46 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         return false; // fall back to the transactional full re-import
     }
 }
+
+#if NEMI_VIVID_AGE
+void StudioFacialGpuPreview::resetDrops(){
+    departures_.clear();
+    if(drops_)drops_->clear();
+}
+
+bool StudioFacialGpuPreview::submitDrops(render::Renderer3D& renderer,float dt,std::string& error){
+    if(headNode_<0 || size_t(headNode_)>=nodeWorld_.size())return true;
+    if(departures_.empty() && !drops_)return true;
+    auto& device=*gpuLease_.device();
+    if(!drops_){
+        auto world=std::make_unique<fx::ParticleSystem>();
+        world->setGpuDeviceLease(gpuLease_);
+        world->setParticleBudgets({32,32,32});
+        if(!world->init(&device) || (dropEffect_=world->define("vivid-jaw",vivid::fallingDrop()))<0){
+            error="Portrait drops unavailable: "+world->lastError();
+            return false;
+        }
+        drops_=std::move(world);
+    }
+    // Only the release point follows the animated head. Already airborne
+    // particles remain in metres in the portrait's unscaled model space.
+    drops_->setViewSpace(&drawWorld_);
+    drops_->setView(renderer.camera(),renderer.viewProj(),device.framebufferWidth(),device.framebufferHeight());
+    for(const auto& release:departures_)
+        if(const auto point=jaw_.origin(release))
+            drops_->play(dropEffect_,nodeWorld_[headNode_].transformPoint(*point),{0,-1,.1f});
+    if(dt>0)drops_->update(dt);
+    if(drops_->stats().particles>0){
+        renderer.drawCustom([this](gfx::Device&){
+            drops_->render({});
+            static const bool timings=std::getenv("NEMI_VIVID_TIMINGS")!=nullptr;
+            if(timings && drops_->stats().drawn>0)
+                std::fprintf(stderr,"[vivid-drips] drawn=%d\n",drops_->stats().drawn);
+        });
+    }
+    return true;
+}
+#endif
 
 bool StudioFacialGpuPreview::submit(
         render::Renderer3D& renderer,
@@ -476,18 +590,55 @@ bool StudioFacialGpuPreview::submit(
         try {vivid::applyHumanBody(*model_,*binding.appearance(),nodeWorld_);}
         catch(const std::exception& ex){error=ex.what();return false;}
     }
-    if(!actorHair_.apply(nodeWorld_,clipChanged?1.f/60.f:animation.playing?std::min(frameDt,.05f):0.f)) {
+    const float wind=binding.appearance() && !binding.compareOriginal()?binding.appearance()->get("portrait.wind"):0.f;
+    if(!actorHair_.apply(nodeWorld_,clipChanged?1.f/60.f:animation.playing?std::min(frameDt,.05f):0.f,{wind,0,0})) {
         error="Invalid animated hair guides or shoulder pose";
         return false;
     }
     render::ModelDraw draw;
     draw.model=model_;
+    // Generated face idle uses the same clock as standard eyeBlink
+    // channels. The compare view and imported animation own their poses.
+    if(!binding.compareOriginal()){
+        const auto wet=binding.appearance()?binding.appearance()->get("skin.wetness")*
+            (1.f-binding.appearance()->get("portrait.frost")):0.f;
+        const bool overlay=animation.faceIdle && animation.clip.empty()
+            ? lids_.apply(pose_,vivid::humanIdleBlink(animator_.time(0)),wet)
+            : lids_.applyLashes(pose_,wet);
+        const float frost=binding.appearance()?binding.appearance()->get("portrait.frost"):0.f;
+        if(!portraitHair_.step(wind,wet,frost,animation.playing?frameDt:0.f)){
+            error="Invalid portrait wind response";
+            return false;
+        }
+        portraitHair_.apply(pose_,lids_);
+        portraitMotion_.apply(pose_,expression,lids_,wet,animation.clip.empty());
+        static const bool traceMotion=std::getenv("NEMI_VIVID_MOTION_TRACE")!=nullptr;
+        if(traceMotion && portraitMotion_.available()) {
+            const auto* w=pose_[portraitMotion_.node()].w;
+            const auto& id=animation.expression;
+            const auto closure=lids_.closure(pose_);
+            if((id=="smile" && w[0]>.3f && closure>.12f) ||
+               (id=="surprise" && w[1]>.3f && w[2]>.17f && closure<-.06f) ||
+               (id=="idle" && w[0]==0 && w[1]==0 && w[2]==0))
+                std::fprintf(stderr,"[vivid-motion] %s ready\n",id.c_str());
+        }
+        if(overlay || portraitHair_.available())draw.flags|=render::kDrawKeepMorphPipeline;
+    }
     draw.pose=&pose_;
+    const float runoffDt=animation.playing?frameDt:0.f;
+    std::vector<vivid::FaceDeparture>* releases=nullptr;
+#if NEMI_VIVID_AGE
+    departures_.clear();
+    if(headNode_>=0)releases=&departures_;
+#endif
     if(!binding.compareOriginal() && binding.appearance())
-        draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance());
+        draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance(),&expression,runoffDt,nullptr,nullptr,releases);
     draw.nodeWorld=&nodeWorld_;
     draw.world=portraitTransform(*model_);
     drawWorld_=draw.world;framed_=true;
+#if NEMI_VIVID_AGE
+    if(!binding.compareOriginal() && binding.appearance() && !submitDrops(renderer,runoffDt,error))return false;
+#endif
     renderer.drawModel(draw); // same native Renderer3D, no fake browser face
     if(binding.creatorMode() && hair_) {
         // Groom cards are authored in head space at bind pose; drawn with

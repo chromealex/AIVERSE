@@ -568,7 +568,14 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if (materialStateChanged || actorRevealChanged || it.particleSide || (lastItem_&&lastItem_->particleSide)) {
         ModelSubsurfaceUniforms mu{};
         static_cast<ModelMaterialUniforms&>(mu)=packModelMaterialU2(mt,resolvedLinearEmissive(*it.model,mt),resolvedLinearBaseColor(*it.model,mt),resolvedBc5Normal(*it.model,mt));
-        if(phase==1&&it.particleSide){
+        if(mt.alpha==AlphaMode::Blend && mt.shading==ShadingModel::Pbr &&
+           mt.eyeOptics.z==-4.f && mt.eyeOptics.w==-4.f && !it.particleSide){
+            // Convert minimum pixel radius to world units per clip w.
+            // Instance scaling and the posed radial normal stay on the GPU.
+            const float focal=.5f*float(sceneH_)*length(float3{
+                viewProj_.at(1,0),viewProj_.at(1,1),viewProj_.at(1,2)});
+            mu.eyeOptics[1]=focal>1e-5f?mt.eyeOptics.x/focal:0.f;
+        } else if(phase==1&&it.particleSide){
             // Opaque PBR has no VIVID eye optics. These parameters need no texture or UBO slot.
             std::memcpy(mu.eyeOptics,&it.particleParams,sizeof(mu.eyeOptics));
             if(it.particleParams.z<0.f)mu.misc[3]=float(int(mu.misc[3])&~6);

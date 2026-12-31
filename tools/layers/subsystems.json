@@ -20,6 +20,10 @@
     "SparseMorph.h"
    ],
    "asset": [
+    "FaceContact.cpp",
+    "FaceContact.h",
+    "FaceWeather.cpp",
+    "FaceWeather.h",
     "GroomSegmentCollision.h",
     "GroomSelfCollision.h",
     "HumanAppearance.h",

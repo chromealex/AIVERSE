@@ -23,7 +23,7 @@ const std::vector<Op>& catalog() {
         {"sampleRadiance",1,1,false},{"sampleRadianceLod",2,1,false},
         // Material-only fragment node. Renderer assigns two free slots
         // for physical atlas/page table (no separate graph source path).
-        {"sampleVirtualTexture",1,1,false},
+        {"sampleVirtualTexture",1,1,false},{"materialDetail",0,1,false},{"skinRunoff",0,1,false},{"materialSurface",0,1,false},
         {"time",0},{"worldPosition",0,5},{"objectPosition",0,1},{"normal",0,1},{"viewDirection",0,5},
         {"vertexColor",0,5},{"particleAge",0,4},{"particleLifetime",0,4},{"particleAge01",0,4},
         {"particleRandom",0,4},{"screenPosition",0,7,false},
@@ -150,7 +150,7 @@ Program compile(const Json& g, const std::string& expected, SourceTarget target)
     auto order=lib::topological(edges); if (!order) fail("cycle in node connections");
     if (!g["outputs"].isObject() || !g["outputs"]["color"].isString()) fail("color output is required");
     for (const auto& [key,v]:g["outputs"].members()) {
-        if (key!="color" && (p.domain!="material" || (key!="roughness" && key!="metallic" && key!="occlusion" && key!="emission" && key!="vertexOffset" && key!="vertexNormal" && key!="normal" && key!="subsurfaceColor" && key!="thickness" && key!="transmission"))) fail("unsupported output '"+key+"'");
+        if (key!="color" && (p.domain!="material" || (key!="roughness" && key!="metallic" && key!="occlusion" && key!="emission" && key!="vertexOffset" && key!="vertexNormal" && key!="normal" && key!="subsurfaceColor" && key!="thickness" && key!="transmission" && key!="fiberTransmittance" && key!="skinOil" && key!="eyeAperture"))) fail("unsupported output '"+key+"'");
         auto it=ids.find(v.str()); if (!v.isString() || it==ids.end()) fail("output '"+key+"': missing node");
         p.outputs[key]="sg_n"+std::to_string(it->second);
     }

@@ -1,0 +1,33 @@
+Shadowed pixels at 8 and 24 [ 39921, 38858 ]
+Geometry bytes before and after 64545348 76699740
+{
+  stubble: 5636,
+  adult: 23250,
+  crown: 2160,
+  moustache: 418,
+  scalp: 32785
+}
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+cold ready ms 951
+cold canvas samples 4
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+cold age n=7 median ms to upload 26.1 to submit 66.0 to next RAF 66.6 first age edit 66.0 pressure n=2 to submit 122.8
+cold pressure age 34 n=9 median ms to upload 111.4 in GL upload calls 1.4 to submit 115.9
+cold pressure age 8 n=9 median ms to upload 110.8 in GL upload calls 1.4 to submit 115.2
+cold pressure age 90 n=9 median ms to upload 110.0 in GL upload calls 1.4 to submit 114.4
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 528
+warm canvas samples 4
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+warm age n=7 median ms to upload 28.7 to submit 66.3 to next RAF 66.9 first age edit 62.2 pressure n=2 to submit 114.8
+warm pressure age 34 n=9 median ms to upload 111.3 in GL upload calls 1.3 to submit 115.5
+warm pressure age 8 n=9 median ms to upload 110.2 in GL upload calls 1.4 to submit 114.5
+warm pressure age 90 n=9 median ms to upload 109.7 in GL upload calls 1.9 to submit 114.4
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest

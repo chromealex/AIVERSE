@@ -1987,8 +1987,8 @@ workflow, output contract and limitations.
 
 ## Studio lighting rigs — 2026-11-20
 
-VIVID Appearance → Студийное освещение provides eight original preview rigs:
-neutral, portrait, warm, cool, dramatic, rim, gel and catalog. Each combines a
+VIVID Appearance → Студийное освещение provides nine preview rigs:
+neutral, portrait, warm, cool, dramatic, rim, gel, catalog and nobody. Each combines a
 shadowed directional key and three point lights, with hemisphere fill. Rotate
 the rig, adjust overall brightness, or toggle the smooth floor/wall cyclorama.
 These are Nemi rigs inspired by the environment-switching workflow, not copies
@@ -1999,10 +1999,19 @@ smooth-normal geometry, scaled to the imported character's bind bounds.
 The settings are preview-only and retained until project reset; they never alter
 character textures, exported appearance or map lighting. Native validated method:
 `studio.humanStudioLighting` with optional `settings:{preset,rotation,gain,backdrop}`.
-The response contains settings and eight preset labels. Switching light settings
+The response contains settings and nine preset labels. Switching light settings
 does not advance the character binding revision or rebuild its GPU meshes.
 Native Creator accepts `--studio-lighting neutral` (or another preset ID) for
 repeatable captures. Without this option its legacy optical-test setup is retained.
+
+
+Select `nobody` with `studio.humanStudioLighting` or pass
+`--studio-lighting nobody` to Creator. This preset follows camera yaw
+and pitch. Rotation swings the key and its lower sample together while
+the side and rim sources follow the camera. The two samples approximate
+the centre and bottom row of the HEYKEL key. They share the HTML5 light
+placement and gains. Only the directional sample casts a key shadow.
+The preview retains its own camera framing, backdrop and shadow filter.
 
 Workflow reference: [Epic MetaHuman viewport environments](https://dev.epicgames.com/documentation/metahuman/navigating-metahuman-creator-in-unreal-engine).
 
@@ -2291,3 +2300,331 @@ The immutable packed upload records its maximum nonzero-weight joint slot. A ski
 ## VSM integration — Stage 44.5e3 (lighting integration branch)
 
 Actor publication now retains a content revision for identical successful weights and normalization mode, independent from current frame/fence attachment checks. Exact bounded CPU snapshot (up to 256 KiB, larger assets retain per-dispatch invalidation); palette values remain part of the exact VSM roster. Real native renderer fixture consumes VIVID compute output and checks receiver routing and colour parity with ordinary shader deformation. Tests NOT RUN.
+
+
+## Age in 6.0.0 (in progress)
+
+The [Nobody reference](https://github.com/EddizEge/nobody) inspired four age anchors.
+VIVID uses original artistic coefficients for its own normalized controls. There is no imported scan or portrait table.
+For native 64-bit Mac and Linux builds put Fledge on PATH or configure with
+`-DNEMI_VIVID_FLEDGE=$FLEDGE`. Without this compiler the previous presentation stays active.
+
+In Creator choose facial meshes and change `portrait.age` in the appearance profile.
+At 34 the original shape and material values remain unchanged. Other ages add bounded jaw,
+chin, cheek, nose, lip and brow offsets before skinning. The shape stays separate from the
+saved look. Without selected meshes only the mapped materials change. Set `portrait.lockGray`
+to 1 to retain the authored gray levels for hair, brows and beard. Wrinkle contrast still follows age.
+Check with `fledge test engine/fledge/vivid_face.fdg` and the vivid_face_shape and
+vivid_human_appearance CTests. These are artistic effects. The rest of the facial response plan
+is tracked in docs/agent-handoffs/vivid-living-face-initial.md.
+
+### Cheek contact
+
+Enable NEMI_ENABLE_CLOTH alongside Fledge. Set portrait.pressLeft or portrait.pressRight
+from 0 to 1 on a selected head. The static preview takes the last of 12 pressure samples at
+120 Hz. The material uses the configured blush UV centres and radius to locate each cheek.
+A different UV layout needs calibration. The shape assumes a 20 cm reference head and a
+front-facing selection. Use sampleCheek for a 1–240 tick history with a FaceFrame and
+optional compute device. Offset is in metres. Call outside an open render frame.
+The static look uses a neutral expression. Zero pressures are omitted when saving.
+
+For a grab use sampleCheekGesture with 1–240 CheekTouch samples and the actor's
+current FaceFrame. Signed x and y are tangent controls, right and up in the face
+frame. Fledge limits their combined travel to 5 mm at full pressure. The shared
+CPU and Metal volume step attaches one free surface node to the probe while held.
+Feed zero pressure ticks to simulate recovery. Apply the chosen sample with
+appendCheekContact to a fresh pose before deforming the mesh. Contact history
+belongs to the caller. Only static pressure is persisted. The HTML5 camera maps
+a normalized pointer start to either cheek with portraitTouch. Other cameras
+must pick in their own view. Studio still uses the saved pressure controls.
+
+### Face exposure and Creator captures
+
+At 120 Hz pass the last FaceWeather, the local PHYSIS EnvironmentalResponse,
+a LIQUA LiquaMeshSample at the face and the liquid grid iso threshold to stepFaceWeather.
+Keep the returned state on the presentation entity. Use weatherLook on the original appearance
+and pass the returned wind vector to ActorHair::apply. Reuse prepared materials between
+authoring changes. No simulation component is written by the adapter. This is a uniform
+film with evaporation, runoff and sweat. Each 120 Hz step also exchanges water and frost, and accepts snow from PHYSIS.
+Frost only occupies free surface area. Ice thaws into water before evaporation.
+The portrait.frost control shades skin, brows, beard and hair while preserving
+cutout coverage. The wind vector remains available to the guide solver and the
+portrait.wind control uses signed X. The VividHead skin graph also reads three mobile beads from the runoff state.
+
+The appearance fields portrait.temperature (Celsius), portrait.wind (signed crosswind in m/s)
+and portrait.light (normalized light stimulus) allow controlled comparisons. Light adjusts
+procedural pupils. Painted irises retain their baked colour. Temperature affects skin
+redness, wind affects the tear film and attached guide bundles, and wet hair changes roughness.
+The host must supply changing samples. The Studio preview is manual.
+
+Use the standalone nemi_vivid_creator with --smoke --still --appearance tools/vivid-creator/age-8.json
+and the matching age-90.json to check the procedural figure. For a catalog portrait use
+--asset with a v1 manifest pointing to a VividHead glTF, authoredHair true, and --appearance
+with its matching look from vivid-heads. Use --closeup --camera-distance .5 --still.
+Keep the same mesh and appearance and vary only portrait.age. Single-node Head catalog
+portraits without a custom DNA get a synthetic identity parent during import.
+For a named head pass --identity iris or --identity omar to match its catalog look.
+The named morph also aligns the optical UV islands of the two eyes.
+
+The catalog UV layout uses U down the face and V across. Contact uses those calibrated
+coordinates on VividHead Skin and the blush controls only on other material layouts.
+With Emscripten, configure NEMI_VIVID_FLEDGE to the host compiler. The asset target
+uses wasm32-emscripten output rather than the native ABI.
+
+In VIVID Appearance, expand **Age and gray lock** for age, temperature,
+wind, frost, lighting and cheek pressure. Use the skin section for wetness.
+An appearance-only profile can drive geometry in Studio and wardrobe
+assembly when exactly one scene node references a mesh named VividHead.
+Other meshes require an explicit facial selection. The inferred selection
+is transient. Saving the profile keeps it portable and preserves manual
+sculpts when supplied. Each age edit starts from the original mesh.
+
+The MCP window ID is `plugin:human-creator/appearance`. With the plugin
+enabled, query `editor_windows`, open the panel through `editor_ui` and
+poll `editor_ui_state` before interacting. The linked desktop test uses a
+temporary project, the signed archive from the Studio catalog and a local
+Iris head with its referenced textures and binary beside it.
+
+```sh
+python3 tests/vivid/portrait_studio.py --studio "$STUDIO" --mcp "$MCP" \
+  --archive "$HUMAN_CREATOR_ZIP" --head "$IRIS_HEAD" --look "$IRIS_LOOK"
+```
+
+From 8 to 24 the lowerFaceHeight control shortens the lower face around
+the eye line and fades out at the collar. orbitalScale adjusts the eye area
+and lids together. The juvenile offsets on these controls, mouth width,
+bridge, brow projection, forehead, normal strength and cavity fade to zero
+at 24. Age 34 retains the authored shape. On VividHead the same fade
+also controls chin width and projection, paired lower-lid relief and
+lower cheek volume. Each landmark pair leaves room for both contacts.
+Fading the weights keeps overlapping sculpt strokes continuous at 24.
+
+The VividHead Skin graph uses four neighbouring samples along atlas U
+to reduce painted horizontal creases on the forehead and below the eyes.
+The filter blends in linear colour before exposure, saturation, procedural
+detail, expression and cosmetics. It keeps the original alpha and does
+not apply to other UV layouts. Desktop and WebGL use the existing material
+texture node. The CPU exporter samples the original authored image at the
+same coordinates with its nearest-texel convention. Pigment and cosmetics
+run as two validated graphs sharing a linear pixel, with no intermediate
+image. Each pass stays within the 192-node material limit. The resulting
+portrait still depends on the source anatomy and texture. Age controls
+are artistic and do not establish an exact apparent age.
+
+Age also samples two symmetric cheek landmarks. Existing facial edits take
+priority when a sculpt is near the 1024-landmark limit. The skin graph for
+the catalog head shades tapered folds on the forehead, under the eyes and
+around the mouth using skin.wrinkles. These are art controls for the shared
+atlas. The two endpoints are approximate and require artist review.
+See [the HTML5 portrait](../demos/vivid-portrait/README.md) for a browser check.
+
+### Expression-driven portrait folds
+
+Feed the blended FaceFrame to ActorMouth::overrideFor after binding the actor.
+Use one instance per actor until the renderer flushes. VividHead Skin uses the
+existing model material detail row (eyeOptics on eye materials) to hold left and
+right cheek compression, combined lower-lid tension and brow lift. The material
+fragment graph reads this row through materialDetail. These channels are
+transient. Expression-only changes keep the same shader graph, vertex buffers
+and textures. HumanMaterials is the bridge between Fledge vivid_fold_gain and
+the model graph. Static baking retains the authored age and neutral expression.
+The HTML5 control isolates shading on a fixed mesh. Studio feeds the same
+preview frame to the expression morphs and the material override.
+
+### Surface runoff
+
+Keep FaceWeather on the presentation entity and call stepFaceWeather at
+120 Hz with local air and liquid samples. Its FaceRunoff is a visual proxy
+for the surface film. Each of three beads follows a separate cheek path.
+Supply the same portrait age (8–90, default 34) to
+stepFaceWeather and advanceFaceRunoff. Fledge adapts Nobody's su/deri.wgsl
+65° cap volume and contact-line force balance. It approximates the depth
+ahead of a drop as 0.14 mm times the local unfrozen film fraction. The
+three catchments have maximum radii of 1.72, 1.55 and 1.39 mm. The juvenile
+anchor limits volume to 2 mm³ and increases adhesion fourfold. A moving
+drop needs 60% of the starting force to keep sliding above 4 mm/s.
+The renderer uses the same radii, projected onto the 400 mm atlas.
+Crosswind displaces the path continuously. Shedding delays the next bead. Dry or fully
+frozen skin clears the paths. No mass is added to the particle simulation.
+The cosmetic paths assume an upright head and the shared VividHead atlas.
+The optional final argument to either step function appends FaceDeparture
+events to a caller-owned vector. Clear the vector once before advancing
+the presentation frame, including when paused. Discard prewarm events.
+The event includes the lane, lateral drift, contact radius in millimetres
+and speed in metres per second. It never writes a particle into LIQUA.
+
+For a measured or transferred VividHead, bind FaceDrips before upload.
+Call pose after CPU geometry edits and origin for each release. The UV
+strip uses jaw U = 0.927 on the measured portrait and 0.953 on the
+catalog atlas. Both endpoints fit ten bits at 8000 units per U. The same
+packed V locates the last surface pixel and the release triangle. Invalid
+anchors yield no position. The result is in local metres. Apply the same
+model transform as the head in a scaled scene. HTML5 and Studio use
+FaceDropEffect in the depth-tested SpectraFX scene pass. Studio passes
+the portrait transform as the particle view space, so speed, gravity and
+size stay in metres. Only the launch point follows the animated node.
+Pausing preview playback freezes both tracks and airborne drops.
+Rebinding, sculpting, comparing the original or drying clears airborne
+drops. The effect uses a fixed launch speed and size. Collision and
+arbitrary head gravity remain open.
+
+On a measured or transferred bust, set age 58 and skin wetness 0.875
+in Human Creator. Apply the profile and let preview animation play.
+Use the face camera to inspect the jaw. The linked Studio test accepts
+`--drips` to check two native draw submissions and `--raster sampled`
+to verify PRISMA sampling on the standard Mac fixture. The separate
+`studio_facial_gpu` test reads back a Metal target and checks falling
+pixels below a known jaw patch, pause, resume and clearing.
+
+Pass the sampled FaceWeather to ActorMouth::overrideFor. Studio and Creator
+use the same fixed-step advanceFaceRunoff with authored humidity on the skin
+and the existing preview animation clock. Paused poses retain their state.
+The material graph reads the three packed cheek UVs through skinRunoff in
+the model fragment pass. Skin has no unlit directional light, so that row's
+XYZ carries two 10-bit coordinates per lane. High bits store cheek colour
+as described below. W stays reserved for SSS.
+The draw override preserves source maps and expression gains. Baking excludes
+transient beads. Use the original appearance when starting another character.
+
+| Work | Reference | GPU or exemption |
+| --- | --- | --- |
+| Bead motion | engine/fledge/vivid_face.fdg via FaceWeather.cpp | GPU-TWIN and SIMD exempt for three fixed scalar paths per entity. Drawing runs as a four-lane material graph compiled to GLSL and MSL. |
+
+### Interactive face shape cost
+
+In HumanFaceShape.cpp, the existing authoring field resolves its 29
+named controls once per edit. A visited bit per source vertex preserves
+first-use ordering across shared primitives and LODs. A point needs only
+its own original vertex while applying the bind-space field. The same
+Jacobian still drives positions, normals, tangents and morph deltas.
+
+| Operation | CPU source | GPU or SIMD scope |
+| --- | --- | --- |
+| Face shape authoring | engine/character/vivid/HumanFaceShape.cpp | GPU-TWIN exempt for CPU bind mesh edits used in picking and export. SIMD exempt for first-visit ordering, scattered skin bindings and sparse brush neighborhoods. |
+
+Run tests/vivid/portrait_bench.cjs as described in the portrait demo.
+On Apple M3 Ultra, Chrome with ANGLE Metal and Release WebAssembly, the
+seven warm age edits had median input-to-upload 249.9 to 55.2 ms and
+input-to-submit 338.8 to 143.1 ms. The two pressure edits went from
+182.2 to 98.4 ms. This compares local samples with the previous build.
+Other activity affected cold timings. Five PNG captures were byte-identical.
+The remaining delay is still noticeable when dragging.
+
+### Live portrait material edits
+
+The existing material rows carry role-specific values on VividHead.
+Hair, brows and beard use materialDetail for gray thresholds, lightness
+and fraction. Eyes use materialSurface for pupil radius, the collarette
+bounds and tear film. Dry skin uses its first two components for left
+and right blanching. Above 0.06 wetness the three runoff paths use the
+same XYZ slots alongside both compression values. The
+shader graph emits matching GLSL and MSL without a new buffer layout.
+Offline bakes keep constant parameters.
+
+In a separate Chrome profile on the same machine, seven warm age edits
+linked 16 programs before and seven after. Median submission time was
+137.9 and 81.9 ms respectively. Dry pressure and light required no links.
+The benchmark with only link and upload counters gave 98.5 ms for age
+and 64.7 ms for dry pressure. Four canvas captures matched byte for byte.
+At age 90 five of 398161 pixels differed by one level in an 8-bit channel.
+
+### Continuous cheek contact
+
+Keep one CheekMotion per actor and side. Call advanceCheek with the
+current CheekTouch, expression, side and elapsed seconds. A held probe
+starts contact. Pass a free probe on release, optionally with the saved
+pressure. Fledge accumulates fractional 120 Hz ticks, limits catch-up to
+100 ms per frame and stops recovery after two seconds. Re-grabbing uses
+the existing velocity and blanching history. Idle cheeks do no volume work.
+
+cloth::advanceVolume retains the last two particle positions in VolumeMotion
+for the same lattice. Restoring velocity uses the same difference and time
+step as VolumeStep.inc. Constraints reset their multipliers each tick. The
+existing CPU and Metal steps are unchanged. Studio still uses sampled
+pressure. The HTML5 host keeps both streams on the portrait entity, uploads
+geometry when the displacement changes by over 10 micrometres or a contact
+starts or ends, and resets exactly to the authored pose after recovery.
+Skin colour follows compression on both dry and wet portraits.
+
+### Simultaneous cheek contact and runoff
+
+ActorMouth::overrideFor accepts optional left and right blanching values.
+Use -1 for an untouched side to keep its authored pressure. The per-draw
+copy combines contact, runoff and expression without editing the model.
+Dry contact keeps floating-point precision. For wet skin, vivid_wet_contact
+stores six bits per cheek above the runoff coordinates. The upper four bits
+of each cheek occupy bits 20 through 23 in X and Y respectively. Z carries
+the lower two bits of the left cheek at 20 and the right at 22. Each value
+fits exactly in the 24 significant bits of a float. The material graph
+extracts the original UVs before testing bead visibility, including when
+ice or shedding suppresses the entire path. This uses the same buffer
+layout in Metal and WebGL. The wet colour resolution is 1/63.
+The native material test checks all 4096 pairs against paused droplets,
+a retained expression and the original graph, plus one-sided contact,
+frozen runoff and rejection of invalid input before clock advancement.
+
+### Measured portrait age
+
+Pass the pristine model to resolveHumanAge when applying a look. A single
+VividHead may supply glTF targets VIVID_AGE_8, VIVID_AGE_24 and VIVID_AGE_90
+relative to the 58-year mesh. All three are required together. Use zero
+default weights. The authoring pass applies the position and normal deltas
+before sculpt and contact. Identity weights retain their own budget.
+The saved look stores portrait.age alone for this control. Each preview
+starts from the original mesh. Ordinary heads retain procedural proportions.
+
+The Fledge slider curve is adapted from [Nobody](https://github.com/EddizEge/nobody/blob/285b40c7970913da2d9d978711de83ea645ffe45/src/yas/yas.ts)
+by Ediz Ege Mercan under MIT. See tools/vivid-creator/README.md for generation.
+Normals interpolate between endpoint normals. Intermediate poses do not
+include the original runtime eyelid correction or physical deformation.
+
+The optional `--blink` export adds relative `VIVID_BLINK_8`,
+`VIVID_BLINK_24`, `VIVID_BLINK_58` and `VIVID_BLINK_90` channels.
+Studio applies the current age weights after the generated face idle
+pose using the same Animator clock. Pause holds the current closure.
+Importing an animation clip, disabling face idle or comparing the
+original suppresses the overlay. The HTML5 host uses the same four
+weights with its manual control and optional natural blink timing.
+Standalone Creator opens the head at rest.
+
+For frequently animated morphs, opt in to
+`render::kDrawKeepMorphPipeline` on a ModelDraw to keep the colour
+and shadow variants selected at zero weights. Both shaders receive
+a zero active count and skip all delta fetches at rest. The draw
+continues to pay for a morph palette and forgoes rigid batching.
+Keep the default for static models and incompatible vertex overrides.
+
+A VividHead skin named VIVID_AGE_Skin stores four opaque pigment tiles
+in its base colour image, in row-major order 8, 24, 58 and 90. Use the
+skin role. The native graph and CPU export blend adjacent colours in
+linear space using the same Fledge weights as the geometry. The original
+UV set continues to drive the other surface layers. Keep this reserved
+name off ordinary single-age materials.
+
+For the measured head, keep the full skin vertex span even when the
+shirt hides the torso. The exported triangle list omits covered skin.
+Picking uses only visible triangles while the unskinned sculpt frame
+includes the original span. This keeps a cheek contact in place with
+or without the shirt. The contact centres follow the four age anchors
+of the blush patches at UV (0.402, 0.574) and (0.598, 0.574).
+
+The measured HTML5 demo uses the fixed long-lens studio view. Its
+Fledge pick regions are only valid at that camera and square aspect.
+For a moving camera use a mesh pick. The two measured eye materials
+accept eyes.lidShadow with the same UV scale as the pupil remap.
+
+Measured and transferred VIVID portraits open at the HTML5 bust camera
+in Studio. The lens spans 385 mm at a distance of 1.5 m, with yaw 16°
+and pitch 3°. Editing the same asset retains the current view.
+Use `studio.humanCamera` with `view: "face"` to return to this framing.
+The `full` and `torso` commands resume the normal Studio lens.
+
+For measured and transferred heads, Studio asks PRISMA for up to 4 × 4
+depth-tested samples per pixel before tone mapping. A 2,621,440-sample
+budget reduces this to 2 × 2 and then the original FXAA preview. Unsupported
+backends and disabled HDR also retain FXAA. This does not change model
+radii, the picking viewport, shadow resolution or HTML5. To compare the
+same Studio fixture, capture with and without `NEMI_HDR=off` using
+`tests/vivid/portrait_studio.py --frames` under each of `studio`, `iris`
+and `omar`. Pass the two parent folders in baseline-first order to
+`python3 tests/vivid/portrait_sampling.py` (Pillow, 1280 × 800 fixture).

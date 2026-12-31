@@ -1,0 +1,11 @@
+{
+  "sha": "d1c490e7dc1d0805b09b0a5002b2c1a0e84819c0",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/portrait_views.cjs http://127.0.0.1:58094/; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-views build/output/playwright/nobody-views-check;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-views-web.log.txt",
+  "sha256": "38b562770e68e51ac561018f95cad3c3705e2dc85febb58eca620d81f211fed7"
+}

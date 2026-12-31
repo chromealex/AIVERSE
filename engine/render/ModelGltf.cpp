@@ -513,6 +513,17 @@ private:
             if (ext.has("KHR_materials_unlit")) m.shading = ShadingModel::Unlit;
             loadSubsurface(j, m);
             m.emissiveStrength = float(num(ext["KHR_materials_emissive_strength"]["emissiveStrength"], 1));
+            // A single-sided tube with radial normals can carry physical
+            // radius (mm) in TEXCOORD_0.x. Leave untagged materials alone.
+            if (j["extras"].has("aiverseFibreRadius")) {
+                const auto& fibre=j["extras"]["aiverseFibreRadius"];
+                const double pixels=fibre.isObject()?num(fibre["minPixels"],-1):-1;
+                if(!fibre.isObject() || fibre.getInt("version",0)!=1 ||
+                   !(pixels>0 && pixels<=1.5) || m.alpha!=AlphaMode::Blend || m.doubleSided ||
+                   m.shading!=ShadingModel::Pbr || j["extras"].has("aiverseEye"))
+                    fail("aiverseFibreRadius requires a single-sided blend tube with radius in (0,1.5] pixels");
+                m.eyeOptics={float(pixels),0,-4,-4};
+            }
             // Optional portable fallback + native layered eye, versioned and bounded.
             if (const Json& eye=j["extras"]["aiverseEye"]; eye.isObject()) {
                 const Json& o=eye["optics"];

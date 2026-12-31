@@ -15,7 +15,14 @@ struct Lattice {
     Layer lower,upper;
     bool pinBase=true,selfContact=true;
 };
-struct Probe { Vec center; float radius; };
+// An optional kinematic attachment moves one free node with the probe.
+// The contact point is in patch coordinates. Negative node releases it.
+struct Probe {
+    Vec center;
+    float radius;
+    int attached=-1;
+    Vec target{};
+};
 struct VolumeFrame {
     std::vector<Vec> positions;
     float reactionN=0,volumeRatio=1,minRatio=1,peakSpeed=0;
@@ -27,6 +34,11 @@ struct VolumeRun {
     std::vector<VolumeFrame> frames;
 };
 using SphereCorrection=Vec(*)(Vec position,Probe sphere);
+// Retain the last two positions for the same lattice. VolumeStep derives
+// velocity from this pair on both backends. Empty history starts at rest.
+struct VolumeMotion { std::vector<Vec> previous,current; };
+VolumeRun advanceVolume(VolumeMotion&,const Lattice&,std::span<const Probe>,SphereCorrection,
+                        gfx::Device* device=nullptr);
 // One tick per probe, 120 Hz. A supplied device must run the compute path or throw.
 VolumeRun simulateVolume(const Lattice&,std::span<const Probe>,SphereCorrection,gfx::Device* device=nullptr,
                          std::span<const Vec> initial={});

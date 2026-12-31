@@ -12,7 +12,7 @@ namespace {
 using uint=unsigned;
 using Packed=Vec;
 #include "VolumeTypes.inc"
-static_assert(sizeof(Node)==84&&sizeof(Constraint)==28&&sizeof(Sample)==28&&sizeof(Control)==48);
+static_assert(sizeof(Node)==84&&sizeof(Constraint)==28&&sizeof(Sample)==28&&sizeof(Control)==64);
 struct Mesh {
     std::vector<Node> nodes;
     std::vector<Constraint> rules;
@@ -102,6 +102,7 @@ void cpu(Mesh& mesh,Sample* output,SphereCorrection contact){
 }
 void bindProbe(Control& u,Probe p,uint frame){
     u.frame=frame;u.x=p.center.x;u.y=p.center.y;u.z=p.center.z;u.radius=p.radius;
+    u.attached=p.attached;u.tx=p.target.x;u.ty=p.target.y;u.tz=p.target.z;
 }
 void compute(gfx::Device& device,Mesh& mesh,std::span<const Probe> probes,std::vector<Sample>& samples){
     if(!device.supportsCompute()||!device.supportsOffscreenFrames())throw std::runtime_error("Offscreen compute unavailable");
@@ -133,7 +134,7 @@ void compute(gfx::Device& device,Mesh& mesh,std::span<const Probe> probes,std::v
     if(!ok)throw std::runtime_error("Volume dispatch or readback failed: "+device.lastError());
 }
 } // namespace
-VolumeRun simulateVolume(const Lattice& l,std::span<const Probe> probes,SphereCorrection contact,
+static VolumeRun integrate(VolumeMotion* motion,const Lattice& l,std::span<const Probe> probes,SphereCorrection contact,
                          gfx::Device* device,std::span<const Vec> initial){
     if(!contact||probes.empty()||probes.size()>240)throw std::invalid_argument("Expected 1–240 probe samples");
     for(auto p:probes)if(!(p.radius>=0&&p.radius<=.2f&&length(p.center)<1))
@@ -141,6 +142,18 @@ VolumeRun simulateVolume(const Lattice& l,std::span<const Probe> probes,SphereCo
     VolumeRun run;
     auto mesh=prepare(l,run,initial);
     auto count=mesh.ctrl.count;
+    if(motion){
+        if(motion->previous.size()!=initial.size())
+            throw std::invalid_argument("Incomplete volume motion");
+        for(size_t i=0;i<initial.size();++i){
+            auto& node=mesh.nodes[i];
+            node.v=(node.p-motion->previous[i])*(1.f/mesh.ctrl.h);
+            if(!(length(node.v)<100))throw std::invalid_argument("Invalid initial velocity");
+        }
+    }
+    for(const auto& p:probes)if(p.attached>=0 &&
+       (uint(p.attached)>=count || mesh.nodes[p.attached].w==0 || !(length(p.target)<1) || p.radius<=0))
+        throw std::invalid_argument("Invalid probe attachment");
     std::vector<Sample> samples(count*probes.size());
     if(device)compute(*device,mesh,probes,samples);
     else for(uint i=0;i<probes.size();++i){
@@ -163,6 +176,19 @@ VolumeRun simulateVolume(const Lattice& l,std::span<const Probe> probes,SphereCo
         }
         f.volumeRatio=float(sum/run.tetrahedra.size());
     }
+    if(motion){
+        auto previous=run.frames.size()>1 ? run.frames[run.frames.size()-2].positions :
+                      initial.empty() ? run.rest : motion->current;
+        *motion={std::move(previous),run.frames.back().positions};
+    }
     return run;
+}
+VolumeRun simulateVolume(const Lattice& l,std::span<const Probe> probes,SphereCorrection contact,
+                         gfx::Device* device,std::span<const Vec> initial){
+    return integrate(nullptr,l,probes,contact,device,initial);
+}
+VolumeRun advanceVolume(VolumeMotion& motion,const Lattice& l,std::span<const Probe> probes,
+                        SphereCorrection contact,gfx::Device* device){
+    return integrate(&motion,l,probes,contact,device,motion.current);
 }
 } // namespace nemi::cloth

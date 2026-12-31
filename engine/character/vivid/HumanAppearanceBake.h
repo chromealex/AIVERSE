@@ -4,12 +4,12 @@
 namespace nemi::vivid::detail {
 using Pixel=std::array<float,4>;
 struct BakeGraph {
- enum Op { Constant,Input,Uv,Alpha,Red,Green,Blue,Multiply,Divide,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };
+ enum Op { Constant,Input,Uv,Texture,Alpha,Red,Green,Blue,Multiply,Divide,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };
  struct Instruction {Op op;int a=0,b=0,c=0;Pixel value{};};
  std::vector<Instruction> code;
  int output=0;
  BakeGraph(const Json& graph) {
-  const std::map<std::string,Op> ops={{"constant",Constant},{"input",Input},{"uv",Uv},{"alpha",Alpha},{"red",Red},{"green",Green},{"blue",Blue},{"multiply",Multiply},{"divide",Divide},{"add",Add},{"subtract",Subtract},{"mix",Mix},{"dot3",Dot},{"gradientNoise",Noise},{"smoothstep",Smooth},{"step",Step},{"fract",Fract},{"clamp",Clamp},{"clampRange",Range},{"length3",Length},{"setAlpha",SetAlpha}};
+  const std::map<std::string,Op> ops={{"constant",Constant},{"input",Input},{"uv",Uv},{"texture",Texture},{"alpha",Alpha},{"red",Red},{"green",Green},{"blue",Blue},{"multiply",Multiply},{"divide",Divide},{"add",Add},{"subtract",Subtract},{"mix",Mix},{"dot3",Dot},{"gradientNoise",Noise},{"smoothstep",Smooth},{"step",Step},{"fract",Fract},{"clamp",Clamp},{"clampRange",Range},{"length3",Length},{"setAlpha",SetAlpha}};
   std::map<std::string,int> ids;
   for(const auto& n:graph["nodes"].items()) {
    auto found=ops.find(n.getStr("op"));if(found==ops.end())throw std::runtime_error("Appearance bake: unsupported operation");
@@ -23,10 +23,11 @@ struct BakeGraph {
   output=ids.at(graph["outputs"].getStr("color"));
  }
  static float fract(float x){return x-std::floor(x);}
- Pixel evaluate(Pixel input,float u,float v) const {
+ template<class Sample> Pixel evaluate(Pixel input,float u,float v,Sample sample) const {
   std::array<Pixel,192> values{};
   for(size_t idx=0;idx<code.size();++idx) {
    const auto& i=code[idx];const auto a=values[i.a],b=values[i.b],c=values[i.c];Pixel r{};
+   if(i.op==Texture){values[idx]=sample(a[0],a[1]);continue;}
    float scalar=0;
    if(i.op==Noise) {
     const float x=std::floor(a[0]),y=std::floor(a[1]),fx=fract(a[0]),fy=fract(a[1]);float h[4];
@@ -36,7 +37,7 @@ struct BakeGraph {
    } else if(i.op==Dot)scalar=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
    else if(i.op==Length)scalar=std::sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
    for(int k=0;k<4;++k)switch(i.op) {
-    case Constant:r[k]=i.value[k];break;case Input:r[k]=input[k];break;case Uv:r[k]=k==0?u:k==1?v:k==3?1:0;break;
+    case Texture:break;case Constant:r[k]=i.value[k];break;case Input:r[k]=input[k];break;case Uv:r[k]=k==0?u:k==1?v:k==3?1:0;break;
     case Alpha:r[k]=a[3];break;case Red:r[k]=a[0];break;case Green:r[k]=a[1];break;case Blue:r[k]=a[2];break;
     // Match ShaderGraphNodes safe division, including negative tiny divisors.
     case Divide:r[k]=a[k]/((b[k]<0?-1.f:1.f)*std::max(std::abs(b[k]),.00001f));break;
@@ -51,7 +52,7 @@ struct BakeGraph {
   return values[size_t(output)];
  }
 };
-inline void bakeMaterial(render::Model& model,render::Material& material,const Json& graph,int limit) {
+inline void bakeMaterial(render::Model& model,render::Material& material,const Json& graph,int limit,const BakeGraph* pigmentPass) {
  const BakeGraph program(graph);
  const render::Image* source=render::resolveMaterialImage(model,material,&render::Material::baseTex);
  if(material.baseTex>=0&&(!source||render::runtimeGraphImage(*source)))throw std::runtime_error("Appearance bake requires an authored CPU texture, not a runtime graph binding");
@@ -62,11 +63,24 @@ inline void bakeMaterial(render::Model& model,render::Material& material,const J
  const float factors[]={material.baseColor.x,material.baseColor.y,material.baseColor.z,material.baseColor.w};
  auto linear=[](float x){return x<=.04045f?x/12.92f:std::pow((x+.055f)/1.055f,2.4f);};
  auto srgb=[](float x){return x<=.0031308f?x*12.92f:1.055f*std::pow(x,1.f/2.4f)-.055f;};
- for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
+ auto texel=[&](int sx,int sy){
   Pixel pixel{1,1,1,1};
-  if(source){const int sx=std::min(source->width-1,int((x+.5f)*source->width/w)),sy=std::min(source->height-1,int((y+.5f)*source->height/h));for(int k=0;k<4;++k){const float v=source->rgba[(size_t(sy)*source->width+sx)*4+k]/255.f;pixel[k]=k==3?v:linear(v);}}
+  if(source){
+   for(int k=0;k<4;++k){const float value=source->rgba[(size_t(sy)*source->width+sx)*4+k]/255.f;pixel[k]=k==3?value:linear(value);}
+  }
+  return pixel;
+ };
+ auto sample=[&](float u,float v){
+  return source?texel(std::clamp(int(u*source->width),0,source->width-1),
+                      std::clamp(int(v*source->height),0,source->height-1)):Pixel{1,1,1,1};
+ };
+ for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
+  const float u=(x+.5f)/w,v=(y+.5f)/h;
+  auto pixel=source?texel(std::min(source->width-1,int((x+.5f)*source->width/w)),
+                          std::min(source->height-1,int((y+.5f)*source->height/h))):Pixel{1,1,1,1};
   for(int k=0;k<4;++k)pixel[k]*=factors[k];
-  pixel=program.evaluate(pixel,(x+.5f)/w,(y+.5f)/h);
+  if(pigmentPass)pixel=pigmentPass->evaluate(pixel,u,v,sample);
+  pixel=program.evaluate(pixel,u,v,sample);
   for(int k=0;k<4;++k){float v=std::clamp(pixel[k],0.f,1.f);if(k<3)v=srgb(v);out.rgba[(size_t(y)*w+x)*4+k]=uint8_t(std::lround(v*255));}
  }
  const int index=int(model.images.size());model.images.push_back(std::move(out));

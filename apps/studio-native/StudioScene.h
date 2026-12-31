@@ -787,6 +787,7 @@ private:
 
     std::string spectraProject_;
     std::chrono::steady_clock::time_point facialFrameStart_{};
+    std::optional<float> prePortraitFov_;
     std::string facialFramedGuid_; // character the camera was last framed on
     StudioPortraitSequence portraitSequence_;
     std::string thumbnailPath_;   // pending preset thumbnail capture
@@ -866,6 +867,8 @@ private:
     std::chrono::steady_clock::time_point windClock_ = std::chrono::steady_clock::now();
     // Facial/material preview FXAA (LDR); the map view keeps PRISMA HDR post_.
     render::PostFx antialiasing_;
+    std::unique_ptr<render::Prisma> portraitPost_;
+    bool portraitPostAttempted_=false;
     bool spectraDockHdr_=false;
     render::Camera camera_;
     std::vector<editor::CollabPeerMark> collabMarks_;

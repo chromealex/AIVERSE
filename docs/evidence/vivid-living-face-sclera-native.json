@@ -1,0 +1,11 @@
+{
+  "sha": "3259b39df60d9457b0490415b7014afa208f4162",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 -B tests/vivid/portrait_pack.py build/fibreaa-nobody build/fibreaa-studio; c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_studio_lights; build/portrait_studio_lights; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --wind --link-buffers --head build/fibreaa-studio/head.gltf --look build/fibreaa-studio/appearance.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --wind --link-buffers --head build/childskin-iris/VividHeads/Female/iris-short.gltf --look build/childskin-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --wind --link-buffers --head build/childskin-omar/VividHeads/Male/omar-short.gltf --look build/childskin-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal jaw|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-sclera-native.log.txt",
+  "sha256": "c4cbaa654fcf390b36625e728391860a1c28f9c84373deda9e162fbcf2103352"
+}

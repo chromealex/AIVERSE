@@ -1,0 +1,11 @@
+{
+  "sha": "15e6df64837b91a5bebe92e447cb92435c39147e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-fixation\" \"build/output/playwright/$actor-fixation-check\";done; python3 -B tests/vivid/portrait_fixation.py build/output/playwright iris omar;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fixation-catalog.log.txt",
+  "sha256": "b98b0efa8c517a8a4ac7a1042e95d920587bd4d49f92f9b9dcca5cd6d2d95008"
+}

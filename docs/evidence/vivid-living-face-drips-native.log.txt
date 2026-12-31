@@ -1,0 +1,17 @@
+PASS Studio pack 151 views and 147 accessors largest resource 130734380
+PASS Studio and HTML5 portrait camera projections
+PASS HEYKEL light centres, orbits, zoom and key independence
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.03 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.24 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.10 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    2.54 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.63 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.41 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed    9.34 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    1.31 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed   10.14 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  44.80 sec

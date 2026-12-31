@@ -1,0 +1,11 @@
+{
+  "sha": "9d0520dabc073fdab47c33b99a9fa01846e47fa3",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; ctest --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | sed -n \"/Start  *[0-9]/,$ p\"; node tests/vivid/portrait_bench.cjs build/nb-preview-v5 build/output/playwright/nobody-brush-check; node tests/vivid/portrait_bench.cjs build/web/portrait build/output/playwright/iris-brush-check; for pair in nobody-hair9:nobody-brush-check iris-gaze:iris-brush-check; do before=build/output/playwright/${pair%:*}; after=build/output/playwright/${pair#*:}; n=0; for img in \"$before\"/*.png; do cmp \"$img\" \"$after/${img##*/}\"; n=$((n+1)); done; echo \"$n matching captures $pair\"; done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-brush.log.txt",
+  "sha256": "023101fa5c43f257e484336c8cb87e9e767735c459e5f0448fbd72d90333ab50"
+}

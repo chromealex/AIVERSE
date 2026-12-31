@@ -580,7 +580,11 @@ bool createWebGLContext() {
     // Single-sample backbuffer, as on native platforms and the WebGPU canvas: with an active PRISMA the scene
     // is drawn offscreen and only the final composite reaches the canvas, so a 4x MSAA canvas smoothed no
     // 3D edge and cost GPU time on GPU-bound devices (PowerVR GE8320, Apple A16 on WebGL2).
-    a.depth = EM_TRUE; a.antialias = EM_FALSE; a.alpha = EM_FALSE;
+    // A direct-to-canvas host with fine geometry can request coverage
+    // sampling. The browser chooses the supported sample count.
+    const char* msaa = std::getenv("NEMI_WEB_CANVAS_MSAA");
+    a.depth = EM_TRUE; a.alpha = EM_FALSE;
+    a.antialias = msaa && std::strcmp(msaa, "1") == 0 ? EM_TRUE : EM_FALSE;
     a.powerPreference = gfx::gpuPreference() == gfx::GpuPreference::LowPower ? EM_WEBGL_POWER_PREFERENCE_LOW_POWER
                       : gfx::gpuPreference() == gfx::GpuPreference::System ? EM_WEBGL_POWER_PREFERENCE_DEFAULT
                                                                            : EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;

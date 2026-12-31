@@ -1,0 +1,11 @@
+{
+  "sha": "2206089c3cbde89aaeba3e7c9a797ce157f77d48",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-tone7\" \"build/output/playwright/$actor-tone7-check\";done;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-palette-catalog.log.txt",
+  "sha256": "2da3e13a3e943b24a1cd1e6b1015843491bc07c183583e9e845d328416b93c35"
+}

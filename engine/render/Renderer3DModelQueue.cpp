@@ -899,7 +899,9 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                     }
                     active+=weights[source]!=0.f;
                 }
-                if(valid && active>0) {
+                // Both shader backends skip all delta fetches for count zero.
+                // Keep invalid mappings out of the palette even when opted in.
+                if(valid && (active>0 || (d.flags&kDrawKeepMorphPipeline))) {
                     it.morph=int32_t(morphData_.size());
                     const size_t off=morphData_.size();
                     morphData_.resize(

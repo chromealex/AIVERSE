@@ -1,0 +1,11 @@
+{
+  "sha": "03169326cd8c85b0a29c0f7b2fb96202c7f35dc6",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-age\" \"build/output/playwright/$actor-transfer-check\"; n=0; for img in build/output/playwright/\"$actor-transfer\"/*.png;do cmp \"$img\" \"build/output/playwright/$actor-transfer-check/${img##*/}\";n=$((n+1));done; echo \"$n matching captures $actor\";done; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-transfer-runtime.log.txt",
+  "sha256": "144d7435c9c5b8570f4a0a2b1c76dfd53f4b7ba677a26b2c0ac199c9b35d1ba5"
+}

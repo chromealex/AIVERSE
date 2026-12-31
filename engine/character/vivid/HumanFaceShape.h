@@ -1,6 +1,9 @@
 #pragma once
 #include "HumanAppearance.h"
+#include <memory>
 namespace nemi::vivid {
+// An optional rigid groom inherits the portrait bind frame and age.
+bool isPortraitGroom(const render::Model&,size_t node);
 // Topology-preserving identity edits in the selected head's world bind frame.
 // Landmarks use normalized head bounds; photo XY landmarks preserve depth.
 struct HumanFaceShape {
@@ -11,6 +14,8 @@ struct HumanFaceShape {
  // Named glTF identity targets, blended from the unchanged bind mesh.
  // The residual weight belongs to the source. Expression channels are separate.
  std::map<std::string,float> identities;
+ // Transient glTF age channels. Rebuild from the look, never serialize.
+ std::map<std::string,float> ageTargets;
  // An actor and a standalone portrait share the same face shape schema.
  bool isPortraitLibrary() const {return meshes.size()==1 && meshes.front()=="VividHead";}
  static HumanFaceShape fromJson(const Json&);
@@ -27,6 +32,25 @@ struct HumanLookPreset {
     static HumanLookPreset read(const Json& doc);
     Json document() const;
     Json result(const std::string& name) const;
+};
+// An appearance-only edit can infer a unique catalog head. Never infer a
+// generic body or replace an explicit sculpt selection.
+const HumanFaceShape* portraitSelection(const render::Model&,const HumanFaceShape* authored);
+// Resolve from the original profile on each edit. Never save derived offsets.
+HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,const render::Model* source=nullptr);
+// A static preview of a single unskinned portrait. Capture from the bind
+// model with resolved age targets before applying gaze. Up to 32 regions
+// share one mask. Only landmark destinations and strengths can vary
+// until the next capture. Does not edit export morphs.
+class HumanFaceBrushPreview {
+    struct Snapshot;
+    std::shared_ptr<const Snapshot> snapshot_;
+public:
+    void capture(const render::Model&,const HumanFaceShape& regions);
+    // Returns conservative world bind bounds for the sampled stream.
+    std::pair<render::float3,render::float3> sample(
+                const std::vector<HumanFaceShape::Landmark>&,
+                std::vector<render::ModelVertex>& output) const;
 };
 void applyHumanFaceShape(render::Model&,const HumanFaceShape&);
 // A scan supplies sparse surface correspondences in aligned world coordinates.

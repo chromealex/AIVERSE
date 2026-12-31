@@ -1,0 +1,11 @@
+{
+  "sha": "5133395650416348cc7725ee21442e29937b7948",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_strands.mjs build/nb-complexion1 build/nb-arc2; node tests/vivid/nobody_complexion.mjs build/nb-blink2 build/nb-complexion1;  export VIVID_REQUIRE_BLINK=1; node tests/vivid/nobody_blink.mjs build/nb-hair9 build/nb-blink2; node tests/vivid/nobody_groom.mjs build/nb-arc2;  node tests/vivid/portrait_bench.cjs build/nb-preview-v5 build/output/playwright/nobody-arc-check; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5 build/output/playwright/nobody-arc-retina; node tests/vivid/portrait_bench.cjs build/nb-preview-v5/iris build/output/playwright/iris-arc-check; python3 tests/vivid/portrait_light.py build/nb-reference-ages.jpg build/output/playwright/nobody-blink2 build/output/playwright/nobody-arc-check; for pair in nobody-curve1:nobody-arc-check nobody-curve2x:nobody-arc-retina iris-morph:iris-arc-check; do before=build/output/playwright/${pair%:*}; after=build/output/playwright/${pair#*:}; n=0; for img in \"$before\"/*.png; do cmp \"$img\" \"$after/${img##*/}\"; n=$((n+1)); done; echo \"$n matching captures $pair\"; done; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-strands.log.txt",
+  "sha256": "b6698531f091725b8c3e6cb33e5e9d329b3a54f254b445004e03dd042609636d"
+}

@@ -1,0 +1,62 @@
+omar
+cold ready ms 1872
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 10.899999976158142
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 41.3 to submit 86.3 to next RAF 86.9 first age edit 91.9 pressure n=2 to submit 31.1
+cold pressure age 34 n=9 median ms to upload 26.9 in GL upload calls 1.2 to submit 31.5
+cold pressure age 8 n=9 median ms to upload 26.2 in GL upload calls 1.2 to submit 30.6
+cold pressure age 90 n=9 median ms to upload 27.0 in GL upload calls 1.2 to submit 31.5
+cold active pressure and gaze round trip across ages passed
+cold blink 8 100 links 0 submit 15.900000095367432
+cold blink 24 100 links 0 submit 16.300000071525574
+cold blink 58 100 links 0 submit 15.5
+cold blink 90 100 links 0 submit 17.299999952316284
+cold blink 34 50 links 0 submit 9.299999952316284
+cold blink 34 100 links 0 submit 7.600000023841858
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1259
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 15.600000023841858
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 44.0 to submit 81.8 to next RAF 82.4 first age edit 85.2 pressure n=2 to submit 24.3
+warm pressure age 34 n=9 median ms to upload 26.1 in GL upload calls 1.2 to submit 30.4
+warm pressure age 8 n=9 median ms to upload 26.3 in GL upload calls 1.2 to submit 30.6
+warm pressure age 90 n=9 median ms to upload 26.2 in GL upload calls 1.2 to submit 30.4
+warm active pressure and gaze round trip across ages passed
+warm blink 8 100 links 0 submit 14.799999952316284
+warm blink 24 100 links 0 submit 12.100000023841858
+warm blink 58 100 links 0 submit 16.700000047683716
+warm blink 90 100 links 0 submit 18
+warm blink 34 50 links 0 submit 9.299999952316284
+warm blink 34 100 links 0 submit 2.600000023841858
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+omar morph texels 16255512
+8 open distance mm [0.157 0.272 0.354]
+8 closed distance mm [0.111 0.202 0.29 ]
+8 upper and lower median travel mm -4.409011919051409 1.5448332220936816
+24 open distance mm [0.157 0.272 0.354]
+24 closed distance mm [0.111 0.201 0.291]
+24 upper and lower median travel mm -4.953610633189479 0.965900719165802
+58 open distance mm [0.157 0.272 0.354]
+58 closed distance mm [0.111 0.201 0.291]
+58 upper and lower median travel mm -4.9453828639040385 0.985586317256093
+90 open distance mm [0.157 0.272 0.354]
+90 closed distance mm [0.112 0.202 0.289]
+90 upper and lower median travel mm -4.599795055886109 1.3715332994858425
+PASS lash geometry omar
+PASS lash frames 15 changed pixels 307 687

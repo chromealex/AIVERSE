@@ -1,0 +1,584 @@
+use math
+// VIVID presentation, sampled once per authored look, never per vertex.
+// GPU-TWIN: exempt — bounded scalar control mapping, no mesh processing.
+// SIMD: exempt — one scalar recipe per authoring edit, no hot data loop.
+// Artistic offsets in the normalized bind frame, not biological predictions.
+// Ordinary heads use authored controls. Imported age morphs use vivid_age_weight.
+
+fn _curve(age, young, adult, mature, elder: f64) -> f64 {
+	if age<=24.0 { return _blend(young, adult, (age-8.0)/16.0) }
+	if age<=58.0 { return _blend(adult, mature, (age-24.0)/34.0) }
+	return _blend(mature, elder, (age-58.0)/32.0)
+}
+
+fn _blend(a, b, t: f64) -> f64 {
+	let u = math.clamp(t, 0.0, 1.0)
+	return a+(b-a)*u*u*(3.0-2.0*u)
+}
+
+fn _offset(age, young, adult, mature, elder: f64) -> f64 {
+	return _curve(age, young, adult, mature, elder)-_curve(34.0, young, adult, mature, elder)
+}
+
+// The native adapter supplies the authored control and its existing bounds.
+// Shape indices follow jaw width, chin length, cheek width and projection,
+// nose length, lip volume and brow height. 7 is wrinkle contrast, 8 is gray.
+@export fn vivid_age_control(channel: i32, age, base, low, high: f64) -> f64 {
+	let d = match channel {
+		0 => _offset(age, -0.06, -0.012, 0.016, 0.026)
+		1 => _offset(age, -0.012, -0.004, 0.004, -0.006)
+		2 => _offset(age, 0.043, 0.012, -0.012, -0.036)
+		3 => _offset(age, 0.028, 0.009, -0.009, -0.024)
+		4 => _offset(age, 0.005, -0.003, 0.004, 0.008)
+		5 => _offset(age, 0.004, 0.005, -0.006, -0.014)
+		6 => _offset(age, -0.006, 0.003, -0.005, -0.012)
+		7 => _offset(age, -0.18, 0.03, 0.42, 0.92)
+		8 => _offset(age, 0.0, 0.0, 0.38, 1.1)
+		9 => _offset(age, -0.037, -0.008, 0.015, 0.022)
+		10 => _offset(age, 0.028, 0.006, -0.005, -0.02)
+		11 => _offset(age, -0.1, -0.01, 0.008, 0.075)
+		12 => _offset(age, -0.035, -0.006, 0.006, 0.017)
+		13 => _offset(age, 0.005, 0.001, -0.001, -0.003)
+		14 => _offset(age, 0.003, -0.002, 0.003, 0.011)
+		15 => _offset(age, -0.15, -0.02, 0.06, 0.17)
+		16 => _offset(age, -0.34, -0.03, 0.06, 0.23)
+		17 => _offset(age, -0.16, -0.01, 0.08, 0.31)
+		18 => _offset(age, 0.05, 0.01, -0.026, -0.08)
+		19 => _offset(age, 0.001, -0.001, 0.003, 0.004)
+		20 => _offset(age, 0.0, 0.0, -0.12, -0.43)
+		21 => _offset(age, 0.0, 0.0, 0.25, 0.65)
+		22 => _offset(age, 0.005, 0.002, -0.009, -0.036)
+		// Lower face, mouth width, nasal bridge, brow projection and forehead.
+		23 => _offset(age, -0.19, 0.0, 0.0, 0.0)
+		24 => _offset(age, -0.12, 0.0, 0.0, 0.0)
+		25 => _offset(age, -0.014, 0.0, 0.0, 0.0)
+		26 => _offset(age, -0.009, 0.0, 0.0, 0.0)
+		27 => _offset(age, 0.018, 0.0, 0.0, 0.0)
+		// Orbital scale and the normal and cavity texture strengths.
+		28 => _offset(age, 0.23, 0.0, 0.0, 0.0)
+		29 => _offset(age, -0.45, 0.0, 0.0, 0.0)
+		30 => _offset(age, -0.32, 0.0, 0.0, 0.0)
+		// Suborbital padding, local crease attenuation, chin taper and cheek fullness.
+		31 => _offset(age, 0.014, 0.0, 0.0, 0.0)
+		32 => _offset(age, 0.87, 0.0, 0.0, 0.0)
+		33 => _offset(age, -0.13, 0.0, 0.0, 0.0)
+		34 => _offset(age, -0.016, 0.0, 0.0, 0.0)
+		35 => _offset(age, 0.024, 0.0, 0.0, 0.0)
+		_ => 0.0
+	}
+	return math.clamp(base+d, low, high)
+}
+
+test "neutral look preserves every authored identity" {
+	for i in 0..36 {
+		assert vivid_age_control(i32(i), 34.0, 0.07, -0.3, 0.3)==0.07
+	}
+}
+
+test "youthful relief fades without changing adult portraits" {
+	for i in 31..36 {
+		let k = i32(i)
+		let young = vivid_age_control(k, 8.0, 0.0, -1.0, 1.0)
+		assert abs(young)>0.0
+		assert abs(vivid_age_control(k, 16.0, 0.0, -1.0, 1.0)-young*0.5)<1e-8
+		for age in [24.0, 34.0, 58.0, 90.0] {
+			assert vivid_age_control(k, age, 0.12, -1.0, 1.0)==0.12
+		}
+	}
+}
+
+test "two identities retain jaw spacing at fractional ages" {
+	for i in 0..329 {
+		let age = 8.0+f64(i)*0.25
+		let a = vivid_age_control(0, age, 0.08, -0.3, 0.3)
+		let b = vivid_age_control(0, age, -0.05, -0.3, 0.3)
+		assert abs(a-b-0.13)<1e-10
+	}
+}
+
+test "knots are continuous and extremes saturate" {
+	for i in 0..36 {
+		for age in [8.0, 24.0, 58.0, 90.0] {
+			let a = vivid_age_control(i32(i), age-0.001, 0.0, -1.0, 1.0)
+			let b = vivid_age_control(i32(i), age+0.001, 0.0, -1.0, 1.0)
+			assert abs(a-b)<1e-7
+		}
+	}
+	assert vivid_age_control(7, 90.0, 0.8, 0.0, 1.0)==1.0
+	assert vivid_age_control(0, 8.0, -0.29, -0.3, 0.3)==-0.3
+	assert vivid_age_control(3, 8.0, 0.0, -0.15, 0.15)>0.0
+	assert vivid_age_control(3, 90.0, 0.0, -0.15, 0.15)<0.0
+}
+
+// Map a VIVID cheek patch to the pinned, two-layer cloth volume. In patch
+// coordinates +Y is the outward normal, X is lateral and Z points up.
+// A sphere touches the surface at 60 mm and indents by at most 5 mm.
+// Contact history is sampled by the host at the volume owner's 120 Hz.
+@export fn vivid_probe_height(pressure: f64) -> f64 {
+	return 0.06-0.005*math.clamp(pressure, 0.0, 1.0)
+}
+
+// Match VolumeMetal's projection. The owner calls this on the CPU only.
+@export fn vivid_contact_scale(distance, radius: f64) -> f64 {
+	if distance<=1e-12 { return 0.0 }
+	return max(0.0, radius-distance)/distance
+}
+
+// Expression input tightens the deep layer. Fat above it remains softer.
+// These are presentation presets, not measured elastic moduli.
+@export fn vivid_cheek_stiffness(smile, squint, puff: f64) -> f64 {
+	let tension = math.clamp(0.5*smile+0.3*squint+0.2*puff, 0.0, 1.0)
+	return 23000.0+32000.0*tension
+}
+
+// Limit catch-up after a suspended presentation frame to 100 ms.
+// A released cheek keeps two seconds of recovery at the volume rate.
+@export fn vivid_touch_time(remainder, elapsed: f64) -> f64 {
+	return remainder+math.clamp(elapsed, 0.0, 0.1)*120.0
+}
+@export fn vivid_touch_tail(remaining, ticks, held: f64) -> f64 {
+	if held>0.0 { return 240.0 }
+	return max(0.0, remaining-ticks)
+}
+test "cheek playback handles partial ticks and long pauses" {
+	assert vivid_touch_time(0.5, 1.0/240.0)==1.0
+	assert vivid_touch_time(0.25, 30.0)==12.25
+	assert vivid_touch_tail(0.0, 1.0, 1.0)==240.0
+	assert vivid_touch_tail(5.0, 2.0, 0.0)==3.0
+	assert vivid_touch_tail(1.0, 2.0, 0.0)==0.0
+}
+
+// Local compression drives blanching. A released patch gains colour back
+// gradually rather than switching abruptly when the last contact ends.
+@export fn vivid_blanch(previous, indentation: f64) -> f64 {
+	let target = math.clamp(indentation/0.005, 0.0, 1.0)
+	let before = math.clamp(previous, 0.0, 1.0)
+	let rate = target>before ? 0.32 : 0.035
+	return before+(target-before)*rate
+}
+
+test "press and release at volume tick rate" {
+	assert vivid_probe_height(0.0)==0.06
+	assert abs(vivid_probe_height(1.0)-0.055)<1e-9
+	assert vivid_contact_scale(0.03, 0.02)==0.0
+	assert vivid_contact_scale(0.01, 0.02)==1.0
+	assert vivid_cheek_stiffness(1.0, 0.0, 0.0)>vivid_cheek_stiffness(0.0, 0.0, 0.0)
+	var pale = 0.0
+	for _ in 0..12 { pale = vivid_blanch(pale, 0.005) }
+	assert pale>0.98
+	for _ in 0..120 { pale = vivid_blanch(pale, 0.0) }
+	assert pale<0.02
+}
+
+// Presentation samples, independent of the authoritative weather/particle state.
+// Each step is 1/120 s. Coverage is a fraction of the surface at this sample.
+@export fn vivid_film_step(old, celsius, airspeed, humidity, rain, coverage: f64) -> f64 {
+	let wet = math.clamp(old, 0.0, 1.0)
+	let heat = math.clamp((celsius-28.0)/12.0, 0.0, 1.0)
+	let sweat = heat*heat*0.18
+	let water = 1.2*math.clamp(rain, 0.0, 1.0)+14.0*math.clamp(coverage, 0.0, 1.0)
+	let air = 1.0+math.clamp(airspeed, 0.0, 35.0)*0.4
+	let evaporation = air*(0.01+0.08*(1.0-math.clamp(humidity, 0.0, 1.0)))*(1.0+heat)
+	let runoff = max(0.0, wet-0.65)*1.5
+	return math.clamp(wet+((1.0-wet)*(water+sweat)-evaporation*wet-runoff)/120.0, 0.0, 1.0)
+}
+
+// Studio supplies controlled exposure in the absence of a scene sample.
+// Neutral inputs leave authored makeup, pupil size and optical depth untouched.
+@export fn vivid_response(channel: i32, base, celsius, wetness, wind, light: f64) -> f64 {
+	let cold = math.clamp((10.0-celsius)/25.0, 0.0, 1.0)
+	let heat = math.clamp((celsius-28.0)/12.0, 0.0, 1.0)
+	let wet = math.clamp(wetness, 0.0, 1.0)
+	let air = math.clamp(wind/14.0, 0.0, 1.0)
+	return match channel {
+		0 => base+(1.0-base)*wet
+		1 => base+(1.0-base)*(0.26*cold+0.19*heat)
+		2 => base+(1.0-base)*min(1.0, 0.5*cold+0.4*air+wet)
+		3 => math.clamp(base*(1.0-0.62*math.clamp(light, -1.0, 1.0)), 0.008, 0.075)
+		4 => max(0.15, base*(1.0-0.48*wet))
+		_ => base
+	}
+}
+
+test "rain, heat and air alter a surface film independently" {
+	var splash = 0.0
+	var sweat = 0.0
+	for _ in 0..120 {
+		splash = vivid_film_step(splash, 20.0, 0.0, 0.5, 0.0, 1.0)
+		sweat = vivid_film_step(sweat, 40.0, 0.0, 0.5, 0.0, 0.0)
+	}
+	assert splash>0.9&&sweat>0.1&&sweat<splash
+	var dry = splash
+	for _ in 0..600 {
+		splash = vivid_film_step(splash, 20.0, 0.0, 0.5, 0.0, 0.0)
+		dry = vivid_film_step(dry, 20.0, 12.0, 0.5, 0.0, 0.0)
+	}
+	assert dry>=0.0&&dry<splash
+	assert vivid_film_step(0.0, 20.0, 0.0, 0.5, 0.0, 0.0)==0.0
+}
+
+test "eye adapts to light and wind without changing neutral controls" {
+	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, 0.0)==0.05
+	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, 1.0)<0.03
+	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, -1.0)==0.075
+	assert vivid_response(2, 0.5, -12.0, 0.0, 10.0, 0.0)>0.8
+}
+
+test "older portraits reach silver even on an atlas with black seeds" {
+	assert vivid_age_control(8, 90.0, 0.0, 0.0, 1.0)==1.0
+	assert vivid_age_control(9, 8.0, 0.0, -0.25, 0.25)<-0.02
+	assert vivid_age_control(14, 90.0, 0.0, -0.035, 0.035)>0.0
+}
+
+// Net change in the frozen fraction of a facial surface sample at 120 Hz.
+// Snow fills free area. Freezing and thawing only exchange the two phases.
+@export fn vivid_snow_deposit(water, ice, snow, celsius: f64) -> f64 {
+	let free = max(0.0, 1.0-water-ice)
+	return free*math.clamp(snow, 0.0, 1.0)*math.clamp(-celsius/4.0, 0.0, 1.0)/120.0
+}
+
+@export fn vivid_phase_transfer(water, ice, celsius: f64) -> f64 {
+	let freeze = math.clamp(-celsius/12.0, 0.0, 1.0)
+	let melt = math.clamp(celsius/8.0, 0.0, 1.0)
+	return (water*freeze-ice*melt*1.6)/120.0
+}
+
+test "dry cold stays clear and thaw returns water" {
+	assert vivid_phase_transfer(0.0, 0.0, -30.0)==0.0
+	assert vivid_snow_deposit(0.0, 0.0, 1.0, 8.0)==0.0
+	assert vivid_snow_deposit(0.3, 0.7, 1.0, -8.0)==0.0
+	var water = 0.8
+	var ice = 0.0
+	for _ in 0..360 {
+		let shift = vivid_phase_transfer(water, ice, -15.0)
+		water -= shift
+		ice += shift
+	}
+	assert ice>0.75&&abs(water+ice-0.8)<1e-10
+	for _ in 0..360 {
+		let shift = vivid_phase_transfer(water, ice, 15.0)
+		water -= shift
+		ice += shift
+	}
+	assert ice<0.01&&abs(water+ice-0.8)<1e-10
+}
+
+// FaceFrame is sampled after blending. Outputs are dynamic gains above rest.
+// The host supplies homologous muscles for each side in the same order.
+@export fn vivid_fold_gain(zone: i32, a, b, c, d: f64) -> f64 {
+	let x = math.clamp(a, 0.0, 1.0)
+	let y = math.clamp(b, 0.0, 1.0)
+	let z = math.clamp(c, 0.0, 1.0)
+	let w = math.clamp(d, 0.0, 1.0)
+	let compression = match zone {
+		0 => 0.78*x+0.52*y+0.3*z+0.22*w
+		1 => max(0.75*x+0.55*y, 0.75*z+0.55*w)
+		2 => 0.7*x+0.42*max(y,z)+0.25*w
+		_ => 0.0
+	}
+	return _blend(0.0, 0.85, compression)
+}
+
+test "fold response follows smile, squint and brow compression independently" {
+	for i in 0..3 {
+		assert vivid_fold_gain(i32(i), 0.0, 0.0, 0.0, 0.0)==0.0
+		assert vivid_fold_gain(i32(i), 8.0, 8.0, 8.0, 8.0)==0.85
+		var previous = 0.0
+		for j in 0..101 {
+			let x = f64(j)/100.0
+			let response = vivid_fold_gain(i32(i), x, x, x, x)
+			assert response>=previous&&response<=0.85
+			previous = response
+		}
+	}
+	assert vivid_fold_gain(0, 0.75, 0.0, 0.4, 0.0)>0.5
+	assert vivid_fold_gain(1, 0.0, 0.0, 0.8, 0.4)==vivid_fold_gain(1, 0.8, 0.4, 0.0, 0.0)
+	assert vivid_fold_gain(2, 0.9, 0.8, 0.8, 0.0)>0.8
+}
+
+// A grabbed point follows a bounded disk in patch tangent space. Displacements
+// are in metres. Losing pressure releases the solver constraint, never a snap
+// of the simulated node back to rest.
+@export fn vivid_grip_axis(axis, other, pressure: f64) -> f64 {
+	let norm = math.sqrt(axis*axis+other*other)
+	return 0.005*math.clamp(pressure, 0.0, 1.0)*axis/max(1.0, norm)
+}
+
+test "grip respects the tangent disk, signed direction and pressure" {
+	assert vivid_grip_axis(1.0, 1.0, 0.0)==0.0
+	assert vivid_grip_axis(-1.0, 0.0, 0.5)==-0.0025
+	let x = vivid_grip_axis(1.0, -1.0, 1.0)
+	let y = vivid_grip_axis(-1.0, 1.0, 1.0)
+	assert abs(x+y)<1e-8&&abs(x*x+y*y-0.000025)<1e-10
+}
+
+// Demo portrait camera only. Screen coordinates have their origin at top left.
+// Return -1 for the actor's right cheek, +1 for left and zero for a miss.
+@export fn vivid_portrait_pick(x, y: f64) -> i32 {
+	let dx = (abs(x-0.5)-0.115)/0.064
+	let dy = (y-0.566)/0.067
+	if dx*dx+dy*dy>1.0 { return 0 }
+	return x>0.5 ? 1 : -1
+}
+
+// The measured studio camera looks across the face from +16 degrees.
+// Projected centres of the two blush patches span all four age anchors.
+@export fn vivid_studio_pick(x, y: f64) -> i32 {
+	let dx = (abs(x-0.462)-0.077)/0.052
+	let dy = (y-0.506)/0.055
+	if dx*dx+dy*dy>1.0 { return 0 }
+	return x>0.462 ? 1 : -1
+}
+
+test "studio cheek regions follow the long lens and miss the nose" {
+	assert vivid_studio_pick(0.402,0.496)==-1
+	assert vivid_studio_pick(0.382,0.51)==-1
+	assert vivid_studio_pick(0.541,0.509)==1
+	assert vivid_studio_pick(0.537,0.511)==1
+	assert vivid_studio_pick(0.462,0.50)==0
+	assert vivid_studio_pick(0.54,0.41)==0
+	assert vivid_studio_pick(0.38,0.60)==0
+}
+
+@export fn vivid_portrait_pull(delta: f64) -> f64 {
+	return math.clamp(delta/0.085, -1.0, 1.0)
+}
+
+test "fixed portrait touch misses eyes, nose, mouth and background" {
+	assert vivid_portrait_pick(0.38, 0.56)==-1
+	assert vivid_portrait_pick(0.62, 0.56)==1
+	assert vivid_portrait_pick(0.5, 0.56)==0
+	assert vivid_portrait_pick(0.38, 0.45)==0
+	assert vivid_portrait_pick(0.4, 0.68)==0
+	assert vivid_portrait_pick(0.2, 0.5)==0
+	assert vivid_portrait_pull(-0.2)==-1.0
+}
+
+// Presentation-only liquid streaks on the VividHead cheek atlas. A lane has
+// a waiting interval below zero, one downward pass and a new nucleation delay.
+// GPU-TWIN: exempt — three scalar distances per actor, no particle simulation.
+// SIMD: exempt — three heterogeneous paths feed one vector material operation.
+// Nobody su/deri.wgsl: 65 degree cap, V = 1.136 r^3 in mm.
+// The three catchments approximate the upstream 1024-square film field.
+// At the juvenile anchor a cap cannot exceed 2 cubic millimetres.
+@export fn vivid_cap_radius(lane: i32, load, age: f64) -> f64 {
+	let limit = _blend(1.2074, 1.99, (age-8.0)/16.0)
+	let size = match lane {
+		0 => 1.72
+		1 => 1.55
+		_ => 1.39
+	}
+	return min(limit, size*math.clamp(load, 0.0, 1.0))
+}
+
+// Force balance in microNewtons. Approximate a vertical cheek, with
+// a signed tangential wind. The work of pinning is lower in motion.
+@export fn vivid_cap_speed(lane: i32, old, load, age, wind: f64) -> f64 {
+	if load<=0.06 { return 0.0 }
+	let r = vivid_cap_radius(lane, load, age)
+	let film = 0.14*load
+	let trail = _blend(0.0, 1.0, (film-0.03)/0.06)
+	let damp = 1.0-0.5*math.clamp(film/0.008, 0.0, 1.0)
+	let tension = 144.0*r
+	let child = _blend(4.0, 1.0, (age-8.0)/16.0)
+	let pin = tension*0.25*(damp+(0.2-damp)*trail)*child
+	let w = math.clamp(wind, -35.0, 35.0)
+	let lateral = w*w*0.225/max(r, 0.3)
+	let gravity = math.sqrt(9.81*9.81+lateral*lateral)
+	let drive = 1.136*r*r*r*gravity
+	let sliding = drive>pin*(old>0.004 ? 0.6 : 1.0)
+	let target = sliding ? min((0.16+0.24*trail)*(drive-0.6*pin)/tension, 0.5) : 0.0
+	// Exact exponential response for a 120 Hz tick at 18 or 60 per second.
+	let speed = old+(target-old)*(sliding ? 0.139292023575 : 0.393469340287)
+	return speed<0.002 ? 0.0 : speed
+}
+
+@export fn vivid_bead_step(lane: i32, progress, speed, wind, load, age: f64) -> f64 {
+	if load<=0.06 { return 0.0 }
+	if progress<0.0 { return min(0.0, progress+load/120.0) }
+	if speed<=0.0 { return progress }
+	let r = vivid_cap_radius(lane, load, age)
+	let w = math.clamp(wind, -35.0, 35.0)
+	let lateral = w*w*0.225/max(r, 0.3)
+	let down = 9.81/math.sqrt(9.81*9.81+lateral*lateral)
+	// Atlas height 400 mm, face U scale 0.27.
+	let path = match lane {
+		0 => 0.078
+		1 => 0.071
+		_ => 0.049
+	}
+	let next = progress+speed*down*0.27/(120.0*0.4*path)
+	return next>=1.0 ? -0.28 : next
+}
+
+@export fn vivid_bead_drift(old, progress, crosswind, speed, radius: f64) -> f64 {
+	if progress<=0.0 { return 0.0 }
+	let w = math.clamp(crosswind, -35.0, 35.0)
+	let lateral = w*math.abs(w)*0.225/max(radius, 0.3)
+	let across = lateral/math.sqrt(9.81*9.81+lateral*lateral)
+	return math.clamp(old+speed*across*0.39/(120.0*0.4*0.011), -1.0, 1.0)
+}
+
+// A wet surface uses the high four bits of each exact f32 integer for
+// cheek compression. X,Y carry the upper four bits of left,right. Z
+// holds the two low pairs. A negative input retains authored compression.
+@export fn vivid_wet_contact(lane: i32, left, right, base: f64) -> f64 {
+	let x = math.floor(math.clamp(left, 0.0, 1.0)*63.0+0.5)
+	let y = math.floor(math.clamp(right, 0.0, 1.0)*63.0+0.5)
+	let hi = math.floor(base/1048576.0)
+	if lane==0 { return (left<0.0 ? hi : math.floor(x/4.0))*1048576.0 }
+	if lane==1 { return (right<0.0 ? hi : math.floor(y/4.0))*1048576.0 }
+	let loX = left<0.0 ? hi-4.0*math.floor(hi/4.0) : x-4.0*math.floor(x/4.0)
+	let loY = right<0.0 ? math.floor(hi/4.0) : y-4.0*math.floor(y/4.0)
+	return (loX+4.0*loY)*1048576.0
+}
+
+test "wet contact preserves the other cheek and leaves twenty UV bits" {
+	assert vivid_wet_contact(0, 1.0, 0.0, 0.0)+1048575.0==16777215.0
+	assert vivid_wet_contact(1, 1.0, 0.0, 0.0)==0.0
+	assert vivid_wet_contact(2, 1.0, 1.0, 0.0)==15728640.0
+	assert vivid_wet_contact(2, -1.0, 0.0, 15728640.0)==3145728.0
+	assert vivid_wet_contact(2, 0.0, -1.0, 15728640.0)==12582912.0
+}
+
+// Pack UV within a small face rectangle into one exactly representable f32
+// integer per lane (two 10-bit components). Zero means no visible bead.
+@export fn vivid_jaw_u(catalog: i32) -> f64 {
+	return catalog==1 ? 0.953 : 0.927
+}
+
+@export fn vivid_bead_uv(lane, catalog: i32, progress, drift, film, frost: f64) -> f64 {
+	if film*(1.0-frost)<=0.06||progress<0.0||progress>=1.0 { return 0.0 }
+	let start = match lane {
+		0 => 0.849
+		1 => 0.856
+		_ => 0.878
+	}
+	let side = match lane {
+		0 => 0.481
+		1 => 0.553
+		_ => 0.466
+	}
+	// Both islands begin on the cheek. The catalog jaw lies further
+	// down its UV island. Ease the extra distance in below the lower lid.
+	let u = start+(0.927-start)*progress+_blend(0.0,vivid_jaw_u(catalog)-0.927,(progress-0.35)/0.65)
+	let bend = progress*(1.0-progress)*0.024
+	let v = side+(lane==1 ? bend : -bend)-0.011*math.clamp(drift, -1.0, 1.0)
+	return math.floor((u-0.84)*8000.0+0.5)*1024.0+math.floor((v-0.44)*7500.0+0.5)
+}
+
+test "beads dry, adhere, slide, turn in wind and shed" {
+	assert vivid_bead_uv(0, 0, 0.2, 0.0, 0.02, 0.0)==0.0
+	assert vivid_bead_uv(0, 0, 0.2, 0.0, 0.95, 1.0)==0.0
+	assert vivid_cap_speed(1, 0.0, 0.08, 34.0, 0.0)==0.0
+	assert vivid_cap_speed(0, 0.0, 1.0, 8.0, 0.0)==0.0
+	assert vivid_bead_step(2, 0.88, 0.03, 0.0, 0.0, 34.0)==0.0
+	var a = 0.0
+	var b = 0.0
+	var va = 0.0
+	var vb = 0.0
+	var drift = 0.0
+	for _ in 0..120 {
+		va = vivid_cap_speed(0, va, 0.9, 34.0, 7.0)
+		vb = vivid_cap_speed(1, vb, 0.9, 34.0, 7.0)
+		a = vivid_bead_step(0, a, va, 7.0, 0.9, 34.0)
+		b = vivid_bead_step(1, b, vb, 7.0, 0.9, 34.0)
+		drift = vivid_bead_drift(drift, a, 7.0, va, vivid_cap_radius(0, 0.9, 34.0))
+	}
+	assert a>b&&b>0.4&&drift>0.2
+	assert vivid_bead_uv(0, 0, a, drift, 0.9, 0.0)<vivid_bead_uv(0, 0, a, -drift, 0.9, 0.0)
+	assert vivid_bead_step(0, 0.999, 0.06, 0.0, 1.0, 34.0)<0.0
+	assert vivid_bead_drift(drift, -0.01, 7.0, va, 1.0)==0.0
+	for lane in 0..3 {
+		for i in 0..100 {
+			let pos = vivid_bead_uv(i32(lane), 1, f64(i)/100.0, -1.0, 1.0, 0.0)
+			assert pos>0.0&&pos<1048576.0
+		}
+	}
+}
+
+test "juvenile proportions ease out before the mature anchors" {
+	for i in 23..31 {
+		let child = vivid_age_control(i32(i), 8.0, 0.0, -1.0, 1.0)
+		let teen = vivid_age_control(i32(i), 16.0, 0.0, -1.0, 1.0)
+		assert math.abs(teen-child*0.5)<0.00001
+		assert vivid_age_control(i32(i), 24.0, 0.0, -1.0, 1.0)==0.0
+		assert vivid_age_control(i32(i), 90.0, 0.0, -1.0, 1.0)==0.0
+	}
+}
+
+// MIT License
+//
+// Copyright (c) 2026 Ediz Ege Mercan
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// Age slider adapted from Nobody src/yas/yas.ts, revision 285b40c.
+// The neutral mesh is 58. The other three targets carry relative deltas.
+fn _age_segment(y, a, b, p, q, m, n: f64) -> f64 {
+	let h = b-a
+	let t = (y-a)/h
+	let r = 1.0-t
+	return r*r*(p*(1.0+2.0*t)+h*t*m)+t*t*(q*(3.0-2.0*t)-h*r*n)
+}
+
+fn _internal_age(y: f64) -> f64 {
+	if y<=18.0 { return _age_segment(y, 8.0, 18.0, 8.0, 16.3, 1.0, 1.0) }
+	if y<=24.0 { return _age_segment(y, 18.0, 24.0, 16.3, 24.0, 1.0, 1.25) }
+	if y<=42.0 { return _age_segment(y, 24.0, 42.0, 24.0, 40.5, 1.25, 0.95) }
+	if y<58.0 { return _age_segment(y, 42.0, 58.0, 40.5, 58.0, 0.95, 1.0) }
+	return y
+}
+
+fn _age_ramp(u, tilt: f64) -> f64 {
+	let x = u+tilt*u*(1.0-u)
+	let t = math.min(x, 1.0-x)
+	let w = t<0.16 ? t*t/0.32 : t-0.08
+	if x<0.5 { return w/0.84 }
+	return 1.0-w/0.84
+}
+
+@export fn vivid_age_weight(anchor: i32, years: f64) -> f64 {
+	let y = _internal_age(math.clamp(years, 8.0, 90.0))
+	if y<24.0 {
+		let t = _age_ramp((y-8.0)/16.0, 0.12)
+		return match anchor { 8 => 1.0-t, 24 => t, _ => 0.0 }
+	}
+	if y<58.0 {
+		let t = _age_ramp((y-24.0)/34.0, 0.0)
+		return match anchor { 24 => 1.0-t, 58 => t, _ => 0.0 }
+	}
+	let t = _age_ramp((y-58.0)/32.0, 0.28)
+	return match anchor { 58 => 1.0-t, 90 => t, _ => 0.0 }
+}
+
+test "Nobody slider matches upstream icYas and agirlik" {
+	assert vivid_age_weight(8, 8.0)==1.0
+	assert vivid_age_weight(24, 24.0)==1.0
+	assert vivid_age_weight(58, 58.0)==1.0
+	assert vivid_age_weight(90, 90.0)==1.0
+	assert math.abs(vivid_age_weight(8, 16.0)-0.5789137676190474)<1e-10
+	assert math.abs(vivid_age_weight(24, 34.0)-0.7541036990928056)<1e-10
+	assert math.abs(vivid_age_weight(58, 42.0)-0.48249299719887956)<1e-10
+	assert math.abs(vivid_age_weight(90, 70.0)-0.42931547619047616)<1e-10
+	for i in 0..101 {
+		let y = f64(i)
+		let sum = vivid_age_weight(8, y)+vivid_age_weight(24, y)+vivid_age_weight(58, y)+vivid_age_weight(90, y)
+		assert math.abs(sum-1.0)<1e-10
+	}
+}

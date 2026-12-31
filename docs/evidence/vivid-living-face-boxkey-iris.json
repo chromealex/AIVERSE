@@ -1,0 +1,11 @@
+{
+  "sha": "2d368f05285bea3e61bfa15cd8d961afd41a0fcb",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; actor=iris; echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-boxkey\" \"build/output/playwright/$actor-boxkey-check\"; python3 -B tests/vivid/portrait_key.py iris build/output/playwright/iris-width-check build/output/playwright/iris-boxkey-check;  "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-boxkey-iris.log.txt",
+  "sha256": "1ce477c9d5b1c9382ac523c84f9f478c5f38487fdd700048c6941a8116e705d9"
+}

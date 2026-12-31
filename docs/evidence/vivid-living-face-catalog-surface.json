@@ -1,0 +1,11 @@
+{
+  "sha": "b82f7414fcd63425ea6a5ef16da2c6b9233491cb",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-film\" \"build/output/playwright/$actor-film-check\"; python3 -B tests/vivid/portrait_surface.py build/nb-flow3/live \"build/lid-$actor\" \"build/film-$actor\" \"build/output/playwright/$actor-view-check\" \"build/output/playwright/$actor-film-check\"; python3 -B tests/vivid/portrait_lids.py build/nb-flow3/live \"build/kid-$actor\" \"build/film-$actor\" \"build/output/playwright/$actor-film-sample\" \"build/output/playwright/$actor-film-check\"; done; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/film-iris/VividHeads/Female/iris-short.gltf --look build/film-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/film-omar/VividHeads/Male/omar-short.gltf --look build/film-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-catalog-surface.log.txt",
+  "sha256": "f80f204205910a4fed90fa3a887b9262ace630dd61c94d3575ab507cffd85db3"
+}

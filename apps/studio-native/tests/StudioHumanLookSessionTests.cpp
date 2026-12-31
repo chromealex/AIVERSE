@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <nemilib/modeling/Modeling.h>
 #include <thread>
+#include <chrono>
 using namespace nemi;
 namespace fs=std::filesystem;
 int main() {
@@ -15,7 +16,12 @@ int main() {
   {std::ofstream f(project/"rules.json");f<<R"({"resources":{},"types":{"person":{"name":"Person","health":{"max":1}}}})";}
   {std::ofstream f(project/"content/Ada/model.gltf");f<<"{}";}
   vivid::HumanAppearance look;look.materials["Face"]="skin";look.values["skin.roughness"]=.8f;
-  look.values["portrait.age"]=34;look.values["portrait.lockGray"]=1;look.values["hair.gray"]=.75f;
+  look.values["portrait.age"]=12.5f;
+  look.values["portrait.pressLeft"]=.25f;look.values["portrait.pressRight"]=.75f;
+  look.values["portrait.temperature"]=-10;look.values["portrait.wind"]=-5;
+  look.values["portrait.frost"]=.5f;look.values["portrait.light"]=-.25f;
+  look.values["skin.wetness"]=.75f;
+  look.values["portrait.lockGray"]=1;look.values["hair.gray"]=.75f;
   look.values["brows.gray"]=.1f;look.hairstyle="abcdef0123456789abcdef0123456789";
   {std::ofstream f(project/"content/Ada/appearance.json");f<<look.toJson().dump();}
   studio::StudioSession session(root.string(),project.string());
@@ -36,6 +42,13 @@ int main() {
   auto save=Json::object();save.set("name",Json::string("matte"));save.set("look",look.toJson());
   NEMI_TEST_CHECK(!call("studio.humanAppearanceSave",save).has("error"));
   NEMI_TEST_CHECK(call("studio.humanAppearanceLoad",save)["result"]["look"]==look.toJson());
+  {
+   studio::StudioSession reopened(root.string(),project.string());
+   const auto query=Json::parse(R"({"id":2,"method":"studio.humanAppearanceLoad","params":{"name":"matte"}})");
+   const auto loaded=reopened.dispatch(query);
+   NEMI_TEST_CHECK(loaded["result"]["look"]==look.toJson());
+   NEMI_TEST_CHECK(loaded["result"]["face"].isNull());
+  }
   NEMI_TEST_CHECK(call("studio.humanAppearanceList")["result"]["looks"].size()==1);
   {
   auto fit=params;
@@ -104,7 +117,20 @@ int main() {
   NEMI_TEST_CHECK(presetResult["result"]["items"][0]["scale"].size()==3&&presetResult["result"]["items"][0].getStr("finish")=="source");
   NEMI_TEST_CHECK(call("studio.humanWardrobeInfo",build)["result"]["meshes"].size()>0);
   NEMI_TEST_CHECK(call("studio.humanCharacterBuild",build)["result"].getBool("running"));
-  auto poll=[&](){Json status;for(int n=0;n<500;++n){status=call("studio.humanCharacterBuildStatus")["result"];if(!status.getBool("running"))return status;std::this_thread::sleep_for(std::chrono::milliseconds(10));}return status;};
+  // The next operation shares the same future. Never let a still-running
+  // response satisfy a caller that checks only for the absence of an error.
+  auto poll=[&](){
+   const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
+   for(;;){
+    const auto reply=call("studio.humanCharacterBuildStatus");
+    NEMI_TEST_CHECK(!reply.has("error")&&reply["result"].has("running"));
+    auto status=reply["result"];
+    if(!status.getBool("running"))return status;
+    if(std::chrono::steady_clock::now()>=deadline)
+     throw std::runtime_error("Studio character operation still running after 90 seconds");
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+   }
+  };
   auto result=poll();NEMI_TEST_CHECK(!result.getBool("running")&&!result.has("error")&&result.has("guid"));
   NEMI_TEST_CHECK(fs::file_size(project/"content/Characters/assembled/model.glb")>100);
   NEMI_TEST_CHECK(fs::is_regular_file(project/"content/Characters/assembled/source.json"));
@@ -143,8 +169,15 @@ int main() {
    vivid::playHumanPreview(animator,0,false);animator.evaluate(pose);render::worldMatrices(fixture,pose,world);NEMI_TEST_CHECK(world[2].transformPoint({}).y< -1.3f);
 
   }
-  const auto lightInfo=call("studio.humanStudioLighting")["result"];NEMI_TEST_CHECK(lightInfo["presets"].size()==8);
+  const auto lightInfo=call("studio.humanStudioLighting")["result"];NEMI_TEST_CHECK(lightInfo["presets"].size()==9);
   auto lightParams=Json::object();auto lights=Json::parse(R"({"preset":"gel","rotation":90,"gain":0.75,"backdrop":true})");lightParams.set("settings",lights);
+  NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams)["result"]["settings"].getStr("preset")=="gel");
+  lights.set("preset",Json::string("nobody"));lightParams.set("settings",lights);
+  NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams)["result"]["settings"].getStr("preset")=="nobody");
+  const auto nobody=vivid::HumanStudioLighting::fromJson(lights);
+  const auto source=vivid::humanStudioPointLights(nobody,{0,0,0},1.72f,0);
+  NEMI_TEST_CHECK(source[3].intensity>0 && source[3].radius>0);
+  lights.set("preset",Json::string("gel"));lightParams.set("settings",lights);
   NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams)["result"]["settings"].getStr("preset")=="gel");
   lights.set("preset",Json::string("unknown"));lightParams.set("settings",lights);NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams).has("error"));
   NEMI_TEST_CHECK(call("studio.humanStudioLighting")["result"]["settings"].getStr("preset")=="gel");

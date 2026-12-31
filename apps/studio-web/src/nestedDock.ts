@@ -41,6 +41,11 @@ export function setPanelAvailable(panel: BuiltinStudioPanel, available: boolean)
 export function gatedPanels(): BuiltinStudioPanel[] { return [...GATED_PANELS.keys()]; }
 /** STUDIO_PANELS without gated panels the current host does not provide. */
 export function availableStudioPanels(): BuiltinStudioPanel[] { return STUDIO_PANELS.filter(panelAvailable); }
+/** Match the native studio.panelInventory limit. Restored tabs of disabled
+ * plugins keep their titles but cannot be opened through editor_ui. */
+export function studioPanelInventory(): StudioPanel[] {
+  return [...new Set([...availableStudioPanels(), ...pluginPanels()])].slice(0, 512);
+}
 /** Single metadata source for the UI shell and AI-authored panel integrations. */
 const BUILTIN_TITLES: Record<StudioPanel,string> = {
   hierarchy: 'Hierarchy', assets: 'Assets', scene: 'Scene', game: 'Game',

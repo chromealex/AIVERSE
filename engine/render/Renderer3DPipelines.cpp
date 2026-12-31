@@ -408,6 +408,8 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         if (skinned) defs += "#define SKINNED 1\n";
         if (baked) defs += "#define BAKED 1\n";
         if (morph) defs += "#define MORPH 1\n";
+        if (!shadow && graph && graph->outputs.count("eyeAperture"))
+            defs += "#define NEMI_EYE_APERTURE 1\n";
         if(particleSide)defs+="#define MACRO_PARTICLE_SIDE "+std::to_string(particleSide)+"\n";
         if (normalMap) defs += "#define NORMALMAP 1\n";
         if (environment) defs += "#define NEMI_MODEL_ENVIRONMENT 1\n";
@@ -553,6 +555,14 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
                         else if(key=="occlusion") surface+="ao=clamp("+it->second+".r,0.0,1.0);\n";
                         else surface+=(key=="roughness"?"rough":key=="emission"?"emis":"metallic")+std::string(" = ")+it->second+(key=="emission"?".rgb;\n":".r;\n");
                     }
+                    if(auto it=graph->outputs.find("eyeAperture");it!=graph->outputs.end())
+                        surface+="eyeAperture="+it->second+";\n";
+                    if(auto it=graph->outputs.find("skinOil");it!=graph->outputs.end())
+                        surface+="skinOil=clamp("+it->second+".r,0.0,1.0);\n";
+                    // Scalar normal-incidence transmission through an overlying
+                    // fibre layer. Absent graphs retain unit transmission.
+                    if(auto it=graph->outputs.find("fiberTransmittance");it!=graph->outputs.end())
+                        surface+="fiberTransmittance=clamp("+it->second+".r,0.0,1.0);\n";
                     // Subsurface outputs exist only in the SUBSURFACE permutation (SubsurfaceShaders.h).
                     if(subsurface) {
                         if(auto it=graph->outputs.find("subsurfaceColor");it!=graph->outputs.end())surface+="sss_color=max("+it->second+".rgb,"+v3+"(0.0));\n";

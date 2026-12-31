@@ -6774,3 +6774,1627 @@ Implementation 0e7146282e62e99f87af6b95e0abe9b610a4e7e7 and a378bdce50080b966f7b
 
 907e98d0ad7ef546898576e25fb35efb0d94a7f0 adds the first [Humanoit roadmap stage](vivid-humanoit.md).
 Two macOS Debug CTests passed. Next verify the standalone MCP round trip and Studio plugin visually.
+
+## 6.0.0 living face, branch feature/vivid60-nobody
+
+Age fce18a7e7a, handoff caee6f38ea. The follow-up Debug run passed vivid_human_appearance,
+vivid_face_shape and studio_facial_gpu (14.59 s total). The Studio test submitted a Metal frame,
+without checking perceived age. See docs/agent-handoffs/vivid-living-face.md.
+
+Contact d2ed9846fa. FaceContact.cpp bridges FaceFrame and cloth::simulateVolume, Fledge maps the
+material and probe, HumanFaceShape and HumanMaterials build the authoring preview. Manifest
+docs/features/vivid-living-face.json lists source paths. Mac Debug with NEMI_ENABLE_CLOTH=ON
+passed vivid_human_appearance and vivid_face_shape (5.67 s). Fledge 4/4. Layer audit OK.
+Independent arm64 check, 24 ticks at full pressure then 120 released, reached -4.97 mm and
+recovered to zero. Metal vs CPU on 48 ticks, first 16 at .75, maximum position error 7.0e-9 m
+and blanch error 2.39e-7. Standalone harness first lacked the platform content reader, then
+ran embedded Metal source without a package cache. The integrated Studio contact test is pending.
+Temporary arm64 O3 harness, 100 previews of 12 ticks, mean 0.799 ms each. This allocates and
+replays the batch for each call. Do not treat it as a crowd benchmark.
+No drag, full facial muscle field, GPU visual acceptance, HTML5 or merged quick yet.
+Next connect exposure samples and check the Studio test with cloth enabled.
+
+### Exposure and catalog portraits · bc328161fa
+
+Branch feature/vivid60-nobody. FaceWeather bridges PHYSIS EnvironmentalResponse and
+LIQUA mesh density to the film update. Fledge also maps light, wind and temperature.
+HumanGroom and ActorHair pass crosswind to the existing attached runtime. The host still
+needs to provide moving samples. Paths in docs/features/vivid-living-face.json.
+Mac Debug Fledge and cloth. Fledge 6/6. vivid_face_shape, vivid_human_appearance,
+studio_facial_gpu 3/3 including the 48-tick contact comparison. studio_human_creator and
+studio_human_appearance_session 2/2. tests/vivid/portrait_mcp.py against nemimcp passed.
+Layer and catalog checks passed. Ready check on dirty checkout refused, rerun after commit.
+
+Initial procedural captures unsuitable for realism review. Catalog vivid-heads 1.0.0 CC0
+archive hash verified. First import failed on missing parent and temporary fixture showed
+near-plane clipping. HumanImport now supplies the identity parent only for a single
+unskinned library Head without DNA. Creator sets a portrait near plane of .01 m.
+vivid_human_import passed after change. Missing iris on the base mesh fixed by selecting
+the identity via --identity. Captured original iris-short and omar-short with matching looks
+at 8 and 90 in Metal. Both eyes now visible. Age differences too weak, especially gray.
+Next improve age response, correct catalog cheek UVs and build the web adapter. No HTML5
+interaction, release, visual approval, end-to-end live action or merged quick claim.
+
+### Portrait calibration and WebAssembly · f22a9604e3
+
+Vivid_face age controls now include proportions, eyelids, pigment and gray brightness.
+The first revision compressed younger faces too strongly and washed out eyebrows.
+Reduced compression and split eyebrow gray. HumanMaterials uses catalog cheek UVs.
+7 Fledge tests passed, then 3/3 Mac CTests (vivid_human_appearance, vivid_face_shape,
+studio_facial_gpu) in 13.97 s. Iris and Omar named portrait captures inspected in progress.
+Earlier Emscripten 6.0.13 wasm32-emscripten output passed a Node age, pressure and film
+smoke. The VIVID web asset library built with two macro redefinition warnings and one
+unused variable in generated code. Browser checks pending. Next run the rendered web demo
+and verify the last age calibration there. Neither age endpoint is artist-approved.
+
+### HTML5 portrait · f30c7d912d
+
+Optional nemi_vivid_portrait built with Emscripten 6.0.13 and the verified CC0
+catalog pack. See demos/vivid-portrait/README.md. Initially Chrome captured
+keyboard events before range edits. Scoped form propagation fixed this. Reusing
+the uploaded textures reduced the measured first age edit from 2097 ms to 341 ms
+on this host. Final Chrome local first load 858 ms, reload 616 ms, first age edit
+after reload 321 ms. All four cold edits changed the canvas and reset produced
+a byte-identical initial PNG. Warm age edit changed the frame. Single samples,
+not network budgets. Structural gate passed. No site publish. Web still loads a
+large shared mesh buffer, has one identity and only static control edits.
+Next refine age cues across identities and recheck visual evidence.
+
+### Cheek descent and local folds · c37782a5c1
+
+Observed overly narrow eyes at the lower end. Adjusted socket depth, lid opening
+and eye height. Iris and Omar Creator PNGs in docs/evidence/vivid-living-face-*
+show improved eye visibility and matching fold placement at the upper end.
+Elder captures precede the young-only tuning. Both young portraits still read
+too old. Hair cards need review. No visual acceptance claim.
+Fledge 7/7. Mac six CTests in 25.77 s and live MCP round trip recorded against
+the clean commit. Chrome cold/warm 838/641 ms and age response 336/312 ms.
+Cold reset byte-identical. An earlier shader rebuild took 1087 ms for the
+first age edit. Three generated web compiler warnings remain. Next address
+dynamic expression response and exposure, plus release readiness review.
+
+### Surface frost · e78c627dc9
+
+FaceWeather exchanges water and frost, accepts snow, preserves signed X wind
+and exposes portrait.frost through appearance schema, shader graphs and MCP.
+HTML5 evaluates three seconds of exposure at 120 Hz. First shader produced
+large patches. Reduced coverage and used two noise scales. Fine ice visible
+at full initial moisture and -20 C. No transport of individual droplets.
+Fledge passed 8/8. Fast native rebuild missed HumanCreatorOps and the MCP
+schema assertion failed. Regular target builds fixed the stale object and
+standalone MCP passed. See docs/evidence/vivid-living-face-frost.log.txt
+for the clean repeat including six CTests, architecture layers and catalog.
+Chrome cold/warm 818/666 ms, age input 336/309 ms. Five cold controls changed
+the rendered frame. Cold reset PNG matched initial. Warm age change passed.
+Previous strict readiness reported ten outstanding areas. Headless checks
+now recorded. Next address expression skin and drag, art and release checks.
+Draft PR #729 targets 6.0.0. No release, site publication or merged quick run.
+
+### Expression skin · 5ac2ed4d4e
+
+Fledge maps blended FaceFrame muscle signals to four transient gains.
+ActorMouth combines skin and oral overrides on the bound actor. HumanMaterials
+and the materialDetail node bridge the regular U2 detail row to GLSL and MSL.
+No layout or material equality change. Static bake samples neutral expression.
+The first implementation overflowed the 192-node budget on layered makeup.
+Packed four arcs into one vector and compacted live graph operations with the
+existing bounded expression compiler. New stress test combines age, wet frost,
+bilateral contact and generated makeup. An artist review remains outstanding.
+
+Fledge 9/9. Seven Mac CTests in 18.10 s, live MCP, layers and 354 skills passed.
+See docs/evidence/vivid-living-face-expression.log.txt. Metal Creator Iris at
+90 rendered successfully. Chrome six cold controls and two warm controls passed.
+Local cold/warm 1696/620 ms. Age input 1087/314 ms. Cold frost edit 1789 ms.
+Expression timings include intermediate screenshot collection, excluded.
+At fixed geometry and age 34, pixel differences of at least 3/255 in one
+channel vs rest were 1651 smile, 1165 anger, 1121 surprise. All changes within
+the face. Surprise affected only forehead rows 160–186. Reset byte-identical.
+Web does not animate the mouth shape. Studio already drives matching actor
+morph channels. Next check tangential cheek motion and interactive recovery.
+
+### Cheek grip · 54fc148f16
+
+The shared cloth volume contact step accepts a kinematic attachment. CPU
+and Metal use the same constraint. FaceContact passes Fledge tangent limits
+and exposes 1–240 tick histories, including free recovery. Max travel 5 mm.
+Fledge handles fixed portrait camera picking. HTML5 uses InputFlow normalized
+coordinates, one captured pointer, held samples on edits and restore on release.
+It does not replay the native free-recovery trajectory. Studio remains slider based.
+
+11 Fledge tests passed. Eight clean Mac CTests in 36.84 s, standalone MCP,
+layers and 354 skills passed. See docs/evidence/vivid-living-face-grip.log.txt.
+CPU diagonal pull recovered within 1 mm. CPU vs Metal on a 72-tick gesture
+within 0.1 mm, positive minimum volume. Chrome local ready 852/647 ms.
+Both cheeks pressed and pulled in cold and warm runs. Nose miss unchanged.
+At fixed pressure the pull changed only the selected half of the canvas.
+Pixel-exact restoration on release, off-canvas release and emulated touch
+end and cancel at 390x844. Chrome warned of a non-cancelable touchcancel event.
+No physical phone check. The required vivid-layers-facade manifest still has
+four open checks. Next verify actual Studio and inspector coverage, appearance
+quality, droplet transport and performance. No release or site publication.
+
+### Cheek runoff · df0f483d6f
+
+Fledge advances three per-actor cheek paths at 120 Hz, with drift, shedding,
+renewal and freezing. Skin graph decodes UV pairs in fixedLight.xyz and
+preserves SSS in W. Upright VividHead surface highlights only. No airborne
+droplets, collision or arbitrary gravity. Creator stills checked on Iris and
+Omar. Studio uses authored wetness, web continues transport after sampling
+three seconds of weather. The first Studio reimport assertion failed after
+a fast build and ActorMouth layout change. Rebuilding the Metal fixture
+with three wet submissions passed, 17 pipelines and zero failures.
+
+Fledge 12/12. Mac 8/8 in 35.97 s plus MCP, layers and 354 skills passed.
+See docs/evidence/vivid-living-face-runoff.log.txt. Local Chrome ready
+1029/639 ms cold/warm, age edit 324/321 ms. Wet samples changed 185/193
+pixels in cheek regions at threshold 3/255. Frozen and dry samples stable.
+Both grips, nose miss, six controls and reset passed. Next refine child
+proportions and verify Studio, inspector, performance and platforms.
+
+### Lower face and orbital proportions · f79a9a2c43
+
+Fledge fades eight juvenile offsets by 24. HumanFaceShape applies the
+lower face scale below eye level with a collar falloff and moves the eye
+area together. The first Creator pass compressed the lids too much.
+Revised the orbital field and texture response. Updated the two age 8
+Creator captures under docs/evidence/vivid-living-face-{iris,omar}-8.png.
+Omar still has adult features. No artist signoff. Existing age 90
+captures retained because the new offsets vanish at 24.
+
+Fledge 13/13. Mac 8/8 in 33.70 s plus MCP, layers and 354 skills passed.
+See docs/evidence/vivid-living-face-age-pivot.log.txt. Native checks cover
+the collar, chin, mouth, eye pivot, upper head and topology. Local HTML5
+Chrome cold/warm age edits at 8 took 1361/333 ms and at 90 took 355/358 ms.
+Both runs covered cheek drags, nose miss, wet motion, freeze and reset.
+First input latency remains variable. Next check age detail in the source
+atlas, Studio and inspector, performance and platform coverage.
+
+### Appearance-only catalog profiles · c678e3e413
+
+Studio initial import, in-place changes and wardrobe assembly now infer
+one VividHead node when the profile has no face selection. Explicit sculpts
+win. Generic bodies and ambiguous heads are left alone. This is a fix to
+the existing native Model adapter. Age and pressure still use the same
+Fledge controls. No inferred face is persisted.
+
+See docs/evidence/vivid-living-face-studio-profile.json for the exact
+command. 9 Mac CTests in 29.20 s including wardrobe implicit/explicit
+parity and Metal age 34 to 8 to 34 without a sculpt. A fresh StudioSession
+reopened the saved profile. MCP, layer edges, 354 skills, Studio typecheck,
+123 dock and 3 Human Creator facade tests passed. Initial web tests lacked
+React. Installed declared packages locally without scripts or lock changes.
+
+Inspected Human Creator 0.2.0 against the catalog SHA-256. Mounted its
+actual appearance window with Studio UI components and bridge in Chrome.
+An ephemeral test adapter forwarded allowlisted calls to StudioSession
+in an isolated character project. First attempt missed two status calls
+and used multiline replies. Added the read calls and compact JSON framing.
+Playwright passed wetness 0.875 undo/redo, save, page reload and Load profile.
+Verified age 12.5, temperature -10, wind -5, frost 0.5, light -0.25,
+left/right pressure 0.25/0.75 and wetness after reload. Reset restored age
+34 and dry skin. Inspected local controls.png. No additional image shipped.
+The one-off browser adapter is local only. This does not verify installed
+plugin discovery or the combined desktop viewport. The catalog package
+declares Studio >=4.1.0 <5.0.0. Verify compatibility with the plugin owner
+before release. Next check full host loading, performance and platforms.
+
+### Native VIVID Appearance window · b49f92a0eb
+
+The MCP panel inventory omitted installed plugin windows. Studio now
+includes registered IDs, refreshes the list on plugin and locale changes
+and respects the native limit of 512, built-ins first. See
+docs/handoff/studio-html5/vivid-portrait-desktop.md and the command in
+docs/evidence/vivid-living-face-desktop-check.json. Linked Studio and MCP passed,
+9 Mac CTests in 28.38 s, layers, catalog, Studio typecheck, 124 dock tests
+and 3 facade tests passed. Two existing Python Windows workflow assertions
+still fail. Next check frame timing, age detail and wider platform coverage.
+No release, main integration or site publication.
+
+### Interactive face edit cost · 922ca89e1f
+
+The shared authoring adapter resolves all 29 controls once per edit.
+Surface selection deduplicates vertex indices with a visited bitset.
+Only the vertex being edited needs a source snapshot. Fledge age and
+contact behavior, CPU Jacobian and morph processing are unchanged.
+GPU-TWIN exempt for CPU authoring, picking and export. SIMD exempt for
+first-visit ordering, scattered bind data and sparse brush neighborhoods.
+
+Compared 170beeb86d with 922ca89e1f in local Chrome on Apple M3 Ultra,
+ANGLE Metal, Release WebAssembly at 1160x860. Age sequence 8, 90, 16,
+24, 58, 45, 80 then reset to 34. Seven non-reset edits per visit.
+Warm medians in ms to first array upload, render submission and next
+animation callback were 249.9/338.8/339.3 before, 55.2/143.1/143.7 after.
+Cold submissions 820.8 to 147.8 ms were affected by concurrent work.
+Warm pressure edits 30 and 80 percent took median 182.2 to 98.4 ms.
+No GPU completion or download timing claim. Five canvas PNGs at ages
+8, 90, 80, 34 and 80 percent pressure were byte-identical across builds.
+Fresh cold and warm runs passed the six controls, wet motion, freeze,
+dry reset, both grips and nose miss. No new captures published.
+
+See docs/evidence/vivid-living-face-edit-cost.json for the clean command.
+Linked Studio, 9 Mac CTests in 119.74 s, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and browser benchmark passed. Warm submission median 142.6 ms.
+Next investigate material
+rebuilds and drag latency, native frame cost and platform coverage.
+
+### Live portrait material uniforms · 6d8135d9b7
+
+Fledge still computes age and weather. The existing native material
+adapter and shader compiler read live gray controls, pupil and dry
+blanching through existing rows. No layout change. See docs/vivid.md.
+The native appearance test checks MSL and GLSL stability and data changes.
+Wet pressure still uses graph constants because runoff owns XYZ.
+
+Compared c1ebe55d98 and 6d8135d9b7 on local Chrome with ANGLE Metal,
+Apple M3 Ultra, Release WebAssembly at 1160x860. With WebGL profiling,
+seven warm age edits linked 16 then 7 programs. Median input to render
+submission went from 137.9 to 81.9 ms, dry pressure from 98.8 to 61.0 ms.
+The profiled cold run varied widely (793.8 ms after), so no cold speedup
+claim. Standalone benchmark medians for age were 97.1 cold and 98.5 warm.
+The clean evidence repeat gave 97.5 ms on both visits.
+New assertions limit age to one link and pressure and light to zero on
+both visits. Four PNGs matched byte for byte. Age 90 differed in five
+pixels by one channel level. No new captures published. Cold and warm
+controls, both grips, nose miss, wet motion, freeze and dry reset passed.
+
+See docs/evidence/vivid-living-face-material.json for the clean command.
+Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and browser benchmark passed. Next review the remaining
+age-dependent skin program, native timing and held gesture behavior.
+
+### Continuous cheek recovery · 4056aa15f9
+
+Fledge manages fractional ticks and the recovery window. The existing
+cloth CPU and Metal steps use two stored positions to restore velocity.
+The native FaceContact adapter carries compression and tissue history
+per cheek. The portrait entity owns both streams, including re-grabs.
+See docs/vivid.md and demos/vivid-portrait for timing and pressure limits.
+
+Fledge passed 14/14. Native tick-by-tick against uninterrupted drag and
+release passed, including half ticks and re-grab. Metal batches of eight
+ticks matched CPU within 0.1 mm and 0.01 blanching. Mac cloth_runtime,
+vivid_face_shape and studio_facial_gpu passed. Layer audit passed.
+An early Chrome check during linking loaded mismatched JS and Wasm and
+failed to instantiate. Repeated after linking. Both cheeks differed
+from grip and rest during recovery and matched the original PNG exactly
+afterwards, cold and warm. During pulls all channel differences over
+14 levels were on the selected half. Nose miss, wet motion, freeze, dry
+reset, touchEnd, touchCancel and outside release passed. Chrome warned
+on non-cancelable touchcancel. No new captures published.
+
+See docs/evidence/vivid-living-face-playback.json for the clean command.
+Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and the Chrome edit and release benchmark passed.
+Next address age cues, native timings and mesh upload cost. Wet colour
+uses static pressure while runoff occupies the three material lanes.
+Studio still uses saved pressure. No broader platform claim.
+
+### Wet cheek contact · cd5a93a1d9
+
+Fledge packs two six-bit values above the three twenty-bit UV pairs.
+The existing graph adapter separates colour from droplet visibility in
+GLSL and MSL. ActorMouth combines these with expression on a per-draw
+copy. The HTML5 host supplies both cheek samples and no longer writes
+into the model to draw contact. See docs/vivid.md for field layout.
+
+Fledge passed 15/15. The first native check assumed a zero authored
+light row despite saved pressure. Changed it to verify that the original
+three fields stay intact and both authored pressures survive. All 4096
+pairs retained the UVs, scattering and brow movement. Frozen, one-sided,
+invalid input, neutral shader parity and graph budget checks passed.
+Recompiled the affected preview sources in Studio, its GPU test and
+Creator. The first linked Studio run timed out at the initial Appearance
+state after 150 seconds. The identical run passed without changing the
+timeout or any code. The clean command in docs/evidence/vivid-living-face-wet-contact.json
+passed linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio
+typecheck, 127 web tests and the Chrome edit and recovery benchmark.
+
+Chrome cold and warm compared dry and 9 percent initial moisture on Iris
+at 20 C. The latter keeps droplets still during release. Both sides
+changed during recovery and restored the exact original PNG. Wet slider
+changes linked zero programs. Separately tested a smile at full moisture
+with a sustained grip. Droplets moved, then the freeze and dry checks
+passed. No new images published. Next review youthful appearance on Omar,
+mesh upload cost and native timings. Free droplet collision remains open.
+
+### Youthful portrait calibration · 083634eb18
+
+Fledge maps lower lid and cheek volume, crease attenuation and chin
+shape from 8 to 24. HumanFaceShape keeps the existing bind-space field
+and paired landmarks. Weights fade so they do not dilute authored strokes
+near 24. HumanMaterials filters the shared atlas before colour grading.
+HumanAppearanceBake evaluates the same neighbourhood with the existing
+nearest-texel convention. See docs/vivid.md for limits.
+
+The first live layered graph used 210 nodes. Combining the symmetric lid
+masks and tap arithmetic kept the program inside the 192-node cap. The
+first layered export needed 260 scalar nodes. Now two bounded passes
+carry a linear pixel without an intermediate image. Tested with pressure,
+generated pigment, makeup, frost and maximum wrinkle strength. Fledge
+passed 16/16. Native tests check mask locality, alpha, adult identity,
+unrelated imports and the half-strength transition at 16.
+
+Creator Metal captures at distance 0.5. The second trial narrowed both
+jaws too far. Final tuning keeps the jaw control and adds lower cheek
+volume. Refreshed docs/evidence/vivid-living-face-{iris,omar}-8.png.
+Against the prior checked-in PNGs at 640x393, age 90 changed one pixel on
+Omar and three on Iris, maximum delta one level. At age 8, mean absolute
+vertical second difference of 8-bit luma, offsets +/-2 in the central
+forehead rectangle [290,350) x [128,155), went from 3.844 to 2.333 on
+Omar and 2.957 to 1.723 on Iris. This describes texture detail only.
+Omar still has pronounced lower lids. No exact age or artist approval
+claim. Separate Chrome run against 4bdef739d8 kept PNGs for ages 34,
+80 and 90 and 80 percent pressure byte-identical. Age 8 changed.
+See docs/evidence/vivid-living-face-youth.json for the clean command.
+Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and cold and warm Chrome age and contact checks passed.
+Next measure native gesture and deformation cost and review platform gaps.
+
+### Nobody reference geometry · 550697c24f
+
+Visual comparison failed. The existing controls retain adult features
+and the portrait demo does not reproduce Nobody's lighting or tools.
+See tools/vivid-creator/README.md for the offline import. The first
+Node sandbox run denied writes to age subfolders. Scoped output access
+fixed it. Node 22.23.5 and Creator on Metal rendered all four ages at
+1500 × 920 with the same camera. Compared glTF binary sections for
+four different position buffers and identical UVs and indices. Each
+has 165855 vertices and 329984 triangles. License copies match upstream.
+Clay renders at 8 and 90 show open eye sockets and no hair. Keep local.
+Structural manifest passed. tests/vivid/portrait_bench.cjs ran cold
+and warm against the existing web build and captured 8, 24, 58 and 90.
+These web captures still use the old shapes. No full readiness rerun.
+Next connect age targets to VIVID and bind eyes, skin and hair before
+visual review. Preserve other identities and compare movement and tools.
+
+### Measured glTF age targets · 2ee41bd931
+
+See tools/vivid-creator/README.md for the generator and Creator commands.
+Fledge initially rejected a conditional and missing match separators.
+After correction 17 tests passed, including upstream slider values.
+The first look JSON lacked materials. Added an empty map. Metal Creator
+rendered one local 58-year base at 8, 16, 24, 34, 58, 70 and 90. Against
+the four static 1500 × 920 RGB captures, counts of differing bytes for
+8, 24, 58 and 90 were 1, 2, 0 and 0. Maximum difference was one level.
+This covers clay geometry. Intermediate eyelid correction remains open.
+
+Fast targets missed the wardrobe library and stale HumanFaceShape users.
+First link failed, then wardrobe and GPU tests crashed and appearance
+session aborted. Recompiled dependent objects from compiler dependencies
+and relinked Studio. Mac Debug CTest passed 7/7 in 43.63 s (appearance,
+wardrobe, shape, import, Studio appearance session, Creator and facial
+GPU). Rebuild all consumers after the layout change. Web build and
+Chrome cold/warm portrait_bench passed with Iris. No measured web asset
+or full readiness rerun. Next attach age-aware corneas and irises.
+
+### Nobody eye surfaces · 541693b853
+
+The optional --eyes path in tools/vivid-creator/nobody.mjs uses the
+upstream eye surface, iris and corner generators in Node 22.23.5.
+Bare globes exposed background at the outer corners at age 8.
+A solid PBR overlay for the wet rim produced pink bands. Kept only
+the original corner meshes and globes. Verified five primitives,
+195839 vertices in total, finite attributes, index bounds
+and three targets per primitive on the local export. Creator on Metal
+captured 8, 24, 58 and 90. Inspected 8 and 90 front views. Iris colour
+and corneal highlights visible, pupils fixed. No active gaze, refraction
+or wet rim. Keep generated portraits local. Structural manifest passed.
+Next integrate the age-dependent skin data, lashes and hair. Check the
+lid seam again in motion before judging the final portrait.
+
+### Measured pigment · 8053b3ee7d
+
+See tools/vivid-creator/README.md for --eyes --skin. Each live preset
+uses VIVID_AGE_Skin. Fledge 17/17 and Mac face shape and appearance
+2/2 passed. The new synthetic tile test verifies four endpoints and
+a blend at age 42 in the CPU baker. Creator Metal captured all four
+real anchors. The lip boundary and age spots follow the UVs. The
+58-year medium-scale detail is too strong and frontal lighting looks
+glossy. No original microrelief, optical parity or web recheck yet.
+Next add measured roots, brows and lashes and review colour in context.
+
+### Nobody groom and live portrait · efa0b377e9
+
+Creator's nobody.mjs now exports sampled scalp, beard, lash and brow
+ribbons with age deltas. The measured portrait uses HumanMaterials and
+ActorMouth for pupil response, pressure and expression. Select the live
+folder as described in demos/vivid-portrait/README.md. Generated glTF,
+web packages and new captures remain local.
+
+Checked eight primitives and 522119 vertices for bounds and indices.
+Captured the four ages in Creator. Fledge 17/17 and Mac vivid_face_shape
+and vivid_human_appearance 2/2 passed. Structural feature check passed.
+Chrome initially relinked on pressure and light. Uniform updates fixed
+both. Expression initially produced no pixel change until rebuilding the
+web consumer of the binding header. Chrome cold and warm then passed
+including exact pupil and expression resets and both dry and damp cheek
+releases (build/bench-nobody-v5.log). Changed CMake to pass a relative
+Fledge source for runtime diagnostics. Rescanned the rebuilt package and
+compared build/output/playwright/nobody-v6 with nobody-v5. All four age
+PNGs are byte-identical. Cold median age submission was 63 ms on v6,
+warm 65 ms. Pressure still takes about 465 ms, with 1 ms in GL uploads.
+
+The imported identity still has stippled strands, fixed gaze, coarse
+skin relief and different lighting. No simulated exported strands.
+Next compare coverage and shading at the reference camera, then profile
+the pressure deformation. Other identities, full Studio and merged-tree
+gates remain open.
+
+### WebGL coverage · 7289d112a6
+
+Direct portrait canvas only. PlatformWeb honours NEMI_WEB_CANVAS_MSAA
+on context creation. Chrome reported four samples for Nobody, zero for
+Iris. Both passed cold and warm portrait_bench.cjs including dry and
+damp recovery on both sides (build/bench-{nobody,iris}-aa.log). Nobody
+also passed pupil and expression resets. The four measured PNGs matched
+the forced-MSAA A/B captures byte for byte. Brows, lashes and silhouette
+resolve better, but sparse temples and stubble remain. Structural feature
+check passed. Warm median age submission 64 ms and pressure 448–464 ms
+for Nobody. Next skip unrelated face edits during localized contact.
+
+### Contact field · 4a1b392fa2
+
+HumanFaceShape skips the analytic proportion terms when only landmarks
+are active. All four derivative taps participate before skipping the
+Jacobian and morph work. The native neck test also checks normal and
+tangent preservation. Mac vivid_face_shape and vivid_human_appearance
+passed 2/2. Structural feature check passed. Chrome measured portrait
+cold and warm passed (build/bench-nobody-contact.log), both sides dry and
+damp with exact recovery. Compared to build/bench-nobody-aa.log, warm
+median pressure submission at 34/8/90 moved from 448/448/464 ms to
+115/115/115 ms (nine samples each). Age edits stayed near 65 ms.
+Unpressed age captures match byte for byte. The four pressed captures
+differ by at most 13 levels in an RGB channel, mean absolute differences
+under 0.003 levels per channel. Iris Chrome last ran before this change.
+Still too slow for smooth motion. Next reuse the resolved age surface
+across ticks and compare the camera, skin and hairline to the reference.
+
+### Studio view and shirt · bc70d09061
+
+The HTML5 measured view uses Nobody's home orbit and field height in
+demos/vivid-portrait/main.cpp. Directional key and two local lights
+approximate STUDYO. FaceContact, HumanFaceShape and vivid_face.fdg
+follow the cheek UVs and the new pick regions. HumanMaterials applies
+socket occlusion to the separate measured eye maps. The eye bake test
+first lacked its skin material and then used a single texel for a 64 by
+64 comparison. Fixed the fixture and checked both halves of the iris.
+
+tools/vivid-creator/nobody.mjs --eyes --skin --groom --shirt reads the
+CPU fit, child correction and spline rows. The first generation attempt
+had a write grant for the previous output name. Corrected the grant.
+The coarse grid showed shoulder and collar penetration. gorunenDeri hid
+covered triangles, then the rounded collar and clearance fixed a remaining
+24-year spot. Retain the full bind span for the sculpt frame. Checked
+nine primitives and seven looks in build/nb-studio3/live. Captured all
+four anchors in Metal Creator and Chrome. Creator keeps its own front
+camera. In Chrome the changed pose is clearer, but light is still too
+flat on the neck and hair is sparse. Cloth is a static age morph.
+
+Fledge 18/18. Nine Mac CTests passed including cloth_runtime and the
+three Studio tests (build/studio-nine.log). Structural feature check
+passed. Chrome cold/warm on Iris and Nobody passed including nose miss,
+both cheeks, dry and damp recovery, measured pupil and fold reset
+(build/bench-iris-studio.log and build/bench-nobody-studio3.log).
+Warm pressure submission on Nobody was 98–99 ms at 8, 34 and 90.
+Generated models and captures remain local. Next address skin relief,
+hairline and source lighting. Full integration and merged-tree gates
+remain open.
+
+## Nobody skin relief and Studio discovery · 2026-12-30
+
+On feature/vivid60-nobody, 6b2257baf4 and 4ff962076d add optional
+`--skin --relief` to tools/vivid-creator/nobody.mjs. Use the full
+portrait command in tools/vivid-creator/README.md. The measured mark
+fields now affect pigment and head normals. The first displaced mesh
+flipped thin triangles at 58 (minimum dot −0.9983). Projecting onto the
+original tangent plane and limiting tilt to 22 degrees gave a minimum
+dot of 0.96481 across four anchors. tests/vivid/nobody_relief.mjs
+checked unchanged positions, other geometry and clay exports. The
+first adult preview had overly dark spots. Restored nasal weighting,
+compressed overlapping pigment and reduced preview contrast. Chrome
+captures at 8, 24 and 90 stayed byte-identical across this correction.
+
+Studio expects appearance.json next to head.gltf. Early exports only
+provided numbered looks. Tested a copy of 34.json first, then exported
+from scratch. The new default, 34.json, glTF, binary, both eye textures
+and pigment atlas matched the tested files byte for byte. Verified
+nine primitives and seven looks. tests/vivid/portrait_studio.py now
+checks the measured material binding after loading the saved look.
+See docs/evidence/vivid-living-face-relief.json for the signed panel
+on both identities, nine Mac tests, MCP, layer, catalog, Creator plugin
+and Chrome checks. In a separate Chrome run cold readiness took 1306 ms,
+warm 499 ms and warm median pressure submission 98.2–98.6 ms.
+Generated assets and measured captures stay local.
+
+Only one measured identity. The default pack still opens Iris. Next
+compare scalp coverage, eye direction and studio highlights with the
+source reference. Live strand and tool simulation, additional identities,
+performance and integration gates remain open.
+
+## Portrait gaze · 2026-12-30
+
+On feature/vivid60-nobody, b83c311be0 adds HumanPortraitGaze.h for
+unrigged VividHead portrait copies. Estimate the centre from the lateral
+equator of each shaped eye. Rotate the globe and tangent frame towards
+camera.eye() independently. The separate measured pair uses Nobody's
+optical axis offsets. The catalog Eyes primitive uses geometric convergence.
+demos/vivid-portrait forwards a seventh range through InputFlow, ±12°.
+
+Mac vivid_face_shape passed with synthetic single and split primitives.
+Chrome cold and warm passed on Nobody and Iris including both gaze
+directions, exact reset, age, pressure and both cheek recoveries. See
+docs/evidence/vivid-living-face-gaze.json. Compared local 631 px canvas
+captures at 8, 24, 58 and 90 with the previous fixed pose. Differences
+were confined to the eyes, rows 252–272 on Nobody and 287–307 on Iris.
+First run warm pressure median submission on Nobody was 98.5–98.6 ms.
+The previous Studio and broader Mac results apply to 4ff962076d.
+The new control is a static HTML5 preview edit. Automatic eye and lid
+motions, Studio integration, calibrated additional heads and source hair
+density remain open. Next compare the scalp and beard coverage.
+
+## Age-specific groom · 2026-12-30
+
+On feature/vivid60-nobody, e67eac3649 changes tools/vivid-creator/nobody.mjs
+to include supplemental roots after the young scalp prefix. Prior
+exports failed the new stubble isolation check. Restored 5,636
+24-year stubble ribbons, 2,160 elder scalp curls and 418 elder
+moustache ribbons. Sampled adult beard roots increased from one
+in five to one in two. The first denser preview still showed a bright
+gap over the young forehead. Accumulating the projected area of all
+young roots in the skin atlas before decimation darkened 39,921 and
+38,858 pixels at 8 and 24. The 58 and 90 tiles were unchanged.
+
+tests/vivid/nobody_groom.mjs checked four anchors, normals, topology,
+eye maps, the default look and byte equality of the other primitives
+against the previous export. See docs/evidence/vivid-living-face-groom.json
+for that check, signed Studio persistence and Chrome cold/warm edits.
+The first linked Studio check timed out waiting for the first GPU frame
+while Creator also ran. The isolated diagnostic and subsequent recording
+passed with the same model and unchanged timeout.
+Mac Creator captured four anchors locally. Compared all four HTML5
+frames. Geometry grew from 64,545,348 bytes to 82,532,172 on the first
+pass. Shorter tessellation for stubble and curls reduced it to 76,699,740.
+The separate Chrome capture run measured 831 ms cold and 530 ms warm
+readiness. Warm pressure submission regressed from 98.5–98.6 ms to
+114.7–115.8 ms. Next avoid processing the whole groom for local edits,
+then verify image parity. The crown and stubble still show aliasing.
+Material response, dynamic hair, more identities and integration remain open.
+
+## Local cheek preview · 2026-12-30
+
+On feature/vivid60-nobody, 9d0520dabc shares the HumanFaceShape field
+and four derivative taps between export and the unskinned portrait
+preview. The measured HTML5 actor captures the blended pose before
+gaze, retains a mask per nearby vertex and resamples the active regions.
+The full vertex buffer still uploads. Iris uses the original combined
+proportion and landmark pass. No exported channel or save-format change.
+
+The first Mac fast link missed nemi_vivid_asset. Rebuilt that target
+and relinked dependent tests. See docs/evidence/vivid-living-face-brush.json
+for nine Mac CTests and cold and warm Chrome checks, including active
+pressure and gaze through 8, 90, 58 and 34. Compared local browser
+captures against the previous groom and the Iris gaze runs. All 17
+Nobody and 15 Iris captures matched byte for byte. Measured warm median
+pressure submission at 8, 34 and 90 went from 114.7–115.8 ms to
+22.2–23.5 ms in the capture run. Warm median age submission rose
+from 65.3 to 81.6 ms. These are local input-to-submit timings.
+
+Next profile age capture and the remaining upload. Source lighting,
+eye motion, multiple measured heads and integration gates remain open.
+
+## Measured eyelids · 2026-12-30
+
+On feature/vivid60-nobody, 27bb10d178 adds --blink to
+tools/vivid-creator/nobody.mjs. The live export uses four sparse
+glTF channels with closed lid normals, lash roots and globe retreat.
+HumanPortraitGaze.h resolves the closed pose by age. The HTML5 host
+uses Renderer3D and InputFlow for manual closure and optional VIVID
+fixations. Iris has automatic horizontal gaze only.
+
+First export registered independent eyelids and left a visible crease
+near the brow. Rebuilt using the shared 58-year rig and neutral brow.
+The first browser assertions expected zero program links and zero
+ARRAY_BUFFER writes. Renderer3D linked the active variant and streamed
+960 bytes of draw records. Check for a small stream and no relink on
+a second closure step at fixed age. The first control layout shifted
+the screenshot crop by one row. Paired controls restored framing.
+The initial extra export process was stopped to avoid duplicate writes.
+
+See docs/evidence/vivid-living-face-blink.json for nine Mac CTests,
+sparse accessor and groom validation, cold and warm Chrome interaction
+checks, exact blink release at 8, 24, 58, 90 and 34 and 17 Nobody plus
+15 Iris unchanged browser captures. Separately ran tests/vivid/portrait_studio.py on
+the new live head with signed Human Creator 0.2.0. Native panel,
+first frame, age, pressure, moisture, save, reset, load and apply
+passed. New measured assets and comparison images remain local.
+The glTF compression does not avoid dense runtime morph storage.
+First blink after changing age can stall during shader linking.
+Partial closure is linear. Eyelid creases and lighting still differ
+from the source. Next address the skin and hair response under the
+source lighting, shader costs and support for more identities.
+
+## Measured portrait shadows · 2026-12-30
+
+On feature/vivid60-nobody, cbb59bacfc adds a key azimuth control
+through InputFlow in demos/vivid-portrait. The HEYKEL home angles
+drive the Renderer3D key. Local point sources approximate fill and rim.
+The 2048² directional map covers the bust. Skin alone adds 12 mm of
+receiver diffusion. Iris retains its original lighting.
+
+The first cast left a hard triangle under the nose. The previous
+one-link age budget also failed when the shadow pass gained its own
+skin program. tests/vivid/portrait_bench.cjs now observes the indexed
+shadow draw and budgets one link per pass on age edits. Rotating the
+key must neither relink nor upload mesh data. A preliminary exposure
+check ran before the 58-year capture existed and was repeated after
+capture. tests/vivid/portrait_light.py compares seven fixed patches
+at four ages against the same source image. Mean absolute brightness
+error fell from 38.3 to 19.4 on a 0–255 scale. A softer, dimmer setup
+scored 18.61 but lost forehead highlights. The brighter trial scored
+22.07. These patches describe exposure only. The camera, individual
+hair fibres and skin response still differ from the source.
+
+See docs/evidence/vivid-living-face-light.json for nine Mac CTests
+and cold and warm Chrome checks. Reproduced 25 new Nobody frames and
+matched 15 prior Iris frames. In a separate cold capture first blink
+took 1896 ms to submit with six links, then 91 ms after reload.
+The next step at fixed age after partial closure had no links.
+Next address shader variants, skin detail and multiple identities.
+
+## Stable blink pipelines · 2026-12-30
+
+On feature/vivid60-nobody, a2e14ecaa8 adds the opt-in
+kDrawKeepMorphPipeline in ModelDraw.h and Renderer3DModelQueue.cpp.
+Valid empty palettes keep the same colour and shadow shader variants.
+The existing Metal and GLSL loops stop at zero active channels. Other
+models keep the default batching policy. The measured HTML5 preview
+opts in at rest. StudioFacialGpuPreview applies the same four-channel
+overlay to generated facial idle from the Animator clock, reserving
+authored clips and compare mode. Rebind on age edits and clear on
+replacement. The first scripted edit stopped on a heredoc delimiter
+before code changes. Reapplied the edit and rebuilt.
+
+The Metal fixture uses a triangle that only moves for the 58-year
+blink. Actual pixel readback changed at the peak, held during pause
+and returned to the original image with the 8-year selection.
+After rebuilding Studio and its session tests, reran the three Studio
+CTests successfully. tests/vivid/portrait_studio.py also passed with
+the full measured model and signed Human Creator 0.2.0. Checked window,
+first frame, age, wetness, cheek pressure, save, reset, load and apply.
+The initial HTML5 build preceded the shared Animator overlay, so the
+browser test and capture comparison were repeated after rebuilding.
+See docs/evidence/vivid-living-face-morph.json. Nine Mac tests passed.
+Chrome first closure and the six subsequent test poses per visit used
+zero new links. All 25 measured and 15 Iris captures matched the light
+stage. Local submit timings exclude GPU completion. Age edits still
+link two programs. First blink before edits submitted in 4.4 ms cold and 13.7 ms warm
+in the evidence run. First ready took 3457 and 637 ms while native
+builds ran. A separate local capture had 1135 and 641 ms startup.
+The optimization moves shader selection to initial draw and does
+not establish an improvement in startup time.
+Next address age shader reuse and measured face
+detail. More identities and release gates remain open.
+
+## Age complexion · 2026-12-30
+
+On feature/vivid60-nobody, 0f51fb41d8 adds --complexion to
+tools/vivid-creator/nobody.mjs. The bridge exhausts the pinned MIT
+yasBoyaKur generator for the 8, 24 and 90 pigment layers and uses
+the adult fields at 58. The 256² surface metric guides the small
+marks. The four RGB tiles are 1024² each. See demos/vivid-portrait/README.md
+for the measured build. Existing builds need reconfiguration.
+
+Compared the full export with and without --complexion in
+tests/vivid/nobody_complexion.mjs. The mesh, blink channels, eye maps
+and appearance matched byte for byte. Mean absolute change on a reduced
+cheek region ranged from 0.41 to 1.35 levels. Captured four Creator
+views. Signed Human Creator 0.2.0 passed Studio window, first frame,
+linked edits, save, reset, load and apply. Chrome gallery loaded all
+13 images. See docs/evidence/vivid-living-face-complexion.json for the
+two browser visits per asset, capture reproducibility and nine Mac tests.
+
+The detail gain is modest. Absolute exposure error across sampled patches
+against the source rose from 19.4 to 19.46. No visual parity claim.
+The local comparison retains both compact and detailed frames.
+Next work on hair coverage, lid shadows and directional highlights.
+The extra identities, tool parity and delivery gates remain open.
+
+## Strand arcs and device density · 2026-12-30
+
+On feature/vivid60-nobody, 5133395650 integrates the curvature plane
+from Nobody kil.wgsl in tools/vivid-creator/nobody.mjs. The first
+export failed the inflection test. The base brow roots all have
+negative bend. Included cluster 4 from kil/yas.ts and checked its
+90-year geometry in tests/vivid/nobody_strands.mjs. Counted 44 extra
+white brow hairs and 14 inflections, 46,300 adult beard fibres
+at 31.33 micrometres mean width and 11,199 young stubble roots.
+The age 8 beard is hidden. Sparse closure buffers outside the groom
+and pigment did not change. The larger live head.bin adds 13,793,952
+bytes. Export remains offline and scalp selection is still reduced.
+
+Captured all four corrected Creator anchors. Signed Human Creator
+0.2.0 passed Studio first frame, reset, age, wetness, cheek pressure,
+save, load and apply. Chrome DPR 1 and 2 passed cold and warm edits.
+Before changing the asset, a DPR 3 run verified the 1280 pixel cap.
+The local comparison loaded all 17 images including four 1262²
+screenshots. See docs/evidence/vivid-living-face-strands.json for
+the repeated 50 measured and 15 Iris captures and nine Mac tests.
+Exposure patch error moved from 19.46 to 19.29. The crown remains
+visibly sparse. Next evaluate strand tangents and VIVID hair lighting
+while retaining the dark and grey colour groups. Additional identities,
+tool coverage and the release gates remain open.
+
+## Hair light along measured fibres · 2026-12-30
+
+On feature/vivid60-nobody, 3f9e7bf458 adds --strand-light to the
+offline bridge. HumanMaterials.cpp maps the two measured colours to
+the existing Hair lobes. HumanFaceShape.cpp derives the axis from the
+paired age normals. Flat brow normals retain the projected bind tangent.
+Lashes retain the prior material. The export adds 13,758,384 bytes.
+tests/vivid/nobody_strand_light.mjs compared 573,266 tangents across
+94,024 strands with the previous geometry and sparse closure buffers.
+
+The first native build linked Studio before the age tangent change.
+Relinked Creator, Studio, MCP and the appearance test. Captured the
+four anchors in Creator. Signed Human Creator 0.2.0 passed Studio
+window, first frame, reset, wetness, cheek pressure, age, save,
+load and apply. See docs/evidence/vivid-living-face-hair-light.json
+for nine Mac tests, two browser densities and 65 reproducible frames.
+Across six direct comparisons the hair changed while the sampled
+nose and shirt patches stayed identical. The two key angles produced
+mean absolute brow differences of 13.07 and 7.46 against plain PBR.
+The reference exposure error rose from 19.29 to 19.62. No claim
+of a closer overall match. Next address the remaining sparse crown,
+skin detail and softbox balance. Additional identities, tool coverage
+and release gates remain open.
+
+## Measured portrait light balance · 2026-12-30
+
+On feature/vivid60-nobody, c2365ec6ac adjusts the HTML5 portrait
+in demos/vivid-portrait/main.cpp. A local calibration build tested
+the same lamps across ages 8, 24, 58 and 90. Removed the temporary
+probe and rebuilt before recording evidence. A 56 degree candidate
+left the wrong cheek brighter at the right slider limit. Another
+candidate regressed the child grid by 0.014. The selected key
+sits 50 degrees left and 42 degrees up before camera follow.
+The two point gains, ambient colours and key strength are fixed.
+The renderer still approximates the three HEYKEL area sources.
+
+See tests/vivid/portrait_balance.py and
+docs/evidence/vivid-living-face-balance.json. Relative to the
+hair lighting build at 3f9e7bf458, mean absolute luminance error
+fell from 19.62 to 17.38 across seven patches and 22.84 to 20.76
+across a 161-position grid. Both improved on all four poses. Eight
+additional patches selected after the fit improved from 20.23 to
+18.87 overall but regressed from 13.575 to 14.463 at age 8.
+These are same-view luminance checks only. Chrome reproduced
+50 measured and 15 catalog frames. Nine Mac tests passed.
+No changes to native rendering or the Iris rig. Next address the
+temple and hairline, eye reflections and skin microdetail. Additional
+identities, tool coverage and release gates remain open.
+
+## Measured corneal window · 2026-12-30
+
+On feature/vivid60-nobody, 80bdc2966b changes HumanMaterials.cpp
+and the GLSL and Metal paths in engine/render/ModelShaders.h.
+Negative eye fixedLight.z carries the studio box half-width divided
+by distance. Measured eyes use xy for pupil remapping. The reflection
+tracks the view and key and softens with footprint and roughness.
+The partial socket factor changed from 0.46 to 0.62. This approximates
+the source window. It does not ray trace lashes or tear fluid.
+
+See tests/vivid/portrait_cornea.py and
+docs/evidence/vivid-living-face-cornea.json. Compared four Metal
+Creator frames to the previous model. Both eye rectangles changed
+and the surrounding image stayed fixed. Chrome at both densities
+showed motion in both highlights for gaze and key rotation, loss of
+the bright core on partial closure and five unchanged closed frames.
+An early comparison ran before the blink files existed. The completed
+captures passed. The first Creator run logged a slow resolve amid
+concurrent links. No startup or throughput improvement claimed.
+Signed Human Creator 0.2.0 passed Studio first frame, reset, age,
+cheek pressure, wetness, save, load and apply. Rebuilt Iris, repeated
+50 measured and 15 catalog frames and ran nine Mac tests.
+Additional patch error averaged 17.46 versus 18.87 in the preceding
+light revision. Next address skin microdetail and hairline coverage.
+Other identities, tool coverage and release gates are still open.
+
+## Regional pore relief · 2026-12-30
+
+On feature/vivid60-nobody, 89e9b8f747 extends tools/vivid-creator/nobody.mjs
+with --pores. Bake 2048² normals and 256² roughness from the regional
+measurements and UV metric. The first export exposed excess oil at UV
+borders. Normalizing the region weights gave 180–235 in the roughness
+channel on both full and independent bakes. The resting pattern follows
+morphs, with age-dependent strength. Pore placement is deterministic
+and synthetic. Strain and individual pore motion remain open.
+
+HumanMaterials.cpp preserves sampled roughness. The skin-only negative
+fixedLight.w requests standard gradients via bit 6 of the packed flags
+in Renderer3DModelDetails.h. ModelShaders.h consumes it in both backends.
+The original weave filter was smoothing the prefiltered map twice.
+The first test assumed a constant minimum strength across ages. A
+follow-up referenced a private age function and failed to compile.
+The passing test compares with the same age without an oil map.
+
+See docs/evidence/vivid-living-face-surface.json and tests/vivid/portrait_pores.py.
+Compared four Metal Creator ages, including an intermediate build with
+the old filter. Studio exercised the signed panel, age, wetness, cheek
+pressure, save, reload and apply. Reproduced 50 Chrome frames at two
+densities and 15 unchanged Iris frames. Nine Mac tests passed.
+On twelve patches, mean absolute high-frequency RMS difference against
+the source JPEG fell from 2.038 to 1.883. This includes image grain.
+Grid luminance error changed from 20.65 to 20.56. Seven landmark and
+eight extra patch errors increased from 17.38 to 17.97 and 17.46 to
+18.31. Do not infer identity or full appearance parity. Next address
+hairline coverage and residual brightness, then additional identities,
+interactive authoring and outstanding platform and release checks.
+
+## Age-specific scalp and brow flow · 2026-12-31
+
+On feature/vivid60-nobody, 44f709284f extends the optional importer.
+See tools/vivid-creator/README.md and age-groom.cjs for the offline
+Chrome compute conversion. Two runs of the pinned age pass produced
+identical tables at 8, 24 and 90. Age 58 uses the source bind table.
+The preview keeps 95,650 ribbons plus 266 lashes. HumanMaterials.cpp
+reads optical transmission from vertex colour and HumanFaceShape.cpp
+updates fibre tangents. Generic glTF viewers cannot interpret that
+colour encoding. Live VIVID uses a single-band pigment approximation.
+Beard and lashes keep their previous portable paths.
+
+See docs/evidence/vivid-living-face-hairflow.json. Early export skipped
+inactive roots but kept the merged shadow. This changed youth pigment
+and left a second stripe. Bake the two young shadows separately from
+the active scalp rows. Test both forehead profiles at two densities
+and preserve the adult tiles exactly. The initial Creator comparison
+included the changing mesh statistics. Check the viewport separately.
+All four Creator ages rendered. Studio verified the signed panel,
+wetness, age, pressure, save, reload and apply. Reproduced 50 measured
+and 15 catalog frames, then ran nine Mac tests. Mean luminance error
+on 16 groom patches changed from 18.821 to 11.502 at 1x and 19.439
+to 12.351 at 2x. Some older brow patches regressed. This measures
+brightness only. Next address the older brow tone, strand aliasing
+and additional character identities. Native tools, platform coverage
+and release integration remain open.
+
+## Authored face variants · 2026-12-31
+
+On feature/vivid60-nobody, 6c9a421b41 adds demos/vivid-portrait/roman.json
+and miron.json as HumanFaceShape recipes. Creator --face-shape and the
+HTML5 selector use the same normalized landmarks. InputFlow routes
+the selector. The shared brush preview captures both cheek supports
+and the selected shape when age or identity changes. The first recipe
+pulled the centre of the upper lip. Refined the nose and chin supports
+and rerendered both variants. A first comparison assumed a fixed shirt,
+but a different jaw casts a different shadow. Check the upper image
+and three facial regions instead. An early Creator capture logged a
+slow frame during linking. No latency improvement claimed.
+
+See tests/vivid/portrait_identities.py and
+docs/evidence/vivid-living-face-sculpts.json. Compared eight native
+variant captures to the original at 8, 24, 58 and 90. Both Chrome
+densities passed shape switches and reset, gaze, blink and pressure.
+Verified the actual selector and reset button plus five layout widths.
+All 50 previous measured frames stayed identical. Reproduced those
+plus 16 new and 15 catalog frames. Nine Mac tests passed.
+Signed Human Creator in Studio retained all eight landmarks through
+age, pressure, wetness, save, reset, load and apply for both variants.
+These sculpts share anatomy, textures and groom with the same measured
+source. General transfer to other topologies, independent skin and
+groom authoring, full tool coverage and release checks remain open.
+
+### 2026-12-31 · Catalog age transfer · 03169326cd
+
+tools/vivid-creator/transfer_age.py fits paired Nobody motion onto
+Iris and Omar separately. A hard socket boundary folded the first
+Omar warp. Blending both fields passed the sampled Jacobian check.
+tests/vivid/portrait_transfer.py verified the six surfaces per actor
+and unchanged original buffers. The signed age channels cancel at 34.
+The demo now applies the identity in one pass with age and pressure.
+Against the previous Iris demo 2670 pixels around the eyes changed
+at 34 (mean absolute channel difference 0.00983 over the frame).
+Both packs ran cold and warm and reproduced all 30 Chrome frames.
+Nine Mac tests passed. See vivid-living-face-transfer and
+vivid-living-face-transfer-runtime under docs/evidence.
+These heads still use catalog skin, lashes and hair. Next transfer
+surface detail, verify the new packs in Studio and MCP and complete
+platform, performance and release checks. No new portraits published.
+
+### 2026-12-31 · Catalog pigmentation and light · c08060060a
+
+tools/vivid-creator/transfer_pigment.py transfers local contrast from
+four Nobody age anchors and keeps the catalog base colour. The first
+Iris pass had an overly bright forehead and excess under-eye contrast.
+Reduced exposure by 0.55 stops and eased the lid and jaw masks.
+HumanMaterials.cpp samples adjacent tiles in both runtime and portable
+graphs. Keep the original UV coordinates for contact and expression.
+The HTML5 demo shares the measured studio lights, camera orbit and
+shadow pass, with a tighter crop on catalog heads.
+
+Initial 63fee7ca7f verification passed all 38 image comparisons and
+Studio profile checks but the native session test failed at line 120.
+An isolated retry failed at line 169. The poll loop could return a
+running operation as successful after 500 sleeps. c08060060a requires
+a terminal status with a 90 second deadline and validates the reply.
+Two consecutive isolated passes followed before the full rerun.
+
+docs/evidence/vivid-living-face-pigment.json covers eight projected
+forehead patches, 38 reproduced Chrome captures, cold and warm edits,
+nine Mac tests and both actors in signed Studio via linked MCP.
+Age edits still link two shaders. Eyes, normal maps, regional oil and
+hair remain catalog assets. The neck ends above the frame edge.
+Next integrate the bust, improve eyes and groom and finish outstanding
+release checks. Generated packs and captures remain local.
+
+### 2026-12-31 · Catalog bust · 65da2f7dea
+
+tools/vivid-creator/transfer_bust.py fits the Nobody jersey to Iris
+and Omar. A straight bridge stretched the neck texture. The returned
+underlayer then clipped through the skin on the young Iris pose.
+Five rings now continue the skin to the inner collar lip with the
+hidden return trimmed. The first Omar fit placed the collar near
+the frame edge at 58. A smooth lower neck adjustment leaves all
+protected face coordinates and normals intact. Some angularity and
+shading bands remain on the neck. The drape uses baked age morphs.
+
+The initial silhouette test misclassified dark jersey pixels as
+background. Compare against the actual clear colour. The earlier
+untrimmed Omar build failed the new trimmed topology count as expected.
+tests/vivid/portrait_bust.py confirms one remaining boundary at the
+bottom hem on both final packs, coincident seam coefficients, 36
+interpolation samples per actor and full central bottom coverage.
+docs/evidence/vivid-living-face-bust.json covers 38 repeated frames,
+cold and warm interactions, both profiles via linked Studio MCP and
+nine Mac tests. Next improve the hairline, eye detail and neck shading.
+Platform, performance and release checks remain open. No new frames
+or generated packs uploaded.
+
+### 2026-12-31 · Catalog scalp strands · 734d9cc1ce
+
+tools/vivid-creator/transfer_strands.py binds 32,065 sampled scalp
+ribbons per head to stable barycentric coordinates, reorients the
+source curves, retains four optical samples per vertex and shades
+the recipient scalp tiles. Both portraits share the same haircut
+and thinning pattern. Source topology and position distinguish
+scalp fibres from facial hair. The original brows and lashes remain.
+The first bind mixed two unit normals into a shorter vector. The
+final export rescales all corresponding morph directions together.
+
+The initial dense groom submitted Iris cheek edits at age 34 in
+82 ms median on cold Chrome. Sharing HumanFaceBrushPreview for
+catalog identities lowered that to 22.5 ms with 19 matching frames.
+This comparison preceded the normal correction. The final packs
+still add about 40 MiB each and age changes link two programs.
+
+The initial recording collided with an existing evidence ID. Reran with a unique ID.
+docs/evidence/vivid-living-face-catalog-strands.json covers five ages per head,
+root distance, tangent frame, collar, 38 reproduced Chrome frames,
+two linked Studio profile round trips and nine Mac tests.
+Next improve eyes, brows and neck shading. Platform, performance and
+release checks remain open. No generated packs or new frames uploaded.
+
+### 2026-12-31 · Catalog eye transfer · 25fe39db22
+
+tools/vivid-creator/transfer_eyes.py replaces the shared eye mesh
+with the two Nobody globes. HumanMaterials.cpp applies the original
+catalog pigment over the measured iris luminance. The first browser
+test assumed gaze and pupil edits moved the same area. Omar's smaller
+light response changed 39 pixels in one eye. tests/vivid/portrait_eyes.py
+now checks pupil and iris areas separately with minima of 25 and 144
+changed pixels per eye. Both actors passed in Chrome.
+
+docs/evidence/vivid-living-face-catalog-optics.json records 38 repeat
+captures, Studio save and restore through MCP and nine Mac tests.
+Next address age relief around the lids and cheeks. The catalog still
+has its original lids and brows. Full platform and performance gates
+remain open. No generated packs or new frames uploaded.
+
+### 2026-12-31 · Catalog facial relief · 275f8b52ff
+
+tools/vivid-creator/transfer_relief.py samples measured age deltas
+at two scales in the same chart as transfer_pigment.py. It transports
+normal displacement and local tilt to the existing signed targets.
+The first child pass inverted adult cheek creases. Compensating the
+adult bind and widening the child filter reduced peak displacement
+at eight from 1.28 to 0.66 mm on Iris and 1.40 to 0.69 mm on Omar.
+
+tests/vivid/portrait_relief.py sampled 33 blend states per actor.
+Minimum triangle orientation cosines against the smooth warp were
+0.829 and 0.721. Both 34-year frames matched the prior packs exactly.
+docs/evidence/vivid-living-face-catalog-relief.json records 38 repeat
+captures, opposite age 90 key directions and reset, nine Mac tests
+and signed Studio persistence through MCP. Next address neck bands
+and the angular collar, fine skin shading and per-identity eyelids.
+Full release and platform checks remain open. No new frames uploaded.
+
+### 2026-12-31 · Neck and shoulder registration · 54e7783b17
+
+tools/vivid-creator/transfer_bust.py registers the measured neck by
+azimuth and height. The first radial pass overcorrected two child
+triangles. A uniform early side adjustment then broke the Iris collar
+orientation check. The final fit uses the recipient flare and fades the
+early correction before reaching the garment. Thirteen intermediate
+rings replace five. The drape remains baked.
+
+tests/vivid/portrait_neck.py compares the result with 275f8b52ff.
+Across 39 samples per actor the minimum orientation cosines were 0.892
+for Iris and 0.698 for Omar. The central strip is a local banding metric,
+not a whole-image quality score. tests/vivid/portrait_bust.py checks
+the closed seam and interpolated garment. See
+docs/evidence/vivid-living-face-catalog-neck.json for 38 repeat frames,
+key light reversal, linked Studio MCP persistence and nine Mac tests.
+Next address age-specific brows and youthful skin. Some jaw shadow
+boundaries remain. Platform and release checks are open. No new
+generated packs or captures uploaded.
+
+### 2026-12-31 · Catalog brow transfer · 74bef1702b
+
+tools/vivid-creator/transfer_strands.py --brows projects the measured
+ribbons around each recipient arch onto the final skin. The first
+trial duplicated the pigment material slots and rendered dark elder
+brows. Reusing the existing scalp slots restored the optical controls.
+The scalp-only shadow exclusion now has a separate brow region check.
+
+tests/vivid/portrait_brows.py and portrait_strands.py verify the 5,255
+root positions per actor across five poses, original segment lengths,
+optical channels, tangent frame and elderly highlights on both sides.
+docs/evidence/vivid-living-face-catalog-brows.json records 38 repeat
+frames, relighting, linked Studio MCP persistence and nine Mac tests.
+Next address childhood skin texture, remaining adult proportions and
+eyelid motion. Brow density remains high in youth. No generated packs
+or additional frames uploaded. Platform and release gates remain open.
+
+### 2026-12-31 · Childhood surface and skin · 80530f2a4a
+
+tools/vivid-creator/transfer_youth.py registers the measured child
+mouth and front envelope, replaces adult shading in the first skin
+tile and retains the other three. transfer_strands.py --brows reduces
+the eight-year ribbon width to 48% while keeping fibre centrelines.
+The first fit accentuated the zygomatic ridge. Nearest normal sampling
+then produced spurious lines beside the lips. The final pass derives
+the shading direction from the smoothed surface envelope.
+
+tests/vivid/portrait_youth.py compares twelve depth windows, 21 blend
+states, cheek normals, tile contrast and brow geometry. Mean local
+depth errors dropped from 4.989 to 1.292 mm for Iris and 7.185 to
+2.594 mm for Omar. The 24/34/58/80/90 frames matched the prior builds.
+docs/evidence/vivid-living-face-catalog-youth.json covers 38 repeated
+frames, linked Studio MCP persistence and nine Mac tests.
+Next address catalog lid motion and the remaining heavy eye shadows.
+The local measurements do not establish overall age perception.
+No new frames uploaded. Full platform and release checks remain open.
+
+### 2026-12-31 · Catalog eyelid motion · 506223b0ac
+
+tools/vivid-creator/transfer_lids.py fits measured upper and lower
+travel to Iris and Omar, including lash movement and globe recession.
+The first web build hid blink controls on transferred portraits.
+demos/vivid-portrait/main.cpp now queries the actual morph set.
+tests/vivid/portrait_lids.py checks the fitted margins and compares
+the open frames to the preceding builds. A strict comparison below
+the eyes picked up small shadow changes on the shirt and cheek.
+The test caps those at 64 pixels and four display levels.
+
+docs/evidence/vivid-living-face-catalog-lids.json covers 50 repeated
+captures, linked Studio MCP persistence and nine Mac tests.
+tests/vivid/portrait_bench.cjs verifies pupil occlusion under light
+edits, return to rest at five ages and zero new shader links at the
+first blink for cold and warm visits. The local comparison still shows
+dark eye sockets, smooth skin and coarse hair highlights. Next tune
+the lighting against the source at matched framing and inspect hair.
+No new frames uploaded. Full platform and release checks remain open.
+
+### 2026-12-31 · Portrait framing · 7df43017a1
+
+demos/vivid-portrait/PortraitCamera.h retains the interactive home
+at 16 degrees. The feature landed locally in d89e1275b8. InputFlow now supplies orbit and zoom to Renderer3D.
+The eyes follow the viewer. Fledge picking uses the same home targets,
+with drag points reprojected through a plane at eye depth. This only
+approximates the skin at oblique views. The first layout grew the
+retina capture by two rows. Tightening desktop spacing restored
+1262 by 1262 screenshots at the benchmark viewport.
+
+docs/evidence/vivid-living-face-camera.json covers cold and warm
+Chrome runs on Nobody, Iris and Omar. Check both cheeks at 2x
+frontal, reject nose drags and restore the authored pose. The initial build reproduced
+its own frames but failed the prior open-eye regression. Comparing
+the GPU frame buffers isolated rounding in the directional light,
+which changed fine shadows. 7df43017a1 anchors the angle to its
+home contribution. At 8, 24, 58 and 90 all three heads now match
+their previous home frames byte for byte. The 12 degree pose helps compare landmarks but changes exposure
+unevenly. The bridge and chin still look bright at older ages.
+Next inspect skin shading and strand highlights. New renders remain
+local. Release gate and platform checks remain open.
+
+### 2026-12-31 · Camera regression evidence · a7ccea75de
+
+The readiness check flagged the previous native report because it
+predates the camera changes. Rechecked tests/vivid/portrait_lids.py
+against both current web builds, linked Studio and MCP on both heads
+and the nine Mac cases. docs/evidence/vivid-living-face-camera-native.json
+supersedes the old report in the active set. The previous report stays
+in the evidence history. Next check light response on the nose and chin.
+
+### 2026-12-31 · Catalog skin surface · b82f7414fc
+
+tools/vivid-creator/transfer_surface.py reorients slopes with the
+orthogonal part of the face chart Jacobian and adds them to the
+catalog normals. Multiplying both roughness maps initially made the
+nose too glossy. Blend squared GGX widths instead. Only the two
+existing textures change. The field stays attached to the surface
+as the shared runtime adjusts age, light, pressure and moisture.
+
+tests/vivid/portrait_surface.py checks the fitted directions, oil
+distribution, protected islands and identical non-surface files.
+At 2x in Chrome all eight patches gained local contrast. Mean patch
+brightness moved by at most 4.2 display levels. This measures detail,
+not perceptual parity. docs/evidence/vivid-living-face-catalog-surface.json
+also covers cold and warm visits, signed Studio and MCP persistence,
+lid closure and nine Mac tests. Next inspect highlights on the
+measured head and strand density. New frames remain local.
+The full release and platform checks remain open.
+
+### 2026-12-31 · Fine scalp sampling · 0171ba2a0e
+
+tools/vivid-creator/nobody.mjs --fine-groom includes a second set of
+real scalp roots. The original trial with 60,050 ordinary scalp fibres
+ran on Nobody but failed on Iris. Fourteen deformation channels on
+607,697 vertices required 17,015,516 texels, beyond the 2^24 limit.
+Keeping the posterior cap at standard density leaves 55,229 ordinary
+scalp fibres on Nobody, 54,506 on Iris and Omar. Both catalog meshes
+fit at 15,956,668 texels and retain all channels. The first blink
+comparison used standard-density geometry and failed the unchanged
+buffer assertion. Rebuilt both pre-blink baselines from the fine source.
+
+tests/vivid/portrait_fine_groom.py checks centreline motion, pigment,
+ribbon width, morph storage and matched frames. Width times chord
+stays within 1% at all four anchors. In the 58 and 90 year temple
+patches high-frequency contrast drops from 16.03 to 13.43 and 11.59
+to 10.34 at DPR 2. This does not establish a match to the source.
+A combined run exhausted disk space during screenshot capture. The
+four docs/evidence/vivid-living-face-fine-groom-*.json reports cover
+cold and warm Chrome runs, both Studio sessions via MCP and nine Mac tests.
+Next address scalp exposure and skin light balance. New frames stay
+local. Platform and release gates remain open.
+
+### 2026-12-31 · Directional scalp transmission · 312199bd4c and 75a01cda7f
+
+tools/vivid-creator/transfer_scalp.py estimates optical depth from
+four sets of posed scalp ribbons. Opaque age atlases use alpha for
+transmission. The graph supplies the additional angular path under
+the main light in ModelShaders on Metal and GLSL. The ambient bake
+remains. This is an approximation of Nobody's fibre light response.
+
+The first test included the end of a sideburn under the right light
+at 58% of frame height. Twelve pixels at the temple exceeded one
+level. tests/vivid/portrait_scalp.py now checks the central face
+and the entire jaw and neck separately, requiring zero changes over
+one level there. The matched RGB and geometry checks remain exact.
+The three Chrome reports compare the four age anchors and both key
+directions. The native report covers two Studio MCP sessions and
+nine tests. See docs/evidence/vivid-living-face-scalp-*.json.
+
+The measured age 58 frame still has stronger forehead highlights,
+darker lids and a thinner frontal hairline than the source. Next
+align skin response and orbital lighting. New frames remain local.
+Platform, performance and release gates are open.
+
+### 2026-12-31 · Skin reflection and studio orbit · 5d12cce2b5
+
+HumanMaterials supplies skinOil to the GGX path for opaque age heads.
+ModelShaders uses the measured roughness map to estimate sebum, a
+smoother normal on the broad lobe and correlated Smith visibility.
+The previous sharp additive response stays on other skin materials.
+The transferred map blends two finishes. Its oil is approximate.
+PortraitCamera.h rotates the three HEYKEL centres relative to camera
+pitch and yaw. The web demo uses a directional key, two local lights
+and a hemisphere approximation. Area integration remains open.
+
+The first BRDF-only run reduced the measured 58 forehead peak from
+215 to 204 with the previous lighting. Adding the rig brought it to
+196. The other measured peaks changed from 200 to 186 at age 8,
+214 to 194 at 24 and 217 to 203 at 90. These are 8-bit grayscale
+values in a fixed forehead patch. This does not prove a visual match.
+The eye region still reads dark. Mean brightness in the measured
+lid patch fell by 0.56 at age 58. Next isolate orbital occlusion,
+lash coverage and sclera lighting from broad skin changes.
+
+The early sample-only check lacked key and orbit captures. A read
+during capture also reached an incomplete PNG. The finished cold
+and warm Chrome runs passed on three heads. See the four
+docs/evidence/vivid-living-face-reflection-*.json reports for
+tests/vivid/portrait_specular.py, the light centre test, both Studio
+sessions and nine Mac tests. Captures remain local. Platform,
+performance and release gates are open.
+
+### 2026-12-31 · Moving eyelid shadows · 953199a3ee
+
+HumanPortraitBlink::fitEyeMargins samples each shaped lid after gaze.
+The first graph with per-eye coefficients linked four programs on
+age changes, and the innermost child sample landed on the canthus.
+Moving the measured side samples to 22% of globe width from centre
+and packing the distances into unused eye vertex colours fixed both.
+The signed 1/8 mm distances follow the head. The vertex shader
+infers closure from the 0.7 mm corneal retraction. The first lit
+version exposed too much sclera. The final shader weights the corners
+by remaining gap and tapers the fill beyond the limbus.
+
+tests/vivid/portrait_aperture.py compares paired Chrome frames. All
+15 closed-eye pairs were unchanged within one level per RGB channel.
+At 34, the measured half blink changed 661 and 735 pixels around
+the two eyes. All six cold and warm runs linked two programs per age
+and zero on blink. The four docs/evidence/vivid-living-face-aperture-*.json
+reports include both Studio sessions and nine Mac tests. The Metal
+blink fixture exercises the morph and clock. Pixel isolation was
+checked on WebGL only. New images remain local.
+
+This upright portrait approximation uses three columns per lid and
+two samples of the key elevation. The source also integrates horizontal
+extent and individual lash occlusion. Next check upper-lid skin, lash
+density and the fold above the eye independently of globe shading.
+Platform, performance and release gates are open.
+
+### 2026-12-31 · Individual eyelashes · 4074627a06
+
+Run tools/vivid-creator/transfer_lashes.py after the scalp pass.
+The pinned Nobody generator fits 248 upper and 83 lower fibres to
+the measured face and separately to Iris and Omar. The catalog lid
+has only 28 stations. Measuring against just its vertices overestimated
+the gap at up to 2.071 mm. Sampling actual triangle edges in twelfths
+bounds the maximum at 0.361 mm there. All three heads stay below
+0.75 mm at the four sampled ages with lids open and closed.
+
+tests/vivid/portrait_lashes.py checks all eleven stations against the
+source curves and taper, unchanged other primitives, travel and texture
+capacity. The four docs/evidence/vivid-living-face-lashes-*.json reports
+cover 45 paired WebGL frames including partial closure, gaze and key
+sweeps, six cold and warm runs, two linked Studio sessions and nine
+Mac tests. Screenshots remain local. The native tests cover loading
+and editing. Frame comparisons cover WebGL only.
+
+The fine tips disappear at fit scale. The pass samples dry fibres.
+Wet clumping and individual lash shadows remain open. The original
+age series still differs in light, skin relief, brows and beard density.
+Next compare matched lighting and facial hair at portrait scale.
+Platform, performance and release checks remain open.
+
+### 2026-12-31 · Measured beard · 071e48e87d
+
+tools/vivid-creator/nobody.mjs now uses the age-groom tables for beard
+rows. All 104503 follicles active at any of the four sampled poses share
+topology across ages. The measured portrait with scalp and lash passes
+uses 16682904 morph texels, leaving 94312. Catalog scalp and brow
+selectors exclude the beard segment counts. Neither catalog identity
+acquired a beard. The plain export retains its previous approximation.
+
+tests/vivid/portrait_beard.py matches seed and triangle attachment,
+reconstructs the curved tip from the local frame and checks radius and
+pigment. The first frame isolation estimate excluded the forehead.
+The source has 6342 live type 1 rows above eye height plus 20 mm at
+age 8 and 6992 at age 24 by triangle centroid. Keep that region in
+the young frame test. See docs/evidence/vivid-living-face-beard-nobody.json
+for four age anchors, eleven paired frames and cold and warm Chrome.
+This step did not rerun Studio or Metal on the new measured head.
+
+Short stubble uses a chord. The opaque ribbon approximation makes
+some young cheek fuzz look like bright points. Upstream kil.wgsl
+samples the underlying skin for vellus shading and varies grey beard
+glints by direction. Address this and the brow lighting next. Platform,
+performance and release checks remain open. New frames remain local.
+
+### 2026-12-31 · Facial hair coverage · e59e5c675b
+
+The coverage implementation at f197f753b5 passed the measured web
+test. Its first Studio session timed out before the first frame.
+The glTF reader reported a missing head.bin. The file existed but
+exceeded the 128 MiB read limit in StudioFacialGpuPreview.cpp.
+tools/vivid-creator/pack_studio.py splits the final measured export
+into separate buffers at view boundaries. The first implementation
+revisited remapped views while handling the second source buffer.
+Grouping original views before mutation fixed this. The measured pack
+passed tests/vivid/portrait_pack.py for all 151 views and 147 accessors.
+Studio reads the packed copy. Browser and conversion checks still
+use the original. No Studio read limit changed.
+
+Use tools/vivid-creator/nobody.mjs --portrait-fibres with --age-groom
+for the 385 mm framing. The home-view formula from kil.wgsl reduces
+the visible width of lifted vellus fibres. Packed brow radii replace
+the previous 1.35, 1.65 and 2.4 multipliers. Catalog transfer_strands.py
+reads the mesh flag and skips a second 0.48 child width adjustment.
+It also recomputes the brow shadow. No runtime buffer was added.
+
+tests/vivid/portrait_coverage.py initially required byte-identical
+transported directions. Rounding the two new float32 edges changed
+the midpoint and the Iris normal by up to 1.79e-7. The test allows
+5e-7 on catalog ribbon normals and tangents and checks centre lines
+and width independently. All twelve radius distributions matched
+within 0.003 micrometres. At age 8, 21099 hairs on the measured head
+lost more than 0.1 micrometres in apparent diameter. The new pack
+retains all 104503 beard and vellus rows.
+
+The five docs/evidence/vivid-living-face-coverage-*.json reports cover
+27 paired frames, three linked Studio sessions, nine Mac tests and
+sequential Chrome timings. The first cold run overlapped a web build.
+The Omar report write failed with ENOSPC. Deduplicating identical
+local generated files and rerunning Omar produced a complete report.
+The separate sequential run observed cold and warm age submission
+medians of 111.9 and 101.4 ms before, 102.6 and 105.3 ms after.
+One local pair is insufficient to establish a performance improvement.
+Frames remain local. The radius is baked for a home view. Zoom does
+not resample coverage. Vellus and brow lighting remain opaque and
+the skin underneath is not sampled. Eye socket shadows remain deep.
+Next compare direct and indirect diffuse lighting with the reference.
+Platform, performance and release checks remain open.
+
+### 2026-12-31 · Nobody studio key · 2d368f0528
+
+engine/character/vivid/HumanPortraitLight.h moves the camera-relative
+HEYKEL directions out of the web host. HumanStudioLighting.h shares
+the gains and placement with Creator and native Studio. Setting the
+nobody preset on the measured portrait uses its actual metre scale.
+Other rigs retain their previous defaults. The key stays directional
+and shadowed. The added local source samples the bottom row centre
+of the outer 4x4 panel. It does not have a separate shadow map.
+
+The first build exposed a missing separator in the preset array.
+The first light test lifted the neck and hair too much. Lowering
+the bottom sample from 1.48 to 0.82 and the rim from 2.4 to 1.6
+kept the lid lift and restored contrast. tests/vivid/portrait_key.py
+checks fifteen paired home images. At 58 the measured upper-lid
+patches gained 12.24 and 8.27 luma levels and the forehead 3.49.
+These are screen-space measurements and do not prove source parity.
+
+The four docs/evidence/vivid-living-face-boxkey-*.json reports cover
+three linked studio.humanStudioLighting sessions, nine Mac tests and
+six cold and warm Chrome runs. New frames remain local. The native
+first view still frames the full bust, making the face small.
+Next share home framing with native Studio, keeping manual orbit and
+the explicit full view. Platform and release gates are still open.
+
+### Studio portrait framing · 9a01644949
+
+StudioScene now uses HumanPortraitCamera for the initial view of measured
+and transferred assets and for the face command. Full and torso restore
+the previous lens. The camera serial and character GUID still guard edits.
+See docs/evidence/vivid-living-face-framing-native.log.txt for the three
+signed Creator sessions, projection comparisons and nine Mac tests.
+The HTML5 lens formula moved into the shared header. Browser runs for
+2d368f0528 predate this move. No new screenshots were published.
+The closer native view reveals dotted beard and brow coverage on the
+measured head. Check native fibre sampling next. Release gates remain open.
+
+### Studio portrait sampling · 0fe0484102
+
+StudioScene requests bounded PRISMA raster sampling for VIVID measured
+and transferred heads. Retain the original FXAA for unsupported sizes or
+backends and disabled HDR. Initial build hit disk exhaustion. Consolidated
+byte-identical scratch exports, rebuilt Studio and the Metal compositor test.
+See docs/evidence/vivid-living-face-fibress-native.log.txt for the three
+linked 4 × 4 resolves, HDR-off run, regional comparisons against 9a01644949
+and nine Mac tests. The default CTest run skipped the opt-in Metal test.
+Reran with NEMI_MACRO_SSAA_GPU=1 and verified Passed in
+docs/evidence/vivid-living-face-fibress-metal.log.txt. On the measured
+head the GPU median rose from 3.61 to 7.06 ms at 392 × 414. Skin
+brightened slightly with the HDR path. This tests
+still views, not temporal stability or non-Metal GPU cost. New frames stay
+local. Check motion and wet film / free water interactions next.
+
+### Cheek cap motion · 6ee3a2f7dc
+
+engine/fledge/vivid_face.fdg adapts the adhesion law from Nobody su/deri.wgsl.
+FaceWeather keeps per-actor speed, HumanMaterials projects the cap footprint
+and Studio and HTML5 supply portrait age. This is a fixed three-track proxy,
+not a full surface field. Dry and frozen paths clear, wind moves sliding
+beads laterally. The first file write failed with ENOSPC. Restored the
+affected source from HEAD and reapplied edits with atomic replacement.
+One early Chrome visit timed out during staging and an Iris frame write
+hit ENOSPC. Verified staged files and reran. See
+docs/evidence/vivid-living-face-caps-native.log.txt for 18 Fledge cases,
+three browser comparisons, three signed Studio runs and nine Mac tests.
+Local comparisons under compare.html#capspair show small moving glints.
+Next address detachment using the existing presentation FX owner without
+writing simulated fluid mass from cosmetic floats. Cross-platform, full
+visual parity, dependency and release gates remain open.
+
+### HTML5 jaw release · a8ce1a194e
+
+FaceWeather appends cosmetic releases. FaceDrips samples a strip of
+posed triangles on the two supported UV layouts. The VIVID portrait
+submits the result to one SpectraFX BatchWorld. No gameplay writes.
+The first Web build failed on float2 subtraction. Expanded components.
+Iris packaging hit ENOSPC, then passed on retry. See the two
+docs/evidence/vivid-living-face-drips-{native,web}.log.txt reports.
+Fledge 18/18, native jaw interpolation and nine Mac checks passed.
+Chrome observed changing pixels below the jaw, adhesion, thawed dry
+reset and freeze on all three assets. New frames stay local under
+compare.html#freefall. Studio rebuilt but does not yet draw airborne
+drops. Next share the release effect with its native preview and test
+scaling, pose changes and pause. Fixed sprite size and launch speed,
+arbitrary gravity, dynamic film and liquid collisions remain open.
+
+### Studio jaw release · 2e7faca20c
+
+FaceDropEffect supplies one SpectraFX recipe to Studio and HTML5.
+StudioFacialGpuPreview uses the actor clock and transforms the release
+once, then advances the particle in metres. Two native builds ran out
+of disk space. Serial build succeeded. The Metal fixture verified the
+drop, pause, resume and dry reset. Linked Studio and MCP observed
+draws on Nobody, Iris and Omar. Nine Mac checks and 18 Fledge cases
+passed. Rechecked Chrome on Nobody only for this shared recipe.
+See docs/evidence/vivid-living-face-nativefall-{native,web}.log.txt.
+Local ages.html compares the four original ages with the earlier
+studio-lit Web frames. Bright sclera, sparse frontal hair at 58 and
+skin contrast still differ. Next compare ocular shading with the
+source, including iris occlusion. Three runoff lanes, fixed sprite
+size and speed, no liquid collisions. Visual parity remains open.
+
+### Eye pigment · a8d74d57a3
+
+The offline exporter uses the original neutral profile, polar iris
+occlusion, limbal tint and separate left/right seeded vessel layers.
+The first pass retained a hard white edge. The second uses arc distance
+for the scleral transition and three vascular layers. Both generated
+new eyes. All other packaged files matched the previous studio-lit
+Nobody assets. Chrome at DPR 2, ages 8/24/58/90, showed changes over
+one byte level confined to the eye regions. Mean screen luma fell
+15.29 to 17.52 levels across the eight changed patches. This measures
+the difference from the previous build, not a match to the reference.
+Cold/warm ready 1775/1095 ms, first blink submit 12/15 ms, zero links.
+On the first Studio run Omar timed out waiting for age 8, wetness
+0.875 and a ready preview after a successful drop. The combined check
+did not isolate the condition. Full rerun without edits or timeout
+changes passed all three linked Studio and MCP previews and nine Mac
+tests. Investigate intermittent apply readiness if it recurs.
+See docs/evidence/vivid-living-face-vessel-{native,web}.log.txt.
+Local eye-pigment.html and ages.html use the new measured frames.
+Remaining differences include the window reflection and lower lids.
+Next interpolate upstream eye profiles with the same age weights as
+the skin, retain recipient colour edits and test the old UV fallback.
+The current map uses 58 for all poses and direct-light cavity weighting.
+
+### Age-dependent eyes · a04e01b086
+
+With skin and eyes, the bridge packs four 512-square anchors in each
+tagged 1024-square glTF image. HumanMaterials shares the skin weights.
+The live eye graph uses the flipbook node and reconstructs the pupil
+slope from its current radius. Existing untagged maps keep their UVs.
+Tests cover the bake, age 41 between anchors, constant GLSL and MSL,
+recipient colour preservation through transfer_eyes and the untagged
+fallback. The standalone Creator rebuilt. A separate diagnostic Chrome
+launch hit ENOSPC. The running capture and subsequent full cold/warm
+benchmark passed. Consolidated identical intermediate clay exports.
+
+Chrome at DPR 2 changed 3115, 3458 and 2332 pixels by over one byte
+level at 8, 24 and 90, confined to both eye regions. Age 58 kept the
+prior maps byte-for-byte and the frame within one level. Cold/warm
+ready 1766/1122 ms, first blink submit 9.1/6.5 ms, zero links.
+On Iris the first Studio run timed out after resetting and loading
+the profile. Probe-only commit 6e31c6000a reveals Apply separately,
+checks all draft fields first and reports the last state on timeout.
+No timeout increase. The rerun exercised Nobody, Iris and Omar with
+four confirmed submissions each. Nine Mac tests passed. The original
+intermittent failure has no confirmed root cause.
+See docs/evidence/vivid-living-face-ageiris-{native,web}.log.txt.
+The local eye-age.html gallery shows the comparison. Bright sclera
+at 24 and a broad key reflection remain visible. Next compare the
+age-varying upper lid contact response and reflection with gzUst and
+gzYansiL, with separate blink and gaze checks.
+
+### Eye atlas evidence refresh · 97edec9a43
+
+The initial ready check rejected the older Web report because the
+linked Studio test changed. Repeated the full Chrome and two catalog
+transfer checks with the updated test in the tree. See
+docs/evidence/vivid-living-face-ageiris-web-recheck.log.txt.
+Original results remain available. Release checks are still open.
+
+### Posed lid contact · 483931c683 and 5cfa9b14a9
+
+GLSL and Metal use the existing fitted lid gap and age phase for
+the two-scale gzUst contact falloff. The tagged eye now carries
+negative one minus phase in the previous pupil-slope slot. Untagged
+eyes keep the positive slope. The reflection masks a tilted source
+with aggregate lash coverage. A second pass added filtered variation
+from gzPencere. Individual reflected lashes are not traced.
+
+Chrome at DPR 2 confirmed changes confined to the open eyes at
+8/24/34/58/90, none above one level at closure, smaller changes at
+partial blink and bilateral response in both key and gaze directions.
+The intermediate contact-only capture isolated the pane variation.
+Cold/warm ready 1888/1151 ms, first blink submit 17.1/11.2 ms.
+Iris and Omar passed the cold/warm HTML5 interaction checks at DPR 1.
+The local three-head comparison was captured separately at DPR 2.
+See docs/evidence/vivid-living-face-lidglass-{native,web,catalog}.log.txt.
+
+Two Mac static archive builds hit ENOSPC. Compressed older scratch
+exports. Retried the client archive and used Apple libtool in one
+pass for the hosted archive, verifying all 101 members against the
+generated CMake object order. CMake finished Studio, MCP, Creator and
+tests. The first linked run exhausted scratch space after Nobody.
+Commit 5cfa9b14a9 added opt-in buffer links for generated test packs.
+The rerun verified the 23 source buffers by hash after shutdown.
+Nine Mac checks and twelve linked preview applications passed. All
+twelve temporarily compressed scratch exports were restored.
+See local eye-lids.html#motion for a bright crease during closure.
+Next check the blink normals, relief and upper lid silhouette before
+changing skin or eyelash shading. Visual parity remains open.
+
+### Dense measured lids · 5ce41bc423
+
+tools/vivid-creator/eyelid-patch.mjs bakes Nobody yama topology and
+PN curvature at the age anchors. 167427 vertices and 333392 triangles
+replace 19987 covered triangles. The initial single mesh needed more
+than 2^24 morph texels and failed HTML5 upload. A rigid child groom
+without empty blink layers uses 11304050 total texels. Its initial
+brush capture failed the standalone head constraint. HumanFaceShape
+and HumanImport now recognize co-bound groom fibres. Offset children
+are rejected by the brush test. Studio packing split the primary buffer.
+
+Subdivision alone barely changed the bright ridge. Relaxing upper
+lid normals at closure lowered the mean column peak luminance step
+in the screen-right band at age 34 from 28.85 to 21.47 halfway
+and 26.95 to 19.39 shut. A bright seam still shows in some poses.
+Chrome DPR2 cold/warm ready 2004/1172 ms, first blink submissions
+15.3/0.8 ms with zero new shader links. Five ages reset exactly.
+Warm median age submission rose from 101.8 to 116.7 ms and the
+34-year pressure sample from 25.5 to 44.0 ms across these runs.
+Measured, Iris and Omar passed twelve linked applications in total.
+Nine Mac tests passed. See the lidmesh-native and lidmesh-web logs
+under docs/evidence. Local gallery entry opens ages.html, with a
+link to lid-mesh.html. No generated faces or new captures published.
+
+Next compare matching reference lighting and the hairline, then
+revisit the moving crease and lower lash contact. Catalog heads
+still use their own topology. Release checks remain outstanding.
+
+### Eye-relative studio light and pigment · 2206089c3c
+
+The exported origin is the eye midpoint. The HEYKEL target previously
+used the uncentred world coordinates. HumanPortraitLight now subtracts
+the adult midpoint and shares the same key and lower gains across Studio
+and the web. All four ages keep that frame. HumanMaterials uses Fledge
+weights for the measured atlas exposure in both live and baked paths.
+The grey tile test isolates that response from transferred catalog skin.
+
+Initial key changes worsened grid error from 16.19 to 16.48. A spot
+approximation to the strip flag darkened the head (29.86). Reverted
+that experiment. Catalog staging used a missing previous data file,
+then verified the packed data against the correct baseline.
+The final four-age display RGB absolute means moved from 19.25 to
+17.39 on seven landmarks, 19.50 to 18.10 on eight check regions and
+16.19 to 15.79 on the calibration grid. Individual grid errors rose
+by 0.07 at 24 and 0.06 at 90. Check regions regressed at 8 and 24.
+These samples informed selection and do not establish perceptual parity.
+
+See docs/evidence/vivid-living-face-palette-{web,catalog,native}.log.txt
+for three Chrome cold and warm runs, twelve linked applications and
+nine Mac checks. Local studio-light.html shows before and after frames.
+No new renders published. Next compare the sparse lash roots, exposed
+neck and crown against the reference. Rim shielding remains open.
+
+### Wet lashes · 052639017c
+
+Use transfer_lashes.py --wet after dry fitting and optional PN lids.
+This bakes the pinned kirpikKur saturated correction separately for
+open and closed lids. The eight additions live on the lash child.
+The adult bind residual and the catalog offset use the existing
+HumanPortraitBlink weights. Studio copies authored blink weights
+or uses its face idle. HTML5 uses the same overlay, surface film
+and unfrozen fraction. Appearance-only selection skips fitted child
+nodes so a second groom mesh no longer hides a standalone portrait.
+
+Checked the centres, displacements and normals of all 331 fibres in
+eight poses on each head. GPU storage remains below 2^24 texels
+at 11478818 for Nobody and 16430280 each for Iris and Omar.
+The wet endpoints match the generator. Intermediate moisture uses
+linear interpolation. It does not evaluate the nonlinear generator
+between endpoints. Root centres stay fixed. The dry reset is exact.
+
+See the wetlash-{curves,web,catalog,native} reports for 33 paired
+wet frames, Chrome cold and warm, 12 applications in linked Studio
+and nine Mac checks. Moving jaw drops differ between independent
+runs. Only the upper face is tested for isolation in those frames.
+Local wet-lashes.html compares the prior and current curves under
+the same wet look. Fine tips still break up at portrait scale.
+Next check subpixel fibre coverage and individual shadows. Full
+scalp dynamics and the delivery gates remain open.

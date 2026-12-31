@@ -1,0 +1,11 @@
+{
+  "sha": "6ee3a2f7dc352badd5bb93a1bb9fe12d8cd5b22a",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; fledgebin=$(sed -n \"s/^NEMI_VIVID_FLEDGE:FILEPATH=//p\" build/debug/CMakeCache.txt); \"$fledgebin\" test engine/fledge/vivid_face.fdg; for actor in nobody iris omar;do echo \"$actor\"; node tests/vivid/portrait_runoff.cjs http://127.0.0.1:58094/$actor-caps/;done; python3 -B tests/vivid/portrait_pack.py build/width-nobody build/width-studio; c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_studio_lights; build/portrait_studio_lights; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --frames build/caps-native-frames/studio --head build/width-studio/head.gltf --look build/width-studio/appearance.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --frames build/caps-native-frames/iris --head build/width-iris/VividHeads/Female/iris-short.gltf --look build/width-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --frames build/caps-native-frames/omar --head build/width-omar/VividHeads/Male/omar-short.gltf --look build/width-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-caps-native.log.txt",
+  "sha256": "993b606eca90175587a0ce7780a7e431880cf395c11995429c24fe126b79b333"
+}

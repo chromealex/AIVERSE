@@ -68,7 +68,10 @@ for(uint iter=0;iter<4;++iter){
     for(uint i=lane;i<u.count;i+=stride){
         if(nodes[i].w==0||u.radius<=0)continue;
         Vec p=nodes[i].p;
-        Vec delta=contact(p,Probe{Vec{u.x,u.y,u.z},u.radius});
+        // The same positional constraint and reaction accounting on both
+        // backends. Released nodes keep the velocity of their previous tick.
+        Vec delta=int(i)==u.attached ? Vec{u.tx,u.ty,u.tz}-p :
+            contact(p,Probe{Vec{u.x,u.y,u.z},u.radius});
         if(dot(delta,delta)>0){
             nodes[i].p=p+delta;
             nodes[i].hits=1;

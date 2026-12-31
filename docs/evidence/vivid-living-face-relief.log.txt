@@ -1,0 +1,70 @@
+8 adjusted normals 58101 minimum dot 0.96482
+24 adjusted normals 69160 minimum dot 0.96483
+58 adjusted normals 44086 minimum dot 0.96482
+90 adjusted normals 112343 minimum dot 0.96481
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+    Start  122: vivid_human_appearance
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.05 sec
+    Start  538: shader_graph
+2/9 Test  #538: shader_graph ......................   Passed    0.30 sec
+    Start  965: vivid_human_wardrobe
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    2.71 sec
+    Start  966: vivid_face_shape
+4/9 Test  #966: vivid_face_shape ..................   Passed    3.38 sec
+    Start 1090: vivid_human_import
+5/9 Test #1090: vivid_human_import ................   Passed    0.79 sec
+    Start 1121: cloth_runtime
+6/9 Test #1121: cloth_runtime .....................   Passed   16.18 sec
+    Start 1144: studio_human_appearance_session
+7/9 Test #1144: studio_human_appearance_session ...   Passed   16.57 sec
+    Start 1146: studio_human_creator
+8/9 Test #1146: studio_human_creator ..............   Passed    2.21 sec
+    Start 1158: studio_facial_gpu
+9/9 Test #1158: studio_facial_gpu .................   Passed   18.10 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Label Time Summary:
+EDITOR    =  36.88 sec*proc (3 tests)
+GPU       =  18.10 sec*proc (1 test)
+
+Total Test time (real) =  64.70 sec
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed
+layer edges by debt id: {}
+engine tier inversions: 0 (debt 0)
+layers: OK
+Validated 354 skills, 28 intents and isolated library mappings
+studio-web typecheck OK
+# tests 124
+# pass 124
+# fail 0
+# tests 3
+# pass 3
+# fail 0
+cold ready ms 754
+cold canvas samples 4
+cold Nobody pupil and fold edits rendered and reset
+cold links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+cold age n=7 median ms to upload 22.0 to submit 62.1 to next RAF 62.6 first age edit 62.1 pressure n=2 to submit 103.4
+cold pressure age 34 n=9 median ms to upload 94.8 in GL upload calls 0.9 to submit 98.8
+cold pressure age 8 n=9 median ms to upload 94.8 in GL upload calls 0.8 to submit 98.7
+cold pressure age 90 n=9 median ms to upload 95.0 in GL upload calls 0.8 to submit 98.9
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 463
+warm canvas samples 4
+warm Nobody pupil and fold edits rendered and reset
+warm links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+warm age n=7 median ms to upload 28.7 to submit 63.7 to next RAF 64.1 first age edit 56.1 pressure n=2 to submit 99.3
+warm pressure age 34 n=9 median ms to upload 95.0 in GL upload calls 0.9 to submit 98.8
+warm pressure age 8 n=9 median ms to upload 95.0 in GL upload calls 0.9 to submit 98.7
+warm pressure age 90 n=9 median ms to upload 94.0 in GL upload calls 1.0 to submit 98.1
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest

@@ -1,0 +1,317 @@
+VIVID: --face-shape requires --asset and replaces --identity
+VIVID face: Unknown face shape field
+Three identical GPU age tables
+Youth fringe shadow changed channels 2322909
+GPU age 8 scalp 178605 brows 2707 direction changes 178599 2707
+GPU age 24 scalp 206568 brows 2149 direction changes 206564 2149
+GPU age 90 scalp 67500 brows 2473 direction changes 65340 2429
+VIVID_AGE_Chestnut visible edge pairs [ 91740, 114955, 104934, 66567 ] transmission [ '0.123', '0.025', '0.085', '0.247' ]
+VIVID_AGE_Ash visible edge pairs [ 14664, 17248, 68253, 33666 ] transmission [ '0.106', '0.026', '0.706', '0.742' ]
+Reproducible tangent samples 288580 regional roughness 180 235
+Chestnut 60386 fibres 392844 tangents
+Ash 33638 fibres 180422 tangents
+Sampled {
+  beard: 23250,
+  meanWidth: 62.46176605941136,
+  scalp: 32785,
+  brow: 1118,
+  elderBrow: 0,
+  curved: 16829,
+  reversed: 0
+} Arcs {
+  beard: 46300,
+  meanWidth: 31.32944312374991,
+  scalp: 32785,
+  brow: 1118,
+  elderBrow: 44,
+  curved: 16829,
+  reversed: 14
+}
+8 {
+  mean: 119.69287282319952,
+  change: 0.7718556301652892,
+  detail: 0.8822590761511216
+}
+24 {
+  mean: 115.61821594598584,
+  change: 0.4052676726682409,
+  detail: 0.8099819214876033
+}
+58 {
+  mean: 112.30811411599764,
+  change: 1.3484125959268005,
+  detail: 1.730325782172373
+}
+90 {
+  mean: 105.4953973583235,
+  change: 0.44449158795749705,
+  detail: 1.7439676800472255
+}
+VIVID_AGE_Skin 19044 vertices, vertical mm -8.731743320822716 3.109361045062542
+VIVID_AGE_Skin 18987 vertices, vertical mm -10.105720721185207 2.151653403416276
+VIVID_AGE_Skin 18966 vertices, vertical mm -8.2669947296381 1.7590196803212166
+VIVID_AGE_Skin 18984 vertices, vertical mm -7.3908912017941475 2.3375283926725388
+Lashes 4788 vertices, vertical mm -12.595162726938725 3.0577583238482475
+Lashes 4788 vertices, vertical mm -12.257246300578117 3.0586139764636755
+Lashes 4788 vertices, vertical mm -9.095009416341782 3.278086893260479
+Lashes 4788 vertices, vertical mm -9.865760803222656 3.4621451050043106
+Blink data added 4394128 bytes
+{
+  stubble: 11199,
+  adult: 46300,
+  crown: 2160,
+  moustache: 418,
+  scalp: 32785
+}
+cold ready ms 1394
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 4.799999952316284
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 55.3 to submit 101.1 to next RAF 101.8 first age edit 106.5 pressure n=2 to submit 20.1
+cold pressure age 34 n=9 median ms to upload 18.9 in GL upload calls 1.7 to submit 24.0
+cold pressure age 8 n=9 median ms to upload 19.0 in GL upload calls 1.7 to submit 24.0
+cold pressure age 90 n=9 median ms to upload 18.2 in GL upload calls 1.6 to submit 23.1
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 14.800000071525574
+cold blink 24 100 links 0 submit 12.799999952316284
+cold blink 58 100 links 0 submit 17.799999952316284
+cold blink 90 100 links 0 submit 13.399999976158142
+cold blink 34 50 links 0 submit 15.300000071525574
+cold blink 34 100 links 0 submit 12.800000071525574
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 907
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 14.299999952316284
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 59.4 to submit 99.9 to next RAF 100.5 first age edit 102.3 pressure n=2 to submit 23.8
+warm pressure age 34 n=9 median ms to upload 19.1 in GL upload calls 1.7 to submit 23.9
+warm pressure age 8 n=9 median ms to upload 19.4 in GL upload calls 1.6 to submit 24.2
+warm pressure age 90 n=9 median ms to upload 18.9 in GL upload calls 1.6 to submit 23.7
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 14.5
+warm blink 24 100 links 0 submit 14.600000023841858
+warm blink 58 100 links 0 submit 16.200000047683716
+warm blink 90 100 links 0 submit 1.4000000953674316
+warm blink 34 50 links 0 submit 11.800000071525574
+warm blink 34 100 links 0 submit 14.200000047683716
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+cold ready ms 1350
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 13.199999928474426
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 54.1 to submit 98.5 to next RAF 99.0 first age edit 105.0 pressure n=2 to submit 21.8
+cold pressure age 34 n=9 median ms to upload 18.2 in GL upload calls 1.4 to submit 22.8
+cold pressure age 8 n=9 median ms to upload 19.1 in GL upload calls 1.5 to submit 24.1
+cold pressure age 90 n=9 median ms to upload 18.2 in GL upload calls 1.6 to submit 23.1
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 2.399999976158142
+cold blink 24 100 links 0 submit 14.200000047683716
+cold blink 58 100 links 0 submit 9.899999976158142
+cold blink 90 100 links 0 submit 14.300000071525574
+cold blink 34 50 links 0 submit 14.799999952316284
+cold blink 34 100 links 0 submit 16.100000023841858
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 811
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 12.400000095367432
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 60.6 to submit 98.3 to next RAF 98.7 first age edit 98.3 pressure n=2 to submit 24.8
+warm pressure age 34 n=9 median ms to upload 19.1 in GL upload calls 1.4 to submit 23.6
+warm pressure age 8 n=9 median ms to upload 19.4 in GL upload calls 1.4 to submit 24.0
+warm pressure age 90 n=9 median ms to upload 18.8 in GL upload calls 1.4 to submit 23.4
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 6
+warm blink 24 100 links 0 submit 16.700000047683716
+warm blink 58 100 links 0 submit 10.100000023841858
+warm blink 90 100 links 0 submit 15.600000023841858
+warm blink 34 50 links 0 submit 13.5
+warm blink 34 100 links 0 submit 14
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+cold ready ms 878
+cold portrait width 630 DPR 1
+cold canvas samples 0 shadow draw false
+cold Iris gaze edits rendered and reset
+cold links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+cold age n=7 median ms to upload 49.2 to submit 94.3 to next RAF 94.9 first age edit 93.2 pressure n=2 to submit 29.3
+cold pressure age 34 n=9 median ms to upload 25.7 in GL upload calls 0.0 to submit 29.5
+cold pressure age 8 n=9 median ms to upload 45.1 in GL upload calls 0.1 to submit 48.9
+cold pressure age 90 n=9 median ms to upload 44.8 in GL upload calls 0.1 to submit 48.5
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 583
+warm portrait width 630 DPR 1
+warm canvas samples 0 shadow draw false
+warm Iris gaze edits rendered and reset
+warm links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+warm age n=7 median ms to upload 46.8 to submit 81.9 to next RAF 82.4 first age edit 89.3 pressure n=2 to submit 28.9
+warm pressure age 34 n=9 median ms to upload 25.1 in GL upload calls 0.0 to submit 28.6
+warm pressure age 8 n=9 median ms to upload 45.0 in GL upload calls 0.0 to submit 48.8
+warm pressure age 90 n=9 median ms to upload 45.4 in GL upload calls 0.0 to submit 48.9
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+8 brow source / previous / current 179.8 173.3 162.7
+8 left cheek source / previous / current 191.5 190.5 184.4
+8 right cheek source / previous / current 122.0 151.2 132.4
+8 nose source / previous / current 119.9 135.5 129.8
+8 upper lip source / previous / current 112.7 137.0 107.4
+8 chin source / previous / current 123.5 142.6 129.7
+8 neck source / previous / current 90.2 171.6 103.3
+24 brow source / previous / current 192.8 177.6 168.5
+24 left cheek source / previous / current 188.4 187.6 178.2
+24 right cheek source / previous / current 113.6 135.5 112.7
+24 nose source / previous / current 116.7 154.2 146.6
+24 upper lip source / previous / current 90.9 143.7 88.2
+24 chin source / previous / current 133.6 178.7 163.9
+24 neck source / previous / current 52.3 151.3 70.3
+58 brow source / previous / current 177.1 188.1 177.2
+58 left cheek source / previous / current 168.9 188.7 181.5
+58 right cheek source / previous / current 71.2 127.8 108.6
+58 nose source / previous / current 83.0 150.5 138.1
+58 upper lip source / previous / current 74.6 134.2 83.1
+58 chin source / previous / current 106.4 154.1 137.7
+58 neck source / previous / current 43.3 141.4 57.7
+90 brow source / previous / current 186.0 196.7 188.3
+90 left cheek source / previous / current 181.7 179.1 156.6
+90 right cheek source / previous / current 89.3 123.5 96.9
+90 nose source / previous / current 121.6 152.5 145.3
+90 upper lip source / previous / current 59.4 137.6 85.9
+90 chin source / previous / current 103.0 168.1 152.0
+90 neck source / previous / current 65.8 106.9 43.6
+Mean absolute patch error 38.3 17.9
+key-left-active cheek difference 79.3
+key-active cheek difference -4.2
+8.ppm temple delta 49.59 luma 63.03 106.75
+8.ppm left brow delta 47.25 luma 122.65 116.78
+8.ppm right brow delta 51.85 luma 133.4 122.5
+8.ppm front delta 67.79 luma 36.56 79.26
+24.ppm temple delta 59.07 luma 50.45 83.25
+24.ppm left brow delta 47.76 luma 103.4 98.61
+24.ppm right brow delta 44.7 luma 98.57 97.3
+24.ppm front delta 76.47 luma 32.99 73.77
+58.ppm temple delta 11.98 luma 102.99 106.13
+58.ppm left brow delta 15.78 luma 83.96 89.96
+58.ppm right brow delta 20.08 luma 94.41 105.08
+58.ppm front delta 5.12 luma 141.26 140.3
+90.ppm temple delta 42.37 luma 120.0 128.88
+90.ppm left brow delta 35.0 luma 109.23 118.06
+90.ppm right brow delta 36.2 luma 100.7 105.54
+90.ppm front delta 0.73 luma 145.63 145.63
+age-8.png secondary fringe dip -0.72
+age-8.png temple delta 31.67 luma 37.09 70.39 99.07
+age-8.png left brow delta 20.6 luma 136.91 134.08 132.6
+age-8.png right brow delta 25.86 luma 104.53 101.05 106.48
+age-8.png front delta 62.44 luma 42.18 84.59 93.03
+age-24.png secondary fringe dip -0.11
+age-24.png temple delta 11.07 luma 38.33 42.13 77.76
+age-24.png left brow delta 27.94 luma 113.76 109.21 108.32
+age-24.png right brow delta 18.27 luma 71.17 72.27 73.92
+age-24.png front delta 80.07 luma 49.18 99.21 102.62
+age-58.png temple delta 9.07 luma 92.15 97.81 106.71
+age-58.png left brow delta 9.24 luma 102.8 109.06 101.85
+age-58.png right brow delta 16.17 luma 58.03 69.98 58.68
+age-58.png front delta 1.81 luma 172.6 172.13 157.55
+age-90.png temple delta 23.6 luma 96.74 106.22 117.38
+age-90.png left brow delta 16.78 luma 127.42 131.91 116.07
+age-90.png right brow delta 18.62 luma 85.39 96.98 79.95
+age-90.png front delta 1.4 luma 178.38 178.34 190.72
+Mean groom patch brightness error 18.821 11.502
+age-8.png secondary fringe dip -0.81
+age-8.png temple delta 33.15 luma 33.42 67.2 99.07
+age-8.png left brow delta 22.52 luma 136.95 132.38 132.6
+age-8.png right brow delta 27.51 luma 104.11 100.5 106.48
+age-8.png front delta 62.94 luma 42.53 83.88 93.03
+age-24.png secondary fringe dip 0.02
+age-24.png temple delta 12.17 luma 35.08 35.73 77.76
+age-24.png left brow delta 32.08 luma 114.2 110.71 108.32
+age-24.png right brow delta 21.44 luma 71.35 72.87 73.92
+age-24.png front delta 80.01 luma 49.92 99.41 102.62
+age-58.png temple delta 11.3 luma 90.03 95.73 106.71
+age-58.png left brow delta 10.63 luma 103.18 109.29 101.85
+age-58.png right brow delta 18.77 luma 57.93 70.0 58.68
+age-58.png front delta 2.12 luma 172.18 171.69 157.55
+age-90.png temple delta 27.16 luma 95.27 105.29 117.38
+age-90.png left brow delta 18.69 luma 127.29 131.93 116.07
+age-90.png right brow delta 21.32 luma 84.86 97.17 79.95
+age-90.png front delta 0.75 luma 178.03 178.06 190.72
+Mean groom patch brightness error 19.439 12.351
+Sculpt comparison 8 nose cheek chin 4.21 2.53 9.53
+Sculpt comparison 8 nose cheek chin 4.92 1.7 4.12
+Sculpt comparison 8 nose cheek chin 7.92 3.39 13.22
+Sculpt comparison 24 nose cheek chin 3.75 5.22 25.22
+Sculpt comparison 24 nose cheek chin 4.41 7.17 23.14
+Sculpt comparison 24 nose cheek chin 7.32 7.99 28.96
+Sculpt comparison 58 nose cheek chin 4.1 17.68 34.01
+Sculpt comparison 58 nose cheek chin 4.38 9.78 33.79
+Sculpt comparison 58 nose cheek chin 7.02 14.51 35.81
+Sculpt comparison 90 nose cheek chin 5.75 21.11 17.1
+Sculpt comparison 90 nose cheek chin 5.32 11.78 12.26
+Sculpt comparison 90 nose cheek chin 9.38 18.41 20.01
+Sculpt comparison 8 nose cheek chin 6.59 5.36 16.88
+Sculpt comparison 8 nose cheek chin 5.69 3.44 8.3
+Sculpt comparison 8 nose cheek chin 11.65 8.19 24.64
+Sculpt comparison 24 nose cheek chin 5.75 12.23 28.33
+Sculpt comparison 24 nose cheek chin 5.66 10.33 15.71
+Sculpt comparison 24 nose cheek chin 11.0 14.18 36.07
+Sculpt comparison 58 nose cheek chin 5.73 8.64 20.74
+Sculpt comparison 58 nose cheek chin 7.07 11.5 14.8
+Sculpt comparison 58 nose cheek chin 11.96 12.64 27.15
+Sculpt comparison 90 nose cheek chin 7.4 14.53 21.87
+Sculpt comparison 90 nose cheek chin 6.62 14.74 12.51
+Sculpt comparison 90 nose cheek chin 13.17 23.76 29.34
+Sculpt comparison 8 nose cheek chin 6.89 5.5 16.89
+Sculpt comparison 8 nose cheek chin 5.86 3.66 8.29
+Sculpt comparison 8 nose cheek chin 11.85 8.36 24.56
+Sculpt comparison 24 nose cheek chin 6.27 12.38 28.41
+Sculpt comparison 24 nose cheek chin 6.18 10.54 16.89
+Sculpt comparison 24 nose cheek chin 11.42 14.53 36.68
+Sculpt comparison 58 nose cheek chin 6.42 9.3 21.31
+Sculpt comparison 58 nose cheek chin 7.79 11.9 15.57
+Sculpt comparison 58 nose cheek chin 12.35 13.14 27.98
+Sculpt comparison 90 nose cheek chin 8.27 16.11 22.33
+Sculpt comparison 90 nose cheek chin 7.41 16.08 13.7
+Sculpt comparison 90 nose cheek chin 13.94 24.72 29.85
+25 unchanged original captures nobody-hairflow1:nobody-sculpt-check
+25 unchanged original captures nobody-hairflow2x:nobody-sculpt-retina
+33 matching captures nobody-sculpt1:nobody-sculpt-check
+33 matching captures nobody-sculpt2x:nobody-sculpt-retina
+15 matching captures iris-morph:iris-sculpt-check
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.69 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.12 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    0.44 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    2.60 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.65 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.58 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed    9.37 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    1.07 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed    2.07 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  36.87 sec

@@ -5,6 +5,10 @@
 #import <Metal/Metal.h>
 #include "apps/studio-native/StudioFacialGpuPreview.h"
 #include "tests/AlwaysCheck.h"
+#include "engine/render/CameraPng.h"
+#if NEMI_VIVID_CONTACT
+#include "engine/character/vivid/FaceContact.h"
+#endif
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -54,14 +58,52 @@ int nemiMain(int,char**) {
                              {"buffer":0,"byteOffset":36,"byteLength":36}],
               "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
                            {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],
-              "materials":[{"name":"Fabric"}],
-              "meshes":[{"primitives":[{"material":0,"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}],
+              "materials":[{"name":"Skin"}],
+              "meshes":[{"name":"VividHead","primitives":[{"material":0,"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}],
                          "extras":{"targetNames":["jawOpen"]}}],
               "nodes":[{"name":"Face","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
             {std::ofstream file(root/"content/face.gltf");file<<gltf;}
-            const float data[18]={-1,-1,0,1,-1,0,0,1,0, 0,0,0,0,0,0,0,.2f,0};
+            const float data[18]={-1,-1,0,1,-1,0,0,1,.25f, 0,0,0,0,0,0,0,.2f,0};
             {std::ofstream file(root/"content/face.bin",std::ios::binary);
              file.write(reinterpret_cast<const char*>(data),sizeof(data));}
+#if NEMI_VIVID_AGE
+            // A metre-space jaw patch. Its bottom edge coincides with the
+            // catalog release line. The lower quarter is empty before a drop.
+            {
+                const float patch[]={-.04f,0,0,.04f,0,0,0,.03f,0,
+                                    .953f,.59f,.953f,.43f,.89f,.51f};
+                std::ofstream bin(root/"content/jaw.bin",std::ios::binary);
+                bin.write(reinterpret_cast<const char*>(patch),sizeof(patch));
+                std::vector<uint8_t> pixels(4*4*4,220);
+                NEMI_TEST_CHECK(render::cameraWritePngRgba8((root/"content/jaw.png").string(),4,4,pixels));
+                std::ofstream file(root/"content/jaw.gltf");
+                file<<R"({
+                  "asset":{"version":"2.0"},"buffers":[{"uri":"jaw.bin","byteLength":60}],
+                  "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24}],
+                  "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                               {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}],
+                  "images":[{"uri":"jaw.png"}],"textures":[{"source":0}],
+                  "materials":[{"name":"VIVID_TRANSFER_Skin","doubleSided":true,
+                                "pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+                  "meshes":[{"name":"VividHead","primitives":[{"material":0,"attributes":{"POSITION":0,"TEXCOORD_0":1}}]}],
+                  "nodes":[{"name":"Face","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+            }
+            // A single visible triangle. Only the 58-year blink moves its
+            // tip. All age deltas and other blinks have zero accessors.
+            {std::ofstream file(root/"content/lids.gltf");file<<R"({
+              "asset":{"version":"2.0"},"buffers":[{"uri":"face.bin","byteLength":72}],
+              "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36}],
+              "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                           {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},
+                           {"componentType":5126,"count":3,"type":"VEC3"}],
+              "materials":[{"name":"Skin","doubleSided":true}],
+              "meshes":[{"name":"VividHead","primitives":[{"material":0,"attributes":{"POSITION":0},
+                "targets":[{"POSITION":2},{"POSITION":2},{"POSITION":2},{"POSITION":2},
+                           {"POSITION":2},{"POSITION":1},{"POSITION":2}]}],
+                "extras":{"targetNames":["VIVID_AGE_8","VIVID_AGE_24","VIVID_AGE_90",
+                  "VIVID_BLINK_8","VIVID_BLINK_24","VIVID_BLINK_58","VIVID_BLINK_90"]}}],
+              "nodes":[{"name":"Face","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";}
+#endif
             studio::StudioAssetCatalog catalog(root);
             catalog.rebuild();
             const auto asset=catalog.byPath("face.gltf");
@@ -76,6 +118,40 @@ int nemiMain(int,char**) {
             layer.drawableSize=CGSizeMake(64,64);
             auto device=gfx::createMetalDevice((__bridge void*)layer);
             NEMI_TEST_CHECK(bool(device));
+#if NEMI_VIVID_CONTACT
+            {
+                std::array<float,48> press{};
+                std::fill_n(press.begin(),16,.75f);
+                const auto ref=vivid::sampleCheek(press,{},true);
+                const auto gpu=vivid::sampleCheek(press,{},true,device.get());
+                NEMI_TEST_CHECK(gpu.size()==ref.size());
+                for(size_t i=0;i<ref.size();++i){
+                    NEMI_TEST_CHECK(length(ref[i].offset-gpu[i].offset)<.0001f);
+                    NEMI_TEST_CHECK(std::abs(ref[i].blanch-gpu[i].blanch)<.01f);
+                    NEMI_TEST_CHECK(gpu[i].minVolumeRatio>0);
+                }
+                std::array<vivid::CheekTouch,72> gesture{};
+                for(int i=0;i<24;++i)gesture[i]={.85f,-i/23.f,i/46.f,true};
+                const auto drag=vivid::sampleCheekGesture(gesture,{},false);
+                vivid::CheekMotion playback;
+                auto groupedInput=gesture;
+                for(size_t i=0;i<gesture.size();i+=8){
+                    std::fill_n(groupedInput.begin()+i,8,gesture[i]);
+                }
+                const auto grouped=vivid::sampleCheekGesture(groupedInput,{},false);
+                for(size_t i=0;i<gesture.size();i+=8){
+                    vivid::advanceCheek(playback,gesture[i],{},false,8./120,device.get());
+                    NEMI_TEST_CHECK(length(playback.sample.offset-grouped[i+7].offset)<.0001f);
+                    NEMI_TEST_CHECK(std::abs(playback.sample.blanch-grouped[i+7].blanch)<.01f);
+                }
+                const auto metal=vivid::sampleCheekGesture(gesture,{},false,device.get());
+                NEMI_TEST_CHECK(metal.size()==drag.size() && metal[23].offset.x<-.003f);
+                for(size_t i=0;i<drag.size();++i){
+                    NEMI_TEST_CHECK(length(drag[i].offset-metal[i].offset)<.0001f);
+                    NEMI_TEST_CHECK(metal[i].minVolumeRatio>0);
+                }
+            }
+#endif
             render::RenderDeviceLifetime epoch(*device);
             render::Renderer3D renderer;
             renderer.setGpuDeviceLease(epoch.lease());
@@ -135,6 +211,125 @@ int nemiMain(int,char**) {
                 NEMI_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
                 renderer.render(gfx::PassDesc{});device->endPass();device->endFrame();
             }
+#if NEMI_VIVID_AGE
+            binding.reset();
+            look.materials[materialName]="skin";
+            look.values["skin.wetness"]=.9f;
+            look.values["portrait.wind"]=-4;
+            binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady());
+            const float neutral=preview.model()->boundsMax.y;
+            look.values["portrait.age"]=8;
+            binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && !binding.face());
+            NEMI_TEST_CHECK(preview.model()->boundsMax.y<neutral-.01f);
+            look.values["portrait.age"]=34;
+            binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && std::abs(preview.model()->boundsMax.y-neutral)<1e-5f);
+            const auto shader=preview.model()->materials.front().shaderGraph;
+            NEMI_TEST_CHECK(shader && shader->msl.find("m.light.xyz")!=std::string::npos);
+            for(int i=0;i<3;++i) {
+                auto read=preview.acquireRead();
+                NEMI_TEST_CHECK(bool(read));
+                device->beginFrame(64,64);render::Camera camera;camera.distance=4.f;
+                renderer.beginScene(camera,64,64);
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
+                renderer.render(gfx::PassDesc{});device->endPass();device->endFrame();
+                NEMI_TEST_CHECK(preview.model()->materials.front().shaderGraph==shader);
+            }
+            binding.reset();
+            const auto lids=catalog.byPath("lids.gltf");
+            NEMI_TEST_CHECK(lids.has_value());
+            look={};
+            look.values["portrait.age"]=58;
+            binding.bindAppearance(catalog,lids->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady());
+            gfx::TextureDesc td{};
+            td.width=td.height=64;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
+            auto color=device->createTexture(td);
+            td.format=gfx::PixelFormat::Depth;
+            auto depth=device->createTexture(td);
+            NEMI_TEST_CHECK(color.valid() && depth.valid());
+            auto sample=[&](float dt){
+                auto read=preview.acquireRead();
+                device->beginFrame(64,64);
+                render::Camera camera;camera.distance=4;camera.pitch=camera.yaw=0;
+                renderer.beginScene(camera,64,64);
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,dt,error));
+                gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;
+                renderer.render(pass);device->endPass();device->endFrame();
+                std::vector<uint8_t> pixels;
+                NEMI_TEST_CHECK(device->readColorRGBA8(color,pixels));
+                return pixels;
+            };
+            const auto open=sample(0);
+            for(int i=0;i<16;++i)sample(.1f);
+            const auto closed=sample(.1f);
+            NEMI_TEST_CHECK(open!=closed);
+            binding.previewAnimation.playing=false;
+            NEMI_TEST_CHECK(sample(.1f)==closed);
+            look.values["portrait.age"]=8;
+            binding.bindAppearance(catalog,lids->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && sample(0)==open);
+            device->waitIdle();device->destroyTexture(color);device->destroyTexture(depth);
+            std::cout<<"Metal measured blink, pause and age rebind PASS\n";
+            binding.reset();
+            const auto jaw=catalog.byPath("jaw.gltf");
+            NEMI_TEST_CHECK(jaw.has_value());
+            look={};
+            look.materials["VIVID_TRANSFER_Skin"]="skin";
+            look.values["skin.wetness"]=1;
+            look.values["portrait.age"]=34;
+            binding.bindAppearance(catalog,jaw->guid,binding.revision(),look.toJson());
+            binding.previewAnimation.faceIdle=false;
+            binding.previewAnimation.playing=true;
+            NEMI_TEST_CHECK(waitReady());
+            constexpr int side=384;
+            td.width=td.height=side;td.format=gfx::PixelFormat::RGBA8;
+            color=device->createTexture(td);
+            td.format=gfx::PixelFormat::Depth;
+            depth=device->createTexture(td);
+            NEMI_TEST_CHECK(color.valid() && depth.valid());
+            auto frame=[&](float dt){
+                auto read=preview.acquireRead();
+                device->beginFrame(side,side);
+                render::Camera camera;camera.distance=4;camera.pitch=camera.yaw=0;
+                renderer.beginScene(camera,side,side);
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,dt,error));
+                gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;
+                renderer.render(pass);device->endPass();device->endFrame();
+                std::vector<uint8_t> pixels;
+                NEMI_TEST_CHECK(device->readColorRGBA8(color,pixels));
+                return pixels;
+            };
+            const auto still=frame(0);
+            auto lower=[&](const auto& pixels){
+                int last=-1;
+                for(int y=side*3/4;y<side;++y)
+                    for(int x=0;x<side;++x){
+                        const auto i=(y*side+x)*4;
+                        if(std::abs(int(pixels[i])-still[i])>4)last=y;
+                    }
+                return last;
+            };
+            bool caught=false;
+            for(int i=0;i<180 && !caught;++i){
+                const auto falling=frame(1.f/60.f);
+                const int y=lower(falling);
+                if(y<0)continue;
+                binding.previewAnimation.playing=false;
+                NEMI_TEST_CHECK(frame(.1f)==falling);
+                binding.previewAnimation.playing=true;
+                NEMI_TEST_CHECK(lower(frame(1.f/60.f))>y);
+                caught=true;
+            }
+            NEMI_TEST_CHECK(caught);
+            look.values["skin.wetness"]=0;
+            binding.bindAppearance(catalog,jaw->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && lower(frame(0))==-1);
+            device->waitIdle();device->destroyTexture(color);device->destroyTexture(depth);
+            std::cout<<"Metal jaw drop, pause, resume and dry reset PASS\n";
+#endif
             NEMI_TEST_CHECK(preview.clear(*device,renderer));
             NEMI_TEST_CHECK(!preview.ready());
             renderer.shutdown();epoch.retire();

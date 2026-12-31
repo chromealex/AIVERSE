@@ -1,0 +1,104 @@
+iris forehead correlations for 8, 24, 58, 90 [0.971, 0.986, 0.998, 0.998]
+omar forehead correlations for 8, 24, 58, 90 [0.963, 0.983, 0.997, 0.998]
+iris
+cold ready ms 1121
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 8.4 to submit 48.6 to next RAF 49.0 first age edit 64.2 pressure n=2 to submit 28.3
+cold pressure age 34 n=9 median ms to upload 27.9 in GL upload calls 0.1 to submit 31.8
+cold pressure age 8 n=9 median ms to upload 28.2 in GL upload calls 0.0 to submit 32.0
+cold pressure age 90 n=9 median ms to upload 28.4 in GL upload calls 0.0 to submit 31.9
+cold active pressure and gaze round trip across ages passed
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 742
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 13.8 to submit 48.8 to next RAF 49.2 first age edit 55.4 pressure n=2 to submit 33.8
+warm pressure age 34 n=9 median ms to upload 28.2 in GL upload calls 0.1 to submit 31.9
+warm pressure age 8 n=9 median ms to upload 28.6 in GL upload calls 0.1 to submit 32.0
+warm pressure age 90 n=9 median ms to upload 28.8 in GL upload calls 0.1 to submit 32.3
+warm active pressure and gaze round trip across ages passed
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+iris sealed neck and collar, 36 interpolated samples
+iris 8 lower frame coverage 1.0
+iris 24 lower frame coverage 1.0
+iris 34 lower frame coverage 1.0
+iris 58 lower frame coverage 1.0
+iris 90 lower frame coverage 1.0
+19 matching captures iris
+omar
+cold ready ms 1067
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 7.4 to submit 49.9 to next RAF 50.5 first age edit 62.9 pressure n=2 to submit 27.0
+cold pressure age 34 n=9 median ms to upload 28.3 in GL upload calls 0.1 to submit 32.2
+cold pressure age 8 n=9 median ms to upload 28.1 in GL upload calls 0.1 to submit 31.8
+cold pressure age 90 n=9 median ms to upload 28.3 in GL upload calls 0.0 to submit 32.1
+cold active pressure and gaze round trip across ages passed
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 734
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 9.9 to submit 48.4 to next RAF 48.9 first age edit 59.5 pressure n=2 to submit 33.8
+warm pressure age 34 n=9 median ms to upload 28.2 in GL upload calls 0.1 to submit 31.9
+warm pressure age 8 n=9 median ms to upload 28.4 in GL upload calls 0.1 to submit 32.0
+warm pressure age 90 n=9 median ms to upload 28.4 in GL upload calls 0.1 to submit 32.1
+warm active pressure and gaze round trip across ages passed
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+omar sealed neck and collar, 36 interpolated samples
+omar 8 lower frame coverage 1.0
+omar 24 lower frame coverage 1.0
+omar 34 lower frame coverage 1.0
+omar 58 lower frame coverage 1.0
+omar 90 lower frame coverage 1.0
+19 matching captures omar
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.89 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.73 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    0.62 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    1.85 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.08 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   16.97 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed   17.14 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    1.25 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed    2.15 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  45.90 sec

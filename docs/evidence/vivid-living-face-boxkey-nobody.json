@@ -1,0 +1,11 @@
+{
+  "sha": "2d368f05285bea3e61bfa15cd8d961afd41a0fcb",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-boxkey build/output/playwright/nobody-boxkey-check; python3 -B tests/vivid/portrait_key.py nobody build/output/playwright/nobody-width-check build/output/playwright/nobody-boxkey-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-boxkey-nobody.log.txt",
+  "sha256": "0aa3ddc4580aa7e08222ea43b275ff4ddbf08d3756465050380fbf39770a605f"
+}

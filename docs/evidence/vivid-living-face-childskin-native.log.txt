@@ -1,0 +1,75 @@
+PASS Studio pack 168 views and 164 accessors largest resource 133640768
+PASS Studio and HTML5 portrait camera projections
+PASS HEYKEL light centres, orbits, zoom and key independence
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS linked full, torso and face camera commands
+PASS linked draft and frame 58 0.875 0
+PASS linked SpectraFX jaw drop
+PASS linked draft and frame 8 0.875 0.8
+PASS linked draft and frame 34 0 0
+PASS reset and neutral frame
+PASS linked draft and frame 8 0.875 0.8
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 11.97 ms over 115 ready frames
+PASS portrait raster sampled
+PASS unchanged geometry buffers 3
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS linked draft and frame 58 0.875 0
+PASS linked SpectraFX jaw drop
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked draft and frame 34 0 0
+PASS reset and neutral frame
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 9.29 ms over 170 ready frames
+PASS portrait raster sampled
+PASS unchanged geometry buffers 10
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS linked draft and frame 58 0.875 0
+PASS linked SpectraFX jaw drop
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked draft and frame 34 0 0
+PASS reset and neutral frame
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 6.83 ms over 166 ready frames
+PASS portrait raster sampled
+PASS unchanged geometry buffers 10
+1/9 Test  #122: vivid_human_appearance ............   Passed    6.56 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.53 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.64 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    3.06 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.95 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.68 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed   30.59 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    2.91 sec
+1158: Metal measured blink, pause and age rebind PASS
+1158: Metal jaw drop, pause, resume and dry reset PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed   15.92 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  78.96 sec

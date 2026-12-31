@@ -154,6 +154,9 @@ out vec3 v_gia; out vec3 v_gibx; out vec3 v_giby; out vec3 v_gibz;
 #endif
 out vec3 v_wpos;
 out vec3 v_opos;
+#ifdef NEMI_EYE_APERTURE
+out float v_eyeClosure;
+#endif
 out vec3 v_nrm;
 out vec2 v_uv;
 out vec4 v_col;
@@ -174,6 +177,10 @@ void main() {
     deform(I, p, n, t);
     // SG_VERTEX
     v_opos = p.xyz;
+#ifdef NEMI_EYE_APERTURE
+    // Each age pose retracts the globe 0.7 mm at full closure.
+    v_eyeClosure = clamp((a_pos.z-p.z)/0.0007,0.0,1.0);
+#endif
     // normal matrix = cofactor of the upper 3x3 (inverse transpose up to scale)
     vec3 c0 = I.model[0].xyz, c1 = I.model[1].xyz, c2 = I.model[2].xyz;
     mat3 cof = mat3(cross(c1, c2), cross(c2, c0), cross(c0, c1));
@@ -215,6 +222,18 @@ void main() {
     probeAt(wp.xyz, v_gia, v_gibx, v_giby, v_gibz);
 #endif
     gl_Position = u_viewProj * wp;
+#if !defined(MATERIAL_PALETTE) && !defined(NEMI_OPAQUE_UNLIT)
+    // Enlarge the projected cross section after morphing. Do not shift
+    // depth, centreline, tip position or the physical shadow geometry.
+    if (m_eyeOptics.z == -4.0 && m_eyeOptics.w == -4.0 && a_uv.x > 0.0 && a_uv.x <= 0.25) {
+        vec3 radial = mat3(I.model) * (n * inversesqrt(max(dot(n,n),1e-12)));
+        float radius = 0.001 * a_uv.x * length(radial);
+        float extent = max(radius, gl_Position.w * m_eyeOptics.y);
+        vec3 grow = radial * ((extent-radius) / max(length(radial),1e-9));
+        gl_Position.xy += (u_viewProj * vec4(grow,0.0)).xy;
+        v_col.a *= radius / max(extent,1e-12);
+    }
+#endif
 }
 )");
 
@@ -255,6 +274,9 @@ in vec3 v_gia; in vec3 v_gibx; in vec3 v_giby; in vec3 v_gibz;
 #endif
 in vec3 v_wpos;
 in vec3 v_opos;
+#ifdef NEMI_EYE_APERTURE
+in float v_eyeClosure;
+#endif
 in vec3 v_nrm;
 in vec2 v_uv;
 in vec4 v_col;
@@ -497,7 +519,7 @@ void main() {
         // Magnified texels retain the original gradients and detail.
         vec2 dx = dFdx(v_uv), dy = dFdy(v_uv), size = vec2(textureSize(tex3, 0));
         float footprint2 = max(dot(dx * size, dx * size), dot(dy * size, dy * size));
-        float normalFilter = 1.0 + 3.0 * clamp((footprint2 - 1.0) / 3.0, 0.0, 1.0);
+        float normalFilter = m_misc.w >= 64.0 ? 1.0 : 1.0 + 3.0 * clamp((footprint2 - 1.0) / 3.0, 0.0, 1.0);
         vec3 tn = textureGrad(tex3, v_uv, dx * normalFilter, dy * normalFilter).xyz * 2.0 - 1.0;
         if(mod(m_misc.w,64.0)>=32.0)tn.z=sqrt(max(0.0,1.0-dot(tn.xy,tn.xy)));
         tn.xy *= m_pbr.z;
@@ -533,6 +555,11 @@ void main() {
 #if NEMI_Q >= 2
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
+#ifdef NEMI_EYE_APERTURE
+    vec4 eyeAperture = vec4(0.0);
+#endif
+    float skinOil = -1.0;
+    float fiberTransmittance = 1.0;
     // SG_SURFACE
 )" R"(#if defined(LUMAWEAVE_SURFACE)
     // Opt-in linear signed world normal from the SAME PBR shading path,
@@ -571,6 +598,78 @@ void main() {
 
     vec3 L = normalize(u_sunDir.xyz);
     vec3 V = normalize(u_camPos.xyz - v_wpos);
+#ifdef NEMI_EYE_APERTURE
+    // Approximate Nobody gzAcik at the upper and lower edges of
+    // the key. Clearances are local to the shaped head in mm.
+    float closeBy = v_eyeClosure * max(0.0,eyeAperture.x+eyeAperture.y);
+    vec2 gap = eyeAperture.xy - closeBy*vec2(eyeAperture.z,1.0-eyeAperture.z);
+    float elevation = clamp(L.y,-1.0,1.0);
+    float spread = 0.405*sqrt(max(0.0,1.0-elevation*elevation));
+    vec2 lift = 1.65*(vec2(elevation)+vec2(-spread,spread));
+    float sigma = 0.65 + 1.2*spread;
+    vec2 exposed = smoothstep(vec2(-sigma),vec2(sigma),vec2(gap.x)-lift)
+                 * smoothstep(vec2(-sigma),vec2(sigma),vec2(gap.y)+lift);
+    float available = 0.5*(exposed.x+exposed.y);
+    float lidWeight = clamp(eyeAperture.w,0.0,1.0);
+    // Negative slope slot encodes the interpolated atlas position.
+    float ocularPhase = clamp(-1.0-m_light.y,0.0,3.0);
+    float taggedEye = step(1.0,-m_light.y);
+    float offMature = min(1.0,abs(ocularPhase-2.0));
+    float elder = max(0.0,ocularPhase-2.0);
+    // Nobody gzUst uses separate diffuse and contact falloffs in mm.
+    // Replace the upper half of the symmetric fade, keeping the lower rim.
+    float lidDistance = max(0.0,gap.x);
+    float lidScale = mix(1.9,2.7,offMature);
+    float contactDepth = lidDistance/mix(1.25,1.65,offMature);
+    vec3 broadLoss = vec3(0.24,0.31,0.36)+0.10*offMature-0.14*elder;
+    vec3 edgeLoss = vec3(0.42,0.54,0.60)+vec3(-0.05,0.03,0.02)*(offMature-elder)
+                  +0.16*offMature-0.22*elder;
+    vec3 upperLight = (1.0-broadLoss*exp(-lidDistance/lidScale))
+                    * (1.0-edgeLoss*exp(-contactDepth*contactDepth));
+    float edgeLight = smoothstep(-0.25,2.4,mix(min(gap.x,gap.y),gap.y,taggedEye));
+    float corner = mix(0.56,1.0,smoothstep(1.0,6.0,gap.x+gap.y));
+    float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
+    socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
+    vec3 transmission = socket*mix(vec3(1.0),upperLight,taggedEye);
+    // Nobody gzIrisLos. Approximate socket height relative to the
+    // midpoint of the two posed rims, in mm. Fade into the limbus.
+    // Apply this only to pigment, leaving the tear reflection intact.
+    if (taggedEye > 0.0 && eyeR >= 0.0 && eyeR < 1.0) {
+        float childWeight = max(0.0,1.0-ocularPhase);
+        float youngWeight = max(0.0,1.0-abs(ocularPhase-1.0));
+        float depthSq = lidDistance*lidDistance/9.0;
+        float below = 0.5*(gap.x-gap.y);
+        float lowerLoss = mix(0.45*youngWeight+0.06*elder,0.33*youngWeight,step(0.0,v_opos.x));
+        vec3 irisLight = vec3(0.875,0.87,0.855)
+            * (1.0-vec3(0.44,0.48,0.48)*youngWeight*exp(-0.85*depthSq))
+            * (1.0-vec3(0.14,0.26,0.26)*(1.0-0.95*childWeight)*exp(-depthSq))
+            * (1.0+1.7*youngWeight*exp(-11.0*depthSq))
+            * (1.0-vec3(0.12,0.12,0.03)*smoothstep(-0.5,4.0,below))
+            * (1.0-lowerLoss*smoothstep(1.4,3.8,below));
+        // At young ages gzUst uses a softer falloff on the iris.
+        vec3 irisUpper = pow(upperLight,vec3(1.0-0.45*(childWeight+youngWeight)));
+        transmission = mix(transmission,socket*irisUpper*irisLight,
+                           1.0-smoothstep(0.90,1.0,eyeR));
+    }
+    // Nobody gzAO and gzAkIsik. Integrate the visible hemisphere
+    // between both posed lids over a 2 mm scattering radius. Diffuse
+    // sclera only. The wet film below retains its own light window.
+    if (taggedEye > 0.0 && eyeR > 0.94) {
+        vec2 rimMm = 1.03*max(gap,vec2(0.0));
+        vec2 opening = 1.0+rimMm/sqrt(rimMm*rimMm+vec2(4.0));
+        float rimAO = 0.25*opening.x*opening.y*(0.85+0.15*smoothstep(1.0,5.0,rimMm.x));
+        float diffuseAO = 0.28+0.72*rimAO;
+        vec3 bounce = diffuseAO/(1.0-0.55*clamp(base.rgb,0.0,1.0)*(1.0-diffuseAO));
+        float juvenile = max(0.0,1.0-ocularPhase);
+        vec3 contactLoss = vec3(0.33,0.37,0.39)*juvenile+0.16*elder;
+        vec3 scleraLight = bounce*(1.0-contactLoss*exp(-lidDistance*lidDistance/2.25));
+        // A submillimetre slit no longer exposes diffuse sclera.
+        float rimExposure = smoothstep(0.02,0.40,gap.x+gap.y);
+        transmission *= mix(vec3(1.0),scleraLight,rimExposure*smoothstep(0.94,1.10,eyeR));
+    }
+    base.rgb *= mix(vec3(1.0),transmission,lidWeight);
+    float lidWindow = mix(1.0,available,lidWeight);
+#endif
     float ndl = max(dot(n, L), 0.0);
     float ndv = max(dot(n, V), 1e-4);
     // Optional thin diffuse sheet: split incident diffuse energy between
@@ -584,6 +683,12 @@ void main() {
     bool vividWrap = m_uv1.y > 1.5 && m_uv1.y < 4.5;
     float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && v_draw.x > 0.5) ? min(shadowCascadeAt(v_wpos, shadowNormal, m_emissive.w, false, thin > 0.0), terrainShadow(v_wpos)) : 1.0;
     sh *= cloudShade(v_wpos);
+    // The skin atlas already carries diffuse hemispherical attenuation.
+    // Only charge the excess optical path of a grazing directional ray.
+    if (fiberTransmittance < 1.0) {
+        float path = max(0.0, 1.0/max(dot(shadowNormal,L),0.15) - 1.55*0.785);
+        sh *= pow(max(fiberTransmittance,1.0/255.0),path);
+    }
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
     vec3 dd,ds;float ambientVisibility;dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);
@@ -624,7 +729,7 @@ void main() {
     vec3 diff = base.rgb * (1.0 - metallic);
     vec3 F0 = mix(vec3(0.04), base.rgb, metallic);
     // VIVID hair (4) and cloth (5): their own lobes below replace most of the plastic GGX lobe.
-    // Skin (2): dielectric F0 0.028 (IOR 1.4); its dual-lobe specular is added in the skin branch.
+)" R"(    // Skin (2): dielectric F0 0.028 (IOR 1.4); its dual-lobe specular is added in the skin branch.
     bool vividSkin = m_uv1.y > 1.5 && m_uv1.y < 2.5, vividHairModel = m_uv1.y > 3.5 && m_uv1.y < 4.5;
     float vividSpec = m_uv1.y > 3.5 && m_uv1.y < 5.5 ? (m_uv1.y > 4.5 ? 0.45 : 0.25) : (vividSkin ? 0.35 : 1.0);
     F0 *= vividSpec;
@@ -644,6 +749,29 @@ void main() {
     float vis = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
     vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     vec3 spec = D * vis * F * ndl * 3.14159265;   // lights use the "no 1/pi" convention of the lit shader
+    if (vividSkin && skinOil >= 0.0) {
+        // Nobody lobu / ikiLob. The oil map stores 1 - 0.32 * sebum.
+        // Include normal variance already folded into perceptual roughness.
+        float oil = clamp((1.0 - mr.g) / 0.32, 0.0, 1.0);
+        float film = clamp(m_uv1.w, 0.0, 1.0);
+        float filling = skinOil * smoothstep(0.1, 0.9, oil);
+        float share = mix(mix(0.34 + 0.3 * oil, 0.8, filling), 0.95, film);
+        float width = 0.92 * rough * rough;
+        vec2 alpha = vec2(max(0.045, width * (0.92 - 0.27 * filling)), min(width + 0.16, 0.7));
+        // Broad reflection follows the smoother surface. Keep pore detail
+        // in the narrow lobe. Evaluate correlated Smith visibility per lobe.
+        vec3 broad = normalize(mix(n, shadowNormal, 0.36));
+        vec2 nl = vec2(ndl, max(dot(broad, L), 0.0));
+        vec2 nv = vec2(ndv, max(dot(broad, V), 0.0001));
+        vec2 nh = clamp(vec2(ndh, dot(broad, H)), 0.0, 1.0);
+        vec2 aa = alpha * alpha;
+        vec2 den = nh * nh * (aa - 1.0) + 1.0;
+        vec2 smith = nl * sqrt(aa + (1.0-aa)*nv*nv) + nv * sqrt(aa + (1.0-aa)*nl*nl);
+        vec2 lobes = 0.5 * nl * aa / (den * den * max(smith, vec2(0.000001)));
+        float f0 = 0.028 * (0.8 + 0.4 * oil);
+        float q = 1.0 - clamp(dot(V, H), 0.0, 1.0);
+        spec = vec3((f0 + (1.0-f0)*q*q*q*q*q) * mix(lobes.y, lobes.x, share));
+    }
     vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022), c1 = vec4(1.0, 0.0425, 1.04, -0.04);
     // VIVID skin: pores and the oily film scatter the environment; reflected rooms (probes, sky) read
     // as a blurred sheen, never a mirror image on the face (owner 2026-12-01). Direct lobes keep rough.
@@ -761,7 +889,7 @@ void main() {
 #if NEMI_Q >= 1
         // Dual-lobe specular (a sharper oily lobe, 15 %, more with wetness), as production skin shaders.
         float aS = max(rough * 0.55, 0.03); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0) + 1.0;
-        col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
+        if (skinOil < 0.0) col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
 #else
         col += sun * spec * sh * clamp(m_uv1.w, 0.0, 1.0) * 0.12;
 #endif
@@ -789,6 +917,47 @@ void main() {
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             vec3 coatDs = vec3(0.0);
+            // The measured VIVID cornea sees a finite window, including
+            // the part still visible when the centre ray meets the lid.
+            // Project the reflected ray into a viewer-following light frame.
+            if (m_light.z < 0.0 && eyeR >= 0.0) {
+                vec3 axis = normalize(0.54 * L + 0.46 * V);
+                vec3 up = abs(axis.y) < 0.98 ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0);
+                vec3 right = normalize(cross(up,axis));
+                vec3 ray = reflect(-V,n);
+                float forward = dot(ray,axis);
+                vec2 plane = vec2(dot(ray,right),dot(ray,cross(axis,right)));
+                plane = vec2(0.9713*plane.x-0.2377*plane.y,0.2377*plane.x+0.9713*plane.y);
+                float extent = max(-m_light.z,0.001) * max(forward,0.1);
+                vec2 box = abs(plane) / (extent * vec2(0.44,0.63));
+                float blur = clamp((footprint + 0.10*rough)/extent,0.08,0.95);
+                float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
+                                  * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
+#ifdef NEMI_EYE_APERTURE
+                // Approximate gzYansiL's unresolved upper lash fringe.
+                // Test the reflected ray, not the centre of the diffuse key.
+                float clearance = gap.x-1.65*ray.y;
+                float fringe = max(0.0,min(0.55*clearance,0.95*(1.0-plane.y/(extent*0.63))));
+                float lashLength = mix(1.1,1.0,min(1.0,ocularPhase))
+                                 - 0.15*clamp(ocularPhase-1.0,0.0,1.0);
+                float lashVisibility = 1.0-0.8*taggedEye*lidWeight
+                                     * (1.0-smoothstep(0.35,1.25,fringe/lashLength));
+                // Nobody gzPencere: two bands in reflected source space.
+                // Suppress unresolved detail as the normal footprint grows.
+                if (windowLight > 0.0 && taggedEye > 0.0 && offMature > 0.0) {
+                    vec2 pane = plane/(extent*vec2(0.44,0.63));
+                    float coarse = modelNoise3(vec3(pane*vec2(1.8,1.5)+vec2(3.0,21.0),0.0))-0.5;
+                    float fine = modelNoise3(vec3(pane*vec2(4.1,3.6)+vec2(11.0,4.0),0.0))-0.5;
+                    float span = footprint/extent;
+                    float textureGain = coarse*(1.0-smoothstep(0.10,0.35,span))
+                                      + 0.65*fine*(1.0-smoothstep(0.05,0.17,span));
+                    windowLight *= 1.0-0.84*offMature*smoothstep(-0.30,0.50,textureGain);
+                }
+                windowLight *= lidWindow*lashVisibility;
+#endif
+                coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
+                glint *= 0.25;
+            }
 #if NEMI_Q >= 1
             // Reflect actual finite lights. dynLight's ds also contains broad
             // grid/environment energy and must not be promoted to a corneal glint.
@@ -1043,6 +1212,9 @@ inline const char* kModelMSLPart1 =
 struct VOut {
     float4 pos [[position]];
     float3 wpos; float3 opos; float3 nrm; float2 uv; float4 col; float4 tan;
+#ifdef NEMI_EYE_APERTURE
+    float eyeClosure;
+#endif
     float4 tint [[flat]]; float4 team [[flat]]; float4 draw [[flat]]; float4 lod [[flat]];
 #if defined(MATERIAL_PALETTE)
     uint material [[flat]];
@@ -1070,6 +1242,9 @@ vertex VOut vs_main(VERTEX_ARGS) {
     float sgn = dot(c0, cross(c1, c2)) < 0.0 ? -1.0 : 1.0;
     float4 wp = I.model * d.p;
     o.opos = d.p.xyz;
+#ifdef NEMI_EYE_APERTURE
+    o.eyeClosure = clamp((in.pos.z-d.p.z)/0.0007f,0.0f,1.0f);
+#endif
     o.nrm = cof * d.n * sgn;
 #if defined(OUTLINE) && !defined(SELECTION_MASK)
     wp.xyz += normalize(o.nrm) * I.draw.z;
@@ -1102,6 +1277,16 @@ vertex VOut vs_main(VERTEX_ARGS) {
     probeAt(gi, tex8, wp.xyz, o.gia, o.gibx, o.giby, o.gibz);
 #endif
     o.pos = f.viewProj * wp;
+#if !defined(GPU_INSTANCE_BUFFER) && !defined(NEMI_MESH_STAGE) && !defined(MATERIAL_PALETTE) && !defined(NEMI_OPAQUE_UNLIT)
+    if (m.eyeOptics.z == -4.0f && m.eyeOptics.w == -4.0f && in.uv.x > 0.0f && in.uv.x <= 0.25f) {
+        float3 radial = (I.model * float4(d.n * rsqrt(max(dot(d.n,d.n),1e-12f)),0.0f)).xyz;
+        float radius = 0.001f * in.uv.x * length(radial);
+        float extent = max(radius, o.pos.w * m.eyeOptics.y);
+        float3 grow = radial * ((extent-radius) / max(length(radial),1e-9f));
+        o.pos.xy += (f.viewProj * float4(grow,0.0f)).xy;
+        o.col.a *= radius / max(extent,1e-12f);
+    }
+#endif
     return o;
 }
 #if defined(NEMI_MESH_STAGE)
@@ -1553,7 +1738,7 @@ fragment float4 fs_main(
         float3 b = cross(n, t) * in.tan.w;
         float2 dx = dfdx(in.uv), dy = dfdy(in.uv), size = float2(tex3.get_width(), tex3.get_height());
         float footprint2 = max(dot(dx * size, dx * size), dot(dy * size, dy * size));
-        float normalFilter = 1.0 + 3.0 * clamp((footprint2 - 1.0) / 3.0, 0.0, 1.0);
+        float normalFilter = m.misc.w >= 64.0 ? 1.0 : 1.0 + 3.0 * clamp((footprint2 - 1.0) / 3.0, 0.0, 1.0);
         float3 tn = tex3.sample(s3, in.uv, gradient2d(dx * normalFilter, dy * normalFilter)).xyz * 2.0 - 1.0;
         if(fmod(m.misc.w,64.0f)>=32.0f)tn.z=sqrt(max(0.0f,1.0f-dot(tn.xy,tn.xy)));
         tn.xy *= m.pbr.z;
@@ -1587,6 +1772,11 @@ fragment float4 fs_main(
 #if NEMI_Q >= 2
     ao = mix(1.0, tex4.sample(s4, in.uv).r, m.pbr.w);
 #endif
+#ifdef NEMI_EYE_APERTURE
+    float4 eyeAperture = float4(0.0);
+#endif
+    float skinOil = -1.0;
+    float fiberTransmittance = 1.0;
     // SG_SURFACE
 #if defined(LUMAWEAVE_SURFACE)
     // World-space signed normal.xyz and physically bounded roughness.w.
@@ -1620,6 +1810,78 @@ fragment float4 fs_main(
 
     float3 L = normalize(f.sunDir.xyz);
     float3 V = normalize(f.camPos.xyz - in.wpos);
+#ifdef NEMI_EYE_APERTURE
+    // Approximate Nobody gzAcik at the upper and lower edges of
+    // the key. Clearances are local to the shaped head in mm.
+    float closeBy = in.eyeClosure * max(0.0,eyeAperture.x+eyeAperture.y);
+    float2 gap = eyeAperture.xy - closeBy*float2(eyeAperture.z,1.0-eyeAperture.z);
+    float elevation = clamp(L.y,-1.0,1.0);
+    float spread = 0.405*sqrt(max(0.0,1.0-elevation*elevation));
+    float2 lift = 1.65*(float2(elevation)+float2(-spread,spread));
+    float sigma = 0.65 + 1.2*spread;
+    float2 exposed = smoothstep(float2(-sigma),float2(sigma),float2(gap.x)-lift)
+                 * smoothstep(float2(-sigma),float2(sigma),float2(gap.y)+lift);
+    float available = 0.5*(exposed.x+exposed.y);
+    float lidWeight = clamp(eyeAperture.w,0.0,1.0);
+    // Negative slope slot encodes the interpolated atlas position.
+    float ocularPhase = clamp(-1.0-m.light.y,0.0,3.0);
+    float taggedEye = step(1.0,-m.light.y);
+    float offMature = min(1.0,abs(ocularPhase-2.0));
+    float elder = max(0.0,ocularPhase-2.0);
+    // Nobody gzUst uses separate diffuse and contact falloffs in mm.
+    // Replace the upper half of the symmetric fade, keeping the lower rim.
+    float lidDistance = max(0.0,gap.x);
+    float lidScale = mix(1.9,2.7,offMature);
+    float contactDepth = lidDistance/mix(1.25,1.65,offMature);
+    float3 broadLoss = float3(0.24,0.31,0.36)+0.10*offMature-0.14*elder;
+    float3 edgeLoss = float3(0.42,0.54,0.60)+float3(-0.05,0.03,0.02)*(offMature-elder)
+                  +0.16*offMature-0.22*elder;
+    float3 upperLight = (1.0-broadLoss*exp(-lidDistance/lidScale))
+                    * (1.0-edgeLoss*exp(-contactDepth*contactDepth));
+    float edgeLight = smoothstep(-0.25,2.4,mix(min(gap.x,gap.y),gap.y,taggedEye));
+    float corner = mix(0.56,1.0,smoothstep(1.0,6.0,gap.x+gap.y));
+    float socket = (0.32+0.39*edgeLight)*(0.50+0.50*available)*corner;
+    socket *= 1.0-0.31*smoothstep(1.08,1.9,eyeR);
+    float3 transmission = socket*mix(float3(1.0),upperLight,taggedEye);
+    // Nobody gzIrisLos. Approximate socket height relative to the
+    // midpoint of the two posed rims, in mm. Fade into the limbus.
+    // Apply this only to pigment, leaving the tear reflection intact.
+    if (taggedEye > 0.0 && eyeR >= 0.0 && eyeR < 1.0) {
+        float childWeight = max(0.0,1.0-ocularPhase);
+        float youngWeight = max(0.0,1.0-abs(ocularPhase-1.0));
+        float depthSq = lidDistance*lidDistance/9.0;
+        float below = 0.5*(gap.x-gap.y);
+        float lowerLoss = mix(0.45*youngWeight+0.06*elder,0.33*youngWeight,step(0.0,in.opos.x));
+        float3 irisLight = float3(0.875,0.87,0.855)
+            * (1.0-float3(0.44,0.48,0.48)*youngWeight*exp(-0.85*depthSq))
+            * (1.0-float3(0.14,0.26,0.26)*(1.0-0.95*childWeight)*exp(-depthSq))
+            * (1.0+1.7*youngWeight*exp(-11.0*depthSq))
+            * (1.0-float3(0.12,0.12,0.03)*smoothstep(-0.5,4.0,below))
+            * (1.0-lowerLoss*smoothstep(1.4,3.8,below));
+        // At young ages gzUst uses a softer falloff on the iris.
+        float3 irisUpper = pow(upperLight,float3(1.0-0.45*(childWeight+youngWeight)));
+        transmission = mix(transmission,socket*irisUpper*irisLight,
+                           1.0-smoothstep(0.90,1.0,eyeR));
+    }
+    // Nobody gzAO and gzAkIsik. Integrate the visible hemisphere
+    // between both posed lids over a 2 mm scattering radius. Diffuse
+    // sclera only. The wet film below retains its own light window.
+    if (taggedEye > 0.0 && eyeR > 0.94) {
+        float2 rimMm = 1.03*max(gap,float2(0.0));
+        float2 opening = 1.0+rimMm/sqrt(rimMm*rimMm+float2(4.0));
+        float rimAO = 0.25*opening.x*opening.y*(0.85+0.15*smoothstep(1.0,5.0,rimMm.x));
+        float diffuseAO = 0.28+0.72*rimAO;
+        float3 bounce = diffuseAO/(1.0-0.55*clamp(base.rgb,0.0,1.0)*(1.0-diffuseAO));
+        float juvenile = max(0.0,1.0-ocularPhase);
+        float3 contactLoss = float3(0.33,0.37,0.39)*juvenile+0.16*elder;
+        float3 scleraLight = bounce*(1.0-contactLoss*exp(-lidDistance*lidDistance/2.25));
+        // A submillimetre slit no longer exposes diffuse sclera.
+        float rimExposure = smoothstep(0.02,0.40,gap.x+gap.y);
+        transmission *= mix(float3(1.0),scleraLight,rimExposure*smoothstep(0.94,1.10,eyeR));
+    }
+    base.rgb *= mix(float3(1.0),transmission,lidWeight);
+    float lidWindow = mix(1.0,available,lidWeight);
+#endif
     float ndl = max(dot(n, L), 0.0);
     float ndv = max(dot(n, V), 1e-4);
     // Optional thin diffuse sheet: split incident diffuse energy between
@@ -1633,6 +1895,10 @@ inline const char* kModelMSLPart2 =
     bool vividWrap = m.uv1.y > 1.5 && m.uv1.y < 4.5;   // GLSL notes
     float sh = ((ndl > 0.0 || thin*backNdl>0.0 || vividWrap) && in.draw.x > 0.5) ? min(shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f), terrainShadow(f, tex10, s10, in.wpos)) : 1.0;
     sh *= cloudShade(lu, in.wpos);
+    if (fiberTransmittance < 1.0f) {
+        float path = max(0.0f, 1.0f/max(dot(shadowNormal,L),0.15f) - 1.55f*0.785f);
+        sh *= pow(max(fiberTransmittance,1.0f/255.0f),path);
+    }
     float3 sun = rtsDecodeScene(f.sunColor.rgb) * f.sunDir.w;
     float3 sky = rtsDecodeScene(f.skyColor.rgb), ground = rtsDecodeScene(f.groundColor.rgb);
     float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);
@@ -1691,6 +1957,29 @@ inline const char* kModelMSLPart2 =
     float vis = 0.25 / ((ndl * (1.0 - k) + k) * (ndv * (1.0 - k) + k));
     float3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(L, H), 0.0), 5.0);
     float3 spec = D * vis * F * ndl * 3.14159265;
+    if (vividSkin && skinOil >= 0.0) {
+        // Nobody lobu / ikiLob. The oil map stores 1 - 0.32 * sebum.
+        // Include normal variance already folded into perceptual roughness.
+        float oil = clamp((1.0 - mr.g) / 0.32, 0.0, 1.0);
+        float film = clamp(m.uv1.w, 0.0, 1.0);
+        float filling = skinOil * smoothstep(0.1, 0.9, oil);
+        float share = mix(mix(0.34 + 0.3 * oil, 0.8, filling), 0.95, film);
+        float width = 0.92 * rough * rough;
+        float2 alpha = float2(max(0.045, width * (0.92 - 0.27 * filling)), min(width + 0.16, 0.7));
+        // Broad reflection follows the smoother surface. Keep pore detail
+        // in the narrow lobe. Evaluate correlated Smith visibility per lobe.
+        float3 broad = normalize(mix(n, shadowNormal, 0.36));
+        float2 nl = float2(ndl, max(dot(broad, L), 0.0));
+        float2 nv = float2(ndv, max(dot(broad, V), 0.0001));
+        float2 nh = clamp(float2(ndh, dot(broad, H)), 0.0, 1.0);
+        float2 aa = alpha * alpha;
+        float2 den = nh * nh * (aa - 1.0) + 1.0;
+        float2 smith = nl * sqrt(aa + (1.0-aa)*nv*nv) + nv * sqrt(aa + (1.0-aa)*nl*nl);
+        float2 lobes = 0.5 * nl * aa / (den * den * max(smith, float2(0.000001)));
+        float f0 = 0.028 * (0.8 + 0.4 * oil);
+        float q = 1.0 - clamp(dot(V, H), 0.0, 1.0);
+        spec = float3((f0 + (1.0-f0)*q*q*q*q*q) * mix(lobes.y, lobes.x, share));
+    }
     float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022), c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float envRough = vividSkin ? max(rough, 0.65) : rough;   // VIVID skin: blurred sheen (GLSL note)
     float4 r = envRough * c0 + c1;
@@ -1781,7 +2070,7 @@ inline const char* kModelMSLPart2 =
 #endif
     if (m.uv1.y < 1.5) col += amb * ao * base.rgb * pow(1.0 - ndv, 3.0) * 0.25;   // not on VIVID humans (GLSL note)
     { col += diff * dd + (F0 + 0.15 * vividSpec * (1.0 - rough) * (1.0 - metallic)) * ds * (vividHairModel ? 0.35 : 1.0); }
-    // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
+)" R"(    // VIVID opt-in human BRDF lobes, matched to GLSL numerically.
     if (vividSkin) {   // human skin (GLSL notes: legacy wrap or the SUBSURFACE permutation)
         float scatter = clamp(m.uv1.z, 0.0, 1.0);
         float wrapN = clamp((dot(n, L) + 0.45 * scatter) / (1.0 + 0.45 * scatter), 0.0, 1.0);
@@ -1790,7 +2079,7 @@ inline const char* kModelMSLPart2 =
                          + base.rgb * float3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
 #if NEMI_Q >= 1
         float aS = max(rough * 0.55f, 0.03f); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0f) + 1.0f;
-        col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
+        if (skinOil < 0.0) col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
 #else
         col += sun * spec * sh * clamp(m.uv1.w, 0.0, 1.0) * 0.12;
 #endif
@@ -1817,6 +2106,47 @@ inline const char* kModelMSLPart2 =
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             float3 coatDs = float3(0.0);
+            // The measured VIVID cornea sees a finite window, including
+            // the part still visible when the centre ray meets the lid.
+            // Project the reflected ray into a viewer-following light frame.
+            if (m.light.z < 0.0 && eyeR >= 0.0) {
+                float3 axis = normalize(0.54 * L + 0.46 * V);
+                float3 up = abs(axis.y) < 0.98 ? float3(0.0,1.0,0.0) : float3(1.0,0.0,0.0);
+                float3 right = normalize(cross(up,axis));
+                float3 ray = reflect(-V,n);
+                float forward = dot(ray,axis);
+                float2 plane = float2(dot(ray,right),dot(ray,cross(axis,right)));
+                plane = float2(0.9713*plane.x-0.2377*plane.y,0.2377*plane.x+0.9713*plane.y);
+                float extent = max(-m.light.z,0.001) * max(forward,0.1);
+                float2 box = abs(plane) / (extent * float2(0.44,0.63));
+                float blur = clamp((footprint + 0.10*rough)/extent,0.08,0.95);
+                float windowLight = (1.0-smoothstep(1.0-blur,1.0+blur,max(box.x,box.y)))
+                                  * smoothstep(0.1,0.6,forward) * (1.0-conjunctiva);
+#ifdef NEMI_EYE_APERTURE
+                // Approximate gzYansiL's unresolved upper lash fringe.
+                // Test the reflected ray, not the centre of the diffuse key.
+                float clearance = gap.x-1.65*ray.y;
+                float fringe = max(0.0,min(0.55*clearance,0.95*(1.0-plane.y/(extent*0.63))));
+                float lashLength = mix(1.1,1.0,min(1.0,ocularPhase))
+                                 - 0.15*clamp(ocularPhase-1.0,0.0,1.0);
+                float lashVisibility = 1.0-0.8*taggedEye*lidWeight
+                                     * (1.0-smoothstep(0.35,1.25,fringe/lashLength));
+                // Nobody gzPencere: two bands in reflected source space.
+                // Suppress unresolved detail as the normal footprint grows.
+                if (windowLight > 0.0 && taggedEye > 0.0 && offMature > 0.0) {
+                    float2 pane = plane/(extent*float2(0.44,0.63));
+                    float coarse = modelNoise3(float3(pane*float2(1.8,1.5)+float2(3.0,21.0),0.0))-0.5;
+                    float fine = modelNoise3(float3(pane*float2(4.1,3.6)+float2(11.0,4.0),0.0))-0.5;
+                    float span = footprint/extent;
+                    float textureGain = coarse*(1.0-smoothstep(0.10,0.35,span))
+                                      + 0.65*fine*(1.0-smoothstep(0.05,0.17,span));
+                    windowLight *= 1.0-0.84*offMature*smoothstep(-0.30,0.50,textureGain);
+                }
+                windowLight *= lidWindow*lashVisibility;
+#endif
+                coatDs += sun * windowLight * (4.0+12.0*tear) * (0.65+0.35*sh);
+                glint *= 0.25;
+            }
 #if NEMI_Q >= 1
             // Reflect actual finite lights. dynLight's ds also contains broad
             // grid/environment energy and must not be promoted to a corneal glint.

@@ -50,6 +50,31 @@ int main(){try{
  auto reader=[&](const std::string& key,std::string& bytes){auto i=files.find(key);if(i==files.end())return false;bytes=i->second;return true;};
  auto recipe=Json::parse(R"({"version":1,"hiddenMeshes":[],"items":[{"id":"watch","asset":"watch.glb","slot":"wrist_left","enabled":true,"bone":"root","translation":[0,1,0],"scale":[0.1,0.1,0.1],"hideMeshes":[],"masks":[{"material":"Skin","texture":"mask.png"}]}]})");recipe.member("hiddenMeshes").push(Json::string(shirtName));
  vivid::HumanAppearance look;look.materials["Skin"]="skin";look.values["body.height"]=1.2f;
+#if NEMI_VIVID_AGE
+ {
+  const auto empty=Json::parse(R"({"version":1,"hiddenMeshes":[],"items":[]})");
+  auto head=modeling::build(doc);
+  auto age=vivid::HumanAppearance{};
+  age.values["portrait.age"]=8;
+  check(!vivid::portraitSelection(*head.model,nullptr),"inferred a generic body");
+  head.model->meshes.front().name="VividHead";
+  files["catalog.glb"]=modeling::exportGlb(*head.model);
+  vivid::HumanFaceShape explicitFace;explicitFace.meshes={"VividHead"};
+  check(vivid::portraitSelection(*head.model,&explicitFace)==&explicitFace,"replaced explicit face");
+  auto automatic=vivid::assembleHumanCharacter("catalog.glb",reader,empty,age,16);
+  auto manual=vivid::assembleHumanCharacter("catalog.glb",reader,empty,age,16,&explicitFace);
+  auto neutral=vivid::assembleHumanCharacter("catalog.glb",reader,empty,{},16);
+  bool changed=false;
+  for(size_t i=0;i<automatic->vertices.size();++i){
+   const auto pos=automatic->vertices[i].pos;
+   check(length(pos-manual->vertices.at(i).pos)<1e-6f,"implicit age differs from explicit face");
+   changed|=length(pos-neutral->vertices.at(i).pos)>1e-4f;
+  }
+  check(changed,"age missed catalog mesh");
+  head.model->meshes.at(1).name="VividHead";
+  check(!vivid::portraitSelection(*head.model,nullptr),"ambiguous head selected");
+ }
+#endif
  auto result=vivid::assembleHumanCharacter("base.glb",reader,recipe,look,16);
  check(!result->meshes[0].lods.empty(),"body LOD lost on prune");
  check(result->meshes.at(size_t(result->meshes[0].lods[0].mesh)).name=="body_lod1","LOD index not remapped");

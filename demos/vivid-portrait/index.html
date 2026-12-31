@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIVID · @portrait_label@</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0e15;color:#f3f2ee;font:16px/1.45 system-ui,sans-serif;display:grid;place-items:center;min-height:100svh}
+main{width:min(1040px,94vw);padding:24px 0}
+header,footer,label,.ticks{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:20px;letter-spacing:.14em;font-size:13px;font-weight:650}
+small,footer,.ticks,p{color:#a7afc1;font-size:13px;letter-spacing:normal}
+article{display:grid;grid-template-columns:1.55fr 1fr;border:1px solid #303746;border-radius:20px;overflow:hidden;background:#151a26}
+figure{margin:0;position:relative;background:#101420;align-self:center}
+canvas{display:block;touch-action:none;cursor:grab;width:100%;aspect-ratio:1}
+canvas:active{cursor:grabbing}
+#loading{position:absolute;inset:0;display:grid;place-content:center;background:#101420;color:#b8c5e0;text-align:center;padding:24px}
+#loading[hidden]{display:none}
+fieldset{border:0;min-width:0;margin:0;padding:clamp(20px,3vw,44px);align-self:center}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+select{font:inherit;font-size:14px;color:#d7e8ff;background:#202a3b;border:1px solid #455371;border-radius:8px;padding:7px;cursor:pointer}
+h1{font-size:38px;letter-spacing:-.05em;line-height:1;margin:0}
+p{margin:10px 0 14px}
+label{margin-top:10px;font-weight:500;font-size:15px}
+output{color:#bbd9fe;font-variant-numeric:tabular-nums}
+input{cursor:pointer;accent-color:#b4d5ff;width:100%;margin:0;height:32px}
+button{color:#f3f2ee;background:#252e41;cursor:pointer;border:1px solid #455371;border-radius:9px;padding:12px;width:100%;margin-top:20px;font:inherit}
+.pair{display:flex;align-items:center;gap:16px}
+.pair>div,.pair>button,.pair>label{flex:1;min-width:0}
+.pair>label{margin-top:20px;cursor:pointer}
+@media(min-width:941px){
+fieldset:has(#lens:not([hidden])) label:not([for="idle"]){margin-top:4px}
+fieldset:has(#lens:not([hidden])) input[type="range"]{height:28px}
+}
+@media(max-width:940px){.pair{flex-wrap:wrap;gap:0 12px}.pair>div,.pair>label{min-width:144px}}
+button:hover{background:#32415b}
+footer{margin-top:15px;gap:14px;flex-wrap:wrap}
+a{color:inherit}
+.ticks a{color:#bbd9fe;padding:0 8px;text-underline-offset:3px}
+.ticks a:hover,.ticks a:focus-visible{color:white;background:#32415b;border-radius:6px}
+@media(max-width:700px){article{grid-template-columns:1fr}figure{width:min(100%,46svh);justify-self:center}h1{font-size:28px}p{margin-bottom:10px}label{margin-top:8px}}
+</style>
+<main>
+<header>VIVID <small>Nemi 6.0.0 · Предпросмотр</small></header>
+<article>
+<figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет @portrait_label@"></canvas><div id="loading" role="status">Загружаем модель @portrait_label@…</div></figure>
+<fieldset disabled><div class="heading"><h1>@portrait_label@</h1>
+<select id="identity" aria-label="Форма лица" hidden>
+<option value="0">Исходное лицо</option><option value="1">Роман</option><option value="2">Мирон</option>
+</select></div><p>Потяните за щёку мышью или пальцем. Температура влияет на кожу в течение 3 секунд.</p>
+<label for="age">Возраст <output>34</output></label><input id="age" type="range" min="8" max="90" value="34">
+<div class="ticks"><span>8</span><span>90</span></div>
+<label for="press">Давление на щёку <output>0%</output></label><input id="press" type="range" value="0">
+<label for="wet">Начальная влажность <output>0%</output></label><input id="wet" type="range" value="0">
+<div class="pair"><div><label for="light">Зрачок <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0"></div>
+<div id="keyControl" hidden><label for="key">Свет <output id="keyValue">0°</output></label><input id="key" type="range" min="-60" max="60" value="0"></div></div>
+<div class="pair"><div><label for="temp">Температура <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20"></div>
+<div id="windControl" hidden><label for="wind">Ветер <output>0 м/с</output></label><input id="wind" type="range" min="-35" max="35" value="0"></div></div>
+<div class="pair"><div><label for="expression">Складки от мимики <output>Покой</output></label><input id="expression" type="range" min="0" max="3" value="0" step="1"></div>
+<div id="jawControl" hidden><label for="jaw">Открытие рта <output>0%</output></label><input id="jaw" type="range" value="0"></div></div>
+<div class="pair"><div><label for="gaze">Взгляд <output>0°</output></label><input id="gaze" type="range" min="-12" max="12" value="0"></div>
+<div id="lids" hidden><label for="blink">Смыкание век <output>0%</output></label><input id="blink" type="range" value="0"></div>
+</div>
+<div id="lens" hidden><div class="pair">
+<div><label for="orbit">Поворот <output>16°</output></label><input id="orbit" type="range" min="-40" max="40" value="16"></div>
+<div><label for="zoom">Масштаб <output>100%</output></label><input id="zoom" type="range" min="100" max="300" step="5" value="100"></div>
+</div></div>
+<div class="pair"><label for="idle">Живой взгляд <input id="idle" type="checkbox" style="width:20px"></label>
+<button type="button">Сбросить</button></div></fieldset>
+</article>
+<footer><span id="state" role="status">Запуск Renderer3D</span><a href="@portrait_url@">@portrait_credit@</a></footer>
+</main>
+<script>
+const loading=document.querySelector('#loading'), panel=document.querySelector('fieldset'), state=document.querySelector('#state');
+const slots={age:0,press:1,wet:2,light:3,temp:4,expression:5,gaze:11,blink:12,key:14,orbit:16,zoom:17,wind:18,jaw:19};
+const units={press:'%',wet:'%',temp:' °C',gaze:'°',blink:'%',key:'°',orbit:'°',zoom:'%',wind:' м/с',jaw:'%'};
+const controls=panel.querySelectorAll('input[type=range]');
+// Leave keyboard navigation of native input elements to the browser.
+for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+ if(panel.contains(event.target))event.stopImmediatePropagation();
+},true);
+function change(el){
+ const lo=Number(el.min),hi=Number(el.max||100);
+ const output=el.labels[0].querySelector('output');
+ output.value=el.id==='expression'?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(units[el.id]||'');
+ Module._portraitInput(slots[el.id],(Number(el.value)-lo)/(hi-lo));
+}
+controls.forEach(el=>el.oninput=()=>change(el));
+const identity=document.querySelector('#identity');
+identity.oninput=()=>Module._portraitInput(15,Number(identity.value)/2);
+const idle=document.querySelector('#idle');
+idle.oninput=()=>Module._portraitInput(13,Number(idle.checked));
+function resetPortrait(){
+ idle.checked=false;idle.oninput();
+ identity.value="0";identity.oninput();
+ controls.forEach(el=>{el.value=el.defaultValue;change(el)});
+};
+panel.querySelector('button').onclick=resetPortrait;
+function installViews(){
+ if(identity.hidden || document.querySelector('#lids').hidden)return;
+ const ticks=panel.querySelector('.ticks');
+ ticks.replaceChildren('Ракурс');
+ const ages=['8','24','58','90'];
+ const initial=new Map(Array.from(controls,el=>[el,el.defaultValue]));
+ function selectView(){
+  const age=location.hash.slice(1);
+  if(age && !ages.includes(age))return;
+  const settings=age?{age,orbit:15,key:16,light:18,blink:Number(age)<30?10:3}:{};
+  for(const [el,value] of initial)el.defaultValue=settings[el.id]??value;
+  resetPortrait();
+ }
+ for(const age of ages){
+  const link=document.createElement('a');
+  link.href='#'+age;
+  link.textContent=age;
+  link.setAttribute('aria-label','Портрет Nobody в возрасте '+age);
+  link.onclick=()=>{if(location.hash===link.hash)selectView()};
+  ticks.append(link);
+ }
+ window.addEventListener('hashchange',selectView);
+ if(location.hash)selectView();
+}
+const face=document.querySelector('#canvas');
+let pointer=null;
+function position(event,slot){
+ const box=face.getBoundingClientRect();
+ Module._portraitInput(slot,(event.clientX-box.left)/box.width);
+ Module._portraitInput(slot+1,(event.clientY-box.top)/box.height);
+}
+face.addEventListener('pointerdown',event=>{
+ if(panel.disabled||pointer!==null||event.button!==0)return;
+ pointer=event.pointerId;face.setPointerCapture(pointer);
+ position(event,6);position(event,8);Module._portraitInput(10,1);
+});
+face.addEventListener('pointermove',event=>{
+ if(event.pointerId===pointer)position(event,8);
+});
+function release(event){
+ if(pointer===null||(event.type!=='blur'&&event.pointerId!==pointer))return;
+ pointer=null;Module._portraitInput(10,0);
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])face.addEventListener(type,release);
+window.addEventListener('blur',release);
+window.portraitReady=(age,side,active)=>{
+ face.dataset.recovering=active&&!side?"true":"false";
+ if(panel.disabled)installViews();
+ panel.disabled=false;loading.hidden=true;
+ state.textContent='Renderer3D · Возраст '+Math.round(age)+(side>0?' · Левая щека':side<0?' · Правая щека':'');
+};
+var Module={canvas:document.querySelector('#canvas'),onAbort:()=>{loading.hidden=false;loading.textContent='Не удалось запустить портрет. Проверьте поддержку WebGL 2.'}};
+</script>
+<script src="portrait.js"></script>
+</html>

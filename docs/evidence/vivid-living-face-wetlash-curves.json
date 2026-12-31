@@ -1,0 +1,11 @@
+{
+  "sha": "052639017c16489201ae0897f9c7495869884d44",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 -B tests/vivid/portrait_wet_lashes.py \"$(cat build/nb-local-ref.txt)\" build/wetlash-nobody build/wetlash-iris build/wetlash-omar;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-wetlash-curves.log.txt",
+  "sha256": "3b5bbb9506de37d8c7c239c060ea56c731198e30d4794a9c167ea35869cc4559"
+}

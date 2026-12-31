@@ -1,0 +1,11 @@
+{
+  "sha": "b49f92a0eb2e6b5295ff237e355c4ea95393d706",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/library/iris/head.gltf --look build/library/iris/34.json --archive build/portrait-panel/plugin.zip; ctest --test-dir build/debug -R \"^(vivid_human_wardrobe|cloth_runtime|shader_graph|vivid_face_shape|vivid_human_appearance|vivid_human_import|studio_facial_gpu|studio_human_creator|studio_human_appearance_session)$\" --no-tests=error 2>&1 | sed -n \"/Start  *[0-9]/,$ p\"; python3 tests/vivid/portrait_mcp.py build/debug/nemimcp .; python3 tools/layers/check_layers.py; python3 tools/skills/catalog.py check; bash tests/vivid/human_creator_plugin_check.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-desktop-check.log.txt",
+  "sha256": "52ff63daaa5ec5c61b66cec5d1cb02541f83154b52b4a5856a83f194547534a4"
+}

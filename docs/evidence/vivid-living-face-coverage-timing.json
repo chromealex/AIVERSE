@@ -1,0 +1,11 @@
+{
+  "sha": "e59e5c675b284921a2ce65bed855ff59ce7d2102",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; for version in beard width; do echo \"$version\"; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/nobody-$version\"; done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-coverage-timing.log.txt",
+  "sha256": "4337d43c4412c724a295d84c8839c8dc8f3c1d85c9a074dc94c96c4cac4d6dc2"
+}

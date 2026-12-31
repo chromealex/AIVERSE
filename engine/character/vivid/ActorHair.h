@@ -33,7 +33,7 @@ public:
         return true;
     }
 
-    bool apply(std::span<render::mat4> world,float dt) {
+    bool apply(std::span<render::mat4> world,float dt,render::float3 wind={}) {
         if(!enabled_)return true;
         using namespace render;
         const auto point=[&](size_t i){return world[i].transformPoint({0,0,0});};
@@ -46,7 +46,7 @@ public:
         const std::array<GroomCapsule,2> contacts{{
             {point(shoulders_[0]),point(shoulders_[1]),.074f},
             {point(shoulders_[2]),point(shoulders_[3]),.074f}}};
-        if(!runtime_.stepAttached(dt,rest,samples,contacts))return false;
+        if(!runtime_.stepAttached(dt,rest,samples,contacts,wind))return false;
         for(size_t i=0;i<nodes_.size();++i) {
             const auto delta=runtime_.guides()[i/samples].position[i%samples]-rest[i];
             world[nodes_[i]]=mat4::translate(delta)*world[nodes_[i]];

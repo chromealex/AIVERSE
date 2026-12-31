@@ -1454,3 +1454,465 @@ all eight. These flags do not change saved project lighting or animation setting
 Offline sequences print `footEndpointMaxDrift` and sample count at completion:
 this is displacement of ankle/ball bone origins in model units, not a physical
 shoe-ground collision test. Diagnostic sampling does not run in interactive mode.
+
+## Nobody shape comparison
+
+Use an inspected local checkout of [Nobody](https://github.com/EddizEge/nobody/tree/285b40c7970913da2d9d978711de83ea645ffe45)
+by Ediz Ege Mercan (MIT). The offline importer runs its TypeScript geometry
+builder. Use Node 22.23 or later and a fresh output directory under build.
+
+```sh
+node --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-reference*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-reference
+for age in 8 24 58 90; do
+  "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+    --asset "build/nb-reference/$age/asset.json"
+done
+```
+
+Each folder contains the upstream license. The numbered folders are
+static references. The live folder contains one VividHead with a neutral
+58-year bind pose and three position and normal morphs. Use an age-enabled
+Fledge build. Compare a preset against its static reference at the same
+distance, then check intermediate ages.
+
+```sh
+base=build/nb-reference/live
+"$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+  --asset "$base/asset.json" --appearance "$base/16.json"
+```
+
+Coordinates in metres are relative to the midpoint between the eyes at
+each age. Keep sculpt controls neutral during comparison. The clay model
+tests geometry only. Eyes, hair, clothing and skin shading require separate
+passes. Keep generated assets local.
+
+Use the optional eye export to inspect placement on the live mesh. For
+Node 22.23 add `--js-float16array` before the script and `--eyes` after
+the output folder. Use a fresh folder. On versions with native Float16Array
+support omit the V8 flag. The numbered comparison heads remain plain clay.
+
+With `--skin --eyes` each 1024² eye atlas contains four 512² tiles in
+row-major order at ages 8, 24, 58 and 90. The exporter samples the
+corresponding upstream eye profile in linear light. The glTF image
+names `VIVID_AGE_LeftEye` and `VIVID_AGE_RightEye` select the layout.
+Keep those names with the maps when repacking. Eyes-only exports
+retain one untagged neutral map per eye at 58. Iris cavity occlusion
+uses the direct-light weight in the
+offline colour map. This approximates the separate ambient term.
+The outer ring and canthus tint follow the profile. Each eye samples
+its own seeded surface, middle and deep vessels and mottling on a
+spherical arc. Fine-vessel contrast uses a mean noise factor. Pupil remapping,
+eyelid shadow and corneal reflection remain live. Skin and eyes share
+Fledge age weights. Transferred heads still use the recipient's iris
+colour. Export new maps and glTF together to update older packages.
+
+This samples Nobody's cornea and sclera surface, eye centres and corner
+meshes. Each eye uses its own seeded polar iris map baked into a glTF
+base colour texture. With eyes alone the pupil stays at its rest radius.
+With `--skin --eyes` the VIVID eye material adjusts the pupil with light.
+For tagged eyes with fitted lids, the renderer uses each upper lid
+clearance in millimetres for two scales of coloured contact shadow.
+Their widths and strengths follow the age blend. The reflected ray
+also samples aggregate lash coverage and two bands of variation in
+the studio window, filtered by the projected normal footprint. This
+approximates fine reflected lashes without tracing individual fibres.
+Untagged eyes keep the previous symmetric edge shading.
+Tagged eyes use the posed rim midpoint to approximate the vertical
+socket coordinate for the iris shadow. This affects the diffuse pigment
+independently of the tear reflection.
+
+On unrigged measured and fitted portraits the static preview uses
+Nobody's PORTRE_BAKIS from goz/portre.ts in eye-centred coordinates.
+At each anchor subtract the mean of the two yasGozler centres, then
+blend with the same weights used for the lids. Studio aims the fresh
+model on initial load and after shape changes. In HTML5 the gaze
+slider adds a yaw offset. Turn on «Живой взгляд» for viewer tracking
+and idle movement. Turning it off restores the portrait target.
+
+The runtime projects the reflected view ray onto an approximation of
+the Nobody studio key. It uses the original half-width and range,
+a narrower bright core and a tilt of 0.24 radians. Roughness and the
+pixel footprint soften its edges. The window follows the viewer partway
+so a highlight can remain visible when the eyelid shades the centre
+of the light. The two measured eye materials opt in during appearance
+binding. The exported glTF itself contains no light, animated gaze or
+iris relief. Without `--skin` the skin stays neutral.
+
+Add `--skin` after the output directory to attach the measured pigment
+atlas to the live head. Creator uses the 58-year bind pose by default.
+Studio discovers `live/appearance.json` beside `head.gltf`. This is the
+34-year look used by HTML5. Keep all referenced buffers, images and the
+license alongside the model. Each age preset binds
+the skin role. The exporter uses upstream melanin, blood, oxygenation,
+lip contours and spectral reflectance. The freckles use simplified spot
+falloff. Add `--relief` to include measured short grooves, ridges and
+pigment marks from the four age layers. The bridge calls the source CPU
+decoder with a scoped Node hook for its raw WGSL text import. The
+decoder produces oriented records in a 400 mm UV square. The exporter
+samples relief at 1024² and pigment marks at 512² per anchor.
+
+The live head uses a temporary raised copy to compute the normal deltas.
+Tilt is limited to 22° relative to the original surface. The original
+positions and the hair roots remain in place. These normals interpolate
+with the same age weights as the geometry. The portable approximation
+does not reproduce subpixel pores or the full optical lighting passes.
+At 58 the exporter applies the source nose mask and colour compression,
+with a 0.55 contrast gain for overlapping marks at preview resolution.
+
+Add `--complexion` with `--skin` for a 2048² atlas with 1024² per age.
+The offline bake runs Nobody's progressive `yasBoyaKur` with the head's
+surface metric. It samples melanin and blood deviations for freckles and
+small vessels at 8, 24 and 90. The 58 anchor uses the adult fields with
+local detail gain 0.65 and measured mark gain 0.8. Relief resolution
+and the groom shadow grid stay fixed. RGB8 texture storage before mipmaps
+increases from 3 to 12 MiB. Compare two otherwise identical full exports
+using `node tests/vivid/nobody_complexion.mjs build/compact build/full`.
+
+For an offline regression, export the same head twice with `--skin`,
+adding `--relief` only to the second run. Keep all other options equal.
+Run `node tests/vivid/nobody_relief.mjs build/plain build/raised` with
+those output directories to compare geometry, shading, and clay heads.
+
+### Full portrait preview
+
+For skin, eyes, a reduced groom and the fitted shirt, use a fresh output
+directory. Node 22.23's experimental Float16Array optimiser crashed while
+reading the large hair tables. The command keeps that optimisation off.
+
+```sh
+node --no-opt --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion --strand-light --pores
+base=build/nb-portrait/live
+"$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+  --asset "$base/asset.json" --appearance "$base/24.json"
+```
+
+For measured hair flow, run the following additional conversion from
+the same pinned source checkout. It requires a local Playwright Node
+module, Chrome and WebGPU at export time only. The browser receives
+the compute shader, triangles and packed strand tables through an
+intercepted local route. Use a fresh directory for each conversion.
+
+```sh
+node --no-opt --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-flow*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-flow --groom --groom-inputs
+node tools/vivid-creator/age-groom.cjs build/nb-flow
+node --no-opt --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$PWD/tools/vivid-creator/eye-pigment.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-read="$PWD/build/nb-flow" \
+  --allow-fs-write="$PWD/build/nb-aged*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-aged --eyes --skin \
+  --groom --shirt --relief --blink --complexion --strand-light --pores --age-groom build/nb-flow
+node tests/vivid/nobody_age_groom.mjs build/nb-portrait build/nb-aged build/nb-flow
+```
+
+The optional conversion evaluates Nobody's `yasUygula` at 8, 24 and 90.
+Age 58 uses the original tables. The union of sampled scalp, brow and beard
+roots shares indices across ages. Each root follows the morphed face.
+The VIVID_AGE_Chestnut and VIVID_AGE_Ash ribbons use all four COLOR_0
+channels for optical transmission in chronological order. Live VIVID
+selects them with the same weights as the geometry. A generic glTF
+viewer cannot interpret these material attributes. This conversion
+retains the lower strand budget and uses a green-band approximation
+to source pigment. Keep the upstream license with generated assets.
+
+Age-groom retains all 104,503 beard roots active in any sampled pose,
+including fine cheek fuzz and late moustache curls. A dormant root
+contracts to a thousandth of its width and length. Its transmission
+lane is zero. At each active pose the packed row controls origin offset,
+tangent, curvature, length, radius and pigment. A ribbon uses one
+segment below 2.5 mm, two from 2.5 mm and seven from 6 mm, selected
+by maximum active length across poses. The short ribbon is a chord.
+The catalog scalp and brow passes exclude these segment counts.
+This does not add facial hair to a catalog identity.
+
+Run `python3 -B tests/vivid/portrait_beard.py build/nb-flow build/nb-aged build/nb-aged/live`
+on the conversion above. For final budget checks replace the last
+argument with the live directory after the scalp and eyelash passes.
+Keep the four static age exports for their geometric surface normals.
+
+For the home framing, add `--portrait-fibres` to an `--age-groom`
+export. This samples Nobody's kil.wgsl at a visible height of at least
+350 mm. The lifted vellus rows use the home-view radius reduction.
+Brow fibres use the packed radius directly at every age. The mesh
+flag `extras.vividPortraitFibres` tells transfer_strands.py --brows
+to skip the earlier child width compensation and regenerate contact
+shadows from the adjusted geometry. Use the same flag for both source
+and catalog comparisons. The flag is baked into the measured export
+and inherited by the catalog automatically.
+
+This is a fixed optical footprint. Changing zoom in the demo does
+not resample the source kernel. Preserve the unflagged conversion
+to compare close-ups. The opaque material does not sample the skin
+under translucent fibres. tests/vivid/portrait_coverage.py takes
+the control and portrait pack directories. Add `--table build/nb-flow`
+to compare each radius distribution against the upstream rows and
+`--frames "$BEFORE" "$AFTER"` to check two matching portrait_bench.cjs
+frame folders.
+
+For close-ups, append `--fine-groom` to the `--age-groom` export
+above and choose a fresh destination. The ordinary preview selects
+one seed class out of five or twelve on the scalp. The fine setting
+selects a second class from the same measured table and halves the
+width per ribbon in front of the plane 140 mm behind the eyes.
+The back retains the original density to keep all seven catalog
+identity channels and four blink targets inside the GPU morph budget. Each added root retains its own trajectory and
+four transmission samples. The fine switch leaves the elder curls, lashes,
+beard and brows at the same density as the age-groom pass. This option needs more memory
+and vertex bandwidth. The standard preview keeps its previous size.
+
+Use the fine export as the live source for transfer_strands.py and
+continue the catalog pipeline in the same order. Check older and
+finer packs with tests/vivid/portrait_fine_groom.py. Its arguments
+are the original and fine live directories followed by the matching
+Chrome capture directories. Use DPR 2 for Nobody and DPR 1 for the
+catalog packs. Run the same command with the two catalog pack roots
+in place of the live directories for each transferred identity.
+
+The optional `--blink` exports four sparse, relative eyelid targets
+for the live head. The source solver supplies closed positions and
+0.7 mm globe retraction. Lashes follow their roots on the closed surface.
+Renderer3D interpolates the deltas by age and closure in the web demo.
+Intermediate closures approximate the trajectory with a straight line.
+Creator opens at rest. For regression, run the full export twice in fresh
+directories, omitting `--blink` on the first run. Compare with
+`node tests/vivid/nobody_blink.mjs build/open build/blinking`.
+
+For the measured, unsplit, shirted live export with age groom and blink,
+bake the pinned Nobody lid patch before Studio packing. Use a fresh folder.
+
+```sh
+node --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/eyelid-patch.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-read="$PWD/build/nb-portrait/live" \
+  --allow-fs-write="$PWD/build/nb-patch*" tools/vivid-creator/eyelid-patch.mjs \
+  "$NOBODY_SOURCE" build/nb-portrait/live build/nb-patch
+```
+
+This replaces covered skin triangles with the upstream adaptive patch.
+The cubic position and quadratic normal surfaces are baked at open and
+closed age anchors. Upper lid normals relax along the closed surface.
+Intermediate blinks interpolate those deltas. Dynamic crease textures
+and per-frame arc length reconstruction remain open. The rigid Groom
+child shares the Head bind transform and age channels. Removing four
+empty blink layers from its fibres keeps the atlas below 2^24 texels.
+Catalog heads retain their own topology. Run
+`python3 tests/vivid/portrait_lid_mesh.py build/nb-patch "$BASE_FRAMES" "$PATCH_FRAMES"`
+on matched DPR2 portrait benchmarks.
+Run the separate relief comparison without eyelid targets.
+
+Add `--pores` with `--skin` to sample the source UV metric, groove
+orientation, regional pore density, diameter, depth and elongation.
+The offline bridge generates one deterministic 2048² tangent normal
+texture and one 256² roughness texture from regional oiliness. The
+same UVs follow the moving face. This approximates the resting skin
+surface and does not simulate strain-dependent pore deformation.
+VIVID uses the normal strength and pore controls on the live material.
+
+Add `--strand-light` with `--groom --skin` to export glTF tangent frames
+for Chestnut and Ash. In these two materials U follows the strand and
+V encodes the root seed with a small edge offset. The measured portrait
+uses VIVID's existing Hair shading model for directional reflection.
+The appearance preserves the two authored colours. Density and grey
+coverage come from the shape targets. Dye, root darkening, variation,
+roughness and shine remain editable. Age morphs recover the hair and
+beard axis from the paired edge normals. Flat brow ribbons project the
+bind tangent onto the new surface. Lashes keep their own material.
+Use `node tests/vivid/nobody_strand_light.mjs build/plain build/lit`
+on two full exports differing only in this flag.
+
+Without `--age-groom`, the optional groom samples scalp roots by their packed seed. It takes
+roughly one in five in front and one in twelve behind, all valid beard roots,
+the base brows and lashes and the elder scalp curls, white brow hairs and moustache.
+The 24-year stubble comes from its own source roots. The 8-year face
+has no visible beard. Each ribbon follows the source triangle, root
+coordinates, direction, length, radius and curvature through age morphs.
+The preview integrates the scalp and beard arcs from the two measured
+curvature components. For brows with positive bend, curvature reverses
+after 45% of the length and increases by a factor of 1.25. Lashes
+retain their discrete path for the closed-lid register. Compare the
+previous sampled beard with this export using
+`node tests/vivid/nobody_strands.mjs build/sampled build/nb-portrait`.
+
+The preview keeps the scalp width along the fibre, tapers beard tips
+and approximates rounded strands with two edge normals. The young
+hairline casts a diffuse shadow into the atlas using the full set of
+roots before sampling. Use only with the matching topology. The export
+takes several minutes and the ribbons have no runtime strand simulation.
+
+Run `node tests/vivid/nobody_groom.mjs build/nb-portrait` to check the
+four anchor meshes. An optional second directory selects an earlier
+full export from before the hairline pass. The test compares geometry
+outside the groom, both eye textures and the older pigment tiles byte
+for byte, and checks shadow coverage on the young tiles.
+
+The optional `--shirt` runs the source CPU fitting pass for TISORT.
+It culls covered torso triangles and samples the original spline rows
+around the collar. The preview adds one collar thickness of clearance at
+the neckline, fading over eight grid rows. It exports the fitted surface
+with the body scale and translation at each anchor,
+including the child pattern correction. The shirt follows age morphs in
+the same eye-centred coordinates as the head. It uses a plain dark knit
+material without the original yarn shader, wind or cloth simulation.
+
+### Compare authored face shapes
+
+Pass a version 1 HumanFaceShape document with a single VividHead
+selection. Its normalized landmarks and proportions are applied with
+the selected appearance age. Supply any named morph weights inside the
+document when using this mode. The separate `--identity` flag selects
+one catalog morph and cannot be combined with `--face-shape`.
+
+```sh
+base=build/nb-aged/live
+"$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+  --asset "$base/asset.json" --appearance "$base/24.json" \
+  --face-shape demos/vivid-portrait/roman.json
+```
+
+Repeat with `miron.json` or omit the option for the original face.
+These two sculpts share the same source identity and textures.
+
+### Scalp transmission
+
+After the measured export with age-dependent scalp ribbons and skin,
+or after the complete catalog transfer, run one of these commands.
+
+```sh
+python3 -B tools/vivid-creator/transfer_scalp.py build/nb-fine2/live build/nb-shade/live
+python3 -B tools/vivid-creator/transfer_scalp.py build/fine2-iris build/shade-iris
+```
+
+Use a new output directory. NumPy, Pillow and SciPy are required.
+The pass estimates normal-incidence transmission from ribbon area
+and pigment near each scalp UV. Opaque age atlases carry this value
+in alpha. Keep the texture in straight RGBA. RGB-only atlases have
+unit transmission. Each of the four age tiles keeps its pigment.
+The live material applies the additional optical path through the
+fibres when the sun moves off axis. This approximates the directional
+component of Nobody's hair lighting. It retains the ambient bake and
+does not simulate multiple scattering or separate local lights.
+
+### Fit individual lashes
+
+After the scalp pass, run `python3 -B tools/vivid-creator/transfer_lashes.py "$NOBODY" "$SCALP_PACK" "$OUTPUT"`
+with the pinned Nobody checkout, Node 22.23, NumPy and SciPy. Supply the live
+folder containing head.gltf or a single short-haired Iris or Omar pack with
+the transferred lid margins and blink channels. Use a fresh output directory.
+Keep fibres.bin beside the resulting glTF.
+
+The offline helper samples upstream kirpikKur and kirpikYari at ages 8, 24,
+58 and 90 in both lid poses. Each tapered strand follows a quadratic curve
+with ten segments and triangular cross sections. The Lashes primitive retains
+its slot. Every other primitive keeps its original buffer references.
+Dry fibres interpolate with age and blink.
+
+For wet clumping, run a second pass after the dry fibre fit and optional
+dense lid bake, before Studio packing. Use the same pinned checkout.
+
+```sh
+python3 -B tools/vivid-creator/transfer_lashes.py --wet "$NOBODY" "$DRY_PACK" "$WET_PACK"
+python3 -B tests/vivid/portrait_wet_lashes.py "$NOBODY" "$WET_PACK"
+```
+
+This moves Lashes into a rigid child of Head. Only that mesh carries
+eight additional GPU targets. They store the difference from dry to
+saturated kirpikKur curves with open and shut eyes at each age. The
+preview blends the endpoints by the liquid fraction of the existing
+surface film. This approximates intermediate curl and clumping. It
+keeps root centres fixed and preserves the dry taper. The catalog
+fit uses its own lid arcs. No new texture or runtime script is needed.
+Keep the updated fibres.bin and glTF together.
+
+### Large measured heads in native Studio
+
+Run `python3 -B tools/vivid-creator/pack_studio.py "$LIVE" "$STUDIO_LIVE"`
+after all measured geometry and appearance passes. Supply a flat Nobody
+live folder with appearance.json and a fresh destination. Import the
+resulting head.gltf and keep its neighbours together. Keep the original
+export for conversion tools. Iris and Omar use their own pack layout.
+
+StudioFacialGpuPreview reads at most 128 MiB per file. A larger buffer
+can appear missing in the importer. The packer slices contiguous
+geometry at glTF view boundaries. It retains accessor numbers, sparse
+blink data and image references. An individual view larger than the
+limit needs a new export. The packer rejects it. For oversized inputs
+verify with `python3 -B tests/vivid/portrait_pack.py "$LIVE" "$STUDIO_LIVE"`.
+
+### Filter subpixel lashes
+
+Run the coverage pass on the wet pack before packing Studio or building
+the portrait demo. The checkout argument keeps the same CLI as the fit pass.
+The radii come from the fitted mesh.
+
+```sh
+python3 -B tools/vivid-creator/transfer_lashes.py --coverage "$NOBODY" "$WET_PACK" "$COVERAGE_PACK"
+```
+
+The generated Lashes material uses single-sided alpha blending. Its
+`extras.aiverseFibreRadius` version 1 requests a 0.72 pixel minimum radius.
+UV0 stores the rest radius in millimetres and the root-to-tip fraction.
+Renderer3D expands projected tubes after deformation and scales opacity
+by the radius ratio. Other glTF viewers may ignore this metadata. Check
+shadow casting separately when switching opaque materials to blend.
+
+For paired Chrome captures serve each actor's wet and filtered demo at
+`<actor>-wetlash/` and `<actor>-fibreaa/` under the same URL. Keep the packs
+under the corresponding reversed names, e.g. `wetlash-iris` and `fibreaa-iris`.
+
+```sh
+node tests/vivid/portrait_lash_coverage.cjs "$URL" "$FRAMES" nobody iris omar
+python3 -B tests/vivid/portrait_lash_coverage.py "$FRAMES" "$PACKS"
+```
+
+The comparison measures local luminance variation on changed pixels.
+Inspect the pairs for contrast loss and missing strands as well.
+
+### Oral geometry for a full portrait
+
+Use the same pinned Nobody checkout and Node version as the portrait
+export above. The first step runs the upstream CPU geometry builders
+under Node permissions. The intermediate file contains generated model
+data and belongs in the build tree. The second step needs NumPy.
+
+```sh
+node --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody_oral.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE/src" \
+  tools/vivid-creator/nobody_oral.mjs "$NOBODY_SOURCE" > build/nb-oral-source.json
+python3 tools/vivid-creator/transfer_oral.py build/nb-oral-source.json "$PORTRAIT_PACK" "$ORAL_PACK"
+```
+
+Choose a fresh output directory outside the input. Supply a complete
+self-contained pack after the eyelid and strand stages. For Nobody use
+the directory containing head.gltf and LICENSE. For Iris or Omar use
+a single-actor pack containing VividHeads and looks. For Studio, split
+the large measured buffer before this step and repeat the same conversion
+on that pack. The converter keeps the Nobody license, adds oral.bin
+and updates the glTF and look profiles in the copy. Older packs continue
+to load without these materials.
+
+The exporter selects the sparse upstream grids for 28 teeth, gingiva,
+palate, throat, mouth floor and resting tongue. The closed internal proxy
+is excluded from the skin index stream after checking the UV island and
+its triangle count. An unfamiliar topology fails the conversion.
+The upper lip anchors the arch in each identity. Four age shapes include
+width, wear, tooth emergence and gum recession from agizYas. The tongue
+and floor share the source jaw influences via TEXCOORD_0.x. COLOR_0
+holds a local visibility approximation for the opening. A dark inner
+lining extends the rear curtain to the inner cheeks to cover side views.
+The deep cavity excludes direct studio lighting. The enamel
+and wetness controls use existing VIVID material roles. Per-tooth
+microchips, speech-driven tongue motion and lip collision are still
+outside this transfer.

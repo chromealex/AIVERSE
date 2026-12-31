@@ -1,0 +1,120 @@
+iris
+cold ready ms 1898
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 3.5
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 35.7 to submit 82.8 to next RAF 83.5 first age edit 93.8 pressure n=2 to submit 31.6
+cold pressure age 34 n=9 median ms to upload 25.8 in GL upload calls 1.3 to submit 31.2
+cold pressure age 8 n=9 median ms to upload 26.2 in GL upload calls 1.4 to submit 31.2
+cold pressure age 90 n=9 median ms to upload 26.0 in GL upload calls 1.3 to submit 31.0
+cold active pressure and gaze round trip across ages passed
+cold blink 8 100 links 0 submit 15.300000071525574
+cold blink 24 100 links 0 submit 14.799999952316284
+cold blink 58 100 links 0 submit 2.3000000715255737
+cold blink 90 100 links 0 submit 5.5
+cold blink 34 50 links 0 submit 17.399999976158142
+cold blink 34 100 links 0 submit 16.699999928474426
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1337
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 5.600000023841858
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 40.5 to submit 81.8 to next RAF 82.4 first age edit 87.7 pressure n=2 to submit 32.0
+warm pressure age 34 n=9 median ms to upload 26.1 in GL upload calls 1.9 to submit 31.2
+warm pressure age 8 n=9 median ms to upload 25.6 in GL upload calls 2.1 to submit 31.6
+warm pressure age 90 n=9 median ms to upload 26.3 in GL upload calls 1.4 to submit 31.4
+warm active pressure and gaze round trip across ages passed
+warm blink 8 100 links 0 submit 14.399999976158142
+warm blink 24 100 links 0 submit 14.5
+warm blink 58 100 links 0 submit 2.6999999284744263
+warm blink 90 100 links 0 submit 5.5
+warm blink 34 50 links 0 submit 16.899999976158142
+warm blink 34 100 links 0 submit 17.699999928474426
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+omar
+cold ready ms 1881
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 2.9000000953674316
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 43.8 to submit 91.3 to next RAF 91.9 first age edit 91.3 pressure n=2 to submit 30.9
+cold pressure age 34 n=9 median ms to upload 26.6 in GL upload calls 1.3 to submit 31.6
+cold pressure age 8 n=9 median ms to upload 26.3 in GL upload calls 1.2 to submit 31.3
+cold pressure age 90 n=9 median ms to upload 26.5 in GL upload calls 1.3 to submit 31.7
+cold active pressure and gaze round trip across ages passed
+cold blink 8 100 links 0 submit 13.399999976158142
+cold blink 24 100 links 0 submit 12.399999976158142
+cold blink 58 100 links 0 submit 15.5
+cold blink 90 100 links 0 submit 18.5
+cold blink 34 50 links 0 submit 9.399999976158142
+cold blink 34 100 links 0 submit 13.100000023841858
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 2237
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 14.799999952316284
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 41.2 to submit 81.9 to next RAF 82.4 first age edit 85.2 pressure n=2 to submit 32.8
+warm pressure age 34 n=9 median ms to upload 26.5 in GL upload calls 1.2 to submit 31.4
+warm pressure age 8 n=9 median ms to upload 26.7 in GL upload calls 1.2 to submit 31.6
+warm pressure age 90 n=9 median ms to upload 26.5 in GL upload calls 1.2 to submit 31.4
+warm active pressure and gaze round trip across ages passed
+warm blink 8 100 links 0 submit 12.799999952316284
+warm blink 24 100 links 0 submit 14.600000023841858
+warm blink 58 100 links 0 submit 17.299999952316284
+warm blink 90 100 links 0 submit 17
+warm blink 34 50 links 0 submit 13
+warm blink 34 100 links 0 submit 14.199999928474426
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+PASS expression frames and exact reset iris arcs
+PASS expression frames and exact reset omar arcs
+iris 8 smile brow lid mouth 0 2175 2456
+iris 8 anger brow lid mouth 707 2065 1888
+iris 8 surprise brow lid mouth 3670 0 0
+PASS facial crease regions iris 8
+iris 34 smile brow lid mouth 0 2093 3249
+iris 34 anger brow lid mouth 532 1994 2496
+iris 34 surprise brow lid mouth 3953 0 0
+PASS facial crease regions iris 34
+iris 90 smile brow lid mouth 0 2032 3209
+iris 90 anger brow lid mouth 498 1951 2440
+iris 90 surprise brow lid mouth 3845 0 0
+PASS facial crease regions iris 90
+omar 8 smile brow lid mouth 0 1793 2999
+omar 8 anger brow lid mouth 691 1689 2336
+omar 8 surprise brow lid mouth 4290 0 0
+PASS facial crease regions omar 8
+omar 34 smile brow lid mouth 0 1826 3677
+omar 34 anger brow lid mouth 866 1736 2774
+omar 34 surprise brow lid mouth 5097 0 0
+PASS facial crease regions omar 34
+omar 90 smile brow lid mouth 0 1760 3572
+omar 90 anger brow lid mouth 931 1696 2686
+omar 90 surprise brow lid mouth 4884 0 0
+PASS facial crease regions omar 90

@@ -1,0 +1,46 @@
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+    Start  122: vivid_human_appearance
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.55 sec
+    Start  538: shader_graph
+2/9 Test  #538: shader_graph ......................   Passed    0.13 sec
+    Start  965: vivid_human_wardrobe
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.66 sec
+    Start  966: vivid_face_shape
+4/9 Test  #966: vivid_face_shape ..................   Passed    2.10 sec
+    Start 1090: vivid_human_import
+5/9 Test #1090: vivid_human_import ................   Passed    1.05 sec
+    Start 1121: cloth_runtime
+6/9 Test #1121: cloth_runtime .....................   Passed   15.51 sec
+    Start 1144: studio_human_appearance_session
+7/9 Test #1144: studio_human_appearance_session ...   Passed   73.41 sec
+    Start 1146: studio_human_creator
+8/9 Test #1146: studio_human_creator ..............   Passed    2.16 sec
+    Start 1158: studio_facial_gpu
+9/9 Test #1158: studio_facial_gpu .................   Passed   17.85 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Label Time Summary:
+EDITOR    =  93.42 sec*proc (3 tests)
+GPU       =  17.85 sec*proc (1 test)
+
+Total Test time (real) = 119.74 sec
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed
+layer edges by debt id: {}
+engine tier inversions: 0 (debt 0)
+layers: OK
+Validated 354 skills, 28 intents and isolated library mappings
+studio-web typecheck OK
+# tests 124
+# pass 124
+# fail 0
+# tests 3
+# pass 3
+# fail 0
+cold ready ms 858
+cold age n=7 median ms to upload 54.1 to submit 147.1 to next RAF 147.7 first age edit 135.7 pressure n=2 to submit 95.1
+warm ready ms 771
+warm age n=7 median ms to upload 51.5 to submit 142.6 to next RAF 143.2 first age edit 114.8 pressure n=2 to submit 97.9

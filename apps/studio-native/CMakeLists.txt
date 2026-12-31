@@ -381,7 +381,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
         tests/StudioFacialGpuTests.mm StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
     target_include_directories(nemi_studio_facial_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_facial_gpu_tests PRIVATE
-        SQLite::SQLite3 nemi_editor_core nemi_runtime NEMI::vivid_human NEMI::libraries
+        SQLite::SQLite3 nemi_editor_core nemi_runtime NEMI::spectrafx NEMI::vivid_human NEMI::libraries
         "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
     set_source_files_properties(tests/StudioFacialGpuTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     add_test(NAME studio_facial_gpu COMMAND nemi_studio_facial_gpu_tests)

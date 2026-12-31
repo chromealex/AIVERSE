@@ -12,4 +12,6 @@ struct Control {
     uint count,total,groups,frame;
     float h,scale,separation,exclude2;
     float x,y,z,radius;
+    float tx,ty,tz;
+    int attached;
 };

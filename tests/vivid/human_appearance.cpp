@@ -1,4 +1,10 @@
 #include "engine/character/vivid/HumanPreview.h"
+#if NEMI_VIVID_AGE
+#include "engine/character/vivid/FaceWeather.h"
+#include "engine/character/vivid/FaceDrips.h"
+#include "engine/physis/PhysisEnvironment.h"
+#include "engine/fluid/LiquaMesh.h"
+#endif
 #include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/ActorMouth.h"
@@ -106,6 +112,15 @@ void test() {
         ActorMouth mouth;mouth.bind(m);
         std::vector<render::NodePose> pose(1);
         expect(mouth.opening(pose)==0 && !mouth.overrideFor(m,{},look),"Invalid resting aperture");
+        {
+            auto rigid=m;
+            rigid.materials.emplace_back().name="VIVID_OralCavity";
+            ActorMouth cavity;cavity.bind(rigid,0);
+            const auto* dark=cavity.overrideFor(rigid,{},look);
+            expect(dark && dark->at(1).baseColor.x<.025f,"Implicit closed jaw");
+            auto jaw=pose;jaw[0].w[2]=.25f;
+            expect(std::abs(cavity.opening(jaw)-.0045f)<1e-6f,"Rigid jaw exposure");
+        }
         const auto* shaded=mouth.overrideFor(m,pose,look);
         expect(shaded && shaded->at(1).baseColor.x<.16f && shaded->at(2).baseColor.x<.3f &&
                shaded->at(0).baseColor.x==1 && shaded->at(1).baseColor.w==.75f,"Closed mouth isolation");
@@ -213,6 +228,184 @@ void test() {
         eyes.values["eyes.pupilSize"]=.065f;
         expect(iris!=pixels(eyes),"Library pupil ignored");
         eyes.values["eyes.bakedIris"]=1.f;
+        {
+            render::Model head;
+            head.meshes.resize(1);head.meshes[0].name="VividHead";
+            head.materials.resize(3);
+            head.materials[0].name="VIVID_AGE_Skin";head.materials[0].baseTex=0;
+            head.materials[0].normalTex=1;head.materials[0].mrTex=2;
+            head.materials[1].name="Chestnut";head.materials[1].baseColor={.038f,.021f,.014f,1};
+            head.materials[2].name="Ash";head.materials[2].baseColor={.26f,.226f,.187f,1};
+            HumanAppearance look;
+            look.materials={{"VIVID_AGE_Skin","skin"},{"Chestnut","hair"},{"Ash","hair"}};
+            look.values={{"hair.shine",.36f},{"hair.shineWidth",.53f},{"hair.strandCoverage",1}};
+            const auto source=head;
+            for(float years:{8.f,24.f,58.f,90.f}) {
+                look.values["portrait.age"]=years;
+                applyHumanAppearance(head,look);
+                const auto& skin=head.materials[0];
+                auto plain=source;
+                plain.materials[0].mrTex=-1;
+                applyHumanAppearance(plain,look);
+                const auto& base=plain.materials[0];
+                expect(base.shaderGraph->outputs.count("roughness") && base.normalScale>0 &&
+                       skin.normalTex==1 && skin.mrTex==2 &&
+                       skin.normalScale>base.normalScale && skin.fixedLight.w<0 && base.fixedLight.w==0 &&
+                       skin.normalScale<=2.f && skin.shaderGraph &&
+                       skin.shaderGraph->outputs.count("fiberTransmittance")==1 &&
+                       skin.shaderGraph->outputs.count("skinOil")==1 &&
+                       base.shaderGraph->outputs.count("skinOil")==1 &&
+                       !skin.shaderGraph->outputs.count("roughness"),
+                       "Measured skin lost pore normals or replaced regional oil map");
+                for(int i:{1,2}) {
+                    const auto& m=head.materials[i];
+                    expect(m.shading==render::ShadingModel::Hair && m.humanProfile.x==.36f &&
+                           m.humanProfile.y==.53f && m.alpha==render::AlphaMode::Opaque,
+                           "Measured strands lost hair lobes or enabled card clipping");
+                    expect(m.baseColor.x==source.materials[i].baseColor.x &&
+                           m.baseColor.z==source.materials[i].baseColor.z &&
+                           m.shaderGraph && !m.shaderGraph->glsl.empty() && !m.shaderGraph->msl.empty(),
+                           "Measured hair pigment or shader twin missing");
+                }
+            }
+            for(const auto* skinName:{"VIVID_AGE_Skin","VIVID_TRANSFER_Skin"}) {
+                auto aged=source;
+                auto sample=look;
+                sample.materials.erase(aged.materials[0].name);
+                aged.materials[0].name=skinName;
+                sample.materials[skinName]="skin";
+                for(int i:{1,2}) {
+                    auto& name=aged.materials[i].name;
+                    sample.materials.erase(name);
+                    name="VIVID_AGE_"+name;
+                    sample.materials[name]="hair";
+                }
+                for(float years:{8.f,24.f,34.f,58.f,90.f}) {
+                    sample.values["portrait.age"]=years;
+                    applyHumanAppearance(aged,sample);
+                    for(int i:{1,2}) {
+                        const auto& m=aged.materials[i];
+                        const auto w=m.eyeOptics;
+                        expect(m.shading==render::ShadingModel::Hair && !m.vertexColors &&
+                               m.shaderGraph && m.shaderGraph->glsl.find("sg_color")!=std::string::npos &&
+                               m.shaderGraph->msl.find("sg_color")!=std::string::npos &&
+                               std::abs(w.x+w.y+w.z+w.w-1.f)<.0001f &&
+                               (years==8?w.x==1:years==24?w.y==1:years==58?w.z==1:
+                                years==90?w.w==1:w.y>0 && w.z>0),"Age hair transmission weights or shader");
+                    }
+                }
+            }
+            auto other=source;
+            look.materials.erase("VIVID_AGE_Skin");
+            applyHumanAppearance(other,look);
+            expect(other.materials[1].humanProfile.x>2.f,"Generic cards lost procedural coverage");
+        }
+        auto measuredPixels=[](float strength){
+            render::Model m;m.meshes.resize(1);m.meshes[0].name="VividHead";
+            m.materials.resize(2);m.materials[1].name="VIVID_AGE_Skin";m.materials[1].baseTex=0;
+            m.materials[0].name="LeftEye";m.materials[0].baseTex=0;
+            m.images.resize(1);m.images[0].width=m.images[0].height=64;
+            m.images[0].rgba.assign(64*64*4,255);
+            HumanAppearance look;
+            look.materials={{"LeftEye","eyes"},{"VIVID_AGE_Skin","skin"}};
+            look.values={{"eyes.bakedIris",1.f},{"eyes.leftU",.5f},{"eyes.centerV",.5f},
+                         {"eyes.irisUvScale",.55f},{"eyes.irisSize",.14f},{"eyes.lidShadow",strength}};
+            auto live=m;
+            applyHumanAppearance(live,look);
+            const auto eye=live.materials.front();
+            expect(eye.shading==render::ShadingModel::Eye && eye.fixedLight.x>0 &&
+                   eye.fixedLight.y>0 && std::abs(eye.fixedLight.z+.625f/1.3f)<1e-5f,
+                   "Measured iris lost window reflection or pupil remap");
+            expect(!eye.shaderGraph->outputs.count("eyeAperture"),"Missing geometry needs UV fallback");
+            {
+                auto shaped=m;
+                shaped.meshes[0].morphTargetNames={"VIVID_BLINK_8","VIVID_BLINK_24","VIVID_BLINK_58","VIVID_BLINK_90"};
+                applyHumanAppearance(shaped,look);
+                const auto& g=*shaped.materials[0].shaderGraph;
+                expect(g.outputs.count("eyeAperture")==size_t(strength>0) &&
+                    (!strength || (g.glsl.find("sg_color")!=std::string::npos &&
+                                   g.msl.find("sg_color")!=std::string::npos)),
+                    "Shaped eyelid aperture omitted, or enabled with zero strength");
+            }
+            {
+                auto fitted=m;
+                fitted.materials[1].name="VIVID_TRANSFER_Skin";
+                auto recipient=look;
+                recipient.materials.erase("VIVID_AGE_Skin");
+                recipient.materials["VIVID_TRANSFER_Skin"]="skin";
+                recipient.values["eyes.irisR"]=.18f;
+                recipient.values["eyes.irisB"]=.01f;
+                auto rendered=fitted;
+                applyHumanAppearance(rendered,recipient);
+                const auto& optics=rendered.materials[0];
+                expect(optics.fixedLight.z==eye.fixedLight.z && optics.shaderGraph &&
+                       !optics.shaderGraph->glsl.empty() && !optics.shaderGraph->msl.empty(),
+                       "Transferred globe lost the studio window");
+                auto red=fitted;
+                bakeHumanAppearance(red,recipient,64);
+                std::swap(recipient.values["eyes.irisR"],recipient.values["eyes.irisB"]);
+                bakeHumanAppearance(fitted,recipient,64);
+                const auto& a=red.images.at(red.materials[0].baseTex).rgba;
+                const auto& b=fitted.images.at(fitted.materials[0].baseTex).rgba;
+                const auto ring=4*(32*64+43);
+                expect(a[ring]>a[ring+2] && b[ring]<b[ring+2] &&
+                       a[0]==b[0] && a[2]==b[2] && a[4*(32*64+32)]==b[4*(32*64+32)],
+                       "Transferred pigment lost iris isolation");
+            }
+#if NEMI_VIVID_AGE
+            if(!strength) {
+                auto tagged=m;
+                tagged.imageAliases["VIVID_AGE_LeftEye"]=0;
+                // Four grey tiles make pupil and sclera independently testable.
+                auto& bytes=tagged.images[0].rgba;
+                for(int y=0;y<64;y++)for(int x=0;x<64;x++)
+                    for(int k=0;k<3;k++)bytes[4*(64*y+x)+k]=40+55*(2*(y/32)+x/32);
+                auto sample=[&](float years,bool atlas){
+                    auto test=tagged;
+                    if(!atlas)test.imageAliases.clear();
+                    auto profile=look;
+                    profile.values["portrait.age"]=years;
+                    bakeHumanAppearance(test,profile,64);
+                    const auto& pixels=test.images.at(test.materials[0].baseTex).rgba;
+                    return std::array<int,3>{pixels[4*(32*64+32)],pixels[4*(32*64+43)],pixels[4*(32*64+54)]};
+                };
+                const auto child=sample(8,true),adult=sample(24,true),middle=sample(41,true);
+                const auto mature=sample(58,true),elder=sample(90,true);
+                for(int i:{1,2})expect(child[i]<adult[i] && adult[i]<middle[i] &&
+                    middle[i]<mature[i] && mature[i]<elder[i],"Atlas eye pigment anchor or interpolation failed");
+                expect(child[0]==elder[0] && sample(8,false)==sample(90,false),
+                       "Eye age changed pupil or untagged UV fallback");
+                std::string glsl,msl;
+                for(float years:{8.f,24.f,41.f,58.f,90.f}){
+                    auto test=tagged;
+                    auto profile=look;
+                    profile.values["portrait.age"]=years;
+                    applyHumanAppearance(test,profile);
+                    const auto& eyeMat=test.materials[0];
+                    const float phase=-1.f-eyeMat.fixedLight.y;
+                    expect((years==41 ? phase>1 && phase<2 : phase==(years==8?0:years==24?1:years==58?2:3)),
+                           "Live eye atlas phase disagrees with age");
+                    const auto& graph=*eyeMat.shaderGraph;
+                    if(glsl.empty()){glsl=graph.glsl;msl=graph.msl;}
+                    expect(!glsl.empty() && !msl.empty() && graph.glsl==glsl && graph.msl==msl,
+                           "Age transition rebuilt the live eye shader");
+                }
+            }
+#endif
+            auto catalog=m;
+            catalog.materials[0].name="Eyes";
+            auto other=look;
+            other.materials.erase("LeftEye");
+            other.materials["Eyes"]="eyes";
+            applyHumanAppearance(catalog,other);
+            expect(catalog.materials[0].fixedLight.z>0,"Window leaked to catalog eyes");
+            bakeHumanAppearance(m,look,64);
+            return m.images.at(m.materials[0].baseTex).rgba;
+        };
+        const auto openEye=measuredPixels(0),underLid=measuredPixels(.92f);
+        const auto topIris=4*(20*64+32),bottomIris=4*(43*64+32);
+        expect(underLid.at(topIris)<underLid.at(bottomIris) && underLid.at(bottomIris)<openEye.at(bottomIris),
+               "Measured eye socket shadow missing");
         const auto painted=pixels(eyes);
         eyes.values["eyes.pupilSize"]=.022f;
         expect(painted==pixels(eyes),"Painted iris changed on legacy asset");
@@ -267,6 +460,58 @@ void test() {
             return model.images.back().rgba;
         };
         const auto original=pixels(skin);
+#if NEMI_VIVID_AGE
+        for(const auto* name:{"VIVID_AGE_Skin","VIVID_TRANSFER_Skin"}) {
+            auto sample=[name](float age,bool grey=false) {
+                render::Model model;
+                model.meshes.resize(1);
+                model.meshes[0].name="VividHead";
+                model.materials.resize(1);
+                model.materials[0].name=name;
+                model.materials[0].baseTex=0;
+                model.images.resize(1);
+                auto& tex=model.images[0];
+                tex.width=tex.height=2;
+                tex.rgba={190,20,20,255,20,190,20,255,20,20,190,255,190,190,20,255};
+                if(grey)for(size_t i=0;i<tex.rgba.size();++i)if(i%4!=3)tex.rgba[i]=128;
+                HumanAppearance look;
+                look.materials[name]="skin";
+                look.values["portrait.age"]=age;
+                bakeHumanAppearance(model,look,64);
+                return model.images.back().rgba;
+            };
+            // Hold the pigment constant across tiles to isolate the
+            // measured colour response from the age atlas selection.
+            const auto young=sample(8,true),middle=sample(42,true),mature=sample(58,true);
+            if(std::string_view(name)=="VIVID_AGE_Skin"){
+                expect(young[0]>middle[0] && middle[0]>mature[0] &&
+                       young[0]>mature[0]+8,"missing measured exposure blend");
+            }else{
+                expect(std::abs(int(young[0])-int(mature[0]))<=2,
+                       "measured colour correction leaked to catalog");
+            }
+            const auto a=sample(8),b=sample(24),c=sample(58),d=sample(90),e=sample(42);
+            for(size_t i=0;i<a.size();i+=4) {
+                expect(a[i]>150 && b[i+1]>150 && c[i+2]>150 && d[i]>150 && d[i+1]>150,
+                       "age atlas selected wrong tile");
+                expect(e[i+1]>90 && e[i+2]>90 && e[i]<70,"age atlas blend missing");
+            }
+        }
+#endif
+#if NEMI_VIVID_CONTACT
+        {
+            auto pressed=skin;
+            pressed.values["skinGen.amount"]=1;
+            const auto idle=pixels(pressed);
+            pressed.values["portrait.pressLeft"]=1;
+            const auto left=pixels(pressed);
+            pressed.values["portrait.pressLeft"]=0;
+            pressed.values["portrait.pressRight"]=1;
+            const auto right=pixels(pressed);
+            expect(left!=right && left!=idle && right!=idle,"pressure lost local colour response");
+            expect(std::equal(left.begin(),left.begin()+16,idle.begin()),"pressure leaked to atlas border");
+        }
+#endif
         auto profile=skin;
         profile.values["skin.vividLips"]=1;
         expect(pixels(profile)==original,"VIVID lips applied to arbitrary UVs");
@@ -280,6 +525,31 @@ void test() {
         applyHumanAppearance(portrait,profile);
         expect(!portrait.materials[0].shaderGraph->outputs.count("roughness") &&
                portrait.materials[0].normalScale>.8f,"mapped skin detail overridden");
+#if NEMI_VIVID_AGE
+        ActorMouth skinOverride;
+        skinOverride.bind(portrait);
+        const auto graph=portrait.materials[0].shaderGraph;
+        expect(graph->glsl.find("m_eyeOptics")!=std::string::npos &&
+               graph->msl.find("m.eyeOptics")!=std::string::npos,"missing detail uniform twin");
+        auto left=humanPreviewExpressionFrame("smile",0);
+        left.values[size_t(Channel::MouthSmileRight)]=0;
+        left.values[size_t(Channel::CheekSquintRight)]=0;
+        const auto* animated=skinOverride.overrideFor(portrait,{},profile,&left);
+        expect(animated && animated->front().eyeOptics.x>.5f && animated->front().eyeOptics.y==0 &&
+               animated->front().eyeOptics.z>0 && animated->front().eyeOptics.w==0,"asymmetric smile");
+        const auto brow=humanPreviewExpressionFrame("surprise",0);
+        animated=skinOverride.overrideFor(portrait,{},profile,&brow);
+        expect(animated && animated->front().eyeOptics.x==0 && animated->front().eyeOptics.w>.8f &&
+               animated->front().shaderGraph==graph,"brow control rebuilt graph or retained smile");
+        const FaceFrame rest{};
+        expect(!skinOverride.overrideFor(portrait,{},profile,&rest) &&
+               portrait.materials.front().eyeOptics.x==0,"rest modified bind material");
+        auto invalid=left;
+        invalid.values[0]=std::numeric_limits<float>::quiet_NaN();
+        auto testSkin=portrait.materials[0];
+        expect(!applyExpressionSkin(testSkin,invalid) && testSkin.eyeOptics.x==0,"invalid expression accepted");
+        profile.values["skin.wrinkles"]=.55f;
+#endif
         bakeHumanAppearance(portrait,profile,64);
         expect(portrait.materials[0].mrTex==0 && portrait.materials[0].normalTex==1,"skin bake lost surface maps");
         skin.values["skinGen.seed"]=65535;
@@ -307,6 +577,92 @@ void test() {
         m.materials[0].name="Skin";skin.materials={{"Skin","skin"}};
         applyHumanAppearance(m,skin);
         expect(m.materials[0].shaderGraph->nodes<=192 && m.materials[0].baseTex==0,"layered skin graph");
+        auto layered=skin;
+        layered.values["portrait.age"]=90;
+        layered.values["portrait.frost"]=.7f;
+        layered.values["skin.wetness"]=.3f;
+        layered.values["portrait.pressLeft"]=.8f;
+        layered.values["portrait.pressRight"]=.45f;
+        applyHumanAppearance(m,layered);
+        expect(m.materials[0].shaderGraph->nodes<=192,"contact, makeup and frost overflow");
+#if NEMI_VIVID_AGE
+        auto young=layered;
+        young.values["portrait.age"]=8;
+        young.values["skin.wrinkles"]=1;
+        applyHumanAppearance(m,young);
+        expect(m.materials[0].shaderGraph->samples==4 && m.materials[0].shaderGraph->nodes<=192,
+               "juvenile sampling or graph budget");
+        auto exportModel=m;
+        auto& src=exportModel.images.emplace_back();
+        src.width=src.height=16;
+        src.rgba.assign(16*16*4,170);
+        bakeHumanAppearance(exportModel,young,16);
+        expect(exportModel.images.size()==2 && exportModel.images.back().rgba[3]==170,
+               "layered juvenile bake lost source alpha");
+        layered.values["portrait.frost"]=0;
+        layered.values["skin.wetness"]=.95f;
+        applyHumanAppearance(m,layered);
+        ActorMouth drops;
+        drops.bind(m);
+        const auto authored=m.materials[0].fixedLight;
+        const auto immutable=m.materials[0].shaderGraph;
+        const auto* start=drops.overrideFor(m,{},layered,nullptr,0);
+        expect(start && immutable->glsl.find("m_light.xyz")!=std::string::npos &&
+               immutable->msl.find("m.light.xyz")!=std::string::npos,"missing surface runoff");
+        const auto before=start->front().fixedLight;
+        const auto* running=drops.overrideFor(m,{},layered,&brow,.5);
+        expect(running && running->front().fixedLight.x!=before.x && running->front().eyeOptics.w>.8f &&
+               running->front().shaderGraph==immutable && m.materials[0].fixedLight.x==authored.x &&
+               m.materials[0].fixedLight.y==authored.y && m.materials[0].fixedLight.z==authored.z,"beads lost expression or changed graph");
+        const auto pos=running->front().fixedLight.x;
+        expect(drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight.x==pos,"paused runoff advanced");
+#if NEMI_VIVID_CONTACT
+        const render::float2 invalidContact{std::numeric_limits<float>::quiet_NaN(),0};
+        bool rejectedContact=false;
+        try{(void)drops.overrideFor(m,{},layered,nullptr,.25,nullptr,&invalidContact);}
+        catch(const std::invalid_argument&){rejectedContact=true;}
+        expect(rejectedContact && drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight.x==pos,
+               "bad contact advanced runoff");
+        constexpr unsigned uvMask=(1u<<20)-1;
+        auto pair=[](auto row){
+            const auto x=unsigned(row.x)>>20,y=unsigned(row.y)>>20,z=unsigned(row.z)>>20;
+            return std::pair{4*x+(z&3),4*y+(z>>2)};
+        };
+        expect(pair(authored).first>pair(authored).second && pair(authored).second>0,
+               "wet authored pressure missing");
+        auto motion=running->front().fixedLight;
+        for(unsigned x=0;x<64;++x)for(unsigned y=0;y<64;++y){
+            const render::float2 contact{x/63.f,y/63.f};
+            const auto* layer=drops.overrideFor(m,{},layered,&brow,0,nullptr,&contact);
+            const auto& skin=layer->front();
+            const auto row=skin.fixedLight;
+            expect(pair(row)==std::pair{x,y} && skin.shaderGraph==immutable && skin.eyeOptics.w>.8f,
+                   "wet pressure changed expression or lost precision");
+            expect((unsigned(row.x)&uvMask)==(unsigned(motion.x)&uvMask) &&
+                   (unsigned(row.y)&uvMask)==(unsigned(motion.y)&uvMask) &&
+                   (unsigned(row.z)&uvMask)==(unsigned(motion.z)&uvMask) && row.w==authored.w,
+                   "wet pressure changed droplet coordinates or scattering");
+        }
+        const render::float2 leftOnly{0,-1};
+        const auto restored=drops.overrideFor(m,{},layered,nullptr,0,nullptr,&leftOnly)->front().fixedLight;
+        expect(pair(restored)==std::pair{0u,pair(authored).second},"lost authored opposite cheek");
+        expect(pair(drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight)==pair(authored),
+               "pressure leaked into next draw");
+        FaceWeather frozen;
+        frozen.frost=1;
+        const auto ice=drops.overrideFor(m,{},layered,nullptr,0,&frozen,&leftOnly)->front().fixedLight;
+        expect(pair(ice)==pair(restored) && !((unsigned(ice.x)|unsigned(ice.y)|unsigned(ice.z))&uvMask),
+               "frozen contact created phantom droplets");
+        auto neutral=layered;
+        neutral.values["portrait.pressLeft"]=neutral.values["portrait.pressRight"]=0;
+        applyHumanAppearance(m,neutral);
+        expect(m.materials[0].shaderGraph->glsl==immutable->glsl &&
+               m.materials[0].shaderGraph->msl==immutable->msl,"wet pressure changed shader program");
+#endif
+        layered.values["skin.wetness"]=0;
+        applyHumanAppearance(m,layered);
+        expect(!drops.overrideFor(m,{},layered,nullptr,.1),"dry skin retained runoff");
+#endif
         for(float seed:{-.1f,.5f,65536.f}) {
             skin.values["skinGen.seed"]=seed;
             bool invalid=false;
@@ -314,6 +670,81 @@ void test() {
             expect(invalid,"invalid seed accepted");
         }
     }
+#if NEMI_VIVID_AGE
+    {
+        auto forehead=[](float age,const char* mesh){
+            render::Model m;
+            m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);m.materials[0].name="Skin";m.materials[0].baseTex=0;
+            auto& image=m.images.emplace_back();
+            image.width=512;image.height=32;
+            image.rgba.assign(512*32*4,160);
+            for(int y=0;y<32;++y)for(int x:{400,464}){
+                const auto k=(y*512+x)*4;
+                image.rgba[k]=image.rgba[k+1]=image.rgba[k+2]=72;
+            }
+            HumanAppearance look;
+            look.materials["Skin"]="skin";
+            look.values={{"portrait.age",age},{"skin.pores",0},{"skin.freckles",0},
+                         {"skin.complexion",0},{"skin.vividLips",0},{"skin.wrinkles",0}};
+            bakeHumanAppearance(m,look,512);
+            return m.images.back().rgba;
+        };
+        auto child=forehead(8,"VividHead"),adult=forehead(24,"VividHead"),other=forehead(8,"Imported");
+        const int brow=(16*512+400)*4,mouth=(16*512+464)*4;
+        expect(child[brow]>adult[brow]+40 && child[brow]>other[brow]+40,"forehead crease remained");
+        expect(child[brow+3]==160 && child[mouth]==other[mouth] && child[0]==other[0],
+               "age filter changed alpha, mouth or unrelated texels");
+    }
+    {
+        render::Model head;
+        head.meshes.resize(1);
+        head.meshes[0].name="VividHead";
+        HumanAppearance look;
+        for(const auto& [name,role]:std::initializer_list<std::pair<const char*,const char*>>{
+                {"Hair","hair"},{"Brows","brows"},{"Beard","beard"},{"Eyes","eyes"},{"Skin","skin"}}){
+            head.materials.emplace_back();
+            head.materials.back().name=name;
+            look.materials[name]=role;
+        }
+        look.values["portrait.age"]=8;
+        look.values["portrait.light"]=-1;
+        applyHumanAppearance(head,look);
+        const auto young=head.materials;
+        auto sameProgram=[&](size_t i){
+            const auto& a=*young[i].shaderGraph;
+            const auto& b=*head.materials[i].shaderGraph;
+            return !a.glsl.empty() && !a.msl.empty() && a.glsl==b.glsl && a.msl==b.msl;
+        };
+        look.values["portrait.light"]=1;
+        look.values["portrait.pressRight"]=.75f;
+        applyHumanAppearance(head,look);
+        expect(sameProgram(3) && head.materials[3].fixedLight.x<young[3].fixedLight.x,
+               "pupil uniform did not contract or changed shader source");
+        expect(head.materials[3].fixedLight.y<head.materials[3].fixedLight.z,
+               "invalid collarette limits");
+#if NEMI_VIVID_CONTACT
+        expect(sameProgram(4) && head.materials[4].fixedLight.x==0 && head.materials[4].fixedLight.y>0,
+               "dry pressure relink or wrong side");
+        look.values["portrait.pressRight"]=0;
+        look.values["portrait.pressLeft"]=1;
+        applyHumanAppearance(head,look);
+        expect(sameProgram(4) && head.materials[4].fixedLight.y==0 && head.materials[4].fixedLight.x>0,
+               "stale pressure channel");
+#endif
+        look.values["portrait.age"]=90;
+        applyHumanAppearance(head,look);
+        for(size_t i=0;i<3;++i)
+            expect(sameProgram(i) && head.materials[i].eyeOptics.w>young[i].eyeOptics.w,
+                   "age changed strand shader source or lost gray");
+        look.values["portrait.lockGray"]=1;
+        look.values["hair.gray"]=.375f;
+        look.values["hair.grayLightness"]=.75f;
+        applyHumanAppearance(head,look);
+        expect(sameProgram(0) && head.materials[0].eyeOptics.w==.375f && head.materials[0].eyeOptics.z==.75f,
+               "manual gray did not survive live edit");
+    }
+#endif
     // The offline appearance baker must not consume a live procedural
     // binding even when its CPU pixels and current generation are valid.
     {
@@ -328,6 +759,115 @@ void test() {
         expect(refused&&graphModel.images.size()==1,"offline appearance bake accepted live graph texture");
     }
     {
+#if NEMI_VIVID_AGE
+        physis::EnvironmentalResponse air;
+        air.temperature=Real::fromInt(20);
+        air.wind.x=Real::fromInt(3);
+        fluid::LiquaMeshSample splash{};
+        splash.density=.3f;
+        FaceRunoff jaw;
+        jaw.progress[0]=.99999f;
+        jaw.drift[0]=.4f;
+        const auto measuredUV=faceBeadCoordinates(jaw,1,0);
+        const auto catalogUV=faceBeadCoordinates(jaw,1,0,true);
+        std::vector<FaceDeparture> releases;
+        advanceFaceRunoff(jaw,1,0,0,1./120.,58,&releases);
+        expect(releases.size()==1 && releases[0].lane==0 && releases[0].drift==.4f &&
+               releases[0].speed>0 && std::abs(releases[0].radiusMm-1.72f)<1e-5f,"missing cap departure");
+        advanceFaceRunoff(jaw,1,0,0,.1,58,&releases);
+        advanceFaceRunoff(jaw,0,1,0,.1,58,&releases);
+        expect(releases.size()==1,"doubled cap during delay or freeze");
+        for(bool transferred:{false,true}){
+            const auto code=unsigned(transferred?catalogUV.x:measuredUV.x);
+            const float u=jawTrackU(transferred), v=jawTrackV(releases[0]);
+            expect(std::abs(.84f+(code/1024)*.000125f-u)<.00001f &&
+                   std::abs(.44f+(code%1024)/7500.f-v)<.00001f,"cap UV and jaw disagree");
+            render::Model head;
+            head.materials.resize(1);
+            head.materials[0].name=transferred?"VIVID_TRANSFER_Skin":"VIVID_AGE_Skin";
+            auto& mesh=head.meshes.emplace_back();
+            mesh.name="VividHead";
+            mesh.primitives.emplace_back().indexCount=3;
+            head.indices={0,1,2};
+            for(auto uv:{render::float2{u-.01f,v-.01f},render::float2{u+.03f,v-.01f},
+                         render::float2{u-.01f,v+.03f}}){
+                auto& vertex=head.vertices.emplace_back();
+                vertex.uv=transferred?uv:render::float2{.5f-(uv.y-.51684f)/.39f,.47f-(uv.x-.893f)/.27f};
+                vertex.pos={uv.x,-.12f,uv.y};
+                vertex.nrm={0,-1,0};
+            }
+            FaceDrips anchors;
+            expect(anchors.bind(head),"no jaw strip");
+            auto point=anchors.origin(releases[0]);
+            expect(point && render::length(*point-render::float3{u,-.12172f,v})<1e-5f,"wrong jaw projection");
+            head.vertices[0].pos.x+=.01f;
+            anchors.pose(head.vertices);
+            point=anchors.origin(releases[0]);
+            expect(point && std::abs(point->x-u-.005f)<1e-5f,"stale jaw after edit");
+            head.indices[2]=42;
+            expect(!anchors.bind(head) && !anchors.origin(releases[0]),"stale jaw on invalid mesh");
+        }
+        FaceWeather exposure;
+        for(int i=0;i<60;++i)exposure=stepFaceWeather(exposure,air,splash,.3f);
+        const auto wet=weatherLook({},exposure);
+        expect(exposure.runoff.progress[0]>exposure.runoff.progress[1] &&
+               exposure.runoff.drift[0]>0,"LIQUA did not start wind-driven runoff");
+        FaceRunoff continuous{},split{};
+        advanceFaceRunoff(continuous,.85f,0,-8,1.);
+        for(int i=0;i<60;++i)advanceFaceRunoff(split,.85f,0,-8,1./60.);
+        expect(continuous.progress==split.progress && continuous.drift==split.drift &&
+               continuous.speed==split.speed && split.drift[2]<0,"frame-rate dependent runoff");
+        FaceRunoff juvenile{},adult{},damp{},other{};
+        advanceFaceRunoff(juvenile,.95f,0,0,.5,8);
+        advanceFaceRunoff(adult,.95f,0,0,.5,24);
+        advanceFaceRunoff(damp,.45f,0,0,.5,58);
+        expect(juvenile.speed[0]==0 && juvenile.progress[0]==0 && adult.speed[0]>.05f &&
+               adult.progress[0]>adult.progress[1] && damp.progress[0]==0,"cap adhesion or age limit");
+        advanceFaceRunoff(other,.85f,0,8,1.);
+        expect(other.progress==split.progress && other.drift[2]==-split.drift[2],"wind sign changed gravity");
+        FaceRunoff pinned{},sliding=adult;
+        advanceFaceRunoff(pinned,.5f,0,0,.1);
+        advanceFaceRunoff(sliding,.5f,0,0,.1);
+        expect(pinned.speed[0]==0 && sliding.speed[0]>.004f && sliding.progress[0]>adult.progress[0],
+               "equal film lost static and sliding threshold difference");
+        const auto moving=adult;
+        advanceFaceRunoff(adult,.45f,0,0,1./120.);
+        expect(adult.speed[0]>0 && adult.speed[0]<moving.speed[0],"missing velocity relaxation");
+        advanceFaceRunoff(adult,.95f,1,0,.01);
+        expect(adult.speed[0]==0 && adult.drift[0]==0 && adult.progress[0]==0,"ice retained momentum");
+        bool badAge=false;
+        try{advanceFaceRunoff(split,.85f,0,-8,.1,91);}catch(const std::invalid_argument&){badAge=true;}
+        expect(badAge && split.speed==continuous.speed,"bad age changed runoff");
+        const auto intact=split;
+        bool invalidStep=false;
+        try{advanceFaceRunoff(split,.85f,0,-8,-.01);}catch(const std::invalid_argument&){invalidStep=true;}
+        expect(invalidStep && split.progress==intact.progress,"invalid runoff mutated state");
+        advanceFaceRunoff(split,0,0,-8,.1);
+        expect(length(faceBeadCoordinates(split,0,0))==0 && split.progress[1]==0,"dried beads survived");
+        expect(wet.get("skin.wetness")>.85f && wet.get("portrait.wind")==3,"face exposure lost samples");
+        const auto dry=stepFaceWeather(exposure,air,{},.3f);
+        expect(dry.film<exposure.film,"film did not dry");
+        air.temperature=Real::fromInt(-15);
+        air.wind.x=Real::fromInt(-3);
+        auto frozen=exposure;
+        for(int i=0;i<360;++i)frozen=stepFaceWeather(frozen,air,{},.3f);
+        const auto icy=weatherLook({},frozen);
+        expect(icy.get("portrait.frost")>.65f && icy.get("portrait.wind")==-3 &&
+               icy.get("skin.wetness")<.1f,"frost or signed crosswind lost");
+        expect(HumanAppearance::fromJson(icy.toJson()).toJson()==icy.toJson(),"frost round trip");
+        air.snow=Real::fromInt(1);
+        FaceWeather snow;
+        for(int i=0;i<360;++i)snow=stepFaceWeather(snow,air,{},.3f);
+        expect(snow.frost>.94f && snow.film==0,"dry snow deposition");
+        air.temperature=Real::fromInt(15);
+        for(int i=0;i<240;++i)snow=stepFaceWeather(snow,air,{},.3f);
+        expect(snow.film>.55f && snow.frost<.05f,"thaw lost surface water");
+        expect(HumanAppearance::fromJson(wet.toJson()).toJson()==wet.toJson(),"exposure round trip");
+#endif
+        HumanAppearance pressure;
+        expect(!pressure.toJson()["values"].has("portrait.pressLeft"),"default contact changed saved profiles");
+        pressure.values["portrait.pressLeft"]=.65f;
+        expect(HumanAppearance::fromJson(pressure.toJson()).get("portrait.pressLeft")==.65f,"contact round trip");
         auto old=Json::parse(R"({"version":1,"values":{"hair.gray":0.75},"materials":{"Eyebrows__coverage_core":"hair","Beard":"hair","Scalp":"hair"}})");
         auto profile=HumanAppearance::fromJson(old);
         expect(profile.materials.at("Eyebrows__coverage_core")=="brows"&&profile.materials.at("Beard")=="beard","legacy strands");
@@ -347,6 +887,15 @@ void test() {
             const auto i=dark.findMaterial(name);
             expect((dark.images[dark.materials[i].baseTex].rgba==silver.images[silver.materials[i].baseTex].rgba)==(role!="hair"),"independent strand pigment");
         }
+#if NEMI_VIVID_AGE
+        profile.values["portrait.age"]=90;
+        auto locked=baked(0);
+        profile.values["portrait.lockGray"]=0;
+        auto aged=baked(0);
+        const auto scalp=[](const auto& m){return m.images[m.materials[m.findMaterial("Scalp")].baseTex].rgba;};
+        expect(scalp(locked)==scalp(dark)&&scalp(aged)!=scalp(dark),"age gray lock");
+        expect(profile.get("hair.gray")==0,"derived gray was saved");
+#endif
         old.set("hairstyle",Json::string("../invalid"));
         bool rejected=false;try{(void)HumanAppearance::fromJson(old);}catch(const std::invalid_argument&){rejected=true;}
         expect(rejected,"invalid hairstyle");
@@ -1292,6 +1841,21 @@ void test() {
         const std::string glsl=render::shaders::kModelFS;
         const std::string msl=render::shaders::kModelMSL;
         for(const auto& shader:{glsl,msl}) {
+            expect(shader.find("coatDs += sun * windowLight")!=std::string::npos &&
+                   shader.find("reflect(-V,n)")!=std::string::npos &&
+                   shader.find("light.z < 0.0 && eyeR >= 0.0")!=std::string::npos,
+                   "Missing measured corneal reflection twin");
+            expect(shader.find("float ocularPhase = clamp(-1.0-")!=std::string::npos &&
+                   shader.find("exp(-lidDistance/lidScale)")!=std::string::npos &&
+                   shader.find("exp(-contactDepth*contactDepth)")!=std::string::npos &&
+                   shader.find("windowLight *= lidWindow*lashVisibility")!=std::string::npos &&
+                   shader.find("0.84*offMature*smoothstep(-0.30,0.50,textureGain)")!=std::string::npos,
+                   "Missing age-dependent lid contact or reflected lash coverage");
+            expect(shader.find("rimMm*rimMm+")!=std::string::npos &&
+                   shader.find("0.28+0.72*rimAO")!=std::string::npos &&
+                   shader.find("contactLoss*exp(-lidDistance*lidDistance/2.25)")!=std::string::npos &&
+                   shader.find("scleraLight,rimExposure*smoothstep(0.94,1.10,eyeR)")!=std::string::npos,
+                   "Missing two-rim sclera occlusion twin");
             expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
                    shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
                    "Eye film must broaden smoothly outside the cornea");

@@ -1,0 +1,11 @@
+{
+  "sha": "a8ce1a194e2b0f435124dc938ce46eb798d4c39c",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; fledgebin=$(sed -n \"s/^NEMI_VIVID_FLEDGE:FILEPATH=//p\" build/debug/CMakeCache.txt); \"$fledgebin\" test engine/fledge/vivid_face.fdg; for actor in nobody iris omar;do echo \"$actor\"; node tests/vivid/portrait_runoff.cjs http://127.0.0.1:58094/$actor-drips/;node tests/vivid/portrait_drips.cjs http://127.0.0.1:58094/$actor-drips/;done; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-drips-web.log.txt",
+  "sha256": "e136306fa694a3ac032374b03fd784e66f239d6887f48f69c847072e0671dd88"
+}

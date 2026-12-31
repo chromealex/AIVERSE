@@ -1,0 +1,76 @@
+Youth fringe shadow changed channels 2322909
+GPU age 8 scalp 178605 brows 2707 direction changes 178599 2707
+GPU age 24 scalp 206568 brows 2149 direction changes 206564 2149
+GPU age 90 scalp 67500 brows 2473 direction changes 65340 2429
+VIVID_AGE_Chestnut visible edge pairs [ 185994, 211448, 132963, 75839 ] transmission [ '0.189', '0.044', '0.153', '0.638' ]
+VIVID_AGE_Ash visible edge pairs [ 27172, 35508, 82519, 35731 ] transmission [ '0.105', '0.025', '0.787', '0.788' ]
+cold ready ms 1773
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 14.799999952316284
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 67.3 to submit 113.8 to next RAF 114.4 first age edit 115.5 pressure n=2 to submit 26.7
+cold pressure age 34 n=9 median ms to upload 18.8 in GL upload calls 4.7 to submit 26.3
+cold pressure age 8 n=9 median ms to upload 18.6 in GL upload calls 18.7 to submit 38.7
+cold pressure age 90 n=9 median ms to upload 19.8 in GL upload calls 2.5 to submit 25.8
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 14.700000047683716
+cold blink 24 100 links 0 submit 10.699999928474426
+cold blink 58 100 links 0 submit 11.700000047683716
+cold blink 90 100 links 0 submit 15.700000047683716
+cold blink 34 50 links 0 submit 15.100000023841858
+cold blink 34 100 links 0 submit 5.899999976158142
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1077
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 9.700000047683716
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 70.7 to submit 112.0 to next RAF 112.5 first age edit 103.4 pressure n=2 to submit 39.9
+warm pressure age 34 n=9 median ms to upload 19.0 in GL upload calls 2.5 to submit 24.8
+warm pressure age 8 n=9 median ms to upload 18.1 in GL upload calls 18.4 to submit 37.7
+warm pressure age 90 n=9 median ms to upload 20.7 in GL upload calls 2.4 to submit 26.4
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 15.799999952316284
+warm blink 24 100 links 0 submit 9.600000023841858
+warm blink 58 100 links 0 submit 12.899999976158142
+warm blink 90 100 links 0 submit 7.799999952316284
+warm blink 34 50 links 0 submit 8.899999976158142
+warm blink 34 100 links 0 submit 8.899999976158142
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+Morph texels 16682904
+8 max tip error um 0.0045
+8 live 34193 max root error um 0.0049 mean transmission 0.5739
+24 max tip error um 0.0074
+24 live 60666 max root error um 0.0086 mean transmission 0.4436
+58 max tip error um 0.0095
+58 live 46300 max root error um 0.01 mean transmission 0.5812
+90 max tip error um 0.0079
+90 live 24497 max root error um 0.0089 mean transmission 0.9021
+PASS beard union 104503
+age-8 changed 12543 extent [0.334 0.686 0.239 0.662]
+age-24 changed 45436 extent [0.323 0.705 0.232 0.873]
+age-34 changed 33519 extent [0.323 0.708 0.222 0.865]
+age-58 changed 43158 extent [0.311 0.729 0.387 0.836]
+age-90 changed 27518 extent [0.338 0.727 0.395 0.83 ]
+key-active changed 34647 extent [0.323 0.708 0.222 0.84 ]
+key-left-active changed 31169 extent [0.323 0.708 0.222 0.84 ]
+orbit--40 changed 34678 extent [0.287 0.699 0.23  0.836]
+orbit-40 changed 30025 extent [0.31  0.748 0.228 0.869]
+pressure-34-100 changed 33501 extent [0.323 0.708 0.222 0.865]
+zoom-200 changed 101495 extent [0.126 0.905 0.    0.999]
+PASS beard frames

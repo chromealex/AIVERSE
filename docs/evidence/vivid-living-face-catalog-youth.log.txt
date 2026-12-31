@@ -1,0 +1,180 @@
+iris forehead correlations for 8, 24, 58, 90 [0.971, 0.986, 0.998, 0.998]
+omar forehead correlations for 8, 24, 58, 90 [0.963, 0.983, 0.997, 0.998]
+iris
+cold ready ms 1452
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold Catalog gaze edits rendered and reset
+cold age 90 relighting and reset passed
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 24.6 to submit 64.7 to next RAF 65.2 first age edit 77.2 pressure n=2 to submit 30.9
+cold pressure age 34 n=9 median ms to upload 24.5 in GL upload calls 0.7 to submit 28.6
+cold pressure age 8 n=9 median ms to upload 24.1 in GL upload calls 0.7 to submit 27.9
+cold pressure age 90 n=9 median ms to upload 24.0 in GL upload calls 0.6 to submit 27.7
+cold active pressure and gaze round trip across ages passed
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1011
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm Catalog gaze edits rendered and reset
+warm age 90 relighting and reset passed
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 26.3 to submit 65.2 to next RAF 65.8 first age edit 76.2 pressure n=2 to submit 27.1
+warm pressure age 34 n=9 median ms to upload 25.1 in GL upload calls 0.8 to submit 29.3
+warm pressure age 8 n=9 median ms to upload 25.0 in GL upload calls 0.8 to submit 29.1
+warm pressure age 90 n=9 median ms to upload 24.9 in GL upload calls 0.7 to submit 29.0
+warm active pressure and gaze round trip across ages passed
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+iris 8 roots 5255 active 2707 max error microns 0.0016
+iris 24 roots 5255 active 2149 max error microns 0.0016
+iris 58 roots 5255 active 1118 max error microns 0.0016
+iris 90 roots 5255 active 2465 max error microns 0.0016
+iris 34 roots 5255 active 3267 max error microns 0.0016
+iris mean cheek depth error mm 4.989 1.292
+iris peak outer cheek normal change 0.204
+iris minimum triangle cosine 0.967
+PASS child fit and unchanged adult frames iris
+iris 8 roots 5255 active 2707 max error microns 0.0017
+iris 24 roots 5255 active 2149 max error microns 0.0016
+iris 58 roots 5255 active 1118 max error microns 0.0016
+iris 90 roots 5255 active 2465 max error microns 0.0016
+iris 34 roots 5255 active 3267 max error microns 0.0016
+iris 8 changed brow pixels [1170, 1576]
+iris 24 changed brow pixels [1498, 2143]
+iris 34 changed brow pixels [1484, 2222]
+iris 58 changed brow pixels [1553, 2461]
+iris 90 changed brow pixels [1671, 2081]
+PASS measured brows iris
+iris neck orientation 0.892 normal agreement 0.718
+iris 8 peak neck second difference 2.43 0.89
+iris 24 peak neck second difference 4.5 1.8
+iris 34 peak neck second difference 4.52 1.88
+iris 58 peak neck second difference 1.69 0.92
+iris 90 peak neck second difference 4.4 2.25
+PASS measured neck iris
+iris gaze-active [317, 315]
+iris gaze-left-active [327, 332]
+iris light-active [51, 51]
+PASS fitted corneas and gaze iris
+iris 8 roots 32065 active 24176 max error microns 0.0077
+iris 24 roots 32065 active 25041 max error microns 0.0075
+iris 58 roots 32065 active 16971 max error microns 0.0075
+iris 90 roots 32065 active 8945 max error microns 0.0074
+iris 34 roots 32065 active 27328 max error microns 0.0075
+iris sealed neck and collar, 36 interpolated samples
+iris 8 lower frame coverage 1.0
+iris 24 lower frame coverage 1.0
+iris 34 lower frame coverage 1.0
+iris 58 lower frame coverage 1.0
+iris 90 lower frame coverage 1.0
+19 matching captures iris
+omar
+cold ready ms 1413
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold Catalog gaze edits rendered and reset
+cold age 90 relighting and reset passed
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 23.3 to submit 67.3 to next RAF 67.8 first age edit 80.5 pressure n=2 to submit 30.9
+cold pressure age 34 n=9 median ms to upload 25.5 in GL upload calls 0.7 to submit 29.9
+cold pressure age 8 n=9 median ms to upload 25.3 in GL upload calls 0.7 to submit 29.6
+cold pressure age 90 n=9 median ms to upload 25.3 in GL upload calls 0.7 to submit 29.5
+cold active pressure and gaze round trip across ages passed
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1007
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm Catalog gaze edits rendered and reset
+warm age 90 relighting and reset passed
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 25.8 to submit 64.7 to next RAF 65.3 first age edit 75.6 pressure n=2 to submit 27.1
+warm pressure age 34 n=9 median ms to upload 24.2 in GL upload calls 0.8 to submit 28.4
+warm pressure age 8 n=9 median ms to upload 25.0 in GL upload calls 0.7 to submit 29.2
+warm pressure age 90 n=9 median ms to upload 24.1 in GL upload calls 0.8 to submit 28.3
+warm active pressure and gaze round trip across ages passed
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+omar 8 roots 5255 active 2707 max error microns 0.0016
+omar 24 roots 5255 active 2149 max error microns 0.0016
+omar 58 roots 5255 active 1118 max error microns 0.0015
+omar 90 roots 5255 active 2465 max error microns 0.0016
+omar 34 roots 5255 active 3267 max error microns 0.0016
+omar mean cheek depth error mm 7.185 2.594
+omar peak outer cheek normal change 0.24
+omar minimum triangle cosine 0.939
+PASS child fit and unchanged adult frames omar
+omar 8 roots 5255 active 2707 max error microns 0.0016
+omar 24 roots 5255 active 2149 max error microns 0.0016
+omar 58 roots 5255 active 1118 max error microns 0.0015
+omar 90 roots 5255 active 2465 max error microns 0.0016
+omar 34 roots 5255 active 3267 max error microns 0.0016
+omar 8 changed brow pixels [1287, 1643]
+omar 24 changed brow pixels [1610, 2052]
+omar 34 changed brow pixels [1577, 2122]
+omar 58 changed brow pixels [1628, 2281]
+omar 90 changed brow pixels [1634, 1915]
+PASS measured brows omar
+omar neck orientation 0.698 normal agreement 0.715
+omar 8 peak neck second difference 3.48 1.62
+omar 24 peak neck second difference 5.34 3.16
+omar 34 peak neck second difference 3.82 2.73
+omar 58 peak neck second difference 4.46 4.25
+omar 90 peak neck second difference 3.99 2.58
+PASS measured neck omar
+omar gaze-active [282, 347]
+omar gaze-left-active [299, 362]
+omar light-active [46, 39]
+PASS fitted corneas and gaze omar
+omar 8 roots 32065 active 24176 max error microns 0.007
+omar 24 roots 32065 active 25041 max error microns 0.007
+omar 58 roots 32065 active 16971 max error microns 0.0071
+omar 90 roots 32065 active 8945 max error microns 0.007
+omar 34 roots 32065 active 27328 max error microns 0.007
+omar sealed neck and collar, 36 interpolated samples
+omar 8 lower frame coverage 1.0
+omar 24 lower frame coverage 1.0
+omar 34 lower frame coverage 1.0
+omar 58 lower frame coverage 1.0
+omar 90 lower frame coverage 1.0
+19 matching captures omar
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.09 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.24 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    0.33 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    2.86 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.62 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.37 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed    2.86 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    0.99 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed    7.44 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  34.85 sec

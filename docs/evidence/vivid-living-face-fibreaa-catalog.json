@@ -1,0 +1,11 @@
+{
+  "sha": "b166cc216f6a98019449bace0df850998acd53e5",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-fibreaa\" \"build/output/playwright/$actor-fibreaa-check\";done;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fibreaa-catalog.log.txt",
+  "sha256": "6ae33a70872df166273ff575e8644c65a19b07a4b05f14f5a6a869eb5d97cd0a"
+}

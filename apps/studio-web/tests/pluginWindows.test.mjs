@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, defaultDockTree, dockStacks, isPluginPanel, isStudioPanel,
-  normalizeDockTree, pluginPanels, registerPluginPanels, reopenTab, panelStack
+  normalizeDockTree, studioPanelInventory, availableStudioPanels, pluginPanels, registerPluginPanels, reopenTab, panelStack
 } from '../src/nestedDock.ts';
 import { isLocaleRequest, localeMessage, pickText, tr } from '../src/locale.ts';
 
@@ -39,4 +39,21 @@ test('locale protocol messages and catalog texts', () => {
   assert.equal(tr('ru', 'Plugin Manager'), 'Менеджер плагинов');
   assert.equal(tr('en', 'Plugin Manager'), 'Plugin Manager');
   assert.equal(tr('ru', 'Untranslated label'), 'Untranslated label');
+});
+
+test('MCP inventory follows installed windows and preserves native panel capacity', () => {
+  const panel = 'plugin:human-creator/appearance';
+  const window = {panel, title: 'VIVID Appearance'};
+  try {
+    registerPluginPanels([window, window, {panel: 'bad', title: 'bad'}]);
+    assert.deepEqual(studioPanelInventory(), [...availableStudioPanels(), panel]);
+    registerPluginPanels(Array.from({length: 520}, (_, i) => ({panel: 'plugin:actor/view'+i, title: 'View'})));
+    const inventory = studioPanelInventory();
+    assert.equal(inventory.length, 512);
+    assert.deepEqual(inventory.slice(0, availableStudioPanels().length), availableStudioPanels());
+    assert.ok(!inventory.includes(panel));
+  } finally {
+    registerPluginPanels([]);
+  }
+  assert.deepEqual(studioPanelInventory(), availableStudioPanels());
 });

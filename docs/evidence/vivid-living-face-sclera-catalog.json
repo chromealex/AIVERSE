@@ -1,0 +1,11 @@
+{
+  "sha": "3259b39df60d9457b0490415b7014afa208f4162",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-sclera\" \"build/output/playwright/$actor-sclera-check\";done; python3 -B tests/vivid/portrait_sclera.py build/output/playwright iris omar;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-sclera-catalog.log.txt",
+  "sha256": "f6456ff21e501889e3e696d446f24c641fa8d78364e9f10f67aa8a71ced3a2ac"
+}

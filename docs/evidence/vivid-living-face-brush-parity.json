@@ -1,0 +1,11 @@
+{
+  "sha": "734d9cc1ceac4a02da4f17a0b983c8d0b4da29a9",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; n=0; for img in build/output/playwright/iris-strand/*.png;do cmp \"$img\" \"build/output/playwright/iris-cached/${img##*/}\";n=$((n+1));done;echo \"$n exact Iris comparisons with and without brush snapshot\"; for log in build/bench-iris-strand.log build/bench-iris-cached.log;do echo \"$log\";grep \"cold pressure age\" \"$log\";done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-brush-parity.log.txt",
+  "sha256": "579f8037585473abc344ec0143306330710294efc58372fac71587f812ba6830"
+}

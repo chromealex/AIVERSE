@@ -13,7 +13,8 @@ with tempfile.TemporaryDirectory() as tmp:
     guid = "abcdef0123456789abcdef0123456789"
     look = dict(name="Portrait", hairstyle=guid, materials={"Eyebrows__coverage_core": "hair",
                 "Top": "hair", "Beard": "hair", "Incisors": "teeth", "Tongue": "oral"},
-                values={"skinGen.seed": 173, "skinGen.amount": .75, "skinGen.tone": .54, "portrait.age": 34, "portrait.lockGray": 1, "hair.gray": .7518,
+                values={"skinGen.seed": 173, "skinGen.amount": .75, "skinGen.tone": .54, "portrait.age": 90, "portrait.pressLeft": .65, "portrait.wind": -3.2,
+                        "portrait.frost": .72, "portrait.temperature": -10, "portrait.light": .8, "portrait.lockGray": 1, "hair.gray": .7518,
                         "brows.gray": .05, "beard.gray": .1, "skin.wrinkles": .4,
                         "eyes.scleraDetail": .3, "mouth.wetness": .6})
     face = dict(version=1, meshes=["Head"], identities={"iris":.65,"sol":.35}, values={"noseTip": .02, "chinWidth": -.08},
@@ -23,7 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shaped = dict(name="Sculpt", base="Portrait", modelGuid=guid, face=face, values={"body.hipDepth":1.1, **body})
     actor = dict(name="Actor", modelGuid=guid, face=dict(face, meshes=["VividHead"]),
                  materials={"Skin":"skin","Eyes":"eyes","Outfit":"cloth","Hair":"hair"},
-                 values={"eyes.bakedIris":0, "eyes.pupilSize":.05, "eyes.lidShadow":.83, "brows.fibreDetail":.88, "eyes.tearFilm":.79, "eyes.irisTexture":.94,
+                 values={"portrait.age":8, "portrait.pressRight":.4, "eyes.bakedIris":0, "eyes.pupilSize":.05, "eyes.lidShadow":.83, "brows.fibreDetail":.88, "eyes.tearFilm":.79, "eyes.irisTexture":.94,
                          "eyes.corneaIor":1.376, "eyes.depth":.006, "skin.pores":.46,"skin.complexion":.58,"skin.vividLips":.64, "hair.variation":.42, "hair.diffuseDetail":.9})
     calls = [("human_look_schema", {}), ("human_look_save", look),
              ("human_look_save", dict(look, overwrite=True, hairstyle="../bad")),

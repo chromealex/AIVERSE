@@ -1,0 +1,11 @@
+{
+  "sha": "cbb59bacfc264fe81aff8191c43ed228f9f3f783",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_BLINK=1; node tests/vivid/nobody_blink.mjs build/nb-hair9 build/nb-blink2; node tests/vivid/nobody_groom.mjs build/nb-blink2;  ctest --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | sed -n \"/Start  *[0-9]/,$ p\"; node tests/vivid/portrait_bench.cjs build/nb-preview-v5 build/output/playwright/nobody-light-check; node tests/vivid/portrait_bench.cjs build/nb-preview-v5/iris build/output/playwright/iris-light-check; python3 tests/vivid/portrait_light.py build/nb-reference-ages.jpg build/output/playwright/nobody-blink2 build/output/playwright/nobody-light-check; for pair in nobody-lit4:nobody-light-check iris-blink2:iris-light-check; do before=build/output/playwright/${pair%:*}; after=build/output/playwright/${pair#*:}; n=0; for img in \"$before\"/*.png; do cmp \"$img\" \"$after/${img##*/}\"; n=$((n+1)); done; echo \"$n matching captures $pair\"; done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-light.log.txt",
+  "sha256": "b94585311a94da723855b012c4a384e6cbf1135d141ae957c66a4cf319a04b27"
+}

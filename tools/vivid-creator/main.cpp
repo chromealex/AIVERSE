@@ -7,6 +7,8 @@
 // MotionWeave animation systems; no duplicate game simulation.
 #include "engine/character/vivid/HumanCreatorSession.h"
 #include "engine/character/vivid/HumanPreview.h"
+#include "engine/character/vivid/HumanFaceShape.h"
+#include "engine/character/vivid/ActorMouth.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/VividRendererQuality.h"
 #include "engine/character/vivid/HumanImport.h"
@@ -130,6 +132,9 @@ struct CreatorApp {
     std::string importedManifest;
     HumanImportManifest importedPackage;
     std::optional<HumanAppearance> appearance, appearanceOverride;
+    std::string portraitIdentity;
+    std::optional<HumanFaceShape> portraitSculpt;
+    vivid::ActorMouth portraitMaterials;
     std::unique_ptr<MorphAuthoring> morphDraft;
     std::size_t morphSourceVertices=0;
     std::vector<MorphVec3> morphSourcePositions;
@@ -230,6 +235,15 @@ struct CreatorApp {
         retiredHumans=std::make_unique<HumanRetirementQueue>(dev);
         if(commandLineAsset)loadExternal(manifestFile);
         regenerate();
+        if(portraitCapture && externalMode && human.head &&
+           std::any_of(human.head->meshes.begin(),human.head->meshes.end(),
+                       [](const auto& mesh){return mesh.name=="VividHead";})) {
+            // The head library uses metres and puts the eye midpoint at the origin.
+            camera.target=human.head->bindWorld.at(size_t(human.rig.head)).transformPoint({0,-.015f,0});
+            camera.zNear=.01f;
+            camera.pitch=0;
+            camera.yaw=0;
+        }
         MeshBuilder ground;
         if(studioLightingEnabled&&human.head){const auto& m=*human.head;studioHeight=std::max(.01f,m.boundsMax.y-m.boundsMin.y);studioFoot={(m.boundsMin.x+m.boundsMax.x)*.5f,m.boundsMin.y,(m.boundsMin.z+m.boundsMax.z)*.5f};ground=vivid::humanStudioCyclorama(studioFoot,studioHeight);}
         else ground.box({0,-2.78f,0},{12,0.16f,12});
@@ -553,7 +567,18 @@ struct CreatorApp {
                             proposed.head->materials[std::size_t(index)],
                             presentation.materialQuality);
                 }
-                if(appearance)applyHumanAppearance(*proposed.head,*appearance);
+                if(portraitSculpt && (!appearance || !portraitSelection(*proposed.head,nullptr)))
+                    throw std::invalid_argument("Face shape needs a single VividHead and an appearance");
+                if(appearance) {
+                    if(std::any_of(proposed.head->meshes.begin(),proposed.head->meshes.end(),
+                                   [](const auto& mesh){return mesh.name=="VividHead";})) {
+                        auto shape=portraitSculpt.value_or(HumanFaceShape{});
+                        shape.meshes={"VividHead"};
+                        if(!portraitIdentity.empty())shape.identities[portraitIdentity]=1.f;
+                        applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearance,proposed.head.get()));
+                    }
+                    applyHumanAppearance(*proposed.head,*appearance);
+                }
                 const bool hasAuthoredHair=manifest.authoredHair || std::any_of(
                     manifest.materials.begin(),manifest.materials.end(),
                     [](const auto& pair) {
@@ -572,6 +597,12 @@ struct CreatorApp {
                 // humanMaterialFromSource. Never overlay a second wig.
             } else {
                 proposed=generateHumanPreview(session.dna(),presentation);
+                if(appearanceOverride) {
+                    HumanFaceShape shape;
+                    shape.meshes={"head","jaw","cheek.L","cheek.R","nose","upperLip","lowerLip","teeth"};
+                    applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearanceOverride));
+                    applyHumanAppearance(*proposed.head,*appearanceOverride);
+                }
             }
             SkinSeamSplit::Result seamSplit;
             if(!skinWeightEdits.edits().empty()) {
@@ -668,6 +699,8 @@ struct CreatorApp {
             // Phase 1: allocate and validate the replacement while the
             // old character remains drawable. The unique_ptr<Model> address
             // remains stable when HumanPreviewAsset ownership is moved.
+            vivid::ActorMouth nextMaterials;
+            if(appearance)nextMaterials.bind(*proposed.head);
             std::unique_ptr<GpuActorStream> nextActor;
             std::unique_ptr<CpuActorStream> nextCpuActor;
             std::unique_ptr<World> nextWorld;
@@ -787,6 +820,7 @@ struct CreatorApp {
                 retired->human=std::move(human);
             }
             human=std::move(proposed);
+            portraitMaterials=std::move(nextMaterials);
             walkClip=proposedWalkClip;
             sequenceAnimator.setModel(human.head.get());sequenceSampled=-1;
             sculptSourceIds=std::move(proposedSculptSourceIds);
@@ -1829,6 +1863,7 @@ struct CreatorApp {
         const auto& sourcePose=world->get<motionweave::AnimationPoseComponent>(entity);
         const auto* poseSource=&sourcePose;
         if(previewMotion&&previewTime>=0&&!sequenceFrames){previewCapturePose=sourcePose;bindPose(*human.head,previewCapturePose.local);sampleClip(human.head->clips.back(),previewTime,previewCapturePose.local);worldMatrices(*human.head,previewCapturePose.local,previewCapturePose.matrices);poseSource=&previewCapturePose;}
+        const bool advanceSequence=sequenceFrames && sequenceSampled>=0 && sequenceSampled!=sequenceFrame;
         if(sequenceFrames){
             if(sequenceSampled!=sequenceFrame){
                 if(sequenceSampled<0&&!previewWalk)sequenceAnimator.setModel(human.head.get());
@@ -2168,8 +2203,18 @@ struct CreatorApp {
         // vertex overrides and material batches BEFORE the separate ID
         // diagnostic is allowed to corroborate a CPU-picked source vertex.
         // drawModel stages colour commands; render() executes them below.
-        if(previewLightSweep&&sequenceFrames)studioLighting.preset=humanStudioPresets()[size_t(std::min(sequenceFrame/48,7))].id;
-        if(studioLightingEnabled){vivid::applyHumanStudioLighting(renderer,studioLighting,studioFoot,studioHeight);vivid::updateHumanStudioShadows(renderer,shadowResolution,studioHeight,dev.framebufferHeight());const auto bg=studioLighting.rig().background;renderer.drawMesh(floor,{}, {bg.x,bg.y,bg.z,1},kDrawNoCastShadow,0);}
+        if(previewLightSweep&&sequenceFrames){
+            const auto& presets=humanStudioPresets();
+            studioLighting.preset=presets[std::min(size_t(sequenceFrame/48),presets.size()-1)].id;
+        }
+        if(studioLightingEnabled){
+            const bool portraitAsset=human.head && (human.head->findMaterial("VIVID_AGE_Skin")>=0 ||
+                                                     human.head->findMaterial("VIVID_TRANSFER_Skin")>=0);
+            vivid::applyHumanStudioLighting(renderer,studioLighting,studioFoot,studioHeight,{},portraitAsset?1.f:0.f);
+            vivid::updateHumanStudioShadows(renderer,shadowResolution,studioHeight,dev.framebufferHeight());
+            const auto bg=studioLighting.rig().background;
+            renderer.drawMesh(floor,{}, {bg.x,bg.y,bg.z,1},kDrawNoCastShadow,0);
+        }
         else renderer.drawMesh(floor,{}, {0.25f,0.26f,0.3f,1});
         ModelDraw draw;
         draw.model=human.head.get();
@@ -2179,6 +2224,10 @@ struct CreatorApp {
         if(previewMotion)draw.pose=&pose.local;
         const bool headSubmitted=previewMotion || (actor&&actor->attach(draw))||
                                  (cpuActor&&cpuActor->attach(draw));
+        if(headSubmitted && appearance) {
+            const double seconds=sequenceFrames?(advanceSequence?1./24.:0.):(animate?step:0.f);
+            draw.materials=portraitMaterials.overrideFor(*human.head,pose.local,*appearance,&controller.frame(),seconds);
+        }
         if(headSubmitted)
             renderer.drawModel(draw);
         const int headIndex=human.rig.head;
@@ -2407,6 +2456,20 @@ int nemiMain(int argc,char** argv) {
             application->smoke=true;
             if(const char* path=std::getenv("NEMI_VIVID_CREATOR_CAPTURE"))
                 application->smokePath=path;
+        }else if(std::strcmp(argv[i],"--identity")==0 && i+1<argc) {
+            application->portraitIdentity=argv[++i];
+        }else if(std::strcmp(argv[i],"--face-shape")==0 && i+1<argc) {
+            try {
+                std::ifstream file(argv[++i],std::ios::binary|std::ios::ate);
+                if(!file || file.tellg()<1 || file.tellg()>256*1024)
+                    throw std::invalid_argument("Missing or oversized face recipe");
+                std::string bytes(size_t(file.tellg()),'\0');
+                file.seekg(0);
+                if(!file.read(bytes.data(),bytes.size()))throw std::runtime_error("Incomplete face recipe");
+                auto face=HumanFaceShape::fromJson(Json::parse(bytes));
+                if(!face.isPortraitLibrary())throw std::invalid_argument("Expected VividHead face recipe");
+                application->portraitSculpt=std::move(face);
+            }catch(const std::exception& e){std::fprintf(stderr,"VIVID face: %s\n",e.what());return 2;}
         }else if(std::strcmp(argv[i],"--appearance")==0 && i+1<argc) {
             try {
                 std::ifstream file(argv[++i],std::ios::binary);
@@ -2509,6 +2572,10 @@ int nemiMain(int argc,char** argv) {
             std::fprintf(stderr,"VIVID Creator: unsupported argument %s\n",argv[i]);
             return 2;
         }
+    }
+    if(application->portraitSculpt && (!application->commandLineAsset || !application->portraitIdentity.empty())) {
+        std::fprintf(stderr,"VIVID: --face-shape requires --asset and replaces --identity\n");
+        return 2;
     }
     if(application->previewLightSweep&&(!application->sequenceFrames||!application->studioLightingEnabled)){std::fprintf(stderr,"preview-light-sweep requires preview-sequence and studio-lighting\n");return 2;}
     if(application->previewHeadSweep&&!application->sequenceFrames){std::fprintf(stderr,"preview-head-sweep requires preview-sequence\n");return 2;}

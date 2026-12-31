@@ -1,0 +1,76 @@
+PASS Studio pack 151 views and 147 accessors largest resource 130734380
+PASS Studio and HTML5 portrait camera projections
+PASS HEYKEL light centres, orbits, zoom and key independence
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS linked full, torso and face camera commands
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 7.06 ms over 402 ready frames
+PASS portrait raster sampled
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 5.41 ms over 398 ready frames
+PASS portrait raster sampled
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 5.66 ms over 406 ready frames
+PASS portrait raster sampled
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS linked full, torso and face camera commands
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 392x414, axis 1, resolved 0
+GPU median 3.61 ms over 395 ready frames
+PASS portrait raster native
+studio brows dark residual RMS 2.99 -> 1.37
+studio beard dark residual RMS 2.49 -> 1.02
+studio forehead mean 178.52 -> 184.81
+studio cheek mean 154.67 -> 162.20
+iris brows dark residual RMS 2.44 -> 1.27
+iris forehead mean 203.95 -> 208.52
+iris cheek mean 171.77 -> 178.72
+omar brows dark residual RMS 1.43 -> 0.84
+omar forehead mean 189.64 -> 194.68
+omar cheek mean 153.59 -> 161.23
+ 1/10 Test  #122: vivid_human_appearance ............   Passed    4.57 sec
+538: shader graph compiler/domain/round-trip tests passed
+ 2/10 Test  #538: shader_graph ......................   Passed    0.23 sec
+ 3/10 Test  #708: prisma_compositor_metal ...........***Skipped   2.04 sec
+ 4/10 Test  #965: vivid_human_wardrobe ..............   Passed    1.03 sec
+ 5/10 Test  #966: vivid_face_shape ..................   Passed    2.43 sec
+ 6/10 Test #1090: vivid_human_import ................   Passed    0.06 sec
+ 7/10 Test #1121: cloth_runtime .....................   Passed   15.02 sec
+ 8/10 Test #1144: studio_human_appearance_session ...   Passed    7.45 sec
+ 9/10 Test #1146: studio_human_creator ..............   Passed    0.38 sec
+1158: Metal measured blink, pause and age rebind PASS
+10/10 Test #1158: studio_facial_gpu .................   Passed    6.99 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 10
+Total Test time (real) =  40.25 sec

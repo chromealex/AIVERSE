@@ -137,7 +137,7 @@ Reference: `docs/vivid.md` (Studio Human Creator), `docs/agent-handoffs/vivid.md
 
 ## Imported portrait presets
 
-Read human_look_schema on the target build. For human_look_save the optional hairstyle field is a 32-digit hexadecimal project asset GUID resolved by Studio wardrobe. Set portrait.age (18–85), portrait.lockGray (0 or 1), hair.gray, brows.gray and beard.gray independently. Studio variations respect the age and manual lock. For MCP supply the desired artistic values explicitly. Use brows and beard for separate card materials, teeth for enamel, oral for tongue and gums. The imported skin normal map supplies creases for skin.wrinkles. eyes.scleraDetail uses the source eye texture on unbaked eyes. Check human_look_get after saving. Older hosts reject unfamiliar fields.
+Read human_look_schema on the target build. For human_look_save the optional hairstyle field is a 32-digit hexadecimal project asset GUID resolved by Studio wardrobe. Set portrait.age (8–90 in 6.0.0, 18–85 on older builds), portrait.lockGray (0 or 1), hair.gray, brows.gray and beard.gray independently. On native Mac builds with Fledge, select the head meshes first. Age offsets are relative to 34. Save the original face controls and gray fractions, never the derived preview. Set portrait.lockGray to 1 to keep authored gray fractions. For MCP supply the desired artistic values explicitly. Use brows and beard for separate card materials, teeth for enamel, oral for tongue and gums. The imported skin normal map supplies creases for skin.wrinkles. eyes.scleraDetail uses the source eye texture on unbaked eyes. Check human_look_get after saving. Older hosts reject unfamiliar fields.
 
 ## Imported face and body presets
 
@@ -228,3 +228,30 @@ For individual brows, use the matching glTF and <identity>-browNNN.png together.
 For regional skin colour, keep the matching <identity>-skin-colour.png in sRGB and normal and roughness maps in linear space. In Studio compare forehead, nose and cheeks in neutral and dramatic light before tuning skin.complexion. The base atlas already includes local pigment. Preserve existing skin controls and custom looks.
 
 Request studio.humanCamera with view face after the preview is ready. VIVID actors and imports with FACIAL_L_Eye and FACIAL_R_Eye use the bind pair for framing. Do not apply a second import-specific zoom. Use tests/vivid/REFERENCE.md for paired profile and detail captures in an isolated fixture.
+
+For the 6.0.0 native Fledge and cloth build select head meshes, map the skin material and try
+portrait.pressLeft=0.8 followed by 0. Calibrate makeup.faceU, makeup.blushOffset, makeup.blushV
+and makeup.blushSize to the cheek UVs. These are static pressure previews. Validate the build
+configuration before using them. A saved field alone does not demonstrate a visible response.
+
+For a controlled light comparison, keep the same head, set eyes.bakedIris to 0 and compare
+portrait.light at -1, 0 and 1. On the Fledge build, portrait.temperature is in degrees Celsius
+and portrait.wind is the signed crosswind in m/s. Set skin.wetness for a static surface sample.
+Compare portrait.frost at 0 and 0.75 with the same skin, brows and hair. For
+scene weather retain FaceWeather per actor, advance at 120 Hz and sample
+weatherLook from the original profile. Do not feed the result back as a base.
+The weather adapter takes a separate dynamic film sample. Always start from the original profile.
+
+For VividHead Skin compare the preview expressions idle, smile, anger and
+surprise with identical age and lighting. Check folds at each cheek, under
+the eyes and on the forehead. Return to idle before evaluating a static bake.
+
+For the fixed frontal HTML5 portrait press either cheek and pull diagonally.
+Release inside and outside the canvas. Check that the selected cheek follows
+the drag, the opposite side stays still and the previous look returns on release.
+For a simulated release use sampleCheekGesture with free ticks after the hold.
+
+To check runoff on a VividHead, assign Skin to skin, set skin.wetness to
+0.9 and run the preview. Compare portrait.wind at -7 and 7. Pause to inspect
+the local highlights, then resume and dry the skin. A static bake excludes
+these transient beads. Check the original eye and mouth expression as well.

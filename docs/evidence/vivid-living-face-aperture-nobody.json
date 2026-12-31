@@ -1,0 +1,11 @@
+{
+  "sha": "953199a3ee00230b7dfaf6508189fac58adc2be1",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-socket build/output/playwright/nobody-socket-check; python3 -B tests/vivid/portrait_aperture.py build/output/playwright/nobody-box-check build/output/playwright/nobody-socket-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-aperture-nobody.log.txt",
+  "sha256": "2a36bba2e9444b8901f9eaca59ef0c52313cb965bac39f0ad16e30bb0af87bd5"
+}

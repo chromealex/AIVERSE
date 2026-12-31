@@ -1,0 +1,11 @@
+{
+  "sha": "0171ba2a0e2efeba6f344c4991594527f65bf98f",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; actor=iris; echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-fine2\" \"build/output/playwright/$actor-fine2-check\"; python3 -B tests/vivid/portrait_fine_groom.py \"build/film-$actor\" \"build/fine2-$actor\" \"build/output/playwright/$actor-film-check\" \"build/output/playwright/$actor-fine2-check\"; python3 -B tests/vivid/portrait_lids.py build/nb-fine2/live \"build/finekid-$actor\" \"build/fine2-$actor\" \"build/output/playwright/$actor-fine2-sample\" \"build/output/playwright/$actor-fine2-check\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fine-groom-iris.log.txt",
+  "sha256": "2412bace956f250392b252dc38cf793bebf911d00227cd6ad50c99f9fa8b2499"
+}

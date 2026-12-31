@@ -1,0 +1,11 @@
+{
+  "sha": "4074627a06ce9762779d1a28c275dce0fcc5a063",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-lash build/output/playwright/nobody-lash-check; python3 -B tests/vivid/portrait_lashes.py \"$(cat build/nb-local-ref.txt)\" build/nb-shade/live build/nb-lash/live build/output/playwright/nobody-socket-check build/output/playwright/nobody-lash-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-lashes-nobody.log.txt",
+  "sha256": "a33b247417eb49d2dc17ab970001a83717bbd6e0e0b385948528b6f301be96a2"
+}

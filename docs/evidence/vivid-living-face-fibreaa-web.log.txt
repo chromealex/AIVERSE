@@ -1,0 +1,87 @@
+PASS iris cavity, limbus, linear colour, three vessel layers and asymmetric sclera
+cold ready ms 2005
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 16.700000047683716
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 82.0 to submit 129.9 to next RAF 130.5 first age edit 131.4 pressure n=2 to submit 25.1
+cold pressure age 34 n=9 median ms to upload 18.7 in GL upload calls 23.3 to submit 44.7
+cold pressure age 8 n=9 median ms to upload 20.1 in GL upload calls 21.2 to submit 43.8
+cold pressure age 90 n=9 median ms to upload 17.5 in GL upload calls 17.1 to submit 34.8
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 8.100000023841858
+cold blink 24 100 links 0 submit 3.399999976158142
+cold blink 58 100 links 0 submit 9.300000071525574
+cold blink 90 100 links 0 submit 16.5
+cold blink 34 50 links 0 submit 17.700000047683716
+cold blink 34 100 links 0 submit 3.100000023841858
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1212
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 2.299999952316284
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 75.0 to submit 117.2 to next RAF 117.8 first age edit 117.2 pressure n=2 to submit 51.3
+warm pressure age 34 n=9 median ms to upload 20.6 in GL upload calls 19.6 to submit 42.7
+warm pressure age 8 n=9 median ms to upload 20.2 in GL upload calls 20.3 to submit 44.8
+warm pressure age 90 n=9 median ms to upload 18.2 in GL upload calls 15.5 to submit 31.1
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 12.700000047683716
+warm blink 24 100 links 0 submit 9.899999976158142
+warm blink 58 100 links 0 submit 10.699999928474426
+warm blink 90 100 links 0 submit 13.199999928474426
+warm blink 34 50 links 0 submit 13.200000047683716
+warm blink 34 100 links 0 submit 12.100000023841858
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+PASS zoom and dry blink reset nobody wetlash
+PASS zoom and dry blink reset nobody fibreaa
+PASS zoom and dry blink reset iris wetlash
+PASS zoom and dry blink reset iris fibreaa
+PASS zoom and dry blink reset omar wetlash
+PASS zoom and dry blink reset omar fibreaa
+actor zoom blink pixels x0 x1 y0 y1 residualBefore residualAfter meanShift
+PASS unchanged geometry and taper nobody 331
+nobody 100 0 1846 -0.151 0.092 -0.105 -0.063 4.101 2.502 5.216
+nobody 100 50 1839 -0.151 0.095 -0.099 -0.053 4.046 2.482 5.741
+nobody 100 100 1217 -0.149 0.094 -0.094 -0.052 5.703 2.486 4.921
+nobody 200 0 6231 -0.152 0.092 -0.106 -0.061 4.132 2.253 5.204
+nobody 200 50 6598 -0.151 0.09 -0.106 -0.052 3.911 2.147 6.137
+nobody 200 100 4429 -0.149 0.098 -0.094 -0.046 6.461 3.068 3.441
+nobody 300 0 12630 -0.152 0.092 -0.106 -0.061 5.226 2.821 5.833
+nobody 300 50 13852 -0.151 0.101 -0.108 -0.051 4.443 2.607 6.553
+nobody 300 100 9042 -0.15 0.1 -0.094 -0.046 8.371 3.95 3.166
+PASS unchanged geometry and taper iris 331
+iris 100 0 1722 -0.141 0.108 -0.086 -0.036 2.832 2.182 7.75
+iris 100 50 1667 -0.141 0.096 -0.091 -0.032 2.931 2.636 5.113
+iris 100 100 4174 -0.142 0.105 -0.087 -0.01 1.569 1.405 3.754
+iris 200 0 6639 -0.143 0.115 -0.093 -0.026 2.301 1.866 7.975
+iris 200 50 6305 -0.143 0.101 -0.091 -0.025 2.488 2.13 5.094
+iris 200 100 16451 -0.143 0.115 -0.088 -0.007 1.864 1.685 3.74
+iris 300 0 14802 -0.144 0.115 -0.094 -0.031 2.388 2.027 8.048
+iris 300 50 13824 -0.144 0.102 -0.091 -0.026 2.537 2.132 5.119
+iris 300 100 36625 -0.144 0.115 -0.088 -0.008 1.885 1.658 3.76
+PASS unchanged geometry and taper omar 331
+omar 100 0 2053 -0.147 0.103 -0.09 -0.025 2.682 2.037 6.616
+omar 100 50 2066 -0.147 0.122 -0.083 -0.009 2.822 2.613 4.316
+omar 100 100 2491 -0.148 0.124 -0.076 0.005 2.446 2.184 4.136
+omar 200 0 8282 -0.147 0.111 -0.094 -0.014 2.219 1.807 6.507
+omar 200 50 8194 -0.148 0.122 -0.083 -0.007 2.537 2.222 4.202
+omar 200 100 9592 -0.147 0.124 -0.076 0.005 2.797 2.449 4.063
+omar 300 0 18293 -0.147 0.111 -0.094 -0.01 2.245 1.904 6.643
+omar 300 50 17937 -0.147 0.123 -0.096 -0.007 2.549 2.183 4.241
+omar 300 100 21106 -0.148 0.124 -0.079 0.006 3.105 2.69 4.069
+PASS 27 paired lash captures
