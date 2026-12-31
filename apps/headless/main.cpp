@@ -43,17 +43,15 @@ static std::unique_ptr<game::GameCore> makeModule(const std::string& name) {
     throw std::runtime_error("unknown module " + name);
 }
 
+static JsonReadText projectReader(const std::string& root) {
+    return [read = fileReader(), root](const std::string& path, std::string& out) { return read(root + "/" + path, out); };
+}
+
 // Map JSON with tile-map terrain applied (2D games: the tileset decides cell kinds/levels/fields).
 static Json loadMap(const std::string& mapPath, const std::string& projectDir) {
     Json map = Json::parseFile(mapPath);
     std::string err;
-    auto read = [&](const std::string& p, std::string& out) {
-        std::ifstream f(projectDir + "/" + p, std::ios::binary);
-        if (!f) return false;
-        out.assign(std::istreambuf_iterator<char>(f), {});
-        return true;
-    };
-    if (!game::applyTilesToMap(map, read, &err)) throw std::runtime_error(err);
+    if (!game::applyTilesToMap(map, projectReader(projectDir), &err)) throw std::runtime_error(err);
     return map;
 }
 
@@ -61,13 +59,7 @@ static Json loadMap(const std::string& mapPath, const std::string& projectDir) {
 static Json loadRules(const std::string& rulesPath, const Json& map, const std::string& projectDir) {
     Json rules = readComposedJson(rulesPath, fileReader());   // + included files, extends applied
     std::string err;
-    auto read = [&](const std::string& p, std::string& out) {
-        std::ifstream f(projectDir + "/" + p, std::ios::binary);
-        if (!f) return false;
-        out.assign(std::istreambuf_iterator<char>(f), {});
-        return true;
-    };
-    if (!game::embedScripts(rules, map, read, &err)) throw std::runtime_error(err);
+    if (!game::embedScripts(rules, map, projectReader(projectDir), &err)) throw std::runtime_error(err);
     return rules;
 }
 
@@ -263,6 +255,9 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
 static int runSoftlock(Simulation& sim, const Args& a, const Json& mapJson) {
     game::MatchWords state;
     game::giveMatch(state, sim);
+    // Geometry and triggers are already in the snapshot. Only the two
+    // authored inputs of SoftlockMap.cpp are still needed from the map.
+    const auto inputs = "{\"softlock\":" + mapJson["softlock"].dump(-1) + ",\"players\":" + mapJson["players"].dump(-1) + "}";
     std::vector<uint8_t> buffer;
     auto png = [](void* ctx, int32_t w, int32_t h, fl_arr_u8 pixels) noexcept -> fl_arr_u8 {
         auto& bytes = *static_cast<std::vector<uint8_t>*>(ctx);
@@ -272,7 +267,7 @@ static int runSoftlock(Simulation& sim, const Args& a, const Json& mapJson) {
     };
     int64_t code = 2;
     fl_str text{};
-    if (nemi_game_fdg_softlock_output({state.w.data(), int64_t(state.w.size())}, fl_cstr(mapJson.dump(-1).c_str()),
+    if (nemi_game_fdg_softlock_output({state.w.data(), int64_t(state.w.size())}, fl_cstr(inputs.c_str()),
             fl_cstr(a.softlock.c_str()), a.playtestFrames, {png, &buffer}, {&code, 1}, &text))
         throw std::runtime_error(nemi_game_fdg_error());
     std::puts(std::string(text.ptr, size_t(text.len)).c_str());
@@ -285,12 +280,7 @@ static ReplayMark replayMark(void* context, int32_t i) {
     return {tick, std::bit_cast<int64_t>(sum)};
 }
 
-static int play(const Args& a) {
-    Json manifest = Json::parseFile(a.project + "/game.json");
-    std::string rulesPath = a.project + "/" + manifest.getStr("rules", "rules.json");
-    std::string mapPath = a.project + "/" + (a.map.empty() ? manifest["maps"][size_t(0)].getStr("file") : a.map);
-    std::string module = manifest.getStr("module", "game");
-
+static int play(const Args& a, const std::string& module, const std::string& rulesPath, std::string mapPath) {
     SimConfig cfg;
     cfg.seed = a.seed;
     Simulation sim(cfg, makeModule(module));
@@ -518,20 +508,16 @@ static int replay(const Args& a) {
 
 // LivePatch Stage 39: every project module with a Lua twin (native/**/<id>.twin.lua) against its C++, same seed and
 // bots on both sides; prints "LUA TWIN PARITY {json}" and exits 0 only when the state hash stayed equal every tick.
-static int luaTwinParity(const Args& a) {
-    const auto manifest = Json::parseFile(a.project + "/game.json").dump(-1);
-    const auto plan = nemi_game_fdg_twin_plan(fl_cstr(a.project.c_str()), fl_cstr(a.map.c_str()), fl_cstr(manifest.c_str()));
-    auto copy = [](fl_str s) { return std::string(s.ptr, size_t(s.len)); };
-    if (plan.len != 3) throw std::runtime_error(copy(plan.ptr[0]));
-    // Copy before map composition can enter the game library again.
-    const auto module = copy(plan.ptr[0]), rulesPath = copy(plan.ptr[1]), mapPath = copy(plan.ptr[2]);
+static std::string copyText(fl_str s) { return std::string(s.ptr, size_t(s.len)); }
+
+static int luaTwinParity(const Args& a, const std::string& module, const std::string& rulesPath, std::string mapPath) {
     const Json mapJson = loadMap(mapPath, a.project);
     const Json rulesJson = loadRules(rulesPath, mapJson, a.project);
     const auto modules = rulesJson["nativeModules"].dump(-1);
     const auto requested = nemi_game_fdg_twin_ids(fl_cstr(modules.c_str()));
-    if (requested.len == 2 && !requested.ptr[0].len) throw std::runtime_error(copy(requested.ptr[1]));
+    if (requested.len == 2 && !requested.ptr[0].len) throw std::runtime_error(copyText(requested.ptr[1]));
     std::vector<std::string> ids;
-    for (int64_t i = 0; i < requested.len; ++i) ids.push_back(copy(requested.ptr[i]));
+    for (int64_t i = 0; i < requested.len; ++i) ids.push_back(copyText(requested.ptr[i]));
     const auto twins = livepatch::findLuaTwins(a.project, ids);
     SimConfig cfg;
     cfg.seed = a.seed;
@@ -553,7 +539,7 @@ static int luaTwinParity(const Args& a) {
     int64_t code = 2;
     const auto json = report.toJson().dump(-1);
     const auto line = nemi_game_fdg_twin_report(fl_cstr(json.c_str()), a.seed, a.requireTwins, {&code, 1});
-    if (code == 2) throw std::runtime_error(copy(line));
+    if (code == 2) throw std::runtime_error(copyText(line));
     std::printf("%.*s\n", int(line.len), line.ptr);
     return int(code);
 }
@@ -591,9 +577,15 @@ int main(int argc, char** argv) {
         return int(code);
     }
     try {
-        if(a.replay.empty()&&Json::parseFile(a.project+"/game.json").getStr("module","game")=="actor")return playFps(a);
-        if(a.luaTwinParity)return luaTwinParity(a);
-        return a.replay.empty() ? play(a) : replay(a);
+        if (!a.replay.empty() && !a.luaTwinParity) return replay(a);
+        const auto manifest = Json::parseFile(a.project + "/game.json").dump(-1);
+        const auto plan = nemi_game_fdg_twin_plan(fl_cstr(a.project.c_str()), fl_cstr(a.map.c_str()), fl_cstr(manifest.c_str()));
+        if (!plan.len) throw std::runtime_error(nemi_game_fdg_error());
+        if (plan.len != 3) throw std::runtime_error(copyText(plan.ptr[0]));
+        // Own the strings before map composition can enter the game library again.
+        const auto module = copyText(plan.ptr[0]);
+        if (a.replay.empty() && module == "actor") return playFps(a);
+        return (a.luaTwinParity ? luaTwinParity : play)(a, module, copyText(plan.ptr[1]), copyText(plan.ptr[2]));
     }
     catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
 }
