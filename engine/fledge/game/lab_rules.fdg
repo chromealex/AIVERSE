@@ -1,4 +1,5 @@
 // The rules of tests/checksums/games/lua_lab in Fledge: the same as its scripts/*.lua, in the same order, so the checksums of a match are the same.
+use script_numbers
 use game/components
 use game/game
 use game/game_core
@@ -124,8 +125,16 @@ struct Town { team: int, at: vec.V3 }
 fn attrition(s: rules.Scripts) {
 	rules.on(s, "start", (g, e) => begin_attrition(g))
 	rules.every(s, sec(2), wear)
-	rules.every(s, sec(60), (g, e) => rules.say(g, $"attrition: hits={tables.whole(tables.group(rules.state(g), "attrition"), "hits")}"))
+	rules.every(s, sec(60), report_attrition)
 }
+
+fn report_attrition(g:game.Game,e:rules.Event) {
+	let a=tables.group(rules.state(g),"attrition")
+	let text:[u8]=array(24,0)
+	let start=script_numbers.fx_text(num.steps(tables.number(a,"damage")),text)
+	rules.say(g,$"attrition: hits={tables.whole(a,"hits")} damage={str(text[start..])} killed={tables.whole(a,"killed")}")
+}
+
 fn begin_attrition(g: game.Game) {
 	let a = tables.group(rules.state(g), "attrition")
 	tables.set_whole(a, "hits", 0)

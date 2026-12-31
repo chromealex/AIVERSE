@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-lab-attrition.md",
+    "tests/fledge/modules/project_attrition_test.fdg",
     "docs/agent-handoffs/fledge-world-twin-fields.md",
     "engine/fledge/game/twin_fields.fdg",
     "engine/fledge/game/rule_fields.fdg",

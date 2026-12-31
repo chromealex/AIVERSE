@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Allow immutable file integers in registration arguments and execute the original attrition script and grid helper through the generic project VM. See [checks](../agent-handoffs/fledge-world-lab-attrition.md).
+
 Run the original Lua Lab fire script outside its pinned group. Share field operations and report the same burning-cell count in the compiled Lab. See [checks](../agent-handoffs/fledge-world-twin-fields.md).
 
 Admit literal integer and string formats in deterministic project scripts and twins. Check the original Lua sandbox, project selection and hook output. See [checks](../agent-handoffs/fledge-world-twin-format.md).

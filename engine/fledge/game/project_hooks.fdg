@@ -41,12 +41,6 @@ fn _need(r:Reader,word:str) -> ! {
 	if _take(r)?!=word { fail("expected "+word) }
 }
 
-fn _period(r:Reader) -> long! {
-	let word=_take(r)?
-	if !is_long(word)||long(word)<0||long(word)>2147483647 { fail("invalid period") }
-	return long(word)
-}
-
 // VM preparation resolves locals and rewrites iterator nodes in place.
 // Distinct aliases can form a small import DAG with a very large expanded
 // tree. Bound the work before copying it into every VM.
@@ -224,21 +218,37 @@ fn _text(r:Reader) -> str! {
 	return word[1..len(word)-1]
 }
 
-fn _signed(r:Reader) -> long! {
-	if r.tokens[r.at]=="-" { r.at+=1; return -_period(r)? }
-	return _period(r)?
+// Consult only already parsed immutable declarations. The last visible
+// binding wins, even if it is a helper or a nonnumeric shadow. Never call
+// a project initializer while validating every() or on_field_threshold().
+fn _signed(r:Reader,scope:Scope) -> long! {
+	let minus=r.tokens[r.at]=="-"
+	if minus { r.at++ }
+	var word=_take(r)?
+	if has(scope.names,word) {
+		var i=len(scope.declarations)
+		while i>0 {
+			i--
+			let f=scope.declarations[i]
+			if f.text!=word { continue }
+			if f.op!="constant"||f.args[0].args[0].op!="int" { fail("expected constant integer") }
+			word=f.args[0].args[0].text
+			break
+		}
+	}
+	if !is_long(word)||long(word)< -2147483647||long(word)>2147483647 { fail("invalid period") }
+	return minus ? -long(word) : long(word)
 }
 
-// Registration accepts exact literals, never evaluates project code.
-fn _amount(r:Reader) -> num.Num! {
-	if r.tokens[r.at]!="fx" { return num.of(_signed(r)?) }
+fn _amount(r:Reader,scope:Scope) -> num.Num! {
+	if r.tokens[r.at]!="fx" { return num.of(_signed(r,scope)?) }
 	r.at++
 	_need(r,"(")?
 	let args:[vm.Value]=[]
 	if starts_with(r.tokens[r.at],"\"") { push(args,vm._text(_text(r)?)) }
 	else {
-		push(args,vm._number(_signed(r)?))
-		if r.tokens[r.at]=="," { r.at+=1; push(args,vm._number(_signed(r)?)) }
+		push(args,vm._number(_signed(r,scope)?))
+		if r.tokens[r.at]=="," { r.at+=1; push(args,vm._number(_signed(r,scope)?)) }
 	}
 	_need(r,")")?
 	return vm._amount(vm._fx_call("fx.new",args)?)?
@@ -435,7 +445,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 			else if rules._named(event)>=0||rules.event_type(event)>=0 { kind="event" }
 			else { fail("unsupported event") }
 		} else if mode=="every" {
-			value=_amount(r)?
+			value=_amount(r,scope)?
 			if value<=num.zero() { fail("every: seconds must be positive") }
 		} else if mode=="on_area" {
 			event=_text(r)?
@@ -446,7 +456,7 @@ fn _file(file,source:str,standard:bool,l:Loader) -> syntax.Node! {
 			kind="rise"
 			event=_text(r)?
 			_need(r,",")?
-			value=_amount(r)?
+			value=_amount(r,scope)?
 		} else { fail("unsupported registration") }
 		_need(r,",")?
 		let cb=_handler(r,kind,event,period,scope,out)?

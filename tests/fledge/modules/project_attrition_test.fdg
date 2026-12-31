@@ -1,0 +1,67 @@
+use game/headless_cli as cli
+use game/headless_rules as attached
+use game/lab_rules
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/rule_scripts as rules
+use game_data as data
+use fs
+use match_bytes as bytes
+use process
+
+const MAP=@"{""size"":[28,16],""players"":[{""team"":1},{""team"":2},{""team"":1}],""entities"":[{""type"":""hall"",""pos"":[2,2],""owner"":1},{""type"":""hall"",""pos"":[20,5],""owner"":2},{""type"":""hall"",""pos"":[5,9],""owner"":3},{""type"":""pawn"",""pos"":[13,9],""owner"":1},{""type"":""pawn"",""pos"":[23,7],""owner"":1},{""type"":""small"",""pos"":[23,8],""owner"":1},{""type"":""pawn"",""pos"":[2,4],""owner"":1}]}"
+const RULES=@"{""victory"":{""mode"":""survive"",""seconds"":600},""scripts"":[""scripts/attrition.lua""],""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}},""pawn"":{""health"":{""max"":41}},""small"":{""health"":{""max"":2}}}}"
+
+fn _expected() -> str = "attrition: hits=32 damage="+(num.FLOAT ? "38.9" : "38.8999")+" killed=1"
+
+test "project attrition uses the original grid helper and a named period" {
+	let base=(process.env("CPATH")??"../..")+"/tests/checksums/games/lua_lab/"
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP)}
+	for name in ["scripts/attrition.lua","scripts/lib/grid.lua"] {
+		let path=base+name
+		files["p/"+name]=bytes.letters(fs.read(path,0,fs.info(path)?.size)?)
+	}
+	let reply=cli.run(["--seed","7","--max-seconds","61"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	let expected=num.FLOAT ? "a194961fa52044c8" : "573a731dd972b3e7"
+	if !contains(reply.out,"[script t=1200] "+_expected())||!contains(reply.out,"Checksum: "+expected) {
+		fail(reply.out[len(reply.out)-min(len(reply.out),700)..])
+	}
+}
+
+test "compiled Lab attrition counts allied cover and reports all native totals" {
+	let w=setup._small(MAP)
+	w.rules=replace(RULES,"\"scripts\":[\"scripts/attrition.lua\"],","")
+	let s=rules.scripts()
+	lab_rules.attrition(s)
+	w.script=s
+	let m=setup.begin(w)?
+	for _ in 0..1201 { assert run.step(m.run) }
+	assert any(s.said,x=>x.tick==1200&&x.text==_expected())
+}
+
+fn _plan(source:str) -> attached.Factory! {
+	let inputs=data.new_object()
+	data.put(inputs,"scripts/run.lua",data.text_of(source))
+	return attached.factory(["scripts/run.lua"],none,inputs,"headless")?
+}
+
+test "project attrition registration resolves only immutable integer locals" {
+	let ok=_plan("local P <const>, D = 0x2, 4 every(fx(P,D),function() end) on_field_threshold('heat',-P,function(e) end)")?
+	let s=attached.make(ok)
+	assert s.handlers[0].value==num.ratio(1,2)&&s.handlers[1].value==num.of(-2)
+	let shadow=_plan("local P=1 local P=3 every(P,function() local P=2 P=P+1 end)")?
+	assert attached.make(shadow).handlers[0].value==num.of(3)
+	for bad in ["local P=2 every(P,function() P=P+1 end)",
+		"local P=2 every(P,function() local x P,x=3,4 end)",
+		"local P=2 P=1 every(P,function() end)",
+		"local P=2 local P=false every(P,function() end)",
+		"local P=2 local function P() return 1 end every(P,function() end)",
+		"local P=0 every(P,function() end)",
+		"every(P,function() end) local P=3",
+		"local P=game.tick() every(P,function() end)"] {
+		if let _=_plan(bad) { fail(bad) }
+	}
+}
