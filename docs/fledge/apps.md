@@ -3,6 +3,7 @@
 Compare script output before an in-progress save with the native executable on POSIX. See [checks](../agent-handoffs/fledge-apps-live-pipe.md).
 
 Deliver match progress and script diagnostics during the standalone run while preserving collected replies for library callers. See [checks](../agent-handoffs/fledge-apps-live-output.md).
+Verify a pinned headless producer and an extracted C-only distribution in post-merge CI. See [checks](../agent-handoffs/fledge-apps-distribution-ci.md).
 
 Preserve cumulative script failures in playtest reports and finish stalled offline matches with a diagnostic and partial replay. See [checks](../agent-handoffs/fledge-apps-playtest-errors.md).
 Verify script error accounting after playtest log eviction in both headless runners. See [checks](../agent-handoffs/fledge-apps-project-playtest-errors.md).
