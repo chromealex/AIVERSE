@@ -35,7 +35,7 @@ def _view_dependencies(root, declared, files, names):
         raise ValueError("unreferenced or missing views")
 
 
-def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None):
+def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False, wizard=None, sample=None):
     if view_only and (bound or root.resolve(strict=True) != root):
         raise ValueError("unexpected view project")
     root = root.resolve(strict=True)
@@ -67,7 +67,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     ai = native / "project_ai.fdg"
     if native.is_symlink():
         raise ValueError("linked native directory")
-    if native.exists():
+    if sample:
+        # CMake verifies the complete factory against its source pins on
+        # configure and every build. The data must request that exact owner.
+        if not (native / "CMakeLists.txt").is_file() or installer.exists() or ai.exists():
+            raise ValueError("sample factory changed")
+    elif native.exists():
         entries = list(native.iterdir())
         if not entries or any(path not in (installer, ai) or path.is_symlink() or not path.is_file()
                               for path in entries):
@@ -105,7 +110,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         doc = _document(root / path)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
-        if doc.get("nativeModules") and not installer.is_file():
+        if sample and "nativeModules" in doc:
+            modules = doc["nativeModules"]
+            if (not rules or not isinstance(modules, list) or len(modules) != 1
+                    or not isinstance(modules[0], dict) or modules[0].get("id") != sample):
+                raise ValueError("unexpected sample registration")
+        elif doc.get("nativeModules") and not installer.is_file():
             raise ValueError("missing project installer")
         if "include" in doc and not rules:
             raise ValueError("only rules use composition")
@@ -187,6 +197,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     base = [name for doc in docs for name in doc.get("scripts") or []]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
+    if sample and (not game_map or sum("nativeModules" in doc for doc in docs) != 1):
+        raise ValueError("missing or ambiguous sample registration")
     for entry in maps:
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")
@@ -194,7 +206,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         doc = read(name, game_map=game_map, map_entry=catalog or rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
-    if lab or catalog or view_only:
+    if lab or catalog or view_only or sample:
         if not game_map and not (view_only and manifest.get("module") == "voxel"):
             raise ValueError("unexpected scripted module")
         # game.json need not list every CLI map. Check any extra map before
@@ -236,6 +248,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
+    parser.add_argument("--sample")
     parser.add_argument("--rules-map")
     parser.add_argument("--index", type=Path)
     parser.add_argument("--index-hash")
@@ -254,7 +267,7 @@ if __name__ == "__main__":
             raise ValueError("rule index changed")
         names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
                        view_only=args.view_only, lab=args.lab, catalog=args.catalog,
-                       wizard=args if args.wizard_compiler else None)
+                       wizard=args if args.wizard_compiler else None, sample=args.sample)
         if args.check:
             for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:
