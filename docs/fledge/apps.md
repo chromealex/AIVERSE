@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Route relocated planet projects through their own pinned Fledge installer including offline builds. See [checks](../agent-handoffs/fledge-apps-planet-copies.md).
+
 Accept read-only project settings and simultaneous file locals in standalone script registration. See [checks](../agent-handoffs/fledge-apps-project-locals.md).
 
 Enable AUTO for the documented two-file world_processes copy. Bind the exact factory and module ID again at build time. See [checks](../agent-handoffs/fledge-apps-process-copy.md).
