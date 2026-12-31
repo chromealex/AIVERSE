@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/library_toolkit.fdg",
+    "tests/fledge/modules/library_toolkit_test.fdg",
+    "docs/agent-handoffs/fledge-world-library-toolkit.md",
     "engine/fledge/locomotion_states.fdg",
     "docs/agent-handoffs/fledge-world-library-locomotion-cost.md",
     "engine/fledge/game/library_settings.fdg",

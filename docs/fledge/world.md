@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Compare the runtime toolkit example with the native library consumer. See [checks](../agent-handoffs/fledge-world-library-toolkit.md).
+
 Measure reading locomotion settings from one schema traversal at startup. See [checks](../agent-handoffs/fledge-world-library-locomotion-cost.md).
 
 Reuse the narrative state writer while keeping community review limits strict. See [checks](../agent-handoffs/fledge-world-library-narrative.md).
