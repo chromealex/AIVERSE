@@ -1,0 +1,64 @@
+// ActionBotsConsumer.cpp::weaponConsumerExample. GPU-TWIN: exempt, startup
+// validation of one frame, two materials, one blast target and one aim point.
+use archive
+use feeds
+use game/library_settings as settings
+use game/native_fields as saved
+use game/num
+use shots
+use space
+use state_saves as records
+
+fn _m(v:long) -> num.Num = num.ratio(v,1000)
+
+fn _charge(c:{str:long}) -> bool {
+	let tiers:[u32] = []
+	let worth:[num.Num] = []
+	for i in 0..int(c["tiers"]) {
+		let d = max(1,c["tiers"]-1)
+		let k = c["tiers"]==1 ? 1 : i
+		push(tiers,u32(c["minTicks"]+(c["maxTicks"]-c["minTicks"])*k/d))
+		for _ in 0..3 { push(tiers,0) }
+		push(worth,num.zero())
+		push(worth,_m(c["minScaleMilli"]+(c["maxScaleMilli"]-c["minScaleMilli"])*k/d))
+	}
+	return feeds.sound_charge([c["minTicks"],c["maxTicks"],c["autoReleaseTicks"],c["fireBelowMin"]],_m(c["minScaleMilli"]),tiers,worth)
+}
+
+fn _exercise(p,e,a:{str:long},mounted:[long]) -> bool {
+	let z = num.zero()
+	let one = num.one()
+	// Frame stat, slot, attachment, multiplicative modifier, then equipped slots.
+	let words:[long] = [1,1,10,1,0,1,0,1,1]
+	for v in mounted { push(words,v) }
+	let stats = [num.of(25),z,num.of(100),_m(1200),z]
+	if !feeds.stats(feeds.mounts(1,1,1,1,words,stats)) { return false }
+	let rules = [_m(p["powerMilli"]),_m(p["minDamageMilli"]),_m(p["minSpeedMilli"])]
+	let materials = [_m(200),_m(100),z,z,one,z,z,z]
+	if shots.pierce([1,0,2,1],materials,rules,p["maxLayers"],[1,2],[z,one,one,z],[stats[4],num.of(800),z],array(2*shots.OUTCOME,z),array(3,0))<0 { return false }
+	let origin = space.Three {x:z,y:z,z}
+	let blast = [_m(e["innerRadiusMilli"]),_m(e["outerRadiusMilli"]),_m(e["damageMilli"]),_m(e["edgeScaleMilli"]),_m(e["impulseMilli"])]
+	if shots.blast(blast,e["maxTargets"],origin,[1,0,0,0,0],[z,num.of(2),z,z,z],_=>one,array(shots.HIT,long(0)),array(shots.HIT,z))<0 { return false }
+	let aim = shots.lead(a["maxIterations"],_m(a["toleranceMilli"]),a["preferHigh"]!=0,origin,space.Three {x:num.of(20),y:z,z},origin,num.of(50),num.of(10),array(3+shots.LAUNCH,z))
+	return aim>=0&&(aim&128)!=0
+}
+
+fn _initial(a:archive.Archive,s:[u32]) {
+	for i in 0..len(s)-1 { archive.wide(a,s[i],4) }
+	let flags = s[len(s)-1]
+	for i in 0..3 { archive.wide(a,(flags>>(8*i))&255,1) }
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	let g = settings.sections(document,["charge","ammoFeed","penetration","explosion","aimSolver"])?
+	let feed = settings.feed_rules(g["ammoFeed"])
+	let mounted:[long] = [1,10]
+	if !feeds.sound_feed(feed)||!_charge(g["charge"])||!_exercise(g["penetration"],g["explosion"],g["aimSolver"],mounted) { fail("weapons: invalid settings") }
+	let fed = settings.stored(records.save(16,settings.loaded(feed),feeds.sound_fed,_initial))?
+	let empty:[u32] = [0,0,0]
+	let charged = settings.stored(records.save(17,empty,feeds.sound_charged,_initial))?
+	let slots = settings.stored(records.save(18,mounted,m=>feeds.sound_mounted(m,0),(a,m)=>records.rows(a,m,[8,8],true)))?
+	x.arrays["mechanics.weapon.feed"] = fed
+	x.arrays["mechanics.weapon.charge"] = charged
+	x.arrays["mechanics.weapon.loadout"] = slots
+}

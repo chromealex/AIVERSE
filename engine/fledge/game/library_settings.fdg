@@ -1,0 +1,38 @@
+// Shared settings and records of the native library startup examples.
+use feeds
+use gameplay_settings as settings
+use stored_bytes
+
+fn sections(document:str,names:[str]) -> {str:{str:long}}! {
+	let row:[long] = []
+	let table = settings._table(row)?
+	let errors = settings.read(document,row)
+	if len(errors)>0 { fail(errors[0]) }
+	let groups:{str:{str:long}} = {}
+	for section in table {
+		if !contains(names,section.name) { continue }
+		let values:{str:long} = {}
+		for key in section.settings { values[key.name] = row[key.at] }
+		groups[section.name] = values
+	}
+	return groups
+}
+
+fn feed_rules(f:{str:long}) -> [u32] {
+	let feed:[u32] = []
+	for key in ["kind","capacity","ammoPerShot","intervalTicks","reloadTicks","emptyReloadTicks","reloadStartTicks","shellTicks",
+		"spinupTicks","heatPerShot","heatCapacity","coolPerTick","overheatTicks","recoverHeat"] { push(feed,u32(f[key])) }
+	push(feed,u32(f["autoReload"]|f["interruptible"]<<8))
+	return feed
+}
+
+fn loaded(feed:[u32]) -> [u32] {
+	let state:[u32] = array(8,0)
+	if feeds._loads(feed) { state[feeds.LOADED] = feed[feeds.HOLDS] }
+	return state
+}
+
+fn stored(data:[u8]) -> [long]! {
+	if let bytes = stored_bytes.stored(data) { return bytes }
+	fail("library demo: invalid record")
+}

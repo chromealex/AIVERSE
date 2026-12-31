@@ -2,8 +2,7 @@
 // fixture. The bots choose inputs and orders without changing combat state.
 use archive
 use duels
-use feeds
-use gameplay_settings as settings
+use game/library_settings as settings
 use game/chance
 use game/native_fields as saved
 use game/num
@@ -51,12 +50,8 @@ fn _shooter(p,a,f:{str:long},seen:[long],n:[num.Num],dice:[long]) -> [u8]! {
 	r[14] = num.ratio(8,5)
 	n[duels.PLACE+1] = r[14]
 	n[duels.PLACE+2] = num.of(20)
-	let feed:[u32] = []
-	for key in ["kind","capacity","ammoPerShot","intervalTicks","reloadTicks","emptyReloadTicks","reloadStartTicks","shellTicks",
-		"spinupTicks","heatPerShot","heatCapacity","coolPerTick","overheatTicks","recoverHeat"] { push(feed,u32(f[key])) }
-	push(feed,u32(f["autoReload"]|f["interruptible"]<<8))
-	let state:[u32] = array(8,0)
-	if feeds._loads(feed) { state[feeds.LOADED] = feed[feeds.HOLDS] }
+	let feed = settings.feed_rules(f)
+	let state = settings.loaded(feed)
 	if duels.gun(w,r,feed,state,seen,n,[],[],0,dice)<0 { fail("actionBots: invalid shooter policy") }
 	return records.save(57,Shooter {words:w,numbers:r},x=>duels.sound_gun_memory(x.words,duels.GUN_KEEPS,x.numbers,20),_gun)
 }
@@ -93,17 +88,7 @@ fn _orders(p:{str:long}) -> Orders! {
 }
 
 fn initialize(state:saved.Projection,document:str) -> ! {
-	let row:[long] = []
-	let table = settings._table(row)?
-	let errors = settings.read(document,row)
-	if len(errors)>0 { fail(errors[0]) }
-	let groups:{str:{str:long}} = {}
-	for section in table {
-		if !contains(["actionBots","melee","combat","aimSolver","ammoFeed"],section.name) { continue }
-		let values:{str:long} = {}
-		for key in section.settings { values[key.name] = row[key.at] }
-		groups[section.name] = values
-	}
+	let groups = settings.sections(document,["actionBots","melee","combat","aimSolver","ammoFeed"])?
 	let p = groups["actionBots"]
 	let speed = p["projectileSpeedMilli"]
 	if p["meleeAttackRangeMilli"]<p["meleeMinRangeMilli"]||speed!=0&&(speed<63||speed>1000000)||speed==0&&p["projectileGravityMilli"]!=0 {
