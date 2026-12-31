@@ -52,6 +52,7 @@ struct Path { points:[vec.V3], revision:u64 }
 // entity, path, command or reference to the world across a restore.
 struct Motor {
 	here,there:[num.Num]
+	aside,up,near:num.Num
 	crossing:Crossing
 	frame:Frame
 	position:fn(ecs.Entity)->vec.V3?
@@ -62,7 +63,11 @@ fn _crossing() -> Crossing = Crossing {
 	row:array(7,long(0)),body:Bounds {low:vec.new_v3(),high:vec.new_v3()},from:vec.new_v3(),sill:vec.new_v3(),busy:false
 }
 fn motor(position:fn(ecs.Entity)->vec.V3?,move:fn(ecs.Entity,vec.V3,int)->int,stop:fn(ecs.Entity)) -> Motor =
-	Motor {here:array(3,num.zero()),there:array(3,num.zero()),crossing:_crossing(),frame:_frame(),position,move,stop}
+	Motor {
+		here:array(3,num.zero()),there:array(3,num.zero()),
+		aside:num.ratio(1,5),up:num.ratio(3,10),near:num.ratio(5,1000),
+		crossing:_crossing(),frame:_frame(),position,move,stop
+	}
 
 struct World {
 	ready:fn()->bool
@@ -98,13 +103,18 @@ struct House {
 struct Frame { row:[long], order:command.Command?, leg:Leg?, busy:bool }
 fn _frame() -> Frame = Frame {row:array(7,long(0)),order:none,leg:none,busy:false}
 
-fn _point(r:Route,f:Frame,p:int) -> vec.V3? {
+fn _target(r:Route,p:int) -> vec.V3 {
 	if p==walk.APPROACH { return r.approach }
 	if p==walk.BOARD { return r.board }
 	if p==walk.EXIT { return r.exit }
+	return r.path[p-walk.WAY]
+}
+
+// Only a planned corridor can have missing endpoints.
+fn _point(r:Route,f:Frame,p:int) -> vec.V3? {
 	if p==walk.FOOT { return pairs.the(f.leg).from }
 	if p==walk.END { return pairs.the(f.leg).to }
-	return r.path[p-walk.WAY]
+	return _target(r,p)
 }
 
 fn _at(m:Motor,e:ecs.Entity,p:vec.V3,aside,up:num.Num) -> bool {
@@ -120,13 +130,13 @@ fn _at(m:Motor,e:ecs.Entity,p:vec.V3,aside,up:num.Num) -> bool {
 	return false
 }
 
-fn _stands(m:Motor,e:ecs.Entity,p:vec.V3) -> bool = _at(m,e,p,num.ratio(1,5),num.ratio(3,10))
+fn _stands(m:Motor,e:ecs.Entity,p:vec.V3) -> bool = _at(m,e,p,m.aside,m.up)
 
 fn _ask(h:House,m:Motor,e:ecs.Entity,player:int,r:Route,f:Frame,what,a,b:int) -> long {
 	let s = r.scene
 	if what==walk.STOP { m.stop(e); return 1 }
 	if what==walk.MOVE {
-		let p = pairs.the(_point(r,f,a))
+		let p = _target(r,a)
 		if _stands(m,e,p) { m.stop(e); return 1 }
 		let result = m.move(e,p,b)
 		if result==walk.STUCK { return 2 }
@@ -211,7 +221,7 @@ fn _ask(h:House,m:Motor,e:ecs.Entity,player:int,r:Route,f:Frame,what,a,b:int) ->
 fn walking(r:Route) -> bool = r.phase!=walk.IDLE&&r.phase!=walk.ARRIVED&&r.phase!=walk.BLOCKED
 
 fn advance(h:House,m:Motor,e:ecs.Entity,player:int,r:Route,tick:long) {
-	if player==0||m.position(e)==none||!walking(r) { return }
+	if player==0||!walking(r)||m.position(e)==none { return }
 	if !h.world.ready()||!h.world.active(r.scene) { m.stop(e); return }
 	let f = m.frame.busy ? _frame() : m.frame
 	f.busy = true
@@ -230,11 +240,20 @@ fn advance(h:House,m:Motor,e:ecs.Entity,player:int,r:Route,tick:long) {
 	r.waypoint = f.row[walk.AT]
 	r.sequence = f.row[walk.SEQUENCE]
 	r.next_request = f.row[walk.NEXT]
-	if f.row[walk.FAULT]!=0 {
-		r.error = ["","Physical actor motor blocked","AI command sequence exhausted","Unknown entry socket","Invalid lift route",
-			"No native path to lift landing","No path to stair landing","Stair waypoint budget","No actual corridor to destination room",
-			"Lost lift passenger binding"][int(f.row[walk.FAULT])]
-	}
+	if f.row[walk.FAULT]!=0 { r.error = _fault(f.row[walk.FAULT]) }
+}
+
+// A rejected route stores one literal, never a table of all messages.
+fn _fault(why:long) -> str {
+	if why==walk.F_MOTOR { return "Physical actor motor blocked" }
+	if why==walk.F_NUMBERS { return "AI command sequence exhausted" }
+	if why==walk.F_DOOR { return "Unknown entry socket" }
+	if why==walk.F_LIFT { return "Invalid lift route" }
+	if why==walk.F_TO_LIFT { return "No native path to lift landing" }
+	if why==walk.F_TO_STAIRS { return "No path to stair landing" }
+	if why==walk.F_LONG { return "Stair waypoint budget" }
+	if why==walk.F_ROOM { return "No actual corridor to destination room" }
+	return "Lost lift passenger binding"
 }
 
 value struct Lease { id:long, generation:u64 }
@@ -268,7 +287,7 @@ fn _over(f:Crossing,way:int) -> vec.V3 = vec.V3 {
 
 fn _ride(h:Authored,m:Motor,e:ecs.Entity,r:Trip,lease:fn(ecs.Entity)->Lease?,f:Crossing,what,a,b:int) -> long {
 	let s = r.scene
-	let near = num.ratio(5,1000)
+	let near = m.near
 	if what==ride.STOP { m.stop(e); return 1 }
 	if what==ride.IS_AT { return _at(m,e,_place(r,a),near,near) ? 1 : 0 }
 	if what==ride.MOVE { return m.move(e,_place(r,a),b)!=walk.STUCK ? 1 : 0 }
