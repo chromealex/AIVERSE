@@ -75,7 +75,10 @@ def bindings(native, pulse_v2):
         if pulse_v2:
             raise KitError("Pulse v2 requires the test installer")
         return {}, []
-    if native.name != "native" or native.is_symlink() or not native.is_dir():
+    # These two factories are selected explicitly for Skirmish. Their
+    # installers live directly in the example, without a native subfolder.
+    example = native in (ROOT / "examples/native/libraries", ROOT / "examples/native/strategy")
+    if (native.name != "native" and not example) or native.is_symlink() or not native.is_dir():
         raise KitError("expected a project native directory")
     sources = {}
     args = []
@@ -87,6 +90,8 @@ def bindings(native, pulse_v2):
     if not sources:
         raise KitError("no project installers")
     if "project_ai.fdg" in sources:
+        if example:
+            raise KitError("example factories only provide a native installer")
         # Match build_battle.stage_ai_modules, including additions and removals.
         shared = native.resolve().parent / "fledge"
         if shared.is_symlink():

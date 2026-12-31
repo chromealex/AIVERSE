@@ -312,6 +312,30 @@ else:
         game.rename(relocated)
         self.call(flags=["--rules-project", relocated, "--rules", relocated / "ports.json"])
 
+    def test_skirmish_example_installers(self):
+        for name in ("libraries", "strategy"):
+            factory = Path("examples/native") / name
+            native = self.repo / factory
+            native.mkdir(parents=True)
+            installer = native / "project_native.fdg"
+            shutil.copyfile(REPO / factory / installer.name, installer)
+            args = ["--native-dir", native]
+            self.kit = self.root / (name + "-kit")
+            self.call("create", flags=args)
+            self.call(flags=args)
+            self.call(success=False)
+            outside = self.root / name
+            outside.mkdir()
+            shutil.copyfile(installer, outside / installer.name)
+            self.call(flags=["--native-dir", outside], success=False)
+            saved = installer.read_bytes()
+            installer.write_bytes(saved + b"// changed")
+            self.call(flags=args, success=False)
+            installer.write_bytes(saved)
+            (native / "project_ai.fdg").touch()
+            self.kit = self.root / (name + "-ai-kit")
+            self.call("create", flags=args, success=False)
+
     def test_bound_project(self):
         project = self.root / "example project"
         native = project / "native"
