@@ -1,6 +1,6 @@
 # Late registration and independent ECS world assignment
 
-Base a3b96dceb2, registration 8b26597ffe, implementation fee75efa94.
+Base a3b96dceb2, registration 2f0b179878, implementation 99f92111f6.
 Last shared progress was 31.4% switched and 59.3% written.
 
 ## Scope

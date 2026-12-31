@@ -1,6 +1,6 @@
 # Observing editor rule reads
 
-Base a3b96dceb2. Registration 0d5b154f75. Implementation 4e54790433.
+Base a3b96dceb2. Registration 4dd563c6b8. Implementation 170bf7ba60.
 Shared progress 31.4% switched, 59.3% written.
 
 ## Scope
