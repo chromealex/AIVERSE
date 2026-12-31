@@ -333,10 +333,13 @@ fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: Race
 	// memories once every driver succeeded, as in RaceSession.h.
 	let bots = clones.clone_map_long_race_bot_state(s.bots)
 	var prepared: race_bot.Prepared? = none
+	var traffic: race_bot.Traffic? = none
+	var omitted = -1
 	let out: [RaceSessionInput] = []
 	let running = race_session_running(s, tick)
 	let racers = len(s.race.racers)
-	for d in order {
+	for i in 0..len(order) {
+		let d = order[i]
 		let bot = d.racer
 		let automatic = has(bots, bot)
 		if !running||s.race.route.racers[bot].finished {
@@ -350,23 +353,36 @@ fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: Race
 			push(out, RaceSessionInput { racer: bot, bot: false, input: vehicle_controllers.clone_vehicle_input(d.input) })
 			continue
 		}
-		let opponents: [race_bot.RaceBotOpponent] = []
-		for o in order {
-			if o.racer!=d.racer {
-				push(opponents, race_bot.RaceBotOpponent { id: o.racer, position: o.position, velocity: o.velocity })
+		// First pack all other cars in racer order. When the omitted car
+		// advances, only the rows between the two omissions change. This
+		// includes human and finished drivers that still count as opponents.
+		if omitted<0 {
+			prepared = race_bot.prepare(cfg.bot, pairs.the(line))
+			let rows = race_bot.traffic(len(order)-1)
+			for j in 0..len(order) {
+				if j==i { continue }
+				let o = order[j]
+				race_bot.opponent(rows, j<i ? j : j-1, o.racer, o.position, o.velocity)
+			}
+			traffic = rows
+		} else {
+			let rows = pairs.the(traffic)
+			for j in omitted..i {
+				let o = order[j]
+				race_bot.opponent(rows, j, o.racer, o.position, o.velocity)
 			}
 		}
+		omitted = i
 		var place: long = 1
 		let st = race_session_standing(s, d.racer)
 		if st!=none {
 			place = min(max(pairs.the(st).place, 1), racers)
 		}
-		if prepared==none { prepared = race_bot.prepare(cfg.bot, pairs.the(line)) }
-		let decision = race_bot.step_prepared(pairs.the(prepared), bots[bot], tick, race_bot.RaceBotView { position: d.position, velocity: d.velocity, yaw: d.yaw, place: place, racers: racers, opponents: opponents })
+		let decision = race_bot.pedals(pairs.the(prepared), bots[bot], tick, d.position, d.velocity, d.yaw, place, racers, pairs.the(traffic))
 		if decision==none {
 			return none
 		}
-		push(out, RaceSessionInput { racer: bot, bot: true, input: pairs.the(decision).input })
+		push(out, RaceSessionInput { racer: bot, bot: true, input: pairs.the(decision) })
 	}
 	s.last_input_tick = tick
 	s.inputs_initialized = true

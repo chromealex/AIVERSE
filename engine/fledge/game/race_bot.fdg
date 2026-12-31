@@ -200,26 +200,53 @@ fn step_race_bot(c: RaceBotConfig, line: RaceLine, s: RaceBotState, tick: long, 
 	return step_prepared(prepare(c, line), s, tick, view)
 }
 
+// A sequential driver batch owns these rows for one call. The native
+// RaceBotOpponent layout is seven words, with its ID in the first slot.
+struct Traffic {
+	ids: [long]
+	others: [num.Num]
+}
+
+fn traffic(count: int) -> Traffic =
+	Traffic { ids: array(7*count,long(0)), others: array(7*count,num.zero()) }
+
+fn opponent(rows: Traffic, i: int, id: long, position, velocity: vec.V3) {
+	let at = 7*i
+	rows.ids[at] = id
+	rows.others[at+1] = position.x
+	rows.others[at+2] = position.y
+	rows.others[at+3] = position.z
+	rows.others[at+4] = velocity.x
+	rows.others[at+5] = velocity.y
+	rows.others[at+6] = velocity.z
+}
+
 fn step_prepared(p: Prepared, s: RaceBotState, tick: long, view: RaceBotView) -> RaceBotOutput? {
 	if (s.initialized&&tick<=s.last_tick)||len(view.opponents)>RACE_BOT_MAX_OPPONENTS { return none }
-	let words: [long] = [s.segment, s.overtaking, s.initialized ? 1 : 0]
-	let lane = [s.lane, s.lane_target]
-	let car = [view.position.x, view.position.y, view.position.z, view.velocity.x, view.velocity.y, view.velocity.z, view.yaw]
-	let ids = array(7*len(view.opponents), long(0))
-	let others = array(7*len(view.opponents), num.zero())
+	let rows = traffic(len(view.opponents))
 	for i in 0..len(view.opponents) {
 		let x = view.opponents[i]
-		ids[7*i] = x.id
-		others[7*i+1] = x.position.x
-		others[7*i+2] = x.position.y
-		others[7*i+3] = x.position.z
-		others[7*i+4] = x.velocity.x
-		others[7*i+5] = x.velocity.y
-		others[7*i+6] = x.velocity.z
+		opponent(rows, i, x.id, x.position, x.velocity)
 	}
+	let car = [view.position.x, view.position.y, view.position.z, view.velocity.x, view.velocity.y, view.velocity.z, view.yaw]
+	let input = _pedals(p,s,tick,car,view.place,view.racers,rows)?
+	return RaceBotOutput {
+		input, target_: vec.V3 { x: car[3], y: car[4], z: car[5] }, target_speed: car[6], overtaking: s.overtaking
+	}
+}
+
+// A session needs only the independent pedal record, not a second output object.
+fn pedals(p: Prepared, s: RaceBotState, tick: long, position, velocity: vec.V3, yaw: num.Num, place, racers: long, rows: Traffic) -> vehicle_controllers.VehicleInput? {
+	let car = [position.x, position.y, position.z, velocity.x, velocity.y, velocity.z, yaw]
+	return _pedals(p,s,tick,car,place,racers,rows)
+}
+
+fn _pedals(p: Prepared, s: RaceBotState, tick: long, car: [num.Num], place, racers: long, rows: Traffic) -> vehicle_controllers.VehicleInput? {
+	if (s.initialized&&tick<=s.last_tick)||len(rows.ids)!=len(rows.others)||len(rows.ids)%7!=0 { return none }
+	let words: [long] = [s.segment, s.overtaking, s.initialized ? 1 : 0]
+	let lane = [s.lane, s.lane_target]
 	// The driver consumes the whole car row before returning its seven outputs.
-	let told = car
-	let did = engine_driver.drive(p.settings, p.skill, p.band, p.line, words, lane, car, view.place, view.racers, ids, others, told)
+	let did = engine_driver.drive(p.settings, p.skill, p.band, p.line, words, lane, car, place, racers, rows.ids, rows.others, car)
 	if did==0 { return none }
 	s.segment = words[0]
 	s.last_tick = tick
@@ -227,13 +254,10 @@ fn step_prepared(p: Prepared, s: RaceBotState, tick: long, view: RaceBotView) ->
 	s.lane_target = lane[1]
 	s.overtaking = words[1]
 	s.initialized = true
-	let out = new_race_bot_output()
-	out.input.throttle = told[0]
-	out.input.brake = told[1]
-	out.input.steer = told[2]
-	out.input.handbrake = did==3
-	out.target_ = vec.V3 { x: told[3], y: told[4], z: told[5] }
-	out.target_speed = told[6]
-	out.overtaking = s.overtaking
-	return out
+	let input = vehicle_controllers.new_vehicle_input()
+	input.throttle = car[0]
+	input.brake = car[1]
+	input.steer = car[2]
+	input.handbrake = did==3
+	return input
 }

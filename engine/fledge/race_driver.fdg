@@ -100,6 +100,16 @@ fn along[T: real.Real](l: Line[T], x, z: T, hint: [int], window: int) -> T {
 fn progress[T: real.Real](l: Line[T], x, z: T, hint: [long], window: int) -> T =
 	_along(l, x, z, hint[0], window, none, hint)
 
+// A projection clamps t to [0,1]. Its coordinate is between a and a+d,
+// including rounding of the latter. An equal square keeps the earlier segment.
+fn _excluded[T: real.Real](a, d, x, square, zero: T) -> bool {
+	let low = d<zero ? a+d : a
+	let high = d<zero ? a : a+d
+	if x<low { let gap = low-x; return !(gap*gap<square) }
+	if high<x { let gap = high-x; return !(gap*gap<square) }
+	return false
+}
+
 fn _along[T: real.Real](l: Line[T], x, z: T, start: long, window: int, narrow: [int]?, wide: [long]?) -> T {
 	let n = len(l.points)/3
 	let p = l.points
@@ -110,12 +120,23 @@ fn _along[T: real.Real](l: Line[T], x, z: T, start: long, window: int, narrow: [
 	var least = zero
 	var square = zero
 	var share = zero
+	// Only prune within the measured course limits. Even the sum of
+	// two squared spans of 200000 fits the fixed-point representation.
+	let low = real.whole(x,-FAR)
+	let high = real.whole(x,FAR)
+	var bounded = real.in_range(x,low,high)&&real.in_range(z,low,high)
 	var i = best>=2 ? best-2 : best+n-2
+	bounded = bounded&&real.in_range(p[3*i],low,high)&&real.in_range(p[3*i+2],low,high)
 	for k in 0..(window==0||window>n ? n : window) {
 		let a = 3*i
 		let b = i+1<n ? a+3 : 0
 		let dx = p[b]-p[a]
 		let dz = p[b+2]-p[a+2]
+		bounded = bounded&&real.in_range(p[b],low,high)&&real.in_range(p[b+2],low,high)
+		if k>0&&bounded&&(_excluded(p[a+2],dz,z,square,zero)||_excluded(p[a],dx,x,square,zero)) {
+			i = i+1<n ? i+1 : 0
+			continue
+		}
 		let size = dx*dx+dz*dz
 		let t = zero<size ? real.within(((x-p[a])*dx+(z-p[a+2])*dz)/size, zero, one) : zero
 		let ex = p[a]+dx*t-x
