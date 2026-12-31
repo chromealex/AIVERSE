@@ -12,7 +12,7 @@ use game/match_start
 use game/num
 use game/pools
 use game/rule_scripts
-use game/texts
+use required_files
 use game_data as data
 use project_keys as keys_of
 
@@ -27,20 +27,7 @@ fn _control(r: data.Node) -> data.Node! = keys_of.upgrade(r, keys_of.DIRECT_CONT
 // The compatibility payload carries the old sources. Execution is supplied
 // separately by each game's compiled rule_scripts.Scripts.
 fn _required(text: str, todo: [str]) {
-	var from = 0
-	while true {
-		let at = texts.at_after(text, "require", from)
-		if at<0 { return }
-		from = at+7
-		var q = from
-		while q<len(text)&&(text[q]==' '||text[q]=='(') { q++ }
-		if q>=len(text)||(text[q]!=34&&text[q]!=39) { continue }
-		let end = texts.at_after(text, text[q..q+1], q+1)
-		if end<0 { return }
-		var path = text[q+1..end]
-		if !ends_with(path, ".lua") { path = replace(path, ".", "/")+".lua" }
-		push(todo, starts_with(path, "scripts/") ? path : "scripts/"+path)
-	}
+	required_files.append_paths(text,todo)
 }
 
 // Script.cpp scriptFiles deduplicates per domain, preserving first use.

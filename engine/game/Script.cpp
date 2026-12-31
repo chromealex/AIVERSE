@@ -902,24 +902,21 @@ std::vector<std::string> scriptFiles(const Json& rules, const Json& map, bool vi
 
 namespace {
 // require("x") / require "x" / require('x') in a source (the files to embed with it)
-std::vector<std::string> requiredFiles(const std::string& text) {
-    std::vector<std::string> out;
-    size_t p = 0;
-    while ((p = text.find("require", p)) != std::string::npos) {
-        p += 7;
-        size_t q = p;
-        while (q < text.size() && (text[q] == ' ' || text[q] == '(')) ++q;
-        if (q >= text.size() || (text[q] != '"' && text[q] != '\'')) continue;
-        char quote = text[q];
-        size_t e = text.find(quote, q + 1);
-        if (e == std::string::npos) break;
-        std::string name = text.substr(q + 1, e - q - 1);
-        std::string path = name;
-        if (path.size() < 4 || path.compare(path.size() - 4, 4, ".lua") != 0) { std::replace(path.begin(), path.end(), '.', '/'); path += ".lua"; }
-        if (path.rfind("scripts/", 0) != 0) path = "scripts/" + path;
-        out.push_back(path);
+void requiredFiles(std::string& text, std::vector<std::string>& todo) {
+    // Skip the ABI for chunks without any marker. Lend the source only during this call.
+    const auto at = text.find("require");
+    if (at == std::string::npos) return;
+    auto next = [](void* ctx, int32_t from) noexcept {
+        return int32_t(static_cast<const std::string*>(ctx)->find("require", size_t(from)));
+    };
+    const auto paths = nemi_game_fdg_required_files(
+        {reinterpret_cast<uint8_t*>(text.data()), int64_t(text.size())}, int32_t(at), {next, &text});
+    if (!paths.ptr) {
+        if (const char* error = nemi_game_fdg_error()) throw std::runtime_error(error);
+        return;
     }
-    return out;
+    for (int64_t i = 0; i < paths.len; ++i)
+        todo.emplace_back(paths.ptr[i].ptr, size_t(paths.ptr[i].len));
 }
 } // namespace
 
@@ -939,7 +936,7 @@ bool embedScripts(Json& rules, const Json& map, const ScriptReader& read, std::s
             if (std::find(listed.begin(), listed.end(), path) != listed.end() && missing.empty()) missing = path;
             continue;
         }
-        for (auto& r : requiredFiles(text)) todo.push_back(r);
+        requiredFiles(text, todo);
         src.set(path, Json::string(std::move(text)));
     }
     rules.set("$scriptSources", std::move(src));
