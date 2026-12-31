@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Build the city tool with the standalone network programs and compare mixed C++ and Fledge sessions over loopback UDP. See [checks](../agent-handoffs/fledge-apps-city-udp.md).
+
 Check Wizard handlers and generated tables through the installed rule factory before AUTO selects compiler-backed headless. Recheck all maps on build and retain native fallback for custom Lua. See [checks](../agent-handoffs/fledge-apps-wizard-auto.md).
 
 Allow the pinned Strategy v4 factory in offline Skirmish. Check project isolation, both kit architectures, restored state, game checksums and timings against native and bound runners. See [checks](../agent-handoffs/fledge-apps-strategy-auto.md).
