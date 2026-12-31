@@ -343,8 +343,10 @@ fn told(w: Watcher, g: game.Game, folder: str) -> data.Node {
 fn passive_seats(map_: data.Node) -> [int] {
 	let out: [int] = []
 	let all = data.member(map_, "players")
+	if all.kind!=data.LIST { return out }
 	for i in 0..len(all.items) {
-		if _is_on(data.member(all.items[i], "waves"))||_is_on(data.member(all.items[i], "monsters")) { push(out, i+1) }
+		if all.items[i].kind!=data.OBJECT { continue }
+		if _is_on(data.member(all.items[i], "waves"))||_is_on(data.member(all.items[i], "monsters")) { push(out, (i+1)&255) }
 	}
 	return out
 }
@@ -400,12 +402,15 @@ fn _counted(type_: int) -> str {
 	return type_==components.EV_RESEARCHED ? "researched" : ""
 }
 
-fn _mistakes(s: rule_scripts.Scripts) -> int = len(filter(s.said, x => x.wrong))
-
+// Match PlaytestHost.cpp: compare lifetime totals, then inspect the
+// bounded log only on a new failure. It may have rolled over this tick.
 fn _last_mistake(s: rule_scripts.Scripts) -> str {
-	var text = "script error"
-	for x in s.said { if x.wrong { text = x.text } }
-	return text
+	var i=len(s.said)
+	while i>0 {
+		i--
+		if s.said[i].wrong { return s.said[i].text }
+	}
+	return "script error"
 }
 
 fn _again(t: Test, rep: replay.Replay, sum: long, workers: int, start: fn(match_setup.Wish) -> match_run.Run!) -> bool! {
@@ -413,7 +418,7 @@ fn _again(t: Test, rep: replay.Replay, sum: long, workers: int, start: fn(match_
 	let twin = start(t.wish)?
 	match_run.set_path_workers(twin, workers)
 	for c in rep.commands { match_run.inject(twin, c) }
-	while twin.g.tick<rep.end { match_run.step(twin) }
+	while twin.g.tick<rep.end { if !match_run.step(twin) { fail("cannot step twin match") } }
 	return match_run.checksum(twin)==sum
 }
 
@@ -441,14 +446,20 @@ fn observe_started(t: Test, workers: int, start: fn(match_setup.Wish) -> match_r
 	let seats = match_run.seats(r)
 	_seat_bots(g, seats, seed, t.level)
 	let w = begin(t.limits, r)
-	var mistakes = _mistakes(scripts)
+	var mistakes = scripts.errors
+	var crashed = false
 	let limit = long(max(0.0, t.seconds)*f64(g.tick_rate))
 	while g.tick<limit&&match_run.result(r)==0 {
 		for s in seats { computer_player_host.computer_player_update(g, s.slot, seed) }
-		match_run.step(r)
+		// An offline runner has no external peer to unblock a refused step.
+		if !match_run.step(r) {
+			crashed = true
+			note(w,g,Kind.Crash,"exception: cannot step match")
+			break
+		}
 		_count_events(w, g)
-		if _mistakes(scripts)>mistakes {
-			mistakes = _mistakes(scripts)
+		if scripts.errors>mistakes {
+			mistakes = scripts.errors
 			note(w, g, Kind.ScriptError, _last_mistake(scripts))
 		}
 		after_step(w, r)
@@ -461,12 +472,13 @@ fn observe_started(t: Test, workers: int, start: fn(match_setup.Wish) -> match_r
 			hear(r, rep)
 		}
 	}
-	finish(w, r, g.tick>=limit)
+	finish(w, r, !crashed&&g.tick>=limit)
 	rep.end = g.tick
 	rep.commands = r.executed
 	rep.last_sum = match_run.checksum(r)
 	var same = true
-	if t.twice {
+	let check=t.twice&&!crashed
+	if check {
 		if let ok_ = _again(t, rep, rep.last_sum, workers, start) {
 			same = ok_
 			if !same { note(w, g, Kind.Nondeterministic, "re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)") }
@@ -477,10 +489,10 @@ fn observe_started(t: Test, workers: int, start: fn(match_setup.Wish) -> match_r
 	}
 	let out = told(w, g, t.folder)
 	data.put(out, "seed", _whole(seed))
-	data.put(out, "winner", data.text_of(_winner(r, match_run.result(r))))
+	data.put(out, "winner", data.text_of(crashed ? "none (crash)" : _winner(r, w.result)))
 	data.put(out, "checksum", data.text_of(_hex(unchecked(u64(rep.last_sum)))))
 	data.put(out, "commands", _whole(len(rep.commands)))
-	if t.twice { data.put(out, "deterministic", _truth(same)) }
+	if check { data.put(out, "deterministic", _truth(same)) }
 	return Outcome { run: out, pictures: w.pictures, replay: rep }
 }
 

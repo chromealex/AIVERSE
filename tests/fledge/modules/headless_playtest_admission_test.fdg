@@ -66,3 +66,53 @@ test "playtest admission reuses the initial host and starts only the replay twin
 	assert len(ticks)==1&&ticks[0]==20
 	assert result.replay.last_sum==run.checksum(initial)&&data.member(result.run,"deterministic").text=="true"
 }
+
+fn _gated(wish:setup.Wish,stop:long) -> run.Run! {
+	let r=setup.begin(wish)?.run
+	push(r.gates,()=>r.g.tick<stop)
+	return r
+}
+
+test "playtest stopped host publishes last completed tick and skips twin" {
+	for stop_main in [true,false] {
+		let wish=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[8,8]}]}")
+		wish.rules=@"{""victory"":{""mode"":""score"",""seconds"":1000,""keyLoses"":false},""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}}}}"
+		let current=scripts.scripts()
+		wish.script=current
+		let r=_gated(wish,stop_main ? 4 : 30)?
+		let limits=playtest.usual()
+		limits.pictures=false
+		let ticks:[long]=[]
+		let t=playtest.Test {
+			wish,scripts:scripts.scripts,limits,seconds:1.0,level:1,twice:true,folder:"",names:replay.new_replay("test")
+			each_second:(s,rep)=>push(ticks,s.g.tick)
+		}
+		let done=playtest.observe_started(t,0,w=>_gated(w,2),r,current)?
+		let issues=data.member(done.run,"incidents").items
+		if len(issues)==0 { fail(data.write(done.run)) }
+		let last=issues[len(issues)-1]
+		assert data.member(last,"failure").text=="true"
+		assert done.replay.last_sum==run.checksum(r)
+		if stop_main {
+			assert done.replay.end==4&&len(ticks)==0&&len(issues)==1
+			assert data.member(last,"kind").text=="crash"
+			assert data.member(done.run,"winner").text=="none (crash)"
+			assert !data.has_name(done.run,"deterministic")
+		} else {
+			assert done.replay.end==20&&len(ticks)==1
+			assert data.member(last,"kind").text=="nondeterministic"
+			assert data.member(done.run,"deterministic").text=="false"
+		}
+	}
+}
+
+test "playtest passive slots follow native array membership and byte conversion" {
+	let doc=data.parse(@"{""players"":[{""waves"":false},{""monsters"":0},{""waves"":null},{""waves"":[]},null]}")?
+	let seats=playtest.passive_seats(doc)
+	assert len(seats)==2&&seats[0]==2&&seats[1]==4
+	let rows=data.member(doc,"players").items
+	while len(rows)<257 { push(rows,rows[1]) }
+	let more=playtest.passive_seats(doc)
+	assert more[len(more)-2]==0&&more[len(more)-1]==1
+	assert len(playtest.passive_seats(data.parse(@"{""players"":{""a"":{""waves"":true}}}")?))==0
+}
