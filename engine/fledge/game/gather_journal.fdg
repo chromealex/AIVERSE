@@ -155,7 +155,17 @@ fn _table(a: ar.Archive, t: keyed.Table, pair: bool, width, limit: int) {
 	}
 }
 
-fn _scene(a: ar.Archive, s: scenes.StoryState) {
+// Full scenes are write-only here. The community journal keeps its
+// tighter limits on both serialization and untrusted input.
+fn scene_bytes(s:scenes.StoryState) -> [u8] {
+	let a = ar.writer()
+	ar.wide(a,1,4)
+	ar.wide(a,64,2)
+	_scene(a,s,true)
+	return a.ok ? a.data : []
+}
+
+fn _scene(a: ar.Archive, s: scenes.StoryState, full:bool) {
 	if ar.wide(a, 1, 4)!=1 {
 		a.ok = false
 		return
@@ -164,17 +174,26 @@ fn _scene(a: ar.Archive, s: scenes.StoryState) {
 	s.node = ar.wide(a, s.node, 8)
 	s.chapter = ar.wide(a, s.chapter, 8)
 	s.begun = ar.wide(a, s.begun, 8)
-	_table(a, s.facts, false, 8, 0)
-	_table(a, s.meters, true, 8, 6)
-	_table(a, s.known, true, 4, 0)
-	_table(a, s.flags, false, 4, 0)
-	_table(a, s.taken, true, 4, 3)
-	_table(a, s.visits, false, 8, 1)
-	_table(a, s.read, false, 8, 1)
+	_table(a, s.facts, false, 8, full ? 10000 : 0)
+	_table(a, s.meters, true, 8, full ? 3072 : 6)
+	_table(a, s.known, true, 4, full ? 10250000 : 0)
+	_table(a, s.flags, false, 4, full ? 10000 : 0)
+	_table(a, s.taken, true, 4, full ? 1280000 : 3)
+	_table(a, s.visits, false, 8, full ? 10000 : 1)
+	_table(a, s.read, false, 8, full ? 10000 : 1)
 	// No deferred consequences are defined by the review scene.
-	if ar.count(a, len(s.pending), 33)!=0 { a.ok = false }
+	if ar.count(a, len(s.pending), 33)!=0 {
+		if !full||!a.writing||len(s.pending)>65536 { a.ok = false; return }
+		for p in s.pending {
+			ar.wide(a,p.what,8)
+			ar.flag(a,p.by_scene)
+			ar.wide(a,p.due,8)
+			ar.unsigned(a,p.seq)
+			ar.wide(a,p.from,8)
+		}
+	}
 	let count = ar.count(a, len(s.backlog), 36)
-	if !a.ok||count>200 {
+	if !a.ok||count>(full ? 10000 : 200) {
 		a.ok = false
 		return
 	}
@@ -191,9 +210,9 @@ fn _scene(a: ar.Archive, s: scenes.StoryState) {
 		last = tick
 		if !a.writing { push(s.backlog, scenes.Shown { node, speaker, choice, tick, scene }) }
 	}
-	_table(a, s.remarks, false, 4, 0)
+	_table(a, s.remarks, false, 4, full ? 4096 : 0)
 	_table(a, s.voices, false, 4, 1025)
-	_table(a, s.times, false, 8, 0)
+	_table(a, s.times, false, 8, full ? 4096 : 0)
 	s.seq = ar.unsigned(a, s.seq)
 	s.cue = ar.unsigned(a, s.cue)
 	s.command = ar.unsigned(a, s.command)
@@ -214,7 +233,7 @@ fn _scene(a: ar.Archive, s: scenes.StoryState) {
 fn part(a: ar.Archive, old: Journal) -> Journal {
 	let j = a.writing ? old : blank()
 	_log(a, j)
-	if a.ok { _scene(a, j.scene) }
+	if a.ok { _scene(a, j.scene,false) }
 	return j
 }
 

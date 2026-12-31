@@ -1,0 +1,142 @@
+// The guard conversation and legacy story in ActionBotsConsumer.cpp.
+// One authoritative turn, including the deferred consequence and bark.
+use archive as ar
+use game/digest
+use game/gather_journal as journal
+use game/native_fields as saved
+use gameplay_settings
+use keyed
+use state_saves
+use stored_bytes
+use story_scenes as story
+
+fn _one(n:[long],kind:int,row:[long]) {
+	let at = journal._append(n,row)
+	journal._records(n,kind,[1],[at])
+}
+
+fn _world(c:story.StoryLimits,legacy:bool) -> story.Story {
+	let n = array(25,long(0))
+	_one(n,story.SCENES,[1,1,0])
+	if legacy {
+		let choice = journal._append(n,[1,1,0,1,0,0,0,0])
+		_one(n,story.NODES,[1,0,0,1,0,0,0,0,0,choice])
+	} else {
+		_one(n,story.FACTS,[1,1,0,1,0,1,0])
+		_one(n,story.PEOPLE,[1,1,c.low,c.high,c.first,c.low,c.high,c.first,c.low,c.high,c.first])
+		let trust = journal._append(n,[1,4,5,0,1,0,0,1,9,0])
+		let reveal = journal._append(n,[2,4,1,0,0,0,0,0,2,0,1,8,1,0,0,0,1,1,0])
+		let bribe = journal._append(n,[1,2,0])
+		let choice = journal._append(n,[1,1,0,1,0,trust,reveal,bribe])
+		let halt = journal._append(n,[1,1,0])
+		_one(n,story.NODES,[1,1,0,1,0,0,0,halt,0,choice])
+		let lose = journal._append(n,[1,3,0,1,-10,1,0,0,0])
+		_one(n,story.LATER,[1,0,lose,0])
+		_one(n,story.REMARKS,[1,1,1,0,-1,1,0,0,0])
+	}
+	return story.Story {n}
+}
+
+fn _words(a:ar.Archive,values:[long],sizes:[int]) {
+	for i in 0..len(values) { ar.wide(a,values[i],sizes[i]) }
+}
+
+fn _effects(a:ar.Archive,n:[long],at:long) {
+	var i = int(at)
+	ar.wide(a,n[i],4)
+	let count = int(n[i])
+	i++
+	for _ in 0..count {
+		_words(a,n[i..i+5],[1,8,8,8,1])
+		ar.wide(a,n[i+7],4)
+		for j in 0..int(n[i+7]) { ar.wide(a,n[i+8+j],8) }
+		ar.wide(a,n[i+5],4)
+		ar.wide(a,n[i+6],1)
+		i += 8+int(n[i+7])
+	}
+}
+
+// NarrativeScenePersistence.h hashes maps in key order. Text keys are
+// presentation data absent from the packed simulation rows.
+fn _world_hash(w:story.Story) -> long {
+	let a = ar.writer()
+	let n = w.n
+	ar.wide(a,n[0],8)
+	for kind in 0..8 {
+		let count = story.count(w,kind)
+		ar.wide(a,count,4)
+		if count==0 { continue }
+		let i = story.find(w,kind,1)
+		ar.wide(a,n[i],8)
+		match kind {
+			story.FACTS => _words(a,n[i..i+7],[8,1,8,8,8,1,4])
+			story.PEOPLE => {
+				ar.wide(a,n[i],8)
+				ar.text(a,"character.guard")
+				for j in 2..11 { ar.wide(a,n[i+j],8) }
+			}
+			story.SCENES => { _words(a,n[i..i+3],[8,8,8]); ar.text(a,"") }
+			story.NODES => {
+				_words(a,n[i..i+3],[8,8,8])
+				ar.text(a,"story.gate.halt")
+				_words(a,[n[i+4],n[i+5],0],[1,4,4])
+				let cue = int(n[i+7])
+				_words(a,n[cue..cue+3],[4,8,4])
+				_effects(a,n,n[i+8])
+				let choice = int(n[i+9])
+				_words(a,n[choice..choice+3],[4,8,8])
+				ar.text(a,"story.gate.bribe")
+				ar.wide(a,n[choice+4],1)
+				let term = int(n[choice+5])
+				_words(a,n[term..term+8],[4,1,1,8,8,8,8,1])
+				ar.wide(a,n[term+9],4)
+				_effects(a,n,n[choice+6])
+				let last = int(n[choice+7])
+				_words(a,n[last..last+3],[4,8,4])
+			}
+			story.LATER => {
+				_words(a,[n[i],0],[8,4])
+				_effects(a,n,n[i+2])
+				ar.wide(a,0,4)
+			}
+			story.REMARKS => {
+				_words(a,n[i..i+5],[8,8,8,8,8])
+				ar.text(a,"bark.guard.idle")
+				_words(a,[n[i+6],0,0],[1,4,4])
+			}
+			_ => {}
+		}
+	}
+	return long(state_saves.sealed(a.data)&0x7fffffffffffffff)
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	let errors:[str] = []
+	let p = gameplay_settings.section(document,"narrative",errors)?
+	if len(errors)>0 { fail(errors[0]) }
+	let c = story.StoryLimits {wait:p["autoAdvanceTicks"],skip:p["skipLinesPerTick"],backlog:p["backlogLimit"],
+		rest:p["barkCooldownTicks"],breath:p["speakerCooldownTicks"],pending:p["maxPendingConsequences"],
+		requests:p["maxBarkRequests"],low:p["meterMinimum"],high:p["meterMaximum"],first:p["meterInitial"]}
+	let world = _world(c,false)
+	if let initial = story.begin(world,c,[]) {
+		let orders = [story.StoryCommand {id:1,kind:0,value:1},story.StoryCommand {id:2,kind:2,value:1}]
+		let requests = [story.StoryRequest {id:1,trigger:1,speakers:[]}]
+		if let turn = story.step(world,c,initial,0,orders,requests) {
+			if len(turn.r.cues)!=2||len(turn.r.remarks)!=1||!keyed.has_row(turn.s.known,0,1)||len(turn.s.pending)!=1 { fail("missing narrative events") }
+			if let old = story.begin(_world(c,true),c,[]) {
+				let h = digest.new_hasher()
+				for v in [c.wait,c.skip,c.backlog,c.rest,c.breath,c.pending,c.requests] { digest.narrow(h,v) }
+				for v in [c.low,c.high,c.first] { digest.signed_wide(h,v) }
+				x.fields["mechanics.narrative.world"] = _world_hash(world)
+				x.fields["mechanics.narrative.config"] = digest.value_of(h)&0x7fffffffffffffff
+				x.fields["mechanics.narrative.cue"] = long(turn.r.cues[1].number)
+				for key in ["mechanics.narrative","mechanics.narrative.legacy"] {
+					if let bytes = stored_bytes.stored(journal.scene_bytes(key=="mechanics.narrative" ? turn.s : old)) { x.arrays[key] = bytes }
+					else { fail("invalid narrative archive") }
+				}
+				return
+			}
+		}
+	}
+	fail("action bots initialization failed")
+}
