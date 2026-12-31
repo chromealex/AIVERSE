@@ -10,6 +10,7 @@ use script_numbers as numbers
 use game/pools
 use game/game
 use game/project_state
+use game/project_budget
 use game/project_calls
 use game/twin_api as api
 use game/twin_map as map_queries
@@ -349,8 +350,13 @@ fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 	return hook
 }
 
+fn _exhausted(h:Hook) -> ! {
+	if h.session.meter!=none { h.budget = -1 }
+	fail("tick instruction limit exceeded")
+}
+
 fn _spend(h:Hook) -> ! {
-	if h.budget<=0 { fail("tick instruction limit exceeded") }
+	if h.budget<=0 { _exhausted(h)? }
 	h.budget--
 	if let p = h.profiler {
 		h.remaining--
@@ -791,7 +797,7 @@ fn _key(value:Value,where:str) -> str! {
 // Copies of lexical frames are proportional to the bindings they retain.
 // Charge these slots against the hook budget before allocating them.
 fn _slots(h:Hook,n:int) -> ! {
-	if h.budget<n { fail("tick instruction limit exceeded") }
+	if h.budget<n { _exhausted(h)? }
 	h.budget -= n
 }
 
@@ -1680,18 +1686,50 @@ fn located(h:Hook,why:str) -> str {
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool =
-	_invoke(h,g,name,id,c,none)
+	_invoke(h,g,name,id,c,none,100000)
 
 // ScriptEngine hookCall collects at most two scalar results. Keep their
 // Lua types so nil, false, zero and a fixed-point value stay distinct.
-fn project_results(h:Hook,g:game.Game,args:[Value]) -> [Value] {
+fn project_results(h:Hook,g:game.Game,args:[Value]) -> [Value] = _results(h,g,args,none)
+
+fn project_results_limited(h:Hook,g:game.Game,args:[Value],b:project_budget.Budget) -> [Value] =
+	_results(h,g,args,b)
+
+fn _results(h:Hook,g:game.Game,args:[Value],b:project_budget.Budget?) -> [Value] {
 	let out:[Value]=[]
 	h.project_args=args
-	_invoke(h,g,"tick","",none,out)
+	if let meter=b { _limited(h,g,out,meter) }
+	else { _invoke(h,g,"tick","",none,out,100000) }
 	return out
 }
 
-fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?) -> bool {
+fn invoke_limited(h:Hook,g:game.Game,b:project_budget.Budget) -> bool = _limited(h,g,none,b)
+
+// A command may call into a guard on the script meter, which may call
+// another hook. Publish the caller balance before reading the callee's
+// meter, then reload the caller after settling the inner cost.
+fn _limited(h:Hook,g:game.Game,reply:[Value]?,b:project_budget.Budget) -> bool {
+	let s=h.session
+	let caller=s.running
+	let previous=s.meter
+	if let outer=caller { if let meter=previous { meter.remaining=outer.budget } }
+	if b.remaining<0 {
+		h.project_args=[]
+		h.records=[]
+		h.meta={}
+		return false
+	}
+	s.running=h
+	s.meter=b
+	let result=_invoke(h,g,"tick","",none,reply,b.remaining)
+	b.remaining=h.budget
+	s.running=caller
+	s.meter=previous
+	if let outer=caller { if let meter=previous { outer.budget=meter.remaining } }
+	return result
+}
+
+fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?,remaining:int) -> bool {
 	let outer=h.project&&!h.session.active
 	if outer {
 		h.session.active=true
@@ -1705,7 +1743,7 @@ fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?) -> 
 	}
 	h.line = 0
 	let default_ = name=="filter_command"
-	h.budget = 100000
+	h.budget = remaining
 	h.strings.left = h.available
 	h.cmd = c
 	h.results = []

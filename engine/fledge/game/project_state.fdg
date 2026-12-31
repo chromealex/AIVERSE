@@ -3,6 +3,7 @@
 // GPU-TWIN and SIMD exempt for serial Lua callback state.
 use game/game
 use game/pools
+use game/project_budget
 use game/project_tables as codec
 use game/rule_api as api
 use game/rule_scripts as scripts
@@ -14,6 +15,10 @@ use game/twin_units as units
 // project function before the caller returns. Share record indices during
 // that call, and only publish at the outer boundary.
 struct Session {
+	// Only live during metered calls. Synchronize at reentry instead of
+	// indirecting through a shared counter on every interpreter step.
+	running:vm.Hook?
+	meter:project_budget.Budget?
 	active:bool
 	records:[vm.Record]
 	closures:[vm.Closure]
@@ -22,7 +27,7 @@ struct Session {
 	meta:{int:vm.Value}
 	cache:Cache?
 }
-fn session() -> Session = Session {active:false,records:[],closures:[],modules:{},loaded:{},meta:{},cache:none}
+fn session() -> Session = Session {running:none,meter:none,active:false,records:[],closures:[],modules:{},loaded:{},meta:{},cache:none}
 
 fn prepare_args(h:vm.Hook) {
 	if h.session.active {

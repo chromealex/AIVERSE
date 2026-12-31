@@ -44,7 +44,7 @@ fn _width(h:vm.Hook,first,last:long,unpack:bool) -> int! {
 	if first>last { return 0 }
 	let delta = unchecked(u64(last)-u64(first))
 	if unpack&&delta>=999999 { fail("too many results to unpack") }
-	if delta>=u64(h.budget) { fail("tick instruction limit exceeded") }
+	if delta>=u64(h.budget) { vm._exhausted(h)? }
 	let n = int(delta)+1
 	vm._slots(h,n)?
 	return n
@@ -121,7 +121,7 @@ fn call(h:vm.Hook,op,alias:str,args:[vm.Value]) -> [vm.Value]! {
 	if op=="table.concat" { return [_concat(h,t,size,args,name)?] }
 	if op=="table.insert" {
 		// A sparse sequence can have MAX as its border with very few keys.
-		if size==MAX { fail("tick instruction limit exceeded") }
+		if size==MAX { vm._exhausted(h)? }
 		if len(args)!=2&&len(args)!=3 { fail("wrong number of arguments to 'insert'") }
 		let pos = len(args)==2 ? size+1 : (_int(name,args,1,none)?)
 		if pos<1||pos>size+1 { fail(_bad(name,1,"position out of bounds")) }
