@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/project_callbacks_test.fdg",
+    "docs/agent-handoffs/fledge-apps-named-project.md",
     "engine/fledge/game/project_tables.fdg",
     "engine/fledge/game/twin_map.fdg",
     "engine/fledge/game/tables.fdg",
