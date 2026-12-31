@@ -107,7 +107,6 @@ fn _news(s:srv.Server,p:srv.Peer,tick:int) {
 	pairs.clear(p.texts)
 }
 
-let EMPTY=project.EMPTY_PREMISE
 fn _relative(id,me:int) -> int = id==0 ? 0 : id==me ? 1 : 2
 
 fn premise(pr:commerce.Premise,me:int) -> city.CityPremise {
@@ -124,7 +123,7 @@ fn _premises(s:srv.Server,p:srv.Peer) {
 	if let st=commerce.commerce_store(g) {
 		let me=p.slot<len(st.slot_rec) ? int(st.slot_rec[p.slot]) : 0
 		let n=len(st.premises)
-		if len(p.premises)!=n { p.premises=array(n,EMPTY) }
+		if len(p.premises)!=n { p.premises=array(n,project.EMPTY_PREMISE) }
 		let now:[city.CityPremise]=[]
 		for pr in st.premises { push(now,premise(pr,me)) }
 		let sizes:[int]=array(n/city.PREMISES_AT_ONCE+1,0)
