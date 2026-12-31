@@ -23,14 +23,17 @@ struct Peer {
 	last_received,born:long, ready:bool, sender:delta.Sender, observer:commander.Seat?
 }
 
+struct SnapshotStats { packets,bytes,full_bytes,full_packets:u64 }
+
 struct Server {
+	stats:SnapshotStats
 	world:journal.World?
 	m:run.Run, h:host.Host, content:u64, peers:[Peer]
 	rejected:long, staged:bool, feed:commander.Feed?
 }
 
 fn server(m:run.Run,h:host.Host,content:u64) -> Server =
-	Server {m,h,content,world:none,peers:[],rejected:0,staged:false,
+	Server {m,h,content,stats:SnapshotStats {packets:0,bytes:0,full_bytes:0,full_packets:0},world:none,peers:[],rejected:0,staged:false,
 		feed:h.rules.commanders&&lockstep_mode.SUPPORTED&&h.land==none&&h.regions==none ? commander.feed() : none}
 
 // A portable world owns its directory before peers can join. Streamed
@@ -210,6 +213,22 @@ fn broadcast(s:Server) {
 	if s.world==none { _publish(s) }
 }
 
+fn _send_snapshot(s:Server,p:Peer,records:delta.Records) {
+	let bytes = delta.packet(p.sender,s.m.g.tick,records)
+	if len(bytes)==0 { return }
+	// Session.cpp counts the envelope before the channel drops or coalesces it.
+	let size = len(bytes)+wire.HEADER_BYTES
+	s.stats.packets+=1
+	s.stats.bytes+=u64(size)
+	s.stats.full_bytes+=u64(wire.full_size(records))
+	if p.sender.whole { s.stats.full_packets+=1 }
+	if size>wire.MAX_BYTES { return }
+	let a = io.writer()
+	wire.header(a,wire.SNAPSHOT_DELTA)
+	for b in bytes { push(a.data,b) }
+	net.show(p.conn,a.data)
+}
+
 fn _publish(s:Server) {
 	if !any(s.peers,p=>p.ready) { return }
 	if let f = s.feed {
@@ -222,12 +241,7 @@ fn _publish(s:Server) {
 	for p in s.peers {
 		if !p.ready||p.observer!=none { continue }
 		if let records = wire.view(s.h,all_,p.slot,winner) {
-			let bytes = delta.packet(p.sender,s.m.g.tick,records)
-			if len(bytes)==0||len(bytes)+wire.HEADER_BYTES>wire.MAX_BYTES { continue }
-			let a = io.writer()
-			wire.header(a,wire.SNAPSHOT_DELTA)
-			for b in bytes { push(a.data,b) }
-			net.show(p.conn,a.data)
+			_send_snapshot(s,p,records)
 		} else { p.conn.close() }
 	}
 }

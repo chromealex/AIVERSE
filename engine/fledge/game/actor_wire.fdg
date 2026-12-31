@@ -176,26 +176,39 @@ fn objects(h:host.Host) -> Objects {
 	return Objects {shots,loot,cars}
 }
 
-fn _nearby(r:delta.Records,from:vec.V3,radius:num.Num,rows:[Object],kind,limit:int,write:fn(io.Archive,int)) {
-	if len(rows)==0 { return }
+// A RecordSet uses ascending keys and the last row for each key. A
+// negative key omits a distant object before charging the visibility cap.
+fn _ordered(n,limit:int,key:fn(int)->long,emit:fn(long,int)) {
+	if n==0 { return }
 	let ids:[long] = []
 	let visible:{long:int} = {}
 	var count = 0
-	for o in rows {
-		if vec.square(o.pos-from)>radius*radius { continue }
-		let key = kind|(o.id&MASK)
-		if !has(visible,key) { push(ids,key) }
-		visible[key] = o.row
+	for i in 0..n {
+		let k = key(i)
+		if k<0 { continue }
+		if !has(visible,k) { push(ids,k) }
+		visible[k] = i
 		count+=1
 		if count==limit { break }
 	}
-	// A later object replaces an older entry with the same masked id.
 	sort(ids)
-	for key in ids {
-		let a = io.writer()
-		write(a,visible[key])
-		delta.add(r,key,a.data,0,len(a.data))
-	}
+	for k in ids { emit(k,visible[k]) }
+}
+
+fn _row(r:delta.Records,key:long,i:int,write:fn(io.Archive,int)) {
+	let a = io.writer()
+	write(a,i)
+	delta.add(r,key,a.data,0,len(a.data))
+}
+
+fn _nearby(r:delta.Records,from:vec.V3,radius:num.Num,rows:[Object],kind,limit:int,write:fn(io.Archive,int)) {
+	if len(rows)==0 { return }
+	_ordered(len(rows),limit,i=>vec.square(rows[i].pos-from)>radius*radius ? -1 : kind|(rows[i].id&MASK),
+		(k,i)=>_row(r,k,rows[i].row,write))
+}
+
+fn _vector(r:delta.Records,kind,n:int,id:fn(int)->long,write:fn(io.Archive,int)) {
+	_ordered(n,n,i=>kind|(id(i)&MASK),(k,i)=>_row(r,k,i,write))
 }
 
 // ActorLastStanding.cpp and VehiclePersistence.h. Both views belong to the
@@ -269,10 +282,14 @@ fn _race(a:io.Archive,v:race_session.RaceView) {
 
 // The local body has private contact points, keys and timers. Other seats
 // only publish a sparse pose if the character made it into this exact view.
-fn _movement(h:host.Host,modes:actor_modes.Modes,r:delta.Records,slot:int) {
+fn _own(r:delta.Records,body:actor_modes.Ways) {
 	let own = io.writer()
-	actor_modes.bytes(own,modes.who[slot-1])
+	actor_modes.bytes(own,body)
 	delta.add(r,MOVEMENT,own.data,0,len(own.data))
+}
+
+fn _movement(h:host.Host,modes:actor_modes.Modes,r:delta.Records,slot:int) {
+	_own(r,modes.who[slot-1])
 	for i in 1..len(r.ids) {
 		if r.ids[i]>=SHOT { break }
 		let k = int(r.ids[i]-CHAR)
@@ -287,8 +304,10 @@ fn _movement(h:host.Host,modes:actor_modes.Modes,r:delta.Records,slot:int) {
 
 // The character snapshot takes priority. Session.cpp reserves space for
 // the channel envelope and charges the complete record size plus five bytes.
+fn full_size(r:delta.Records) -> int = len(r.bytes)+5*len(r.ids)
+
 fn grid_limit(r:delta.Records) -> int {
-	let room = MAX_BYTES-1024-len(r.bytes)-5*len(r.ids)
+	let room = MAX_BYTES-1024-full_size(r)
 	return min(MAX_GRID,max(0,room)/160)
 }
 
@@ -317,13 +336,17 @@ fn _valid_grid(o:shared.GridObject) -> bool {
 		b.min_.x<b.max_.x&&b.min_.y<b.max_.y&&b.min_.z<b.max_.z
 }
 
+fn _grid_row(r:delta.Records,o:shared.GridObject) {
+	let row = grid_io.writer()
+	_grid_object(row,o)
+	delta.add(r,GRID|(o.entity.index&MASK),row.data,0,len(row.data))
+}
+
 fn _grid(r:delta.Records,h:host.Host,slot:int,center:vec.V3,radius:num.Num) {
 	let limit = grid_limit(r)
 	if limit==0 { return }
 	for o in shared.grid_objects(h.g,slot,center,radius,limit) {
-		let row = grid_io.writer()
-		_grid_object(row,o)
-		delta.add(r,GRID|(o.entity.index&MASK),row.data,0,len(row.data))
+		_grid_row(r,o)
 	}
 }
 
@@ -335,15 +358,9 @@ fn view(h:host.Host,all_:Objects,slot,winner:int) -> delta.Records? {
 	if !supported(h)||slot<1||slot>h.people.count { return none }
 	let r = delta.no_records()
 	let a = io.writer()
-	io.wide(a,h.g.tick,4)
-	io.wide(a,last(h.people,slot),4)
-	io.wide(a,slot,1)
-	io.signed(a,winner,4)
-	actor.round_bytes(a,h.round,h.round4,h.round1)
-	io.signed(a,h.state[0],4)
-	_standing(a,actor_standing.view(h,slot))
-	actor_gear.bytes(a,len(h.gear)>0 ? h.gear[slot-1] : actor_gear.bare())
-	_race(a,actor_vehicles.race_view(h,slot))
+	_prefix(a,h.g.tick,last(h.people,slot),slot,winner)
+	_tail_fields(a,h.round,h.round4,h.round1,h.state[0],actor_standing.view(h,slot),
+		len(h.gear)>0 ? h.gear[slot-1] : actor_gear.bare(),actor_vehicles.race_view(h,slot),none)
 	if !a.ok { return none }
 	delta.add(r,0,a.data,0,len(a.data))
 	let copy = people.copied(h.people)
@@ -412,13 +429,28 @@ fn _start_view(a:io.Archive,count:int) -> Snapshot? {
 		shots:[],loot:[],cars:host.cars(),locomotion:none,traversal:array(201,0),grid:[]}
 }
 
+fn _prefix(a:io.Archive,tick,ack:long,slot,winner:int) {
+	io.wide(a,tick,4)
+	io.wide(a,ack,4)
+	io.wide(a,slot,1)
+	io.signed(a,winner,4)
+}
+
+// Live views, standalone records and classic packets share the same
+// field order. Only a reader replaces the optional view and round number.
+fn _tail_fields(a:io.Archive,match_:[num.Num],match4:[int],match1:[u8],round:int,
+	standing:actor_standing.View?,gear:actor_gear.Loadout,race:race_session.RaceView,read:Snapshot?) {
+	actor.round_bytes(a,match_,match4,match1)
+	let number = io.signed(a,round,4)
+	let status = _standing(a,standing)
+	if !a.ok { return }
+	if let v = read { v.round=number; v.standing=status }
+	actor_gear.bytes(a,gear)
+	_race(a,race)
+}
+
 fn _tail(a:io.Archive,v:Snapshot) -> bool {
-	actor.round_bytes(a,v.match_,v.match4,v.match1)
-	v.round = io.signed(a,v.round,4)
-	v.standing = _standing(a,v.standing)
-	if !a.ok { return false }
-	actor_gear.bytes(a,v.gear)
-	_race(a,v.race)
+	_tail_fields(a,v.match_,v.match4,v.match1,v.round,v.standing,v.gear,v.race,a.writing ? none : v)
 	return a.ok&&len(v.gear.pieces)<=16
 }
 
@@ -470,10 +502,7 @@ fn _pose(v:Snapshot,at,k:int,pose:long) -> int {
 fn encode_snapshot(v:Snapshot) -> [u8] {
 	let a = io.writer()
 	header(a,SNAPSHOT)
-	io.wide(a,v.tick,4)
-	io.wide(a,v.ack,4)
-	io.wide(a,v.slot,1)
-	io.signed(a,v.winner,4)
+	_prefix(a,v.tick,v.ack,v.slot,v.winner)
 	io.count(a,v.characters.count,1)
 	for k in 1..v.characters.count+1 { people.person(a,v.characters,k) }
 	io.count(a,len(v.shots),1)
@@ -532,6 +561,26 @@ fn classic(a:io.Archive,local:delta.Records?) -> Snapshot? {
 		previous = k
 	}
 	return v
+}
+
+// Session.cpp snapshotRecords works on the received view, without
+// selecting nearby objects again or changing the recipient's private fields.
+fn snapshot_records(v:Snapshot) -> delta.Records {
+	let r = delta.no_records()
+	let a = io.writer()
+	_prefix(a,v.tick,v.ack,v.slot,v.winner)
+	if !_tail(a,v) { return r }
+	delta.add(r,0,a.data,0,len(a.data))
+	_vector(r,CHAR,v.characters.count,i=>long(v.characters.id1[i*m.ID1]),(out,i)=>people.person(out,v.characters,i+1))
+	_vector(r,SHOT,len(v.shots),i=>people.as_long(v.shots[i].w[0]),(out,i)=>actor.shot_bytes(out,v.shots[i]))
+	_vector(r,LOOT,len(v.loot),i=>v.loot[i].id,(out,i)=>actor.thing_bytes(out,v.loot[i]))
+	_vector(r,VEHICLE,len(v.cars.owner),i=>host.car_id(v.cars,i),(out,i)=>actor.car_bytes(out,v.cars,i))
+	if let body = v.locomotion { _own(r,body) }
+	for k in 1..len(v.traversal) {
+		if v.traversal[k]!=0 { delta.add(r,POSE+k,[v.traversal[k]],0,1) }
+	}
+	_ordered(len(v.grid),len(v.grid),i=>GRID|(v.grid[i].entity.index&MASK),(k,i)=>_grid_row(r,v.grid[i]))
+	return r
 }
 
 fn snapshot(r:delta.Records) -> Snapshot? {
