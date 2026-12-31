@@ -22,6 +22,8 @@ Bind anonymous event arguments and missing Lua parameters using the same rules a
 
 Preserve signed 64-bit Lua limits, native trigger periods and generic handler diagnostics. See [checks](../agent-handoffs/fledge-core-project-wide-limits.md).
 
+Select NativeLua callbacks with short-circuit and/or expressions at load time. See [checks](../agent-handoffs/fledge-core-twin-hook-choice.md).
+
 Capture global NativeLua callback values during loading, preserving aliases when a module replaces the original. See [checks](../agent-handoffs/fledge-core-twin-global-values.md).
 
 Resolve local and global hook destinations independently while loading NativeLua chunks. See [checks](../agent-handoffs/fledge-core-twin-local-targets.md).
