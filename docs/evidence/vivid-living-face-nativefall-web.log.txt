@@ -1,0 +1,9 @@
+{"ok":true,"passed":18,"failed":0}
+nobody
+damp frames differing from initial 0 left/right pixels 0 0
+adult frames differing from initial 4 left/right pixels 73 227
+child frames differing from initial 0 left/right pixels 0 0
+frozen frames differing from initial 0 left/right pixels 0 0
+PASS wet adhesion, slide, freeze and dry reset
+visible draws 10 peak 195 range 0.7365079365079366 0.846031746031746
+PASS SpectraFX chin detachment, free fall and reset

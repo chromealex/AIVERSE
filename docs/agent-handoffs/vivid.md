@@ -8211,3 +8211,19 @@ compare.html#freefall. Studio rebuilt but does not yet draw airborne
 drops. Next share the release effect with its native preview and test
 scaling, pose changes and pause. Fixed sprite size and launch speed,
 arbitrary gravity, dynamic film and liquid collisions remain open.
+
+### Studio jaw release · 2e7faca20c
+
+FaceDropEffect supplies one SpectraFX recipe to Studio and HTML5.
+StudioFacialGpuPreview uses the actor clock and transforms the release
+once, then advances the particle in metres. Two native builds ran out
+of disk space. Serial build succeeded. The Metal fixture verified the
+drop, pause, resume and dry reset. Linked Studio and MCP observed
+draws on Nobody, Iris and Omar. Nine Mac checks and 18 Fledge cases
+passed. Rechecked Chrome on Nobody only for this shared recipe.
+See docs/evidence/vivid-living-face-nativefall-{native,web}.log.txt.
+Local ages.html compares the four original ages with the earlier
+studio-lit Web frames. Bright sclera, sparse frontal hair at 58 and
+skin contrast still differ. Next compare ocular shading with the
+source, including iris occlusion. Three runoff lanes, fixed sprite
+size and speed, no liquid collisions. Visual parity remains open.
