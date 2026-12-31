@@ -51,9 +51,9 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
     if composed or mapped:
         split_entries(game, mapped)
 
-    def invoke(program, *options, status=0):
+    def invoke(program, *options, status=0, seconds=10):
         proc = subprocess.run([program, "--project", game.name, "--quiet", "--seed", "1",
-                               "--max-seconds", "10", *options],
+                               "--max-seconds", str(seconds), *options],
                               cwd=root, text=True, capture_output=True, timeout=180)
         assert proc.returncode == status, (options, proc.returncode, proc.stdout[-512:], proc.stderr[-512:])
         return proc.stderr if status else proc.stdout
@@ -87,8 +87,33 @@ def check(fledge, native, root, builtin=False, composed=False, mapped=False):
     text = rules.read_bytes()
     assert first in text and second in text
     rules.write_bytes(text.replace(first, b"@first@").replace(second, first).replace(b"@first@", second))
-    expected = "the project needs compiled rule scripts" if builtin else "rule script list changed"
-    assert expected in invoke(fledge, status=2)
+    if not builtin:
+        assert "rule script list changed" in invoke(fledge, status=2)
+    else:
+        # The reordered project misses the exact Lab binding. Its six
+        # chunks are now supported by the ordinary project VM. Exercise
+        # the minute callbacks as well as native replay and continuation.
+        for name, program in programs.items():
+            out = invoke(program, "--checksum-log", name + ".log", "--record", name + ".rpl",
+                         "--save-at", "5", "--save", name + ".sav", seconds=61)
+            assert "Checksum: 2290a2b443187496" in out and "commands=51" in out, out
+            log = (root / (name + ".log")).read_text().splitlines()
+            assert log[:11] == NATIVE_LOG.splitlines()[:-1]
+            assert len(log) == 63 and log[-1] == "1220 2290a2b443187496"
+        if native:
+            for suffix in (".log", ".sav", ".sav.ai"):
+                assert (root / ("native" + suffix)).read_bytes() == (root / ("bound" + suffix)).read_bytes()
+        for name, program in programs.items():
+            source = "native" if name == "bound" and native else "bound"
+            replay = invoke(program, "--replay", source + ".rpl", seconds=61)
+            assert "Replay OK: 1220 ticks, 51 commands, 61 checkpoints" in replay, replay
+            resumed = invoke(program, "--load", source + ".sav", seconds=61)
+            assert "Checksum: 2290a2b443187496" in resumed, resumed
+
+        # A stale compiled registration must never ignore unsupported code.
+        fire = game / "scripts/fire.lua"
+        fire.write_bytes(fire.read_bytes() + b"\nlocal bad = coroutine.create(function() end)\n")
+        assert "the project needs compiled rule scripts" in invoke(fledge, status=2)
     print("lua_lab binding OK, 200 ticks, d26e09df573458e6")
 
 
