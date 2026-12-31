@@ -122,3 +122,31 @@ test "native code and live Lua are exclusive across record prefixes and restores
 	assert run.read(other,saved)==""&&run.checksum(other)==run.checksum(r)
 	assert run.step(other)&&other.g.core.native.entries[0].fields["count"]==10
 }
+
+test "duplicate candidate rejection and revalidation precede any state adoption" {
+	let r = _match()?
+	let n = r.g.core.native
+	let why = "code version changes tick access, hooks, live edit fields or config reload support"
+	_offer(r)?
+	if let _ = code.offer(r,"meter",KEY,v=>_bad(v,1)) { assert false }
+	else error { assert error==why }
+	if let _ = _offer(r) { assert false }
+	else error { assert error=="code version already offered" }
+	assert run.check_data(r,"code:meter","{}")==@"payload: {""code"":""<sha256>|static""}"
+	let v = n.code["meter"].linked[KEY]
+	let adopt = v.adopt
+	let probes:{str:long} = {"count":0}
+	v.adopt = x=>_probe(probes)
+	v.fields[0].field.title = "Renamed"
+	assert run.check_data(r,"code:meter","{\"code\":\""+KEY+"\"}")==why
+	assert _swap(r,KEY)==run.EditResult.Refused&&probes["count"]==0
+	assert n.entries[0].fields["count"]==1&&native.active_code(n,"meter")=="static"
+	v.fields[0].field.title = "Count"
+	v.adopt = adopt
+	assert _swap(r,KEY)==run.EditResult.Ok&&n.entries[0].fields["count"]==6
+}
+
+fn _probe(calls:{str:long}) -> bool {
+	calls["count"] += 1
+	return true
+}

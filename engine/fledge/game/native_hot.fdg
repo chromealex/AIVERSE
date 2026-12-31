@@ -80,6 +80,33 @@ fn offer(platform:Platform,id:str,files:[File],accept:fn(str)->str?) -> [str] {
 	return offered
 }
 
+// Trusted build facts. The host still decides whether debug loading is
+// enabled. Mobile includes Android and Apple TARGET_OS_IPHONE builds.
+struct Target { platform:Platform, mobile, dynamic_web:bool }
+fn available(target:Target) -> bool =
+	!target.mobile&&(target.platform!=Platform.Web||target.dynamic_web)
+
+struct Offers { hashes:[str], why:str }
+
+fn _attempt(out:Offers,target:Target,name:str,accept:fn(str)->str!) -> str? {
+	if !available(target) {
+		out.why = "native hot reload is available only on desktop platforms"
+		return none
+	}
+	if let hash = accept(name) { return hash }
+	else why { out.why = why }
+	return none
+}
+
+// offerNativeCodeFolder keeps scanning after a failed candidate. Only
+// failures replace the diagnostic, including when a later offer succeeds.
+// The callback is the trusted host's complete load, ABI and offerCode step.
+fn scan(target:Target,id:str,files:[File],accept:fn(str)->str!) -> Offers {
+	let out = Offers {hashes:[],why:""}
+	out.hashes = offer(target.platform,id,files,name=>_attempt(out,target,name,accept))
+	return out
+}
+
 // NativeAbi.h: the export name stays stable across descriptor versions.
 // Sizes and identity must come from the trusted C++ host, never from a proposal.
 const ABI_SYMBOL = "aiverse_native_module_abi_v1"

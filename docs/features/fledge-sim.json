@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/native_code.fdg",
+    "tests/fledge/modules/native_code_test.fdg",
+    "docs/agent-handoffs/fledge-sim-native-hot-offers.md",
     "engine/fledge/game/ai_authored.fdg",
     "engine/fledge/game/authored_plans.fdg",
     "tests/fledge/modules/ai_authored_test.fdg",

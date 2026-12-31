@@ -87,3 +87,31 @@ test "NativeHotReload byte limits match the staging and library gates" {
 	if let _ = hot.check_image(hot.Platform.Web,268435457) { assert false }
 	else why { assert why=="library size" }
 }
+
+fn _accept(seen:[str],name:str) -> str! {
+	push(seen,name)
+	if starts_with(name,"lib") { fail("module id differs") }
+	if contains(name,"bad") { fail("factory returned null") }
+	return SHA
+}
+
+test "NativeHotReload scan gates callbacks before loading and retains the last failure" {
+	let seen:[str] = []
+	let accept:fn(str)->str! = name=>_accept(seen,name)
+	let files = [_file("libpulse.so"),_file("pulse.bad.dll"),_file("pulse.so"),_file("pulse.wasm")]
+	for target in [hot.Target {platform:hot.Platform.Web,mobile:false,dynamic_web:false},
+		hot.Target {platform:hot.Platform.Unix,mobile:true,dynamic_web:false},
+		hot.Target {platform:hot.Platform.Apple,mobile:true,dynamic_web:true}] {
+		let empty = hot.scan(target,"other",files,accept)
+		assert empty.why==""&&len(empty.hashes)==0
+		let refused = hot.scan(target,"pulse",files,accept)
+		assert !hot.available(target)&&len(refused.hashes)==0&&len(seen)==0
+		assert refused.why=="native hot reload is available only on desktop platforms"
+	}
+	let desktop = hot.Target {platform:hot.Platform.Windows,mobile:false,dynamic_web:false}
+	let result = hot.scan(desktop,"pulse",files,accept)
+	assert len(result.hashes)==1&&result.hashes[0]==SHA&&result.why=="factory returned null"
+	let web = hot.scan(hot.Target {platform:hot.Platform.Web,mobile:false,dynamic_web:true},"pulse",files,accept)
+	assert len(web.hashes)==1&&web.hashes[0]==SHA&&web.why==""
+	assert join(seen,",")=="libpulse.so,pulse.bad.dll,pulse.so,pulse.wasm"
+}

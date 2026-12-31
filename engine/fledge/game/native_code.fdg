@@ -49,6 +49,8 @@ fn _copy(v:Version) -> Version {
 	return out
 }
 
+const _INCOMPATIBLE = "code version changes tick access, hooks, live edit fields or config reload support"
+
 fn compatible(a,b:Version) -> bool {
 	if a.id!=b.id||a.hooks!=b.hooks||len(a.fields)!=len(b.fields)||(a.tick==none)!=(b.tick==none) { return false }
 	// NativeModule::bind infers both scene and filter bits.
@@ -81,11 +83,11 @@ fn offer(r:run.Run,id,hash:str,revise:fn(Version)) -> ! {
 	if !native.loaded(me,id) { fail("module '"+id+"' is not loaded") }
 	if !has(me.code,id) { fail("typed ECS systems require a rebuild, legacy code swaps use NativeState") }
 	let versions = me.code[id].linked
-	if has(versions,hash) { fail("code version already offered") }
 	let original = versions["static"]
 	let next = _copy(original)
 	revise(next)
-	if !compatible(original,next) { fail("code version changes tick access, hooks, live edit fields or config reload support") }
+	if !compatible(original,next) { fail(_INCOMPATIBLE) }
+	if has(versions,hash) { fail("code version already offered") }
 	// A linked replacement receives the same const card definition as
 	// the original handler, even when supplied directly by the project.
 	if let call = next.scripted { next.scripted = (d,c)=>call(cards.detached(d),c) }
@@ -109,9 +111,13 @@ fn _adopt(r:run.Run,e:native.Entry,v:Version,commit:bool) -> bool {
 fn _fold(r:run.Run,e:native.Entry,versions:Versions,payload:str) -> str! {
 	let j = data.parse(payload)?
 	let code = data.member(j,"code")
-	if j.kind!=data.OBJECT||len(j.names)!=1||code.kind!=data.TEXT { fail("payload: expected a single code string") }
+	if j.kind!=data.OBJECT||len(j.names)!=1||code.kind!=data.TEXT { fail(@"payload: {""code"":""<sha256>|static""}") }
 	if !has(versions.linked,code.text) { fail("code version "+code.text+" is not loaded in this build") }
 	let v = versions.linked[code.text]
+	// Native.cpp checks the declaration again at selection time, before
+	// asking the incoming version to probe even a detached world state.
+	if !compatible(versions.linked["static"],v) { fail(_INCOMPATIBLE) }
+	if !has(r.g.core.native.legacy,e.id) { fail("module state missing") }
 	if !_adopt(r,e,v,false) { fail("the new code refuses the current state") }
 	return code.text
 }
