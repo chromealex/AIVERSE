@@ -1,0 +1,68 @@
+use game/lua_tokens as lex
+use game/match_setup as setup
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+
+// VM-level coverage. Construct the declaration directly to test the
+// runtime guard independently of the loader's admission policy.
+fn node(op,text:str,args:[syntax.Node]) -> syntax.Node = syntax.Node {line:1,op,text,args}
+fn key(name:str) -> syntax.Node = node("string",name,[])
+fn body(source:str) -> syntax.Node! {
+	let lines:[int]=[]
+	let tokens=lex.located(source+" end",true,lines)?
+	return syntax.project_body(tokens,lines,0,"")?.body
+}
+
+fn exports() -> syntax.Node! {
+	let method=body("return function(n) return M.offset+n,M.offset end")?.args[0].args[0]
+	let fx=body("return fx(1,2)")?.args[0].args[0]
+	return node("export_table","M",[key("add"),method,key("offset"),node("int","12",[]),
+		key("amount"),fx,key("missing"),node("nil","",[])])
+}
+
+fn program(table:syntax.Node,code:syntax.Node) -> vm.Hook! {
+	let path=node("path","scripts/lib/math.lua",[])
+	let module=node("project_file","1",[table])
+	let slot=node("slot","0",[])
+	let a=node("import","a",[path,module,slot])
+	let b=node("import","b",[path,module,slot])
+	let block=node("block","",[node("project_file","2",[a,b])])
+	for n in code.args { push(block.args,n) }
+	return vm.prepare_project(block)?
+}
+
+test "module aliases share a record and indexed functions capture their own export" {
+	let g=setup.begin(setup._small(@"{""size"":[12,12]}"))?.g
+	let code=body("assert(a==b and a.add==b.add and b.amount==fx(1,2) and a.missing==nil) return 0")?
+	let indexed=node("index","",[node("var","b",[]),key("add")])
+	code.args[1].args=[node("apply","b.add",[indexed,node("int","30",[])])]
+	let h=program(exports()?,code)?
+	for _ in 0..2 {
+		let reply=vm.project_results(h,g,[])
+		if h.errors>0 { fail(h.last) }
+		assert len(reply)==2&&reply[0].n==42&&reply[1].n==12
+		assert len(h.records)==0&&len(h.closures)==0
+	}
+}
+
+test "exports reject mutation through aliases, table library and metatables" {
+	let g=setup.begin(setup._small(@"{""size"":[12,12]}"))?.g
+	for edit in ["t.offset=0","t[true]=nil","t[1]=7","table.insert(t,9)",
+		"table.move({4},1,1,1,t)","setmetatable(t,{})","local put=table.insert put(t,3)",
+		"local proxy=setmetatable({},{__newindex=t}) proxy.offset=7"] {
+		let h=program(exports()?,body("local t=a "+edit)?)?
+		vm.tick(h,g)
+		if h.errors!=1||!contains(h.last,"read-only module export") { fail(edit+": "+h.last) }
+		assert len(h.records)==0&&len(h.closures)==0
+	}
+	let h=program(exports()?,body("local t={} t.x=b.offset table.insert(t,3) return t.x+t[1]")?)?
+	let reply=vm.project_results(h,g,[])
+	assert h.errors==0&&reply[0].n==15
+}
+
+test "export shape and unbound siblings fail during VM preparation" {
+	for fields in [[key("no_value")],[node("int","1",[]),key("bad")],
+		[key("ref"),node("var","unbound",[])]] {
+		if let _=program(node("export_table","M",fields),body("return true")?) { assert false }
+	}
+}
