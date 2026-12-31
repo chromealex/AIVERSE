@@ -787,3 +787,35 @@ Bake the pinned Nobody agiz mesh and tongue into the existing portrait
 age and identity channels. Carry jaw influence into HumanPortraitMotion
 and reuse ActorMouth exposure. Verify small and large ages, mouth
 visibility, rest, Studio and HTML5 on three heads. Keep old packs valid.
+
+### Oral geometry and jaw · d3a337efc4
+
+tools/vivid-creator/nobody_oral.mjs exports the upstream agiz grids and
+agizYas data under Node permissions. transfer_oral.py maps them to the
+existing portrait age and identity channels. Repeat the conversion on
+the split Studio pack. All three fresh exports matched byte for byte
+and refused to overwrite existing output. Studio pack comparison passed
+for 205 buffer views and 201 accessors. See tools/vivid-creator/README.md.
+
+The initial ray check missed a sealed interior behind the visible lip
+seam. Disable only the isolated proxy island. The external triangle
+sequence stays unchanged. HumanPortraitMotion shares the jaw pivot with
+the lower arch and the graded tongue weights. ActorMouth estimates light
+from this hinge, including an implicit zero pose. The first lining left
+daylight through the cheek. The wider version crossed the cheek on Iris.
+The current curved lining fits tall heads separately. The test excluded
+seven exterior silhouette pixels by checking both sides of each scanline.
+The final side, front and reverse views had no background inside the
+sampled mouth strips over 27 captures. This cannot exclude intersections
+at arbitrary angles. The lining uses baked indirect colour. Tongue movement
+is passive. Speech articulation, dynamic oral shadows and lip contact
+remain open.
+
+At 8, 34 and 90 the three heads passed the 35% and 100% jaw controls,
+±25° views, reset and surprise. All four prior Nobody reference links
+retained their neutral captures. Local oral.html shows the comparisons.
+Studio exercised the signed plugin, profile changes, expression weights
+and three linked heads. It does not measure native mouth pixels.
+Nine native checks passed. See docs/evidence/vivid-living-face-oral-{native,web,catalog}.log.txt.
+Generated packs and images remain local. Next compare the tongue tip
+and lip seal with the upstream speech poses and the shared VIVID visemes.

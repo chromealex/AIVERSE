@@ -165,7 +165,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open. Fitted lash tubes carry a rest radius for projected coverage. Shadow parity and contrast at home distance remain open. The measured iris shadow uses posed rim clearances with a midpoint approximation to socket height. Static Studio and web portrait heads use an age-relative fixation target. Web idle follows the viewer. The optional child volume fit transfers the cheek and jaw profiles independently at matching fractions of eye-to-chin height. The child skin option transfers measured orbital contrast and cheek shading normals. Rigid portrait scalp fields follow one signed 120 Hz VIVID guide in Studio and HTML5. Tagged portrait sclera uses both posed rim clearances for diffuse light and age-dependent upper lid contact. Calibrated measured smile, lower lid and forehead lines share facial coordinates across preview and bake. Full rigid portraits use signed cheek, brow and sliding jaw fields on the render copy with attached facial fibres. The measured blink now carries bilateral squint and bounded lift, including dry and wet lash offsets. Independent upper lid lift geometry remains unmeasured.",
+      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open. Fitted lash tubes carry a rest radius for projected coverage. Shadow parity and contrast at home distance remain open. The measured iris shadow uses posed rim clearances with a midpoint approximation to socket height. Static Studio and web portrait heads use an age-relative fixation target. Web idle follows the viewer. The optional child volume fit transfers the cheek and jaw profiles independently at matching fractions of eye-to-chin height. The child skin option transfers measured orbital contrast and cheek shading normals. Rigid portrait scalp fields follow one signed 120 Hz VIVID guide in Studio and HTML5. Tagged portrait sclera uses both posed rim clearances for diffuse light and age-dependent upper lid contact. Calibrated measured smile, lower lid and forehead lines share facial coordinates across preview and bake. Full rigid portraits use signed cheek, brow and sliding jaw fields on the render copy with attached facial fibres. The measured blink now carries bilateral squint and bounded lift, including dry and wet lash offsets. Independent upper lid lift geometry remains unmeasured. Creator transfers the upstream sparse mouth grids. The shared portrait hinge drives lower teeth, gums, tongue and floor. Deep lining and width fit are approximations. Speech-driven tongue and lip collision remain open.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -452,12 +452,15 @@
         "docs/evidence/vivid-living-face-views-web.json",
         "docs/evidence/vivid-living-face-squint-native.json",
         "docs/evidence/vivid-living-face-squint-web.json",
-        "docs/evidence/vivid-living-face-squint-catalog.json"
+        "docs/evidence/vivid-living-face-squint-catalog.json",
+        "docs/evidence/vivid-living-face-oral-native.json",
+        "docs/evidence/vivid-living-face-oral-web.json",
+        "docs/evidence/vivid-living-face-oral-catalog.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "744381e465 tracked both upper rims in 27 expressive views against the prior build. Verified full closure, three Studio sessions, nine native checks and first interactions on three HTML5 packs.",
+      "note": "d3a337efc4 checked all 28 crowns, tongue weights, age channels and external skin indices. Nine age and actor pairs passed opening and reset, including 27 views checked for exposed background. Three native sessions and nine native checks passed.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -572,7 +575,10 @@
         "docs/evidence/vivid-living-face-views-web.json",
         "docs/evidence/vivid-living-face-squint-native.json",
         "docs/evidence/vivid-living-face-squint-web.json",
-        "docs/evidence/vivid-living-face-squint-catalog.json"
+        "docs/evidence/vivid-living-face-squint-catalog.json",
+        "docs/evidence/vivid-living-face-oral-native.json",
+        "docs/evidence/vivid-living-face-oral-web.json",
+        "docs/evidence/vivid-living-face-oral-catalog.json"
       ]
     },
     "handoff": {
@@ -615,8 +621,8 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-squint-native.json",
-    "docs/evidence/vivid-living-face-squint-web.json",
-    "docs/evidence/vivid-living-face-squint-catalog.json"
+    "docs/evidence/vivid-living-face-oral-native.json",
+    "docs/evidence/vivid-living-face-oral-web.json",
+    "docs/evidence/vivid-living-face-oral-catalog.json"
   ]
 }

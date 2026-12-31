@@ -1,0 +1,11 @@
+{
+  "sha": "d3a337efc4acf0b4ec0c08ddb0dc3a234a14b5d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 -B tests/vivid/portrait_pack.py build/oralwarm-nobody build/oralwarm-studio; c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_studio_lights; build/portrait_studio_lights; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --wind --motion --link-buffers --head build/oralwarm-studio/head.gltf --look build/oralwarm-studio/appearance.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --wind --motion --link-buffers --head build/oralwarm-iris/VividHeads/Female/iris-short.gltf --look build/oralwarm-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --wind --motion --link-buffers --head build/oralwarm-omar/VividHeads/Male/omar-short.gltf --look build/oralwarm-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal jaw|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-oral-native.log.txt",
+  "sha256": "f7849bfcaab554ad14987b1f9d252efca19692bd19790bc25fb18efd2e54b3f0"
+}

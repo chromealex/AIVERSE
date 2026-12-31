@@ -1,0 +1,81 @@
+PASS blink, wind and expression reset nobody
+PASS expression frames and exact reset nobody squint
+PASS jaw travel, side views and reset nobody 8
+PASS jaw travel, side views and reset nobody 34
+PASS jaw travel, side views and reset nobody 90
+PASS blink, wind and expression reset nobody
+PASS expression frames and exact reset nobody oral
+PASS blink, wind and expression reset iris
+PASS expression frames and exact reset iris squint
+PASS jaw travel, side views and reset iris 8
+PASS jaw travel, side views and reset iris 34
+PASS jaw travel, side views and reset iris 90
+PASS blink, wind and expression reset iris
+PASS expression frames and exact reset iris oral
+PASS blink, wind and expression reset omar
+PASS expression frames and exact reset omar squint
+PASS jaw travel, side views and reset omar 8
+PASS jaw travel, side views and reset omar 34
+PASS jaw travel, side views and reset omar 90
+PASS blink, wind and expression reset omar
+PASS expression frames and exact reset omar oral
+PASS 28 crowns, tongue weights, age targets and external skin indices head.gltf
+PASS oral visibility and jaw travel nobody 8 1190
+PASS oral visibility and jaw travel nobody 34 1197
+PASS oral visibility and jaw travel nobody 90 1719
+PASS 28 crowns, tongue weights, age targets and external skin indices iris-short.gltf
+PASS oral visibility and jaw travel iris 8 1359
+PASS oral visibility and jaw travel iris 34 1815
+PASS oral visibility and jaw travel iris 90 1830
+PASS 28 crowns, tongue weights, age targets and external skin indices omar-short.gltf
+PASS oral visibility and jaw travel omar 8 1344
+PASS oral visibility and jaw travel omar 34 1756
+PASS oral visibility and jaw travel omar 90 1809
+cold ready ms 2180
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 3.799999952316284
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 81.1 to submit 129.8 to next RAF 130.5 first age edit 129.8 pressure n=2 to submit 25.3
+cold pressure age 34 n=9 median ms to upload 17.9 in GL upload calls 17.0 to submit 41.6
+cold pressure age 8 n=9 median ms to upload 18.5 in GL upload calls 21.6 to submit 43.3
+cold pressure age 90 n=9 median ms to upload 15.2 in GL upload calls 13.3 to submit 36.0
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 17.100000023841858
+cold blink 24 100 links 0 submit 5.5
+cold blink 58 100 links 0 submit 9.200000047683716
+cold blink 90 100 links 0 submit 14.299999952316284
+cold blink 34 50 links 0 submit 5.299999952316284
+cold blink 34 100 links 0 submit 12.5
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1474
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 13.700000047683716
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 75.7 to submit 117.8 to next RAF 118.4 first age edit 124.4 pressure n=2 to submit 45.2
+warm pressure age 34 n=9 median ms to upload 20.0 in GL upload calls 23.7 to submit 45.7
+warm pressure age 8 n=9 median ms to upload 18.7 in GL upload calls 22.9 to submit 44.8
+warm pressure age 90 n=9 median ms to upload 16.1 in GL upload calls 17.6 to submit 36.5
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 15
+warm blink 24 100 links 0 submit 12.899999976158142
+warm blink 58 100 links 0 submit 11.699999928474426
+warm blink 90 100 links 0 submit 3.3000000715255737
+warm blink 34 50 links 0 submit 14.700000047683716
+warm blink 34 100 links 0 submit 7.5
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest

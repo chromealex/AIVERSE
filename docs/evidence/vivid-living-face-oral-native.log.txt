@@ -1,0 +1,90 @@
+PASS Studio pack 205 views and 201 accessors largest resource 133640768
+PASS Studio and HTML5 portrait camera projections
+PASS HEYKEL light centres, orbits, zoom and key independence
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS linked full, torso and face camera commands
+PASS linked smile, brow, jaw and rest weights
+PASS signed wind 35
+PASS linked draft and frame 58 0.875 0
+PASS linked SpectraFX jaw drop
+PASS signed wind -35
+PASS linked draft and frame 8 0.875 0.8
+PASS signed wind 0
+PASS linked draft and frame 34 0 0
+PASS reset and neutral frame
+PASS signed wind -35
+PASS linked draft and frame 8 0.875 0.8
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 7.30 ms over 169 ready frames
+PASS portrait raster sampled
+PASS unchanged geometry buffers 4
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS linked smile, brow, jaw and rest weights
+PASS signed wind 35
+PASS linked draft and frame 58 0.875 0
+PASS linked SpectraFX jaw drop
+PASS signed wind -35
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS signed wind 0
+PASS linked draft and frame 34 0 0
+PASS reset and neutral frame
+PASS signed wind -35
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 5.55 ms over 358 ready frames
+PASS portrait raster sampled
+PASS unchanged geometry buffers 11
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS linked Nobody light preset
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked full, torso and face camera commands
+PASS linked smile, brow, jaw and rest weights
+PASS signed wind 35
+PASS linked draft and frame 58 0.875 0
+PASS linked SpectraFX jaw drop
+PASS signed wind -35
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS signed wind 0
+PASS linked draft and frame 34 0 0
+PASS reset and neutral frame
+PASS signed wind -35
+PASS linked draft and frame 8 0.875 0.8
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Raster 392x414 to 1568x1656, axis 4, resolved 1
+GPU median 4.50 ms over 359 ready frames
+PASS portrait raster sampled
+PASS unchanged geometry buffers 11
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.55 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.09 sec
+3/9 Test  #968: vivid_human_wardrobe ..............   Passed    0.39 sec
+4/9 Test  #969: vivid_face_shape ..................   Passed    1.87 sec
+5/9 Test #1093: vivid_human_import ................   Passed    0.15 sec
+6/9 Test #1124: cloth_runtime .....................   Passed   15.36 sec
+7/9 Test #1147: studio_human_appearance_session ...   Passed    3.97 sec
+8/9 Test #1149: studio_human_creator ..............   Passed    0.46 sec
+1161: Metal measured blink, pause and age rebind PASS
+1161: Metal jaw drop, pause, resume and dry reset PASS
+9/9 Test #1161: studio_facial_gpu .................   Passed    9.99 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  36.89 sec

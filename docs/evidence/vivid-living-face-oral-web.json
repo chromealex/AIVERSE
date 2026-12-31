@@ -1,0 +1,11 @@
+{
+  "sha": "d3a337efc4acf0b4ec0c08ddb0dc3a234a14b5d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_ORAL=1 node tests/vivid/portrait_arcs.cjs http://127.0.0.1:58094/ build/output/playwright/oral nobody iris omar; python3 -B tests/vivid/portrait_oral.py build/output/playwright/oral build/oralwarm-nobody build/oralwarm-iris build/oralwarm-omar; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-oral build/output/playwright/nobody-oral-check;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-oral-web.log.txt",
+  "sha256": "fa9b31c19079eb245c430af617c53f160a12d9a599f9b9ddd5c22057e6764d8b"
+}
