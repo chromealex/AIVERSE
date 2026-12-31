@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Preserve cumulative script failures in playtest reports and finish stalled offline matches with a diagnostic and partial replay. See [checks](../agent-handoffs/fledge-apps-playtest-errors.md).
+
 Select validated project kits for offline headless builds and recheck all Lua bytes and ordered map bindings on rebuild. See [checks](../agent-handoffs/fledge-apps-offline-catalog.md).
 Verify compiler-free headless AUTO selection and stale-input guards for project Lua kits. See [checks](../agent-handoffs/fledge-apps-project-kit-auto.md).
 
