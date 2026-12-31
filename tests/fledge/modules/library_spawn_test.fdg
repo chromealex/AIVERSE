@@ -19,3 +19,9 @@ test "library spawn matches C++ story, motion and first grounded step" {
 		assert sum(x.arrays["mechanics.story"])==0x95fa0d132759d8a1
 	}
 }
+
+test "library spawn reads timer switch and strength overrides together" {
+	let x = saved.empty()
+	spawn.initialize(x,@"{""schemaVersion"":1,""locomotion"":{""dashTicks"":12,""glideEnabled"":true,""climbStamina"":400}}")?
+	assert x.fields["mechanics.locomotion.config"]==(num.FLOAT ? 8226026914224940420 : 1755903152253127475)
+}
