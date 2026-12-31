@@ -136,7 +136,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open.",
+      "note": "Neutral Nobody iris and vessel maps now retain cavity shading. Live age-specific eye pigment remains open. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -377,12 +377,14 @@
         "docs/evidence/vivid-living-face-drips-native.json",
         "docs/evidence/vivid-living-face-drips-web.json",
         "docs/evidence/vivid-living-face-nativefall-native.json",
-        "docs/evidence/vivid-living-face-nativefall-web.json"
+        "docs/evidence/vivid-living-face-nativefall-web.json",
+        "docs/evidence/vivid-living-face-vessel-native.json",
+        "docs/evidence/vivid-living-face-vessel-web.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "2e7faca20c checked 18 Fledge cases, Chrome runoff and detachment on Nobody, three linked Studio previews and nine Mac tests.",
+      "note": "a8d74d57a3 checked seeded scleral vessels and iris occlusion, four Chrome ages, three signed Studio previews and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -451,7 +453,9 @@
         "docs/evidence/vivid-living-face-drips-native.json",
         "docs/evidence/vivid-living-face-drips-web.json",
         "docs/evidence/vivid-living-face-nativefall-native.json",
-        "docs/evidence/vivid-living-face-nativefall-web.json"
+        "docs/evidence/vivid-living-face-nativefall-web.json",
+        "docs/evidence/vivid-living-face-vessel-native.json",
+        "docs/evidence/vivid-living-face-vessel-web.json"
       ]
     },
     "handoff": {
@@ -494,7 +498,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-nativefall-native.json",
-    "docs/evidence/vivid-living-face-nativefall-web.json"
+    "docs/evidence/vivid-living-face-vessel-native.json",
+    "docs/evidence/vivid-living-face-vessel-web.json"
   ]
 }

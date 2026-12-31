@@ -1,0 +1,11 @@
+{
+  "sha": "a8d74d57a399fa92df302b8a8d3014332b439b4a",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 -B tests/vivid/portrait_pack.py build/vessel-nobody build/vessel-studio; c++ -std=c++20 -I. tests/vivid/portrait_studio_lights.cpp -o build/portrait_studio_lights; build/portrait_studio_lights; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --head build/vessel-studio/head.gltf --look build/vessel-studio/appearance.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --head build/vessel-iris/VividHeads/Female/iris-short.gltf --look build/vessel-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --raster sampled --drips --head build/vessel-omar/VividHeads/Male/omar-short.gltf --look build/vessel-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal jaw|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-vessel-native.log.txt",
+  "sha256": "e7865d0ec48808fd255378dedbf2366c11fd1899bb3dc4aead825fc45cfa5390"
+}

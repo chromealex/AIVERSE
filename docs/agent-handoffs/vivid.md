@@ -8227,3 +8227,27 @@ studio-lit Web frames. Bright sclera, sparse frontal hair at 58 and
 skin contrast still differ. Next compare ocular shading with the
 source, including iris occlusion. Three runoff lanes, fixed sprite
 size and speed, no liquid collisions. Visual parity remains open.
+
+### Eye pigment · a8d74d57a3
+
+The offline exporter uses the original neutral profile, polar iris
+occlusion, limbal tint and separate left/right seeded vessel layers.
+The first pass retained a hard white edge. The second uses arc distance
+for the scleral transition and three vascular layers. Both generated
+new eyes. All other packaged files matched the previous studio-lit
+Nobody assets. Chrome at DPR 2, ages 8/24/58/90, showed changes over
+one byte level confined to the eye regions. Mean screen luma fell
+15.29 to 17.52 levels across the eight changed patches. This measures
+the difference from the previous build, not a match to the reference.
+Cold/warm ready 1775/1095 ms, first blink submit 12/15 ms, zero links.
+On the first Studio run Omar timed out waiting for age 8, wetness
+0.875 and a ready preview after a successful drop. The combined check
+did not isolate the condition. Full rerun without edits or timeout
+changes passed all three linked Studio and MCP previews and nine Mac
+tests. Investigate intermittent apply readiness if it recurs.
+See docs/evidence/vivid-living-face-vessel-{native,web}.log.txt.
+Local eye-pigment.html and ages.html use the new measured frames.
+Remaining differences include the window reflection and lower lids.
+Next interpolate upstream eye profiles with the same age weights as
+the skin, retain recipient colour edits and test the old UV fallback.
+The current map uses 58 for all poses and direct-light cavity weighting.

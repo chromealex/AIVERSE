@@ -1,0 +1,59 @@
+PASS iris cavity, limbus, linear colour, three vessel layers and asymmetric sclera
+cold ready ms 1775
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 12
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 69.5 to submit 115.6 to next RAF 116.3 first age edit 115.6 pressure n=2 to submit 19.9
+cold pressure age 34 n=9 median ms to upload 19.9 in GL upload calls 2.6 to submit 26.1
+cold pressure age 8 n=9 median ms to upload 17.9 in GL upload calls 15.8 to submit 34.7
+cold pressure age 90 n=9 median ms to upload 17.1 in GL upload calls 11.0 to submit 30.4
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 10.5
+cold blink 24 100 links 0 submit 10.5
+cold blink 58 100 links 0 submit 11.899999976158142
+cold blink 90 100 links 0 submit 15.600000023841858
+cold blink 34 50 links 0 submit 16.90000009536743
+cold blink 34 100 links 0 submit 5.600000023841858
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1095
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 15
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 61.3 to submit 100.7 to next RAF 101.3 first age edit 109.3 pressure n=2 to submit 40.0
+warm pressure age 34 n=9 median ms to upload 19.8 in GL upload calls 2.4 to submit 25.6
+warm pressure age 8 n=9 median ms to upload 17.5 in GL upload calls 19.1 to submit 39.9
+warm pressure age 90 n=9 median ms to upload 17.0 in GL upload calls 14.7 to submit 29.3
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 15.5
+warm blink 24 100 links 0 submit 10.200000047683716
+warm blink 58 100 links 0 submit 14.300000071525574
+warm blink 90 100 links 0 submit 11.800000071525574
+warm blink 34 50 links 0 submit 11.699999928474426
+warm blink 34 100 links 0 submit 16.600000023841858
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+PASS two distinct exported eye maps, all other packaged assets unchanged
+8 left pixels 1570 mean luminance change -17.52
+8 right pixels 1705 mean luminance change -15.66
+24 left pixels 1620 mean luminance change -16.7
+24 right pixels 1862 mean luminance change -17.05
+58 left pixels 1379 mean luminance change -16.05
+58 right pixels 1568 mean luminance change -16.02
+90 left pixels 1170 mean luminance change -15.29
+90 right pixels 1432 mean luminance change -16.56
+PASS bilateral shading changes confined to the eyes at four ages

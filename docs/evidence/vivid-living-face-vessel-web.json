@@ -1,0 +1,11 @@
+{
+  "sha": "a8d74d57a399fa92df302b8a8d3014332b439b4a",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-vessel build/output/playwright/nobody-vessel-check; python3 -B tests/vivid/portrait_eye_pigment.py build/nb-preview-v5/nobody-boxkey build/nb-preview-v5/nobody-vessel build/nb-ocular2/live build/output/playwright/nobody-vessel-check;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-vessel-web.log.txt",
+  "sha256": "277b01ebe0070d1b869ef9ec35be57bb5fb5c9bd8db9cb301d49c83f78cca5d6"
+}
