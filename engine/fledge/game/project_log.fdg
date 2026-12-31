@@ -1,0 +1,19 @@
+// Script.cpp sbPrint and ScriptApi.cpp gLog use the same formatter as
+// native twins. Project callbacks publish a ScriptLogEntry instead of
+// writing the native twin's stderr line.
+// GPU-TWIN and SIMD exempt for serial script diagnostics.
+use game/game
+use game/rule_scripts as scripts
+use game/twin_tick as vm
+
+// Project callbacks already receive raw messages from twin_sandbox.
+// Setup code may bind before there is a game, with a clock returning 0.
+fn bind(h: vm.Hook, s: scripts.Scripts, clock: fn() -> long) {
+	h.stderr = line => scripts._say(s,false,clock(),line)
+}
+
+fn attach(h: vm.Hook, g: game.Game) {
+	h.stderr = line => scripts.say(g,line)
+}
+
+fn detach(h: vm.Hook) { h.stderr = none }

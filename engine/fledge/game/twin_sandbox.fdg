@@ -30,5 +30,7 @@ fn line(h:vm.Hook,args:[vm.Value],tabs:bool) -> str! {
 		h.strings.left-=size
 		push(parts,text)
 	}
-	return "[lua:"+h.module_id+"] "+join(parts,tabs ? "\t" : " ")+"\n"
+	let message = join(parts,tabs ? "\t" : " ")
+	if h.project { return message }
+	return "[lua:"+h.module_id+"] "+message+"\n"
 }

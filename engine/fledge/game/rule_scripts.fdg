@@ -288,6 +288,8 @@ fn wrong(s: Scripts, tick: long, text: str) {
 }
 fn _say(s: Scripts, wrong: bool, tick: long, text: str) {
 	let x = Said { wrong, tick, text }
+	// ScriptEngine::Impl::logLine evicts before insertion at size > 500.
+	if len(s.said)>500 { remove(s.said,0) }
 	push(s.said, x)
 	if let f = s.listen { f(x) }
 }

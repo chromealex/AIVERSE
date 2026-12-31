@@ -1,0 +1,84 @@
+use game/headless_script_log as output
+use game/lua_tokens
+use game/twin_syntax as syntax
+use game/match_run as run
+use game/match_setup as setup
+use game/project_log as logging
+use game/rule_scripts as scripts
+use game/twin_tick as vm
+use hashes
+
+fn callback(body: str) -> vm.Hook! {
+	let lines: [int] = []
+	let tokens = lua_tokens.located(body,true,lines)?
+	return vm.prepare_project(syntax.project_body(tokens,lines,0,"")?.body)?
+}
+
+fn probe() -> vm.Hook! = callback(@"
+	print('a\0b',true,false,nil,fx(-1,3),{},print)
+	game.log('a\0b',true,false,nil,fx(-1,3),{},print)
+	print()
+	game.log()
+	print('[lua:demo] line\n')
+	game.log('last',game.tick())
+end")?
+
+fn wish() -> setup.Wish {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+	w.rules = @"{""types"":{""scout"":{""health"":{""max"":40}}}}"
+	return w
+}
+
+struct Digest { hash: u64, count: int }
+
+fn heard(d: Digest, e: scripts.Said) {
+	assert !e.wrong&&e.tick==3
+	for c in e.text { d.hash = hashes._byte64(d.hash,u64(c)) }
+	d.hash = hashes._byte64(d.hash,255)
+	d.count += 1
+}
+
+test "project callback output matches native bytes and retains the most recent 501 entries" {
+	let m = setup.begin(wish())?
+	for _ in 0..3 { assert run.step(m.run) }
+	let before = run.checksum(m.run)
+	let s = scripts._of(m.g)
+	let h = probe()?
+	logging.attach(h,m.g)
+	let d = Digest { hash: hashes.FNV64, count: 0 }
+	s.listen = e => heard(d,e)
+	vm.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	// tests/fledge/compare/old_sums/project_log.cpp, byte 255 after every message.
+	assert len(s.said)==6&&d.hash==8654068041089431914
+	assert s.said[0].text=="a\0b\ttrue\tfalse\tnil\t-0.3333\ttable\tfunction"
+	assert s.said[1].text=="a boolean boolean nil -0.3333 table function"
+	assert s.said[2].text==""&&s.said[3].text==""
+	assert s.said[4].text=="[lua:demo] line\n"&&s.said[5].text=="last 3"
+	for _ in 0..500 { vm.tick(h,m.g) }
+	assert h.errors==0&&d.count==3006&&d.hash==11675773748067563438
+	assert len(s.said)==501&&s.said[0].text==""&&s.said[500].text=="last 3"
+	logging.detach(h)
+	vm.tick(h,m.g)
+	assert d.count==3006&&run.checksum(m.run)==before
+}
+
+test "project print and game.log flow through the script listener at the actual tick" {
+	for quiet in [false,true] {
+		let s = scripts.scripts()
+		let h = callback(@"
+			game.log('line',game.tick())
+			print(false,fx(5,2))
+		end")?
+		scripts.on(s,"tick",(g,e) => vm.tick(h,g))
+		let w = wish()
+		w.script = s
+		let m = setup.begin(w)?
+		logging.bind(h,s,() => m.g.tick)
+		let lines: [str] = []
+		output.attach(m.run,quiet,lines)
+		for _ in 0..2 { assert run.step(m.run) }
+		assert h.errors==0&&len(s.said)==4
+		assert join(lines,"|")==(quiet ? "" : "[script t=0] line 0|[script t=0] false\t2.5|[script t=1] line 1|[script t=1] false\t2.5")
+	}
+}
