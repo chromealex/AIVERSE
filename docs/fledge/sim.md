@@ -6,6 +6,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Authored AI](../agent-handoffs/fledge-sim-ai-authored.md) | `game/ai_authored.fdg`, `game/authored_plans.fdg` | Read and write BehaviorData planning graphs, profiles, models and samples. Check shared budgets, pacing and query policies against the C++ owner. |
 | [Settings revision range](../agent-handoffs/fledge-sim-staged-value.md) | `staged_value.fdg` | Compare native and Fledge safe commits through the last unsigned revision, including parser and validation failures and stale observers. |
 | [Native ABI validation](../agent-handoffs/fledge-sim-native-hot-abi.md) | `game/native_hot.fdg` | Check the versioned export, descriptor layout, compiler identity, module id and factory result in native order. Exercise static tables without loading libraries. |
 | [Scenes without swept meshes](../agent-handoffs/fledge-sim-rigid-empty-sweep.md) | `rigid_step.fdg` | Skip per-body sweep preparation when the scene has no sweep components. Check transitions, sensor ends, motion and Release times against Scene.cpp. |

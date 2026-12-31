@@ -3,6 +3,11 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/ai_authored.fdg",
+    "engine/fledge/game/authored_plans.fdg",
+    "tests/fledge/modules/ai_authored_test.fdg",
+    "tests/tools/fledge_ai_authored.py",
+    "docs/agent-handoffs/fledge-sim-ai-authored.md",
     "engine/fledge/rigid_walker.fdg",
     "tests/fledge/modules/rigid_walker_test.fdg",
     "tests/fledge/rigid_walker.cpp",
