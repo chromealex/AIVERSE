@@ -16,5 +16,9 @@ definition in the compile commands. An unrelated Pulse registration
 still fails. Ordinary desktop builds with custom compiled fallbacks
 continue to require the native host.
 
-Next compare default-project selection at runtime with explicit template
-and package environments, including a working-directory installation.
+tests/tools/fledge_headless_template_lookup.py compared the existing C++
+and Fledge binaries in both numeric modes. Local, empty, override and
+explicit selection agreed. Rebuilt float headless with the custom template
+directory, NEMI_HEADLESS_ONLY enabled and NEMI_PORTABLE_PATHS off.
+The project hook comparison passed all six scenarios with eight repeats.
+Next check additional installed template layouts as they become available.

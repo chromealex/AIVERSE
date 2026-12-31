@@ -48,3 +48,12 @@ project_hooks_test and headless_lab_test passed 398/398 in each mode
 on pinned Fledge. No CMake, generated code, new runner or Ready change.
 Next verify the compiled executable and review nested read-only records
 and inline functions for scripts/programs.lua.
+
+## Integrated executable
+
+Ran the original attrition.lua and lib/grid.lua with the MAP and RULES from
+project_attrition_test.fdg through the compiled arm64 Release runners.
+The script log and checkpoint bytes matched the original C++ host in
+both numeric modes. With seed 7, one worker and 1220 ticks, eight paired
+repeats of headless_speed.py gave median loop times of 5 to 3 ms in
+both modes. The millisecond resolution limits these short comparisons.

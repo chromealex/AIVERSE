@@ -39,3 +39,12 @@ headless_lab_test. The real tools.fledge.headless_data --bound --catalog
 check admitted both modes and rejected a float fixture attempting
 prog[1].value=3. No new binary, generated code, CMake or Ready changes.
 Next compare the compiled executable and review other Lab scripts.
+
+## Integrated executable
+
+Ran the original programs.lua and lib/grid.lua with the MAP and RULES from
+project_programs_test.fdg through the compiled arm64 Release runners.
+The script log and checkpoint bytes matched the original C++ host in
+both numeric modes. With seed 7, one worker and 1220 ticks, eight paired
+repeats of headless_speed.py gave median loop times of 5 to 4 ms in
+both modes. The millisecond resolution limits these short comparisons.
