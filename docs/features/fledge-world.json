@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/locomotion_states.fdg",
+    "docs/agent-handoffs/fledge-world-library-locomotion-cost.md",
     "engine/fledge/game/library_settings.fdg",
     "engine/fledge/game/library_spawn.fdg",
     "tests/fledge/modules/library_spawn_test.fdg",
