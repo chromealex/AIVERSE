@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Register ECS pools and resources at setup, restore shared snapshots, prepare worker writes and query component intersections. See [checks](../agent-handoffs/fledge-core-ecs-registry.md).
+
 Expose the shared decimal reader to the editor, build and command tool packages. See [checks](../agent-handoffs/fledge-core-number-packages.md).
 
 Connect opt-in component change journals to world pools, preserve unsigned ordering and reject lossy drains. See [checks](../agent-handoffs/fledge-core-ecs-journal.md).
