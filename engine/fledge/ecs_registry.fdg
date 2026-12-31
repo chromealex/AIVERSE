@@ -16,7 +16,9 @@ fn type_id(t: Types, name: str) -> int {
 // A saved entry knows its typed owner. No untyped memory or serialized
 // intermediate form is involved.
 struct Saved { restore, release: fn() }
+struct Pending { publish: fn() }
 struct Entry {
+	stage: fn(bool) -> Pending!
 	active: fn() -> bool
 	shared: fn() -> int
 	save: fn(bool) -> Saved
@@ -28,6 +30,7 @@ struct Entry {
 	bind: fn(world.Audit?)
 }
 struct Column {
+	shared_pool: fn() -> bool
 	name: str
 	entry: Entry
 	size: fn() -> int
@@ -137,6 +140,14 @@ fn _pages[T](p: world.Pool[T]) -> int {
 	return n
 }
 
+fn shared_pools(r: Registry) -> int {
+	var n = 0
+	for id in keys(r.columns) {
+		if r.columns[id].shared_pool() { n++ }
+	}
+	return n
+}
+
 fn shared_resources(r: Registry) -> int {
 	var n = 0
 	for id in keys(r.resources) { n += r.resources[id].shared() }
@@ -192,6 +203,24 @@ fn _restore_rows[T](p: world.Pool[T], j: log.Journal, saved: Saved, active, over
 	}
 }
 
+// Mode changes prepare replacement values without touching live storage.
+// The optional fallible constructor is for the conversion, where all pools
+// and shared singleton resources must succeed before publishing any change.
+fn _publish_rows[T](p: world.Pool[T], rows: [T]) { p.data = rows }
+
+fn _stage_rows[T](p: world.Pool[T], clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?) -> Pending! {
+	if let f = convert {
+		let rows: [T] = []
+		for value in p.data { push(rows, f(value)?) }
+		return Pending { publish: () => _publish_rows(p, rows) }
+	}
+	if let f = clone {
+		let rows = map(p.data, f)
+		return Pending { publish: () => _publish_rows(p, rows) }
+	}
+	return Pending { publish: _nothing }
+}
+
 fn _mode[T](p: world.Pool[T], on: bool) {
 	if on { world.paged(p) } else { world.unpaged(p) }
 }
@@ -202,32 +231,35 @@ fn component[T](r: Registry, name: str, clone: (fn(T) -> T)?) -> world.Pool[T]! 
 	return bind_component(r, key[world.Pool[T]](name), clone)?
 }
 
-fn bind_component[T](r: Registry, k: Key[world.Pool[T]], clone: (fn(T) -> T)?) -> world.Pool[T]! {
+fn bind_component[T](r: Registry, k: Key[world.Pool[T]], clone: (fn(T) -> T)?) -> world.Pool[T]! =
+	bind_component_conversion(r, k, clone, none)
+
+fn bind_component_conversion[T](r: Registry, k: Key[world.Pool[T]], clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?) -> world.Pool[T]! {
 	let id = type_id(r.types, k.name)
 	if has(r.columns, id) { fail("ECS component registration: "+k.name) }
-	return _component(r, id, k, clone)
+	return _component(r, id, k, clone, convert)
 }
 
-fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T)?) -> world.Pool[T] {
+fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?) -> world.Pool[T] {
 	r.serial += 1
 	let p: world.Pool[T] = world.member(r.scene)
 	let j = log.journal()
 	let entry = Entry { active: () => len(p.data)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
-		bind: a => _bind_pool(p, a, id, k.name),
+		bind: a => _bind_pool(p, a, id, k.name), stage: on => _stage_rows(p, clone, convert),
 		mode: on => _mode(p, on), serial: r.serial, expose: on => _expose(k, p, on),
-		detach_storage: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone) }
-	r.columns[id] = Column { name: k.name, entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
+		detach_storage: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone, convert) }
+	r.columns[id] = Column { name: k.name, shared_pool: () => world.shared_pool(p), entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
 		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
 	entry.mode(r.cow)
 	entry.bind(r.scene.entities.audit)
 	return p
 }
 
-fn _copy_pool[T](dst: Registry, id: int, k: Key[world.Pool[T]], src: world.Pool[T], j: log.Journal, clone: (fn(T) -> T)?) {
-	let p = _component(dst, id, k, clone)
+fn _copy_pool[T](dst: Registry, id: int, k: Key[world.Pool[T]], src: world.Pool[T], j: log.Journal, clone: (fn(T) -> T)?, convert: (fn(T) -> T!)?) {
+	let p = _component(dst, id, k, clone, convert)
 	if dst.cow {
 		let state = world.keep_with(src, clone)
-		world.restore_with(p, state, clone)
+		world.adopt(p, state, clone)
 		// New page IDs must be different from every imported page and link.
 		p.made = src.made
 		world.release(src, state)
@@ -365,6 +397,17 @@ fn _share[T](s: Resource[T], box: Box[T]) {
 	push(s.cell, box)
 }
 fn _release[T](box: Box[T]) { box.held -= 1 }
+fn _stage_resource[T](s: Resource[T], on: bool, convert: (fn(T) -> T!)?) -> Pending! {
+	if on||len(s.cell)==0||s.cell[0].held==1 { return Pending { publish: _nothing } }
+	let value = s.cell[0].value
+	if let f = convert {
+		let next = f(value)?
+		return Pending { publish: () => _set(s, next) }
+	}
+	let next = s.clone(value)
+	return Pending { publish: () => _set(s, next) }
+}
+
 fn _resource_mode[T](s: Resource[T], on: bool) {
 	if !on { _detach(s) }
 }
@@ -373,29 +416,41 @@ fn resource[T](r: Registry, name: str, clone: fn(T) -> T) -> Resource[T]! {
 	return bind_resource(r, key[Resource[T]](name), clone)?
 }
 
-fn bind_resource[T](r: Registry, k: Key[Resource[T]], clone: fn(T) -> T) -> Resource[T]! {
+fn bind_resource[T](r: Registry, k: Key[Resource[T]], clone: fn(T) -> T) -> Resource[T]! =
+	bind_resource_conversion(r, k, clone, none)
+
+fn bind_resource_conversion[T](r: Registry, k: Key[Resource[T]], clone: fn(T) -> T, convert: (fn(T) -> T!)?) -> Resource[T]! {
 	let id = type_id(r.types, k.name)
 	if has(r.resources, id) { fail("ECS resource registration: "+k.name) }
-	return _resource(r, id, k, clone)
+	return _resource(r, id, k, clone, convert)
 }
 
-fn _resource[T](r: Registry, id: int, k: Key[Resource[T]], clone: fn(T) -> T) -> Resource[T] {
+fn _resource[T](r: Registry, id: int, k: Key[Resource[T]], clone: fn(T) -> T, convert: (fn(T) -> T!)?) -> Resource[T] {
 	r.serial += 1
 	let s = Resource { cell: [], clone, access: _access(r.scene.entities.audit, id, k.name) }
 	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, save: cow => _save_resource(s, cow),
-		bind: a => _bind_resource(s, a, id, k.name),
+		bind: a => _bind_resource(s, a, id, k.name), stage: on => _stage_resource(s, on, convert),
 		mode: on => _resource_mode(s, on), serial: r.serial, expose: on => _expose(k, s, on),
-		detach_storage: () => _erase(s), install: dst => _copy_resource(dst, id, k, s) }
+		detach_storage: () => _erase(s), install: dst => _copy_resource(dst, id, k, s, convert) }
 	return s
 }
 
-fn _copy_resource[T](dst: Registry, id: int, k: Key[Resource[T]], src: Resource[T]) {
-	let s = _resource(dst, id, k, src.clone)
+fn _copy_resource[T](dst: Registry, id: int, k: Key[Resource[T]], src: Resource[T], convert: (fn(T) -> T!)?) {
+	let s = _resource(dst, id, k, src.clone, convert)
 	if len(src.cell)==0 { return }
 	if dst.cow { _share(s, src.cell[0]) } else { _set(s, s.clone(src.cell[0].value)) }
 }
 
-fn enable_cow(r: Registry, on: bool) {
+fn enable_cow(r: Registry, on: bool) -> ! {
+	if r.cow==on { return }
+	let prepared: [Pending] = []
+	for id in _ids(keys(r.columns)) { push(prepared, r.columns[id].entry.stage(on)?) }
+	for id in _ids(keys(r.resources)) { push(prepared, r.resources[id].stage(on)?) }
+	for part in prepared { part.publish() }
+	_set_mode(r, on)
+}
+
+fn _set_mode(r: Registry, on: bool) {
 	if r.cow==on { return }
 	for id in _ids(keys(r.columns)) { r.columns[id].entry.mode(on) }
 	for id in _ids(keys(r.resources)) { r.resources[id].mode(on) }
@@ -435,7 +490,7 @@ fn _replace(r: Registry, t: Types, cols: {int: Column}, resources: {int: Entry},
 	r.resources = copy(resources)
 	r.scene.leave = copy(leave)
 	set_audit(r, r.scene.entities.audit)
-	enable_cow(r, cow)
+	_set_mode(r, cow)
 }
 
 fn _registrations(r: Registry) -> Saved {

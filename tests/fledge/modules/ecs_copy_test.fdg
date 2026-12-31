@@ -15,7 +15,7 @@ fn _copy(cow: bool) -> bool! {
 	let state = reg.bind_resource[[int]](src, singleton, x => copy(x))?
 	world.put(rows, first, [1])
 	reg.set_resource(state, [2])
-	reg.enable_cow(src, cow)
+	reg.enable_cow(src, cow)?
 	let before = reg.keep(src)
 	let col = reg.bind_component[int](src, late, none)?
 	let extra = reg.bind_resource[int](src, resource, x => x)?
@@ -102,7 +102,7 @@ fn _diverge() -> bool! {
 	let s = reg.bind_resource[[int]](a, item, x => copy(x))?
 	reg.set_resource(s, [7])
 	for n in 0..600 { world.put(p, world.create(a.scene.entities), n) }
-	reg.enable_cow(a, true)
+	reg.enable_cow(a, true)?
 	reg.copy_from(b, a)
 	assert reg.shared_pages(a)==3&&reg.shared_pages(b)==3
 	assert reg.shared_resources(a)==1&&reg.shared_resources(b)==1

@@ -62,7 +62,7 @@ fn _inventory() -> bool! {
 	assert pairs.the(reg.read(state))[0]==7&&len(jp.seen)==3
 	world.flush(w)
 	assert !world.alive(w.entities, a)&&world.create(w.entities).gen==1
-	reg.enable_cow(r, true)
+	reg.enable_cow(r, true)?
 	let first = reg.keep(r)
 	assert reg.shared_resources(r)==2
 	pairs.the(reg.write(state))[0] = 9
@@ -71,7 +71,7 @@ fn _inventory() -> bool! {
 	assert reg.shared_resources(r)==0&&len(reg.active_resources(r))==1
 	reg.restore(first)?
 	assert pairs.the(reg.read(state))[0]==7
-	reg.enable_cow(r, false)
+	reg.enable_cow(r, false)?
 	pairs.the(reg.write(state))[0] = 10
 	assert reg.shared_resources(r)==0
 	reg.restore(first)?
@@ -94,7 +94,7 @@ fn _lanes() -> bool! {
 	let p: world.Pool[int] = reg.component[int](r, "int", none)?
 	for n in 0..600 { world.put(p, world.create(r.scene.entities), n) }
 	let j = reg.track(r, 0)
-	reg.enable_cow(r, true)
+	reg.enable_cow(r, true)?
 	let before = reg.keep(r)
 	assert reg.shared_pages(r)==3
 	reg.prepare_writes(r, [2,0,0,999])
@@ -133,7 +133,8 @@ fn _mutable() -> bool! {
 	let p = reg.component[[int]](r, "data", x => _copies(calls, x))?
 	let s = reg.resource[[int]](r, "data", x => copy(x))?
 	for i in 0..257 { world.put(p, world.create(r.scene.entities), [i]) }
-	reg.enable_cow(r, true)
+	reg.enable_cow(r, true)?
+	calls[0] = 0 // The C++ probe resets the count after conversion.
 	let before = reg.keep(r)
 	assert calls[0]==257&&reg.shared_pages(r)==2
 	reg.set_resource(s, [12])

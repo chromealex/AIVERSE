@@ -1,0 +1,253 @@
+// Mirrors tests/ecs_cow_exception_test.cpp and tests/ecs_cow_snapshot_test.cpp.
+use ecs
+use ecs_world as world
+use ecs_registry as reg
+use game/pairs
+
+fn _move(n: int, refused: bool) -> int! {
+	if refused { fail("move") }
+	return n
+}
+fn _copy(n: int, refused: bool) -> int! {
+	if refused { fail("copy") }
+	return n
+}
+fn _resource(v: [int], refused: bool) -> [int]! {
+	if refused { fail("resource copy") }
+	return copy(v)
+}
+
+fn _insert(p: world.Pool[int], e: ecs.Entity, n: int) -> ! {
+	let count = len(p.data)
+	if let _ = world.try_put(p, e, () => _move(n, true)) { fail("unexpected row") } else why { assert why=="move" }
+	assert !world.has(p, e)&&len(p.data)==count&&len(p.owner)==count
+	let row = world.try_put(p, e, () => _move(n, false))?
+	assert row==count&&world.has(p, e)&&p.data[row]==n
+}
+
+fn _fragile() -> bool! {
+	let r = reg.registry(reg.types())
+	let w = r.scene
+	let a = world.create(w.entities)
+	let stable = reg.component[int](r, "Stable", none)?
+	let reject = [true]
+	let fragile = reg.key[world.Pool[int]]("Fragile")
+	let p = reg.bind_component_conversion[int](r, fragile, none, n => _copy(n, reject[0]))?
+	world.put(stable, a, 77)
+	_insert(p, a, 1)?
+	if let _ = reg.enable_cow(r, true) { return false } else why { assert why=="copy" }
+	assert !r.cow&&!p.paged&&!stable.paged&&stable.data[0]==77&&p.data[0]==1
+	assert reg.shared_pages(r)==0
+	reject[0] = false
+	reg.enable_cow(r, true)?
+	let saved = reg.keep(r)
+	_insert(p, world.create(w.entities), 2)?
+	while len(p.owner)<256 { world.put(p, world.create(w.entities), len(p.owner)) }
+	_insert(p, world.create(w.entities), 256)?
+	assert len(p.owner)==257&&len(p.clean)==2
+	world.destroy(w, a)
+	assert len(p.data)==256&&len(p.clean)==1
+	reg.restore(saved)?
+	assert world.alive(w.entities, a)&&len(p.data)==1&&p.data[0]==1
+	reg.release(saved)
+	return true
+}
+
+test "ECS failed conversion and append never publish partial rows or modes" {
+	if let ok = _fragile() { assert ok } else why { assert why=="" }
+}
+
+fn _resource_failure() -> bool! {
+	let r = reg.registry(reg.types())
+	let key = reg.key[reg.Resource[[int]]]("FragileResource")
+	let reject = [true]
+	let good = reg.resource[[int]](r, "Other", x => copy(x))?
+	let s = reg.bind_resource_conversion[[int]](r, key, x => copy(x), x => _resource(x, reject[0]))?
+	let p = reg.component[int](r, "Position", none)?
+	world.put(p, world.create(r.scene.entities), 10)
+	reg.set_resource(good, [8])
+	reg.set_resource(s, [7])
+	reg.enable_cow(r, true)?
+	let saved = reg.keep(r)
+	if let _ = reg.enable_cow(r, false) { return false } else why { assert why=="resource copy" }
+	assert r.cow&&p.paged&&reg.shared_pools(r)==1&&reg.shared_resources(r)==2
+	assert pairs.the(reg.read(s))[0]==7&&pairs.the(reg.read(good))[0]==8
+	reject[0] = false
+	reg.enable_cow(r, false)?
+	assert !r.cow&&!p.paged&&reg.shared_resources(r)==0
+	pairs.the(reg.write(s))[0] = 19
+	reg.restore(saved)?
+	assert pairs.the(reg.read(s))[0]==7
+	reg.release(saved)
+	// The last holder is unique. Disabling cannot invoke its copy constructor.
+	reject[0] = true
+	reg.enable_cow(r, false)?
+	return true
+}
+test "ECS resource refusal preserves other shared singletons and pages" {
+	if let ok = _resource_failure() { assert ok } else why { assert why=="" }
+}
+
+fn _ownership() -> bool! {
+	let t = reg.types()
+	let r = reg.registry(t)
+	let one = reg.registry(t)
+	let position = reg.key[world.Pool[int]]("Position")
+	let hp = reg.key[world.Pool[int]]("Health")
+	reg.enable_cow(r, true)?
+	let a = world.create(r.scene.entities)
+	let b = world.create(r.scene.entities)
+	let x = reg.bind_component[int](r, position, none)?
+	let h = reg.bind_component[int](r, hp, none)?
+	world.put(x, a, 10)
+	world.put(x, b, 20)
+	world.put(h, a, 100)
+	world.put(h, b, 200)
+	reg.copy_from(one, r)
+	assert reg.shared_pools(r)==2&&reg.shared_pools(one)==2
+	x.data[world.write_row(x, a)] = 30
+	assert reg.shared_pools(r)==1&&reg.shared_pools(one)==1
+	h.data[world.write_row(h, b)] = 300
+	assert reg.shared_pools(r)==0&&reg.shared_pools(one)==0
+	let s1 = reg.keep(r)
+	let s2 = reg.keep(r)
+	assert reg.shared_pools(r)==2&&x.last[0].whole==3
+	reg.release(s1)
+	assert reg.shared_pools(r)==2&&x.last[0].whole==2
+	world.destroy(r.scene, a)
+	let again = world.create(r.scene.entities)
+	assert again.index==a.index&&again.gen==a.gen+1
+	world.put(x, again, 400)
+	world.put(h, again, 500)
+	assert pairs.the(reg.column(one, position)).data[0]==10&&pairs.the(reg.column(one, hp)).data[1]==200
+	reg.restore(s2)?
+	assert x.data[0]==30&&h.data[1]==300&&world.alive(r.scene.entities,a)
+	reg.release(s2)
+	reg.enable_cow(r, false)?
+	let legacy = reg.keep(r)
+	x.data[world.write_row(x, a)] = 77
+	reg.restore(legacy)?
+	assert x.data[0]==30
+	reg.release(legacy)
+	return true
+}
+
+test "ECS shared pool count detaches on both sides and reuses intact captures" {
+	if let ok = _ownership() { assert ok } else why { assert why=="" }
+}
+
+fn _timing() -> [int] = [-1,7,7,7,7]
+
+fn _aggregate(paged: bool) -> bool! {
+	let r = reg.registry(reg.types())
+	reg.enable_cow(r, paged)?
+	let p = reg.component[[int]](r, "Timing", values => copy(values))?
+	let a = world.create(r.scene.entities)
+	world.put(p, a, _timing())
+	p.data[0][0] = 42
+	p.data[0][4] = 99
+	let saved = reg.keep(r)
+	world.put(p, a, _timing())
+	assert len(p.data)==1&&p.data[0][0]== -1&&p.data[0][4]==7
+	reg.restore(saved)?
+	assert p.data[0][0]==42&&p.data[0][4]==99
+	reg.release(saved)
+	return true
+}
+
+test "ECS aggregate replacement restores nonzero defaults in both storage modes" {
+	for on in [false,true] {
+		if let ok = _aggregate(on) { assert ok } else why { assert why=="" }
+	}
+}
+
+// tests/game/scene_history.cpp sequentialAppend.
+fn _contiguous_refused(p: world.Pool[int], e: ecs.Entity) -> bool {
+	if let _ = world.append_sequential(p, e, () => _move(41, false)) { return false } else why {
+		return why=="Pool requires the next contiguous entity"
+	}
+}
+
+fn _contiguous() -> bool! {
+	let p: world.Pool[int] = world.pool()
+	let first = ecs.Entity { index: 0, gen: 7 }
+	let next = ecs.Entity { index: 1, gen: 21 }
+	world.append_sequential(p, first, () => _move(42, false))?
+	assert _contiguous_refused(p, first)&&_contiguous_refused(p, ecs.nobody())
+	assert _contiguous_refused(p, ecs.Entity { index: 2, gen: 0 })
+	world.paged(p)
+	assert _contiguous_refused(p, next)
+	world.unpaged(p)
+	if let _ = world.append_sequential(p, next, () => _copy(-1, true)) { return false } else why { assert why=="copy" }
+	assert len(p.owner)==1&&world.has(p, first)&&!world.has(p, next)
+	world.append_sequential(p, next, () => _copy(p.data[0], false))?
+	assert world.has(p, next)&&p.data[1]==42
+	world.drop(p, first)
+	assert _contiguous_refused(p, next)&&world.has(p, next)&&!world.has(p, first)
+	world.clear_pool(p)
+	world.append_sequential(p, first, () => _move(7, false))?
+	return world.has(p, first)&&len(p.data)==1&&p.data[0]==7
+}
+
+test "ECS detached sequential frames refuse holes, paged appends and failed copies" {
+	if let ok = _contiguous() { assert ok } else why { assert why=="" }
+}
+
+fn _prepare() -> bool! {
+	let r = reg.registry(reg.types())
+	let stable = reg.key[world.Pool[int]]("Stable")
+	let absent = reg.key[world.Pool[int]]("Fragile")
+	reg.enable_cow(r, true)?
+	let p = reg.bind_component[int](r, stable, none)?
+	for i in 0..600 { world.put(p, world.create(r.scene.entities), i) }
+	let saved = reg.keep(r)
+	let pool = pairs.the(reg.prepare_write(r, stable))
+	assert len(pool.data)==600&&reg.shared_pools(r)==0&&reg.shared_pages(r)==0
+	let rows = pool.data
+	parallel for i in 0..len(rows) { rows[i] = rows[i]+1000 }
+	for i in 0..600 { assert p.data[i]==i+1000&&p.last[0].pages[i/world.PAGE].rows[i%world.PAGE]==i }
+	reg.restore(saved)?
+	for i in 0..600 { assert p.data[i]==i }
+	reg.release(saved)
+	return reg.prepare_write(r, absent)==none
+}
+
+test "ECS prepared 600-row pool isolates every lane from the snapshot" {
+	if let ok = _prepare() { assert ok } else why { assert why=="" }
+}
+
+fn _large() -> bool! {
+	let r = reg.registry(reg.types())
+	let pos = reg.component[int](r, "Position", none)?
+	let names = reg.component[str](r, "Named", none)?
+	for i in 0..800 {
+		let e = world.create(r.scene.entities)
+		world.put(pos, e, i)
+		world.put(names, e, $"{i}")
+	}
+	reg.enable_cow(r, true)?
+	let saved = reg.keep(r)
+	let e10 = ecs.Entity { index: 10, gen: 0 }
+	let e511 = ecs.Entity { index: 511, gen: 0 }
+	let e300 = ecs.Entity { index: 300, gen: 0 }
+	pos.data[world.write_row(pos, e10)] = 999
+	assert reg.shared_pages(r)==7&&pos.last[0].pages[0].rows[10]==10
+	pos.data[world.write_row(pos, e511)] = 888
+	assert pos.last[0].pages[1].rows[255]==511
+	world.destroy(r.scene, e300)
+	let reused = world.create(r.scene.entities)
+	assert reused.index==300&&reused.gen==1&&!world.alive(r.scene.entities, e300)
+	world.put(pos, reused, 123456)
+	world.put(names, reused, "new")
+	assert pos.last[0].pages[1].rows[44]==300&&names.last[0].pages[1].rows[44]=="300"
+	assert names.data[world.row(names, reused)]=="new"
+	reg.restore(saved)?
+	assert world.alive(r.scene.entities, e300)&&pos.data[10]==10&&names.data[300]=="300"
+	reg.enable_cow(r, false)?
+	assert !r.cow&&pos.data[511]==511
+	reg.release(saved)
+	return true
+}
+test "ECS 800-row mixed pages retain names, numbers and recycled generations" {
+	if let ok = _large() { assert ok } else why { assert why=="" }
+}

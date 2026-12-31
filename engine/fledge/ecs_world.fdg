@@ -52,6 +52,7 @@ struct Pool[T] {
 	data: [T]
 	paged: bool // snapshots are taken, so `clean` says what changed
 	clean: [u8] // pages that are as in `last`
+	whole: bool // last still represents this entire pool
 	still: bool // slots and owners are as in `last`
 	last: [Kept[T]] // one, or none before the first snapshot
 	spare: [Page[T]] // pages that no snapshot holds
@@ -76,12 +77,13 @@ struct Links {
 struct Kept[T] {
 	pages: [Page[T]]
 	links: Links
+	whole: int // owners retaining the entire pool, excluding dirty page caches
 	held: int
 }
 
 fn entities() -> Entities = Entities { audit: none, gens: [], alive: [], free: [], later: [] }
 
-fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], paged: false, clean: [], still: false, last: [], spare: [], notify: none, made: 0 }
+fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], paged: false, clean: [], whole: false, still: false, last: [], spare: [], notify: none, made: 0 }
 
 fn create(w: Entities) -> ecs.Entity {
 	if let a = w.audit { a.structural = true }
@@ -127,8 +129,20 @@ fn changes[T](p: Pool[T], r: int) {
 	_dirty(p, r)
 }
 
+fn _detach[T](p: Pool[T]) {
+	if p.whole {
+		p.last[0].whole -= 1
+		p.whole = false
+	}
+}
+
+fn shared_pool[T](p: Pool[T]) -> bool = p.whole&&p.last[0].whole>1
+
 fn _dirty[T](p: Pool[T], r: int) {
-	if p.paged { p.clean[r/PAGE] = 0 }
+	if p.paged {
+		_detach(p)
+		p.clean[r/PAGE] = 0
+	}
 	if let notify = p.notify { notify(p.owner[r]) }
 }
 
@@ -163,6 +177,7 @@ fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
 	}
 	let r = len(p.owner)
 	if p.paged {
+		_detach(p)
 		p.still = false
 		if r%PAGE==0 { push(p.clean, 0) } else { p.clean[r/PAGE] = 0 }
 	}
@@ -173,6 +188,40 @@ fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
 	return r
 }
 
+// A failed constructor must never publish an index, owner or partial row.
+// As in World::add, the attempted access is still reported.
+fn try_put[T](p: Pool[T], e: ecs.Entity, make: fn() -> T!) -> int! {
+	if let value = make() { return put(p, e, value) } else why {
+		if let a = p.access {
+			a.owner.structural = true
+			note(a, a.owner.components)
+		}
+		if let notify = p.notify { notify(e) }
+		fail(why)
+	}
+}
+
+// Append-only presentation frames have no World membership. Validate
+// before evaluating a fallible copy of a value that may alias another row.
+fn append_sequential[T](p: Pool[T], e: ecs.Entity, make: fn() -> T!) -> int! {
+	let pos = len(p.owner)
+	if p.paged||pos!=len(p.slot)||pos!=e.index||e.index<0 { fail("Pool requires the next contiguous entity") }
+	let value = make()?
+	push(p.data, value)
+	push(p.owner, e)
+	push(p.slot, pos)
+	return pos
+}
+
+fn clear_pool[T](p: Pool[T]) {
+	if len(p.last)>0 { _forget(p) }
+	p.slot = []
+	p.owner = []
+	p.data = []
+	p.clean = []
+	p.still = false
+}
+
 // Takes the component of the entity that has this index now.
 fn drop_at[T](p: Pool[T], index: int) {
 	if index>=len(p.slot) { return }
@@ -181,6 +230,7 @@ fn drop_at[T](p: Pool[T], index: int) {
 	if let notify = p.notify { notify(p.owner[r]) }
 	let last = len(p.owner)-1
 	if p.paged {
+		_detach(p)
 		p.still = false
 		p.clean[r/PAGE] = 0
 		p.clean[last/PAGE] = 0
@@ -273,13 +323,14 @@ fn paged[T](p: Pool[T]) {
 // previous snapshot still owns its pages and the index can remain shared.
 fn prepare_parallel_write[T](p: Pool[T]) {
 	if p.paged {
+		_detach(p)
 		for i in 0..len(p.clean) { p.clean[i] = 0 }
 	}
 }
 
 fn unpaged[T](p: Pool[T]) {
 	if !p.paged { return }
-	if len(p.last)>0 { release(p, pop(p.last)) }
+	if len(p.last)>0 { _forget(p) }
 	p.clean = []
 	p.still = false
 	p.paged = false
@@ -304,6 +355,12 @@ fn keep[T](p: Pool[T]) -> Kept[T] = keep_with(p, none)
 
 fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] {
 	paged(p)
+	if p.whole {
+		let k = p.last[0]
+		k.held += 1
+		k.whole += 1
+		return k
+	}
 	let pages: [Page[T]] = []
 	for i in 0..len(p.clean) {
 		if p.clean[i]!=0 {
@@ -329,14 +386,25 @@ fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] {
 		links.slot = copy(p.slot)
 		links.owner = copy(p.owner)
 	}
-	let now = Kept { pages, links, held: 2 } // by the pool and by who asked
-	if len(p.last)>0 { release(p, pop(p.last)) }
+	let now = Kept { pages, links, held: 2, whole: 2 } // by the pool and by who asked
+	if len(p.last)>0 { _forget(p) }
 	push(p.last, now)
+	p.whole = true
 	p.still = true
 	return now
 }
 
+fn _forget[T](p: Pool[T]) {
+	_detach(p)
+	_release(p, pop(p.last))
+}
+
 fn release[T](p: Pool[T], k: Kept[T]) {
+	k.whole -= 1
+	_release(p, k)
+}
+
+fn _release[T](p: Pool[T], k: Kept[T]) {
 	k.held -= 1
 	if k.held>0 { return }
 	for page in k.pages {
@@ -380,9 +448,17 @@ fn restore_with[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
 	while len(p.clean)<len(k.pages) { push(p.clean, 1) }
 	for i in 0..len(p.clean) { p.clean[i] = 1 }
 	k.held += 1
-	if known { release(p, pop(p.last)) }
+	if known { _forget(p) }
 	push(p.last, k)
 	p.still = true
+}
+
+// A fresh copy retains the complete snapshot. Restoring a writable pool
+// only retains the pages, matching World::copyFrom on a live world.
+fn adopt[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
+	restore_with(p, k, clone)
+	k.whole += 1
+	p.whole = true
 }
 
 test "rows move as in the World of C++" {

@@ -57,7 +57,7 @@ fn _exercise() -> bool! {
 	world.clear_audit(first)
 	let next = world.create(a.scene.entities)
 	world.put(p, next, 44)
-	reg.enable_cow(a, true)
+	reg.enable_cow(a, true)?
 	world.clear_audit(first)
 	let saved = reg.keep(a)
 	reg.set_audit(b, second)
