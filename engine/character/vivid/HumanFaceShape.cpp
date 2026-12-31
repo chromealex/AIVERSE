@@ -16,7 +16,8 @@ using namespace render;
 bool isPortraitGroom(const Model& m,size_t i){
  if(i>=m.nodes.size() || i>=m.bindWorld.size())return false;
  const auto& g=m.nodes[i];
- if(g.name!="Groom" || g.skin>=0 || g.mesh<0 || g.parent<0 ||
+ const bool lashes=g.name=="Lashes";
+ if((!lashes && g.name!="Groom") || g.skin>=0 || g.mesh<0 || g.parent<0 ||
     size_t(g.parent)>=m.nodes.size() || size_t(g.parent)>=m.bindWorld.size())return false;
  const auto& h=m.nodes[g.parent];
  if(h.skin>=0 || h.mesh<0 || h.mesh==g.mesh || m.meshes.at(h.mesh).name!="VividHead")return false;
@@ -25,7 +26,7 @@ bool isPortraitGroom(const Model& m,size_t i){
  for(const auto& part:mesh.primitives){
   if(part.material<0 || size_t(part.material)>=m.materials.size())return false;
   const auto& name=m.materials[part.material].name;
-  if(name!="VIVID_AGE_Chestnut" && name!="VIVID_AGE_Ash")return false;
+  if(lashes ? name!="Lashes" : (name!="VIVID_AGE_Chestnut" && name!="VIVID_AGE_Ash"))return false;
  }
  for(int j=0;j<16;++j)if(m.bindWorld[i].m[j]!=m.bindWorld[g.parent].m[j])return false;
  return true;
@@ -321,8 +322,9 @@ const HumanFaceShape* portraitSelection(const Model& model,const HumanFaceShape*
  if(authored)return authored;
  static const HumanFaceShape catalog=[] {HumanFaceShape s;s.meshes={"VividHead"};return s;}();
  bool found=false;
- for(const auto& node:model.nodes){
-  if(node.mesh<0 || model.meshes.at(size_t(node.mesh)).name!="VividHead")continue;
+ for(size_t i=0;i<model.nodes.size();++i){
+  const auto& node=model.nodes[i];
+  if(node.mesh<0 || model.meshes.at(size_t(node.mesh)).name!="VividHead" || isPortraitGroom(model,i))continue;
   if(found)return nullptr;
   found=true;
  }

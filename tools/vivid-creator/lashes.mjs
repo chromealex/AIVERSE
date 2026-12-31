@@ -41,7 +41,7 @@ for (const frame of input) {
     }
     assert.equal(curve.ustOn.length, EGRI_N);
     assert.equal(Math.sign(curve.ustOn[0][0]), i ? 1 : -1);
-    const strands = kirpikKur(curve, ADAM.tohum+7*i);
+    const strands = kirpikKur(curve, ADAM.tohum+7*i, frame.wet ? 1 : 0);
     for (const s of strands) {
       const control = [s.p0,s.p1,s.p2].map(p => p.map((v,k) => (v+centre[k])*.001));
       const radius = Array.from({length:11}, (_,j) => kirpikYari(s,j/10)*.001);

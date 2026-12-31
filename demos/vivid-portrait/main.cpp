@@ -324,9 +324,9 @@ int nemiMain(int,char**){
         render::ModelDraw draw;
         draw.model=visible.get();
         if(contact.lids.available())draw.flags|=render::kDrawKeepMorphPipeline;
-        draw.pose=contact.lids.sample(blink);
-        draw.world=render::mat4::identity();
         auto& weather=scene.get<vivid::FaceWeather>(subject);
+        draw.pose=contact.lids.sample(blink,weather.film*(1.f-weather.frost));
+        draw.world=render::mat4::identity();
         const auto elapsed=std::clamp(dt,0.,.1);
         contact.releases.clear();
         vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,elapsed,

@@ -20,6 +20,34 @@ int main(){try{
   auto w=lids.sample(.5f)->front().w;
   check(w[0]==0&&w[1]==.33f&&w[2]==.125f&&w[3]==0&&w[4]==.375f,"relative blink blend");
   check(!lids.sample(0)&&lids.sample(1)->front().w[4]==.75f,"blink reset");
+  {
+   auto m=head;
+   m.materials.emplace_back().name="Lashes";
+   m.nodes.emplace_back();
+   m.nodes[1].name="Lashes";m.nodes[1].mesh=1;m.nodes[1].parent=0;
+   m.meshes.push_back(mesh);
+   auto& child=m.meshes.back();
+   child.primitives.emplace_back().material=0;
+   for(int age:{8,24,58,90}){
+    child.morphTargetNames.push_back("VIVID_WET_OPEN_"+std::to_string(age));
+    child.morphTargetNames.push_back("VIVID_WET_CLOSED_"+std::to_string(age));
+   }
+   m.finalize();
+   vivid::HumanPortraitBlink coupled;
+   check(vivid::portraitSelection(m,nullptr)!=nullptr,"groom hid standalone portrait");
+   check(coupled.bind(m,{{"VIVID_AGE_24",.75f}}) && coupled.hasWetLashes(),"lash bind");
+   const auto open=*coupled.sample(0,1);
+   check(open[1].w[7]==.75f && open[1].w[9]==.25f && open[1].w[8]==0,"wet rest");
+   auto mid=*coupled.sample(.5f,.5f);
+   check(mid[1].w[4]==mid[0].w[4] && mid[1].w[7]==.1875f && mid[1].w[8]==.1875f &&
+         mid[1].w[9]==.0625f && mid[1].w[10]==.0625f,"partial wet closure");
+   mid[0].w[4]=.75f;mid[1].w[1]=.9f;
+   check(coupled.applyLashes(mid,1) && mid[1].w[7]==0 && mid[1].w[8]==.75f &&
+         mid[1].w[1]==.9f && mid[0].w[4]==.75f,"authored wet closure");
+   check(!coupled.sample(0,0) && coupled.sample(1,0)->at(1).w[8]==0,"dry reset");
+   m.meshes.back().morphTargetNames.pop_back();
+   check(!coupled.bind(m,{}) && !coupled.hasWetLashes(),"partial wet channel set");
+  }
   render::Pose animated(1);
   animated[0].w[1]=.9f;
   animated[0].t.x=.5f;

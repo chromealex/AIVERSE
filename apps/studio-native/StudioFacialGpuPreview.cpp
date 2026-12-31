@@ -588,9 +588,14 @@ bool StudioFacialGpuPreview::submit(
     draw.model=model_;
     // Generated face idle uses the same clock as standard eyeBlink
     // channels. The compare view and imported animation own their poses.
-    if(!binding.compareOriginal() && animation.faceIdle && animation.clip.empty() &&
-       lids_.apply(pose_,vivid::humanIdleBlink(animator_.time(0))))
-        draw.flags|=render::kDrawKeepMorphPipeline;
+    if(!binding.compareOriginal()){
+        const auto wet=binding.appearance()?binding.appearance()->get("skin.wetness")*
+            (1.f-binding.appearance()->get("portrait.frost")):0.f;
+        const bool overlay=animation.faceIdle && animation.clip.empty()
+            ? lids_.apply(pose_,vivid::humanIdleBlink(animator_.time(0)),wet)
+            : lids_.applyLashes(pose_,wet);
+        if(overlay)draw.flags|=render::kDrawKeepMorphPipeline;
+    }
     draw.pose=&pose_;
     const float runoffDt=animation.playing?frameDt:0.f;
     std::vector<vivid::FaceDeparture>* releases=nullptr;

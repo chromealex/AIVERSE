@@ -11,9 +11,12 @@ MATURE = 1-.7541036990928056
 
 
 class Mesh:
-    def __init__(self, path):
+    def __init__(self, path, *, portrait=False):
         self.doc = json.loads(path.read_text())
-        self.mesh, = self.doc['meshes']
+        if portrait:
+            self.mesh = self.doc['meshes'][0]
+        else:
+            self.mesh, = self.doc['meshes']
         self.names = self.mesh['extras']['targetNames']
         self.buffers = []
         for b in self.doc['buffers']:

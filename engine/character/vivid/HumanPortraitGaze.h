@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render/Animation.h"
+#include "HumanFaceShape.h"
 #include <map>
 #include <algorithm>
 #include <array>
@@ -14,16 +15,18 @@ float portraitCatalogMatureWeight();
 class HumanPortraitBlink {
     render::Pose pose;
     size_t node=0;
-    std::array<size_t,4> slots{};
+    size_t lashes=0;
+    std::array<size_t,4> slots{},wetOpen{},wetClosed{};
     std::array<float,4> factors{};
 public:
     bool bind(const render::Model& head,const std::map<std::string,float>& ages) {
         pose.clear();
+        lashes=head.nodes.size();
         for(node=0;node<head.nodes.size();++node){
             const int index=head.nodes[node].mesh;
             if(index<0 || size_t(index)>=head.meshes.size())continue;
             const auto& mesh=head.meshes[index];
-            if(mesh.name!="VividHead")continue;
+            if(mesh.name!="VividHead" || isPortraitGroom(head,node))continue;
             const auto& names=mesh.morphTargetNames;
             const bool catalog=std::find(names.begin(),names.end(),"VIVID_TRANSFER_58")!=names.end();
             // The unrecorded anchor is 24 on catalog heads and 58 on
@@ -42,22 +45,55 @@ public:
                 factors[i]=std::max(0.f,factors[i]);
                 remaining-=factors[i];
             }
+            for(size_t j=0;j<head.nodes.size();++j){
+                const auto& child=head.nodes[j];
+                if(child.parent!=int(node) || child.name!="Lashes")continue;
+                if(lashes!=head.nodes.size() || !isPortraitGroom(head,j))return false;
+                const auto& channels=head.meshes[child.mesh].morphTargetNames;
+                if(channels.size()!=names.size()+8 || channels.size()>render::kMaxMorphTargets ||
+                   !std::equal(names.begin(),names.end(),channels.begin()))return false;
+                for(size_t i=0;i<slots.size();++i){
+                    const auto age=std::to_string(anchors[i]);
+                    const auto begin=channels.begin()+names.size();
+                    auto open=std::find(begin,channels.end(),"VIVID_WET_OPEN_"+age);
+                    auto shut=std::find(begin,channels.end(),"VIVID_WET_CLOSED_"+age);
+                    if(open==channels.end() || shut==channels.end())return false;
+                    wetOpen[i]=size_t(open-channels.begin());
+                    wetClosed[i]=size_t(shut-channels.begin());
+                }
+                lashes=j;
+            }
             render::bindPose(head,pose);
             return true;
         }
         return false;
     }
     bool available() const { return !pose.empty(); }
-    // Only the four measured channels belong to this overlay. Keep the
-    // animator's transforms, identity, other expressions and rig corrections.
-    bool apply(render::Pose& target,float amount) const {
-        if(!available() || target.size()!=pose.size() || !std::isfinite(amount))return false;
-        for(size_t i=0;i<slots.size();++i)
-            target[node].w[slots[i]]=std::clamp(amount,0.f,1.f)*factors[i];
+    // Mirror authored blink weights on the fibre child. Wet targets are
+    // relative to their matching dry pose, including at full closure.
+    bool hasWetLashes() const { return lashes<pose.size(); }
+    bool applyLashes(render::Pose& target,float moisture) const {
+        if(!hasWetLashes() || target.size()!=pose.size() || !std::isfinite(moisture))return false;
+        const float wet=std::clamp(moisture,0.f,1.f);
+        auto& weights=target[lashes].w;
+        for(size_t i=0;i<slots.size();++i){
+            const auto closed=target[node].w[slots[i]];
+            const auto w=std::clamp(closed,0.f,factors[i]);
+            weights[slots[i]]=closed;
+            weights[wetOpen[i]]=wet*(factors[i]-w);
+            weights[wetClosed[i]]=wet*w;
+        }
         return true;
     }
-    const render::Pose* sample(float amount) {
-        return amount>0 && apply(pose,amount)?&pose:nullptr;
+    bool apply(render::Pose& target,float amount,float moisture=0) const {
+        if(!std::isfinite(moisture) || !available() || target.size()!=pose.size() || !std::isfinite(amount))return false;
+        for(size_t i=0;i<slots.size();++i)
+            target[node].w[slots[i]]=std::clamp(amount,0.f,1.f)*factors[i];
+        if(hasWetLashes())applyLashes(target,moisture);
+        return true;
+    }
+    const render::Pose* sample(float amount,float moisture=0) {
+        return (amount>0 || (hasWetLashes() && moisture>0)) && apply(pose,amount,moisture)?&pose:nullptr;
     }
     // Refit once after a shape or gaze edit. The measured globes have
     // no authored vertex colours. Carry signed margin distances in the

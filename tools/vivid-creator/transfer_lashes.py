@@ -46,7 +46,7 @@ def catalog_arcs(margin, closed, eye, sign):
     return frames
 
 
-def curves(checkout, h, actor):
+def curves(checkout, h, actor, wet=False):
     frames = []
     for age in AGES:
         if actor is None:
@@ -56,6 +56,9 @@ def curves(checkout, h, actor):
                 points += h.channel(skin, 'VIVID_AGE_'+str(age))
             for closed in (False, True):
                 p = points+sparse(h, skin, age) if closed else points
+                # The dense eyelid bake appends PN vertices after the original cage.
+                if len(p) == 165855 + 167427:
+                    p = p[:165855]
                 data = base64.b64encode(p.astype('<f4').tobytes()).decode('ascii')
                 frames.append(dict(age=age, closed=closed, head=data))
         else:
@@ -70,6 +73,8 @@ def curves(checkout, h, actor):
                     p += h.channel(globe, 'VIVID_TRANSFER_'+str(age))
                 eyes.append(catalog_arcs(margin, closed, p, sign))
             frames.extend(dict(sides=pair) for pair in zip(*eyes, strict=True))
+    for frame in frames:
+        frame["wet"] = wet
     script = Path(__file__).with_name('lashes.mjs').resolve()
     cmd = ['node', '--no-opt', '--js-float16array', '--experimental-transform-types',
            '--disable-warning=ExperimentalWarning', '--permission',
@@ -167,9 +172,76 @@ def bake(checkout, pack, output):
     print(actor or 'nobody', len(samples[0]), 'fibres', count, 'vertices', texels, 'morph texels')
 
 
+def wet_pack(checkout, pack, output):
+    """Add wet-open and wet-shut corrections to an existing dry pack."""
+    if output.exists() or pack in output.parents or any(p.is_symlink() for p in pack.rglob('*')):
+        raise ValueError('Expected a local pack and a new destination')
+    path = pack/'head.gltf'
+    actor = None
+    if not path.exists():
+        path, = pack.glob('VividHeads/*/*-short.gltf')
+        actor = path.stem.split('-')[0]
+    h = Mesh(path, portrait=True)
+    doc = h.doc
+    lash = part(h, 'Lashes')
+    source, = [i for i, b in enumerate(doc['buffers']) if b['uri'] == 'fibres.bin']
+    data = bytearray(h.buffers[source])
+    if len(data) != doc['buffers'][source]['byteLength'] or len(data) % 4:
+        raise ValueError('Invalid dry fibre buffer')
+    dry = curves(checkout, h, actor)
+    wet = curves(checkout, h, actor, wet=True)
+    extra = []
+    names = []
+    for index, (a, b) in enumerate(zip(dry, wet, strict=True)):
+        if any(x['control'][0] != y['control'][0] or x['radius'] != y['radius']
+               for x, y in zip(a, b, strict=True)):
+            raise ValueError('Wet lash root or radius changed')
+        age = AGES[index//2]
+        names.append(('VIVID_WET_CLOSED_' if index % 2 else 'VIVID_WET_OPEN_')+str(age))
+        target = {}
+        for field, initial, changed in zip(('POSITION', 'NORMAL'), geometry(a), geometry(b), strict=True):
+            if field == 'POSITION':
+                stored = (pose(h, lash, actor, age) if actor else h.channel(lash, None))
+                if not actor and age != 58:
+                    stored += h.channel(lash, 'VIVID_AGE_'+str(age))
+                if index % 2:
+                    stored += h.channel(lash, 'VIVID_BLINK_'+str(age))
+                if not np.allclose(stored, initial, rtol=0, atol=1e-7):
+                    raise ValueError('Pack uses different dry lash curves')
+            delta = (changed-initial).astype('<f4')
+            if not np.isfinite(delta).all():
+                raise ValueError('Nonfinite wet fibre')
+            doc['bufferViews'].append(dict(buffer=source, byteOffset=len(data), byteLength=delta.nbytes))
+            data.extend(delta.tobytes())
+            target[field] = len(doc['accessors'])
+            doc['accessors'].append(dict(bufferView=len(doc['bufferViews'])-1, count=len(delta),
+                componentType=5126, type='VEC3', min=delta.min(0).tolist(), max=delta.max(0).tolist()))
+        extra.append(target)
+    doc['buffers'][source]['byteLength'] = len(data)
+    h.mesh['primitives'].remove(lash)
+    lash['targets'].extend(extra)
+    node = doc['nodes'][0]
+    if node['mesh'] != 0 or node['name'] != 'Head' or len(doc['nodes']) != len(doc['meshes']):
+        raise ValueError('Expected a standalone portrait')
+    node.setdefault('children', []).append(len(doc['nodes']))
+    doc['nodes'].append(dict(name='Lashes', mesh=len(doc['meshes'])))
+    doc['meshes'].append(dict(name='VividHead', primitives=[lash],
+        weights=h.mesh['weights']+[0]*len(names), extras=dict(targetNames=h.names+names)))
+    texels = sum(2*len(p['targets'])*doc['accessors'][p['attributes']['POSITION']]['count']
+                 for mesh in doc['meshes'] for p in mesh['primitives'])
+    if texels > 1 << 24:
+        raise ValueError('Morph texture capacity exceeded')
+    shutil.copytree(pack, output)
+    dest = output/path.relative_to(pack)
+    (dest.parent/'fibres.bin').write_bytes(data)
+    dest.write_text(json.dumps(doc, separators=(',', ':')))
+    print(actor or 'nobody', 'wet channels', len(names), 'morph texels', texels)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('checkout', 'pack', 'output'):
         parser.add_argument(key, type=Path)
+    parser.add_argument('--wet', action='store_true', help='Add moisture channels to an existing dry pack')
     args = parser.parse_args()
-    bake(args.checkout.resolve(), args.pack.resolve(), args.output.resolve())
+    (wet_pack if args.wet else bake)(args.checkout.resolve(), args.pack.resolve(), args.output.resolve())

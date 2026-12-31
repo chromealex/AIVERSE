@@ -433,3 +433,11 @@ Compare the four reference portraits with the dense measured head at
 DPR2. Check colour and brightness across lit and shaded facial regions,
 including separate probes outside the calibration points. Keep Studio
 and HTML5 on one rig. Check the same preset on catalog heads.
+
+### Lash moisture
+
+Use the original seeded dry and wet curves on all four age anchors.
+Preserve blink deltas and root positions on measured and transferred
+heads. Keep the extra channels local to the lash fibres and consume
+existing surface moisture in linked Studio and HTML5. Test dry reset,
+partial closure, budget and actual rendered differences.

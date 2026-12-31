@@ -307,8 +307,13 @@ HumanImportedAsset importHumanAsset(const HumanImportManifest& m,
         throw std::runtime_error("VIVID import: model has no CPU vertices");
     // Catalog portraits have a single Head node. Supply its identity parent
     // without reindexing any source vertex, animation channel or node.
-    const bool portraitLayout=(out.model->nodes.size()==1 && out.model->meshes.size()==1) ||
-        (out.model->nodes.size()==2 && out.model->meshes.size()==2 && isPortraitGroom(*out.model,1));
+    bool portraitLayout=!out.model->nodes.empty() && out.model->nodes.size()<=3 &&
+        out.model->meshes.size()==out.model->nodes.size();
+    for(size_t i=1;portraitLayout && i<out.model->nodes.size();++i){
+        const auto& child=out.model->nodes[i];
+        portraitLayout=child.parent==0 && child.mesh==int(i) && isPortraitGroom(*out.model,i) &&
+            (i==1 || child.name!=out.model->nodes[1].name);
+    }
     if(m.dnaPath.empty() && portraitLayout &&
        out.model->nodes[0].name=="Head" && out.model->nodes[0].mesh==0 &&
        out.model->meshes[0].name=="VividHead" && out.model->skins.empty()) {

@@ -1805,7 +1805,24 @@ The offline helper samples upstream kirpikKur and kirpikYari at ages 8, 24,
 58 and 90 in both lid poses. Each tapered strand follows a quadratic curve
 with ten segments and triangular cross sections. The Lashes primitive retains
 its slot. Every other primitive keeps its original buffer references.
-Dry fibres interpolate with age and blink. Wet clumping is not simulated.
+Dry fibres interpolate with age and blink.
+
+For wet clumping, run a second pass after the dry fibre fit and optional
+dense lid bake, before Studio packing. Use the same pinned checkout.
+
+```sh
+python3 -B tools/vivid-creator/transfer_lashes.py --wet "$NOBODY" "$DRY_PACK" "$WET_PACK"
+python3 -B tests/vivid/portrait_wet_lashes.py "$NOBODY" "$WET_PACK"
+```
+
+This moves Lashes into a rigid child of Head. Only that mesh carries
+eight additional GPU targets. They store the difference from dry to
+saturated kirpikKur curves with open and shut eyes at each age. The
+preview blends the endpoints by the liquid fraction of the existing
+surface film. This approximates intermediate curl and clumping. It
+keeps root centres fixed and preserves the dry taper. The catalog
+fit uses its own lid arcs. No new texture or runtime script is needed.
+Keep the updated fibres.bin and glTF together.
 
 ### Large measured heads in native Studio
 
