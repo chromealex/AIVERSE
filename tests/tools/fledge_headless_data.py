@@ -132,10 +132,12 @@ def exercise(base, source):
     views.mkdir(parents=True)
     (views / "scene.fdg").write_text("// local view")
     (external / "maps/b.json").write_text('{"viewScripts":["scripts/view/scene.fdg"]}')
+    pack(external, False)
     configure("ON", f"-DNEMI_CONTENT_DIR={external}", "-DNEMI_NATIVE_DIR=")
     verify("ON", "--build", build, "--target", "nemi_headless_data_check")
     (views / "scene.fdg").write_text('require("view.hud")')
     (views / "hud.lua").write_text("return {}")
+    pack(external, True)
     native = external / "native"
     native.mkdir()
     (native / "project_native.fdg").write_bytes((repo / "tests/fledge/pulse/native/project_native.fdg").read_bytes())
@@ -239,6 +241,7 @@ def exercise(base, source):
     scripts.mkdir()
     (scripts / "logic.lua").write_text("-- test")
     rules.write_text('{"scripts":["scripts/logic.lua"]}')
+    pack(project, True)
     binding = repo / "tests/fledge/rules/lab_rules.fdg"
     configure("OFF")
     configure("ON", f"-DNEMI_FLEDGE_RULES={binding}")
@@ -287,6 +290,7 @@ def exercise(base, source):
     configure("OFF", "-DNEMI_FLEDGE_RULES_MAP=")
     rules.write_text('{"scripts":["scripts/missing.lua"]}')
     configure("OFF")
+    (project / "content.rpak").rename(base / "bound.rpak")
     scripts.rename(base / "scripts")
     rules.write_text("{}")
     configure("ON", "-DNEMI_FLEDGE_RULES=")

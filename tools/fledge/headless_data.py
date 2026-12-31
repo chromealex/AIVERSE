@@ -154,7 +154,10 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         raise ValueError("linked pack")
     if pack.exists():
         actor = manifest.get("module") == "actor"
-        if not pack.is_file() or (not actor and (bound or view_only or native.exists())):
+        # main.cpp loads embedded scripts from the same loose project
+        # reader as JSON. A public client pack supplies neither installers
+        # nor scripts, and cannot satisfy missing loose dependencies.
+        if not pack.is_file():
             raise ValueError("unsupported content pack")
         with pack.open("rb") as stream:
             header = stream.read(64)
@@ -181,8 +184,6 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         raise ValueError("missing rules name")
     fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
     docs = [doc for _, doc in fragments]
-    if view_only and manifest.get("module", "game") != "game":
-        raise ValueError("expected game views")
     base = [name for doc in docs for name in doc.get("scripts") or []]
     sequences = {}
     game_map = manifest.get("module", "game") == "game"
@@ -194,7 +195,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
     if lab or catalog or view_only:
-        if manifest.get("module", "game") != "game":
+        if not game_map and not (view_only and manifest.get("module") == "voxel"):
             raise ValueError("unexpected scripted module")
         # game.json need not list every CLI map. Check any extra map before
         # selecting the built-in registration and again at build time.
@@ -206,7 +207,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
                 raise ValueError("linked project map input")
             name = path.relative_to(root).as_posix()
             if path.suffix == ".json" and name not in sequences:
-                read(name, game_map=True)
+                read(name, game_map=game_map)
     if view_only:
         _view_dependencies(root, view_sources, view_files, names)
     if rules_map is not None:

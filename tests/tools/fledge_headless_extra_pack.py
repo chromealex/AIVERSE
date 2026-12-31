@@ -1,5 +1,6 @@
 """Loose game and voxel JSON stays authoritative with extra client packs."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import statistics
@@ -13,9 +14,10 @@ import fledge_headless_actor_content as content
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.fledge.headless_data import inputs
+from tools.fledge.build_battle import _document
 
 
-def compare(programs, templates, root):
+def compare(programs, templates, root, views=False):
     for name in ("skirmish", "voxel_sandbox"):
         source = templates / name
         project = root / name
@@ -25,6 +27,17 @@ def compare(programs, templates, root):
             dest = project / file
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / file, dest)
+        if views:
+            rules = project / "rules.json"
+            doc = _document(rules)
+            doc["viewScripts"] = ["scripts/view/main.lua"]
+            rules.write_text(json.dumps(doc))
+            view = project / "scripts/view"
+            view.mkdir(parents=True)
+            (view / "main.lua").write_text('return require("view.hud")')
+            (view / "hud.lua").write_text("return {}")
+            names = inputs(project, view_only=True)
+            assert "scripts/view/hud.lua" in names
         baseline = None
         for layout in ("loose", "stored", "split"):
             if layout != "loose":
@@ -32,11 +45,11 @@ def compare(programs, templates, root):
                 # bundled rules instead of the loose document must fail.
                 with patch.object(content, "CELL", b"rules.json"), patch.object(content, "BODY", b"{"):
                     content.pack(project, layout == "split")
-                assert set(inputs(project)) == set(names) | {"content.rpak"}
+                assert set(inputs(project, view_only=views)) == set(names) | {"content.rpak"}
             samples = []
             for _ in range(15):
                 start = time.perf_counter_ns()
-                inputs(project)
+                inputs(project, view_only=views)
                 samples.append(time.perf_counter_ns() - start)
             for i, program in enumerate(programs):
                 log = root / f"{name}-{layout}-{i}.log"
@@ -57,7 +70,7 @@ def compare(programs, templates, root):
         body = archive.read_bytes()
         archive.write_bytes(body[:56] + len(body).to_bytes(8, "little") + body[64:])
         try:
-            inputs(project)
+            inputs(project, view_only=views)
         except ValueError:
             pass
         else:
@@ -66,7 +79,7 @@ def compare(programs, templates, root):
         # A pack cannot substitute for an absent loose document.
         (project / "rules.json").rename(project / "moved.json")
         try:
-            inputs(project)
+            inputs(project, view_only=views)
         except ValueError:
             continue
         raise AssertionError("a client pack replaced missing loose rules")
@@ -78,4 +91,6 @@ if __name__ == "__main__":
         parser.add_argument(key, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
-        compare((args.native.resolve(), args.fledge.resolve()), args.templates.resolve(), Path(temp))
+        for views in (False, True):
+            compare((args.native.resolve(), args.fledge.resolve()), args.templates.resolve(),
+                    Path(temp) / ("views" if views else "plain"), views)
