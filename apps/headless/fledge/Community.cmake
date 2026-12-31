@@ -95,20 +95,24 @@ function(nemi_add_community checkout)
         set(NEMI_FLEDGE_RULES "")
         set(NEMI_FLEDGE_RULES_MAP "")
         include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Standalone.cmake")
-        if(NOT _headless_arch MATCHES "^(arm64|x86_64)$")
-            return()
-        endif()
+    endif()
+    # The compiler emits a separate Darwin spool ABI and replay identity per slice.
+    # A verified community kit above is still bound to exactly one architecture.
+    set(_community_arch OFF)
+    if(_headless_arch MATCHES "^(arm64|x86_64)$" OR (APPLE AND _headless_arch STREQUAL "universal"))
+        set(_community_arch ON)
+    elseif(checkout)
+        return()
     endif()
     # Do not cache a platform-dependent default when reusing a build tree.
     set(_community_host OFF)
     if(DEFINED NEMI_FLEDGE_COMMUNITY_HOST)
         set(_community_host "${NEMI_FLEDGE_COMMUNITY_HOST}")
-    elseif(APPLE AND _headless_arch MATCHES "^(arm64|x86_64)$" AND NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$")
+    elseif(APPLE AND _community_arch AND NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$")
         set(_community_host ON)
     endif()
     if(_community_host)
-        if(NOT ((APPLE AND _headless_arch MATCHES "^(arm64|x86_64)$") OR
-                (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND _headless_arch MATCHES "^(arm64|x86_64)$")))
+        if(NOT _community_arch OR NOT (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
             message(FATAL_ERROR "The Fledge job spool requires macOS or Linux on arm64/x86_64")
         endif()
         nemi_fledge_standalone_program(nemi_community_llm_host community headless/community community)
@@ -117,6 +121,11 @@ function(nemi_add_community checkout)
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_host.py" $<TARGET_FILE:nemi_community_llm_host>
                 --numeric-mode "${NEMI_NUMERIC_MODE}")
             if(APPLE)
+                if(_headless_arch STREQUAL "universal")
+                    add_test(NAME fledge_community_universal COMMAND "${Python3_EXECUTABLE}" -B
+                        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_universal.py"
+                        $<TARGET_FILE:nemi_community_llm_host> --numeric-mode "${NEMI_NUMERIC_MODE}")
+                endif()
                 add_test(NAME fledge_community_auto COMMAND "${CMAKE_COMMAND}"
                     "-DSOURCE=${NEMI_FLEDGE_SOURCE}" "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/community-auto-test"
                     -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_auto.cmake")
