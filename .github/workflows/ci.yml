@@ -87,8 +87,26 @@ jobs:
           key: ${{ github.job }}-${{ matrix.arch }}-${{ matrix.cc }}
           max-size: 1G
           save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check standalone runner selection tests
+        if: matrix.cc == 'clang'
+        run: python3 -B .github/scripts/test-check-headless-runner.py
+      - name: Install pinned Fledge for the Clang match runner
+        if: matrix.cc == 'clang'
+        run: bash .github/scripts/setup-fledge.sh
       - name: Configure
-        run: cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+        shell: bash
+        run: |
+          # Keep GCC as the native checksum reference. Network hosts switch separately.
+          options=()
+          if [[ "${{ matrix.cc }}" == clang ]]; then
+            options=(-DNEMI_FLEDGE_SOURCE="$NEMI_FLEDGE_SOURCE" -DNEMI_FLEDGE_HEADLESS=AUTO -DNEMI_FLEDGE_NETWORK=OFF -DNEMI_FLEDGE_BATTLE=OFF -DNEMI_FLEDGE_COMMUNITY_HOST=OFF)
+          fi
+          cmake --preset linux-release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "${options[@]}"
+      - name: Build standalone runner before the parallel desktop build
+        if: matrix.cc == 'clang'
+        run: |
+          cmake --build build/linux-release --target nemi_headless --parallel 2
+          python3 -B .github/scripts/check-headless-runner.py build/linux-release build/linux-release/nemi_headless
       - name: Native graph and subsurface materials on Mesa
         if: inputs.graph_materials && matrix.arch == 'x64' && matrix.cc == 'gcc'
         env:
@@ -313,22 +331,31 @@ jobs:
       # a kept tree. The universal Xcode build took ~2 h per push there and held the only Mac runner, so
       # perf-regress waited for hours. The universal (arm64 + x86_64) Xcode build stays on hosted runs
       # and in release packaging.
+      - name: Install pinned Fledge for the Mac match runner
+        run: bash .github/scripts/setup-fledge.sh
       - name: Build (own Mac arm64, otherwise universal Xcode)
+        shell: bash
         run: |
+          options=(-DNEMI_FLEDGE_SOURCE="$NEMI_FLEDGE_SOURCE" -DNEMI_FLEDGE_HEADLESS=AUTO -DNEMI_FLEDGE_NETWORK=OFF -DNEMI_FLEDGE_BATTLE=OFF -DNEMI_FLEDGE_COMMUNITY_HOST=OFF)
           if [ "$NEMI_OWN_MAC" = "true" ]; then
             if command -v ninja >/dev/null; then
               dir=build/macos-ninja; bin=$dir/Release
               .github/scripts/drop-moved-cmake-tree.sh "$dir"
-              cmake -S . -B "$dir" -G "Ninja Multi-Config" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+              cmake -S . -B "$dir" -G "Ninja Multi-Config" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "${options[@]}"
             else
               dir=build/macos-make; bin=$dir
               .github/scripts/drop-moved-cmake-tree.sh "$dir"
-              cmake -S . -B "$dir" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+              cmake -S . -B "$dir" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "${options[@]}"
             fi
-            cmake --build "$dir" --config Release --parallel "$(sysctl -n hw.ncpu)"
           else
             dir=build/macos; bin=$dir/Release
-            cmake --preset macos
+            cmake --preset macos "${options[@]}"
+          fi
+          cmake --build "$dir" --config Release --target nemi_headless --parallel 2
+          python3 -B .github/scripts/check-headless-runner.py "$dir" "$bin/nemi_headless"
+          if [ "$NEMI_OWN_MAC" = "true" ]; then
+            cmake --build "$dir" --config Release --parallel "$(sysctl -n hw.ncpu)"
+          else
             cmake --build "$dir" --config Release -- -quiet
           fi
           { echo "MAC_BUILD=$dir"; echo "MAC_BIN=$bin"; } >> "$GITHUB_ENV"
