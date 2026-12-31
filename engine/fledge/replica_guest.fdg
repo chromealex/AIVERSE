@@ -1,0 +1,180 @@
+// ReplicaClient.cpp. The connection and game callbacks share the native
+// viewer's rows, clocks, acknowledgements and interpolation.
+// GPU-TWIN and SIMD exempt for serial transport and callback dispatch.
+use match_bytes as bytes
+use net_conn as net
+use replica_client as view
+use replica_schema as schema
+use replica_viewer as core
+
+struct Options {
+	delay,least,most,jump,further:u32
+	bend:f32
+	repeats:int
+	adapts:bool
+}
+
+fn defaults() -> Options = Options {delay:100,least:0,most:300,jump:1000,further:250,bend:0.05,repeats:5,adapts:false}
+
+struct Client {
+	v:core.Viewer
+	conn:net.Conn?
+	sent:bool
+	polled:long
+	hint:int
+	create,destroy:fn(int)
+	change:fn(int,int)
+	message:fn(int,[u8])
+}
+
+fn _quiet() {}
+
+fn client(defs:schema.Schema,conn:net.Conn?,o:Options) -> Client {
+	let layout=schema.layout(defs)
+	let asked=core.ReplicaView {delay:f64(o.delay),least:f64(o.least),most:f64(o.most),
+		bend:o.bend>=0.0 ? f64(min(o.bend,f32(0.5))) : 0.0,jump:f64(o.jump),further:f64(o.further),
+		hash:layout.hash,class_bits:layout.class_bits,repeats:min(core.MOST_FRAMES,max(1,o.repeats)),adapts:o.adapts}
+	let v=core.new_viewer(asked,layout.rows,layout.fields,layout.snaps,layout.patched,
+		(a,b,c,d,e,f,g,h,i,j)=>_quiet())
+	return Client {v,conn,sent:false,polled:0,hint:0,create:id=>_quiet(),destroy:id=>_quiet(),
+		change:(id,field)=>_quiet(),message:(channel,m)=>_quiet()}
+}
+
+fn close(g:Client) {
+	if let conn=g.conn { conn.close() }
+}
+
+fn _take(g:Client,m:[u8],now:long) {
+	let v=g.v
+	let n=core._got(v,len(m),u64(now),bytes.at(m))
+	if v.now[0].refused { close(g) }
+	if n==0 { return }
+	// A callback may query the viewer or poll again.
+	let news=v.news[..n]
+	for event in news {
+		let id=event.thing
+		if event.field==core.APPEARED { g.create(id) }
+		else if event.field==core.GONE { g.destroy(id) }
+		else if event.field==core.CALLED { g.message(id,m[7..]) }
+		else { g.change(id,event.field) }
+	}
+}
+
+fn poll(g:Client,now:long) {
+	if let c=g.conn {
+		let v=g.v
+		g.polled=now
+		c.update(now)
+		if c.state()==net.ConnState.Closed||v.now[0].refused { return }
+		if !g.sent&&c.state()==net.ConnState.Connected {
+			let n=core._hello(v)
+			c.say(bytes.at(v.packet),n)
+			g.sent=true
+		}
+		for _ in 0..4096 {
+			if v.now[0].refused { break }
+			if let m=net.hear(c) { _take(g,m,now) } else { break }
+		}
+		let n=core._goes(v,u64(now))
+		if n>0 { c.show(bytes.at(v.packet),n) }
+		if !v.now[0].refused { c.update(now) }
+	}
+}
+
+fn connected(g:Client) -> bool {
+	if let c=g.conn { return !g.v.now[0].refused&&c.state()==net.ConnState.Connected }
+	return false
+}
+
+fn ready(g:Client) -> bool = g.v.now[0].welcomed&&g.v.now[0].has_snapshot&&connected(g)
+fn slot(g:Client) -> int = g.v.now[0].slot
+fn last_applied_input(g:Client) -> long = g.v.now[0].applied
+
+fn send_input(g:Client,m:[u8]) -> long =
+	core._input(g.v,min(len(m),core.MOST_FRAME),bytes.at(m))&4294967295
+
+fn send(g:Client,channel:int,m:[u8]) {
+	if channel<0||channel>65535 { return }
+	if let c=g.conn {
+		let n=core._send(g.v,len(m),channel,bytes.at(m))
+		c.say(bytes.at(g.v.packet),n)
+	}
+}
+
+fn objects(g:Client) -> [int] = map(g.v.known,k=>k.thing)
+
+fn _find(g:Client,id:int) -> int {
+	let a=g.v.known
+	for i in g.hint..min(g.hint+2,len(a)) {
+		if a[i].thing==id { g.hint=i; return a[i].row }
+	}
+	let k=view.place(a,0,id)
+	if k==len(a)||a[k].thing!=id { return -1 }
+	g.hint=k
+	return a[k].row
+}
+
+fn exists(g:Client,id:int) -> bool = _find(g,id)>=0
+
+fn incarnation(g:Client,id:int) -> u64 {
+	let row=_find(g,id)
+	return row<0 ? 0 : g.v.born[row]
+}
+
+fn class_of(g:Client,id:int) -> int {
+	let row=_find(g,id)
+	return row<0 ? 0 : g.v.held[row].kind
+}
+
+fn owner_of(g:Client,id:int) -> int {
+	let row=_find(g,id)
+	if row<0 { return 0 }
+	let h=g.v.held[row]
+	return int(g.v.numbers[h.at+g.v.classes[h.kind].slots-1])
+}
+
+// Reliable values already live in typed rows. Only the returned text needs
+// a copy as the viewer can replace and release it during the next poll.
+fn _read(g:Client,id,field:int,render:bool) -> schema.Value {
+	let row=_find(g,id)
+	if row<0 { return schema.number(core.NO_VALUE) }
+	let v=g.v
+	let h=v.held[row]
+	let d=v.classes[h.kind]
+	if field<0||field>=d.fields { return schema.number(core.NO_VALUE) }
+	let k=v.fields[d.first+field].snap
+	if k<0 {
+		let t=v.rows[row]
+		if !t.is { return schema.number(core.NO_VALUE) }
+		return schema.Value {number:t.values[field],text:t.texts[field][..]}
+	}
+	if render&&v.shown_at[row]!=v.now[0].turn { core._show(v,id) }
+	return schema.number(v.past[h.past+(render ? h.room : h.moments-1)*d.snaps+k])
+}
+
+fn latest(g:Client,id,field:int) -> schema.Value = _read(g,id,field,false)
+fn sample(g:Client,id,field:int) -> schema.Value = _read(g,id,field,true)
+fn latest_tick(g:Client) -> long = g.v.now[0].tick
+fn render_time_ms(g:Client) -> f64 = g.v.clock[0].shown
+fn render_tick(g:Client) -> f64 = render_time_ms(g)*f64(g.v.now[0].ticks)/1000.0
+fn jitter_ms(g:Client) -> f64 = g.v.clock[0].jitter
+fn interpolation_delay_ms(g:Client) -> f64 = g.v.clock[0].late
+fn stats(g:Client) -> core.ReplicaNow = g.v.now[0]
+
+fn rtt_ms(g:Client) -> long {
+	if let c=g.conn {
+		let n=c.round()
+		if n!=0 { return n }
+	}
+	return g.v.now[0].way_ms
+}
+
+fn server_time_ms(g:Client) -> f64 {
+	let c=g.v.clock[0]
+	return c.runs ? f64(g.polled)-c.way+f64(rtt_ms(g))/2.0 : 0.0
+}
+
+fn snapshot_loss(g:Client) -> f64 {
+	let c=g.v.clock[0]
+	return c.seen>0.0 ? c.lost/c.seen : 0.0
+}

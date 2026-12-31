@@ -1,13 +1,10 @@
 // The 900-tick oracle is tests/fledge/replica.cpp, including its order of
 // random draws on both directions of the lossy link.
-use c
-use encoding
 use hashes
 use match_bytes as bytes
 use net_conn as net
 use replica_authority as server
-use replica_client as client
-use replica_viewer as viewer
+use replica_guest as client
 use replica_host as host
 use replica_layout as wire
 use replica_schema as schema
@@ -75,47 +72,6 @@ test "replica authority schema owns declarations, stable hash, layout and reliab
 	assert changed.at==changed.b.n
 }
 
-struct Read {
-	packet:[u8]
-	known:[client.ReplicaKnown]
-	held:[client.ReplicaHeld]
-	numbers:[u64]
-	past:[wire.ReplicaValue]
-}
-
-struct Guest {
-	read:Read
-	conn:net.Conn
-	ask:fn(viewer.ViewOp,long,long,ptr)->long
-	sent:bool
-}
-
-fn _read(r:Read,known:[client.ReplicaKnown],held:[client.ReplicaHeld],numbers:[u64],past:[wire.ReplicaValue],packet:[u8]) {
-	r.packet=packet; r.known=known; r.held=held; r.numbers=numbers; r.past=past
-}
-
-fn _guest(layout:schema.Layout,conn:net.Conn) -> Guest {
-	let r=Read {packet:[],known:[],held:[],numbers:[],past:[]}
-	let opts=viewer.ReplicaView {delay:100.0,least:0.0,most:300.0,bend:f64(f32(0.05)),jump:1000.0,
-		further:250.0,hash:layout.hash,class_bits:layout.class_bits,repeats:5,adapts:false}
-	let ask=viewer.open(opts,layout.rows,layout.fields,layout.snaps,layout.patched,
-		(now,clock,known,held,numbers,past,shown,born,news,packet)=>_read(r,known,held,numbers,past,packet))
-	return Guest {read:r,conn,ask,sent:false}
-}
-
-fn _poll(g:Guest,now:long) {
-	g.conn.update(now)
-	if !g.sent {
-		let n=g.ask(viewer.ViewOp.HELLO,0,0,c.null())
-		net.say(g.conn,g.read.packet[..int(n)])
-		g.sent=true
-	}
-	for packet in net.all(g.conn) { g.ask(viewer.ViewOp.GOT,len(packet),now,bytes.at(packet)) }
-	let n=g.ask(viewer.ViewOp.GOES,0,now,c.null())
-	if n>0 { net.show(g.conn,g.read.packet[..int(n)]) }
-	g.conn.update(now)
-}
-
 struct Trial { state,sum:u64 }
 
 fn _below(t:Trial,n:int) -> int {
@@ -160,18 +116,17 @@ fn _change(t:Trial,s:server.Server,id:int) {
 
 test "replica authority agrees with the original 900 tick two client digest" {
 	let defs=_schema()?
-	let layout=schema.layout(defs)
 	let options=server.defaults()
 	options.budget=24000
 	let s=server.server(defs,options)
 	let t=Trial {state:1,sum:1469598103934665603}
-	let guests:[Guest]=[]
+	let guests:[client.Client]=[]
 	for i in 0..2 {
 		let pair=net.pair(net.usual_pair())
 		_tap(t,pair[0],true,i==1)
 		_tap(t,pair[1],false,i==1)
 		assert server.attach(s,pair[0],0)==i+1
-		push(guests,_guest(layout,pair[1]))
+		push(guests,client.client(defs,pair[1],client.defaults()))
 	}
 	let ids:[int]=[]
 	for i in 0..300 {
@@ -205,40 +160,30 @@ test "replica authority agrees with the original 900 tick two client digest" {
 		server.set_viewer(s,2,50.0-way,0.0,0.0)
 		server.tick(s)
 		server.broadcast(s,now)
-		for g in guests { _poll(g,now) }
+		for g in guests { client.poll(g,now) }
 	}
 	let stats=server.stats(s)
 	for x in [stats.entries,stats.creates,stats.differences,stats.starved,stats.relevant] { t.sum=hashes.mix64(t.sum,x) }
 	assert t.sum==0x078357aa0ae87917
 	assert server.server_tick(s)==900&&len(server.clients(s))==2
-	let buffer:[u8]=array(wire.MOST_TEXT,0)
 	var seen=0
 	for g in guests {
-		for item in g.read.known {
+		assert client.ready(g)
+		for id in client.objects(g) {
 			seen+=1
-			let id=item.thing
-			let h=g.read.held[item.row]
-			let row=layout.rows[h.kind]
-			let at=h.past+(h.moments-1)*row.snaps
-			let here=g.read.past[at]
+			assert client.exists(g,id)&&client.incarnation(g,id)!=0&&client.class_of(g,id)==0
+			let here=client.latest(g,id,0).number
 			let there=server.value_of(s,id,0).number
-			g.ask(viewer.ViewOp.SHOW,id,0,c.null())
-			let sample=g.read.past[h.past+h.room*row.snaps]
+			let sample=client.sample(g,id,0).number
 			assert abs(here.x-there.x)<=0.04&&abs(here.y-there.y)<=0.04&&abs(here.z-there.z)<=0.04
 			assert abs(here.x-sample.x)<=0.01&&abs(here.y-sample.y)<=0.01&&abs(here.z-sample.z)<=0.01
-			for i in [2,4] { assert g.read.past[at+i].whole==server.value_of(s,id,i).number.whole }
-			let n=g.ask(viewer.ViewOp.VALUE,item.row,5,bytes.at(buffer))
-			assert bytes.same(buffer[..int(max(n,0))],server.value_of(s,id,5).text)
-			assert g.read.numbers[h.at+row.slots-1]==u64(server.owner_of(s,id))
+			for i in [2,4] { assert client.latest(g,id,i).number.whole==server.value_of(s,id,i).number.whole }
+			assert bytes.same(client.latest(g,id,5).text,server.value_of(s,id,5).text)
+			assert client.owner_of(g,id)==server.owner_of(s,id)
 		}
 	}
-	assert seen>0
+	assert seen>0&&client.snapshot_loss(guests[1])>0.0
 	server.close(s)
-}
-
-fn _message(g:Guest,channel:int,b:[u8]) {
-	let n=g.ask(viewer.ViewOp.SEND,len(b),channel,bytes.at(b))
-	net.say(g.conn,g.read.packet[..int(n)])
 }
 
 test "replica authority applies owner visibility, reliable fields and peer callbacks" {
@@ -258,22 +203,22 @@ test "replica authority applies owner visibility, reliable fields and peer callb
 	s.limited=(k,channel,b)=>push(limited,channel+int(b[0]))
 	s.input=(k,seq,b)=>push(inputs,seq+long(b[0]))
 	let pair=net.pair(net.usual_pair())
-	let g=_guest(schema.layout(defs),pair[1])
+	let g=client.client(defs,pair[1],client.defaults())
 	assert server.attach(s,pair[0],0)==1
 	assert !server.set_peer_budget(s,1,4096)
-	_poll(g,0)
+	client.poll(g,0)
 	server.poll(s,0)
 	assert len(joins)==1&&joins[0]==1
 	assert server.set_peer_budget(s,1,4096)
 	for bad in [-1,1,4095,10000001] { assert !server.set_peer_budget(s,1,bad) }
 	if let stats=server.peer_stats(s,1) { assert stats.budget==4096&&stats.reliable_bytes==10 } else { assert false }
-	_poll(g,1)
-	_message(g,42,[1])
-	_message(g,43,[2])
+	client.poll(g,1)
+	client.send(g,42,[1])
+	client.send(g,43,[2])
 	let b:[u8]=[10]
-	assert g.ask(viewer.ViewOp.INPUT,1,0,bytes.at(b))==1
-	assert g.ask(viewer.ViewOp.INPUT,1,0,bytes.at(b))==2
-	_poll(g,2)
+	assert client.send_input(g,b)==1
+	assert client.send_input(g,b)==2
+	client.poll(g,2)
 	server.poll(s,2)
 	assert len(inputs)==1&&inputs[0]==11
 	assert len(messages)==1&&messages[0]==43&&len(limited)==1&&limited[0]==45
