@@ -78,6 +78,13 @@ else:
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_offline_distribution(self):
+        self.distribution(False)
+
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_income_kit(self):
+        self.distribution(True)
+
+    def distribution(self, income):
         fixture = "tests/tools/fledge_headless_targets"
         shutil.copytree(REPO / fixture, self.repo / fixture)
         app = Path("apps/headless/fledge")
@@ -110,6 +117,46 @@ else:
             hook.write_text('set(CMAKE_SYSTEM_PROCESSOR "${TEST_PROCESSOR}")\n')
             flags = [f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={hook}"]
         configure("OFF", "-DNEMI_NUMERIC_MODE=float", f"-D{processor}=x86_64", *flags)
+        if income:
+            pin.write_text(digest)
+            factory = Path("examples/native/income")
+            native = self.repo / factory
+            shutil.copytree(REPO / factory, native)
+            other = self.root / "other factory"
+            shutil.copytree(native, other)
+
+            def check(ok):
+                proc = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_kit_check"],
+                                      capture_output=True, text=True, env=env, timeout=60)
+                output = proc.stdout + proc.stderr
+                self.assertEqual(proc.returncode == 0, ok, output)
+                if not ok:
+                    self.assertIn("Income factory changed", output)
+
+            for candidate in ("", self.kit):
+                configure("ON", f"-DNEMI_NATIVE_DIR:PATH={native}", f"-DNEMI_FLEDGE_HEADLESS_KIT={candidate}")
+                check(True)
+                configure("OFF", f"-DNEMI_NATIVE_DIR={other}")
+                configure("OFF", f"-DNEMI_NATIVE_DIR={native}", "-DNEMI_CONTENT_DIR=templates/road_race")
+                configure("OFF", "-DNEMI_CONTENT_DIR=templates/skirmish", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+                configure("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
+                for name in ("CMakeLists.txt", "Income.cpp"):
+                    path = native / name
+                    saved = path.stat()
+                    original_source = path.read_bytes()
+                    path.write_bytes(original_source.replace(b"createIncomeModule", b"createTypedIncomeModule"))
+                    os.utime(path, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+                    check(False)
+                    configure("OFF")
+                    path.write_bytes(original_source)
+                    configure("ON")
+                for role in ("native", "ai"):
+                    installer = native / f"project_{role}.fdg"
+                    installer.write_text("replacement")
+                    configure("OFF")
+                    installer.rename(self.root / f"{role}-{bool(candidate)}")
+                    configure("ON")
+            return
         pin.write_text("0" * 64)
         configure("OFF")
         pin.write_text(digest + "\n")

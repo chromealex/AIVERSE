@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Income and generic kits](../agent-handoffs/fledge-apps-income-kit.md) allow Skirmish with the verified built-in Income factory to use explicit and distribution kits. Recheck the factory before compilation and reject replacement code or installers.
+
 [Sequential generation](../agent-handoffs/fledge-apps-serial-generation.md) limits concurrent compiler scratch files during headless integration. Compare all generated files with the parallel build before landing.
 
 [Replay checkpoints](../agent-handoffs/fledge-apps-replay-checks.md) share the playback cursor, first mismatch and terminal checksum log in Fledge. Check both hosts against the C++ runner including stale and duplicate ticks.
