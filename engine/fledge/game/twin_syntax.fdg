@@ -473,6 +473,7 @@ fn _function_body(r:_Reader,depth:int,literal:bool,name:str,line:int) -> Node! {
 				push(args,Node {line:0,op:"rest",text:"",args:[]})
 				break
 			}
+			if r.project&&len(args)>=200 { fail("too many project parameters") }
 			push(args,Node {line:0,op:"binding",text:_loop_name(r)?,args:[]})
 			if !_take(r,",") { break }
 		}
@@ -732,20 +733,43 @@ fn project_name(name:str) -> bool = _identifier(name)&&!builtin(name)&&!contains
 	"table","string","utf8","assert","error","select","tostring","print","require",
 	"on","every","on_area","on_field_threshold","nemi_sorted_pairs"],name)
 
-fn _project_body(tokens:[str],lines:[int],start:int,parameters:[str],named,indexed:bool) -> ProjectBody! {
+fn _project_reader(tokens:[str],lines:[int],start:int) -> _Reader! {
 	if start<0||start>=len(tokens)||len(lines)!=len(tokens)||tokens[len(tokens)-1]!="" { fail("invalid project body") }
-	let r=_Reader {id:"",lines,tokens,at:start,loops:0,project:true,helper:false,variadic:false,
+	return _Reader {id:"",lines,tokens,at:start,loops:0,project:true,helper:false,variadic:false,
 		extended:true,state:"",command:"",definition:""}
+}
+
+// Project loaders pass the function token, whether or not a local keyword
+// preceded it. The resulting declaration is lexical inside each callback.
+fn project_helper(tokens:[str],lines:[int],start:int) -> ProjectBody! {
+	let r=_project_reader(tokens,lines,start)?
+	_need(r,"function")?
+	if !project_name(_peek(r)) { fail("invalid project helper name") }
+	let body=_function(r,2,false)?
+	_check(body,2)?
+	return ProjectBody {body,next:r.at}
+}
+
+fn _project_parameter(name:str) -> str! {
+	if !_identifier(name) { fail("invalid project parameter") }
+	let p=_Reader {id:"",lines:[1,1],tokens:[name,""],at:0,loops:0,project:true,helper:false,variadic:false,
+		extended:true,state:"",command:"",definition:""}
+	return _loop_name(p)?
+}
+
+fn project_parameter(name:str) -> bool {
+	if let _=_project_parameter(name) { return true }
+	return false
+}
+
+fn _project_body(tokens:[str],lines:[int],start:int,parameters:[str],named,indexed:bool) -> ProjectBody! {
+	let r=_project_reader(tokens,lines,start)?
 	let body=_body(r)?
 	body.line=lines[start]
 	if len(parameters)>200 { fail("too many project parameters") }
 	let args:[Node]=[]
 	for i in 0..len(parameters) {
-		let parameter=parameters[i]
-		if !_identifier(parameter) { fail("invalid project parameter") }
-		let p=_Reader {id:"",lines:[1,1],tokens:[parameter,""],at:0,loops:0,project:true,helper:false,variadic:false,
-			extended:true,state:"",command:"",definition:""}
-		let name=_loop_name(p)?
+		let name=_project_parameter(parameters[i])?
 		let value=Node {line:body.line,op:named ? "project_arg" : "call",text:indexed ? str(i) : (named ? "" : "game.tick"),args:[]}
 		push(args,Node {line:body.line,op:"local",text:name,args:[value]})
 	}

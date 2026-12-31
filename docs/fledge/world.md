@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Parse project helper functions using the existing Lua local function grammar and project state. See [checks](../agent-handoffs/fledge-world-project-helpers.md).
+
 Parse indexed project callback parameters and preserve both veto results. See [checks](../agent-handoffs/fledge-world-project-parameters.md).
 
 Expose named, simulation, area and field event tables to project Lua callbacks. See [checks](../agent-handoffs/fledge-world-project-events.md).
