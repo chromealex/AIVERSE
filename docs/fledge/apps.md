@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Compare script output before an in-progress save with the native executable on POSIX. See [checks](../agent-handoffs/fledge-apps-live-pipe.md).
+
 Deliver match progress and script diagnostics during the standalone run while preserving collected replies for library callers. See [checks](../agent-handoffs/fledge-apps-live-output.md).
 
 Preserve cumulative script failures in playtest reports and finish stalled offline matches with a diagnostic and partial replay. See [checks](../agent-handoffs/fledge-apps-playtest-errors.md).
