@@ -1,0 +1,91 @@
+use game/headless_rules as attached
+use game/match_run as run
+use game/match_setup as setup
+use game/rule_scripts as scripts
+use game/tables
+use game_data as data
+
+fn _plan(source:str) -> attached.Factory! {
+	let name="scripts/dispatch.lua"
+	let files=data.new_object()
+	data.put(files,name,data.text_of(source))
+	return attached.factory([name],none,files,"headless")?
+}
+
+fn _match(source:str) -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""areas"":{""west"":[0,0,4,4]},""entities"":[{""type"":""scout"",""pos"":[2,2],""owner"":1},{""type"":""scout"",""pos"":[9,9],""owner"":2}]}")
+	w.script=attached.make(_plan(source)?)
+	return setup.begin(w)?
+}
+
+test "project queued timer values, registration order, rollback and restore" {
+	let m=_match(@"
+	function delayed(arg)
+		state.order=state.order..arg.tag
+		if arg.tag=='A' then game.after(0,'delayed',{tag='C'}) end
+	end
+	function on_start() state.order=state.order..'S' end
+	on('start',function()
+		state.order='s'
+		local item={tag='A'}
+		game.after(fx(1,20),'delayed',item)
+		item.tag='B'
+		game.after(0,'delayed',item)
+		item.tag='never'
+	end)
+	function on_tick(t) if t==1 then state.order=state.order..'T' end end
+	on('tick',function(t) if t==1 then state.order=state.order..'t' end end)")?
+	let r=m.run
+	let s=scripts._of(m.g)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="sS"&&len(s.timers)==2
+	let moment=run.moment(r)
+	let disk=run.write(r)
+	run.step(r)
+	run.step(r)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="sSABtTC"&&len(s.timers)==0
+	let sum=run.checksum(r)
+	run.go_back(r,moment)
+	run.step(r)
+	run.step(r)
+	assert run.checksum(r)==sum
+	assert run.read(r,disk)==""
+	run.step(r)
+	run.step(r)
+	assert run.checksum(r)==sum
+}
+
+test "project scheduled failures disable the name or handler independently" {
+	let m=_match(@"
+	function broken(a) state.calls=state.calls+1; error('timer') end
+	on('start',function() state.calls=0; game.after(0,'broken'); game.after(0,'broken') end)
+	on('tick',function() state.calls=state.calls+10; error('tick') end)")?
+	let s=scripts._of(m.g)
+	for i in 0..4 { run.step(m.run) }
+	assert len(s.unknown)==1&&s.unknown[0]=="broken"&&s.disabled[1]==1
+	assert tables.whole(s.state,"calls")==11&&len(s.said)==2
+}
+
+test "project area, field and fractional timer registration" {
+	let m=_match(@"
+	on_area('west','enter',function(e) state.who=e.owner; state.zone=e.area end)
+	every(fx(1,2),function(tick) state.clock=tick end)")?
+	let s=scripts._of(m.g)
+	for i in 0..11 { run.step(m.run) }
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(s.state,"clock")==10
+	assert tables.whole(s.state,"who")==1&&tables.text(s.state,"zone")=="west"
+	let other=attached.make(_plan("on_field_threshold('fire',fx(3,4),function(e) game.log(e.value) end,'fall')")?)
+	assert len(other.handlers)==1&&other.handlers[0].fall
+}
+
+test "project unsupported forms leave no partial handlers" {
+	for code in ["function game(x) end","function before_damage(e) end","function f(a,b) end",
+		"on('missing_hook',function(e) end)","on_area('x','other',function() end)",
+		"every(fx(1,0),function() end)","on_field_threshold('x',1,function() end,'up')"] {
+		if let _=_plan("function ready() end "+code) { assert false }
+	}
+}

@@ -336,6 +336,8 @@ function(nemi_headless_default result)
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                     "${PROJECT_SOURCE_DIR}/engine/fledge/tools/wizard_catalog.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_hooks.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_calls.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_events.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_log.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_tables.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_state.fdg"

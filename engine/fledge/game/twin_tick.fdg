@@ -10,6 +10,7 @@ use script_numbers as numbers
 use game/pools
 use game/game
 use game/project_state
+use game/project_calls
 use game/twin_api as api
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
@@ -58,6 +59,7 @@ struct Local { name:str, value:Value }
 struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
 	persistent:project_state.Cache?
+	project_arg:Value?
 	project:bool
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
@@ -237,7 +239,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {persistent:none,project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {project_arg:none,persistent:none,project:false,profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
@@ -836,6 +838,7 @@ fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
 	if h.project {
+		if name=="game.after" { return project_calls.after(h,g,args)? }
 		if name=="game.data" { return [project_state.data(h,g,_at(args,0))?] }
 		if name=="game.has_data" { return [project_state.has_data(h,g,args)?] }
 		if name=="game.units"||name=="game.count"||name=="game.nearest" {
@@ -1250,6 +1253,10 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		return result
 	}
+	if op=="project_arg" {
+		if let arg=h.project_arg { return arg }
+		return _nil()
+	}
 	if op=="project_state" { return project_state.state(h,g)? }
 	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
@@ -1598,7 +1605,7 @@ fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 
 fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
 
-fn _source(h:Hook) -> str = syntax.source_name(h.module_id)
+fn _source(h:Hook) -> str = h.project ? h.module_id : syntax.source_name(h.module_id)
 
 fn located(h:Hook,why:str) -> str {
 	if h.module_id!=""&&h.line>0 { return _source(h)+":"+str(h.line)+": "+why }
@@ -1634,7 +1641,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {
 		h.errors++
-		h.last = name+": "+located(h,why)
+		h.last = (h.project ? "" : name+": ")+located(h,why)
 	}
 	if let p = h.profiler {
 		if has(h.bodies,name) { profile.leave(p) }
@@ -1653,6 +1660,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.cmd = none
 	if len(h.extra)>0 { h.extra = [] }
 	h.copy = none
+	h.project_arg = none
 	h.records = []
 	h.meta = {}
 	h.units = none
