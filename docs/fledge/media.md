@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Measure city snapshot decoding without an intermediate array against the native client. See [checks](../agent-handoffs/fledge-media-city-snapshot-speed.md).
+
 Compare meta accounts and repeat client loopback timings across numeric modes. See [checks](../agent-handoffs/fledge-media-city-meta.md).
 
 Connect the city authority to account store callbacks and verify meta persistence. See [checks](../agent-handoffs/fledge-media-city-meta.md).
@@ -407,6 +409,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Not tried: a real headset, HEVC, AAC, Safari, Firefox, phones, side modules.
 
 ## Ready, waits for its callers
+
+- `engine/net/city/CityMeta.cpp`: `game/city_meta.fdg`
+- `engine/net/city/CityMeta.h`: `game/city_meta.fdg`
 
 Only native modules of games in C++ and the C++ tests still use `engine/grpc`.
 

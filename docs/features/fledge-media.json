@@ -3,6 +3,7 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-media-city-snapshot-speed.md",
     "tests/tools/fledge_city_meta.py",
     "engine/fledge/game/city_meta.fdg",
     "tests/fledge/modules/city_meta_test.fdg",
