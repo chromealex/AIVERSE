@@ -223,8 +223,10 @@ fn command(s:State,at:long,player:int,action:long) {
 	} else if action>=10&&action<=12 { _room(s,action) }
 	else if action>=6&&action<=8 {
 		if s.zone_last==_MAX { return }
-		let zone = action==7 ? zones.respawn(_zones(),_doors(),s.zone) : zones.move(_zones(),_doors(),s.zone,action==6 ? 1 : 2)
-		if len(zone)>0 { s.zone = zone; s.zone_last += 1 }
+		let zone = zones.ZoneState {row:s.zone,last_command:s.zone_last}
+		let next = s.zone_last+1
+		let ok = action==7 ? zones.respawn_zone(_zones(),_doors(),zone,next) : zones.move_zone(_zones(),_doors(),zone,action==6 ? 1 : 2,next)
+		if ok { s.zone = zone.row; s.zone_last = zone.last_command }
 	} else if action==9&&s.origin==none {
 		let after = [s.beat]
 		if rhythm.press(_chart(),_notes(),s.beat,s.held,s.results,s.heads,0,true,1000000,1,after) {

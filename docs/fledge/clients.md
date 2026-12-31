@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Zone commands and proof](../agent-handoffs/fledge-clients-zone-sequence.md) preserve unsigned command order and softlock witnesses in the strategy demo. Compare original C++ exploration with fixed and float matches.
+
 [NativeLua command tables](../agent-handoffs/fledge-clients-twin-command-tables.md) preserve ordinary Lua indexing, edits and per-hook truth defaults. Compare an actual C++ twin and both numerical modes.
 
 [Battle project files](../agent-handoffs/fledge-clients-battle-reader.md) separate project reads from match state folds during Fledge thread checking. Recheck bindings and the standalone entry point.
@@ -118,6 +120,8 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/strategy/ZoneGraph.h`: `zone_graph.fdg` (validation, directed moves, unsigned command order, checkpoints and softlock proofs)
 
 The [standalone presentation example](../agent-handoffs/fledge-world-library-app.md) runs outside the match.
 

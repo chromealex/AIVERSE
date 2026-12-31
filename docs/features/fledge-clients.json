@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/strategy_state.fdg",
+    "tests/fledge/modules/zone_sequence_test.fdg",
+    "tests/fledge/compare/old_sums/zone_sequence.cpp",
+    "docs/agent-handoffs/fledge-clients-zone-sequence.md",
     "tests/fledge/compare/old_sums/twin_command_tables.cpp",
     "tests/fledge/modules/twin_command_tables_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-command-tables.md",
