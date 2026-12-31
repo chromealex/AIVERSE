@@ -1,7 +1,7 @@
 # Gameplay settings for a project and its actors
 
-Base 572bd3fa9e. Registration 6d14e5b48a, ce834c72cb and d855379ea6.
-Implementation and regression tests ee8aada369. Last shared progress
+Base 572bd3fa9e. Registration f396fdcc87, 2f0717c677 and 2f42aa8cd9.
+Implementation and regression tests de20c41d87. Last shared progress
 before integration was 31.4% switched and 59.2% written.
 
 ## Scope
