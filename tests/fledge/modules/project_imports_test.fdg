@@ -1,0 +1,83 @@
+use game/headless_rules as attached
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/rule_scripts as rules
+use game/tables
+use game_data as data
+
+const MAIN="scripts/project.lua"
+const HELPER="scripts/lib/compute.lua"
+const NUMBER="scripts/lib/amount.lua"
+const COMMENT="scripts/lib/optional.lua"
+
+fn sources() -> data.Node {
+	let files=data.new_object()
+	data.put(files,MAIN,data.text_of(@"local compute=require('lib.compute')
+		-- require 'lib.optional'
+		on('start', function() state.result=compute(5) end)"))
+	data.put(files,HELPER,data.text_of(@"local amount=require ""lib.amount""
+		local function add(k) return amount+k end
+		return add"))
+	data.put(files,NUMBER,data.text_of("return 12"))
+	data.put(files,COMMENT,data.text_of("-- require('lib.compute')\nreturn 1.5"))
+	return files
+}
+
+fn _fail(files:data.Node) -> str {
+	return match attached.factory([MAIN],none,files,"headless") { ok(_) => "", err(e) => e }
+}
+
+test "dynamic inventory includes transitive sources and tolerates dead float imports" {
+	let files=sources()
+	data.put(files,"scripts/extra.lua",data.text_of("return 1.5"))
+	let factory=attached.factory([MAIN],none,files,"headless")?
+	let b=pairs.the(factory.base)
+	assert len(b.names)==1&&len(b.hashes)==4
+	for name in [MAIN,HELPER,NUMBER,COMMENT] { assert b.hashes[name]==attached._hash(data.text_in(files,name,"")) }
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}]}")
+	w.script=attached.make(factory)
+	let m=setup.begin(w)?
+	assert run.step(m.run)
+	let s=rules._of(m.g)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.whole(s.state,"result")==17
+}
+
+test "loaded transitive float reports its source while missing optional text stays optional" {
+	let files=sources()
+	data.put(files,NUMBER,data.text_of("-- only this module fails\nreturn 1.5"))
+	assert starts_with(_fail(files),NUMBER+":2: float literal 1.5")
+	data.put(files,NUMBER,data.new_object())
+	assert _fail(files)!=""
+	let plan=data.new_object()
+	data.put(plan,MAIN,data.text_of("-- require('lib.optional')\nfunction on_start() end"))
+	assert _fail(plan)==""
+	let b=pairs.the(attached.factory([MAIN],none,plan,"headless")?.base)
+	assert len(b.hashes)==1
+	let why=match attached._verify(b,[MAIN],plan) { ok => "", err(e) => e }
+	assert why=="headless: missing rule script: "+COMMENT
+}
+
+test "unrelated replay sources cannot authorize an import not found by textual embedding" {
+	let files=sources()
+	// Script.cpp only skips spaces and '(' between require and the quote.
+	data.put(files,MAIN,data.text_of("local f=require\t'lib.compute'\nfunction on_start() end"))
+	assert _fail(files)!=""
+	let allowed=attached._inventory([MAIN],files)?
+	let why=match attached._loaded([NUMBER],allowed) { ok => "", err(e) => e }
+	assert why=="headless: missing rule script: "+NUMBER
+	for name in ["scripts/view/entry.lua","scripts/wizard/meta.lua","scripts/../escape.lua"] {
+		data.put(files,name,data.text_of("return 1"))
+		data.put(files,MAIN,data.text_of("require('"+name+"')\nfunction on_start() end"))
+		assert _fail(files)!=""
+	}
+}
+
+test "explicit bindings retain strict recursive checks after dynamic inventory support" {
+	let files=sources()
+	let b=pairs.the(attached.factory([MAIN],none,files,"headless")?.base)
+	data.put(files,NUMBER,data.text_of("return 13"))
+	let why=match attached.factory([MAIN],b,files,"headless") { ok(_) => "", err(e) => e }
+	assert why=="headless: changed rule script: "+NUMBER
+}
