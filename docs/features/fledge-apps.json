@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_plan.py",
+    "docs/agent-handoffs/fledge-apps-manifest-plan.md",
     "tests/softlock_mcp.py",
     "tests/softlock_fixtures.py",
     "tests/tools/fledge_headless_softlock.py",

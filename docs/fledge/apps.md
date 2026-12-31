@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Resolve the game project once through the Fledge manifest plan for native play and Lua twin comparison. See [checks](../agent-handoffs/fledge-apps-manifest-plan.md).
+
 Use the Fledge softlock analysis and artifacts for native project headless as well as standalone. See [checks](../agent-handoffs/fledge-apps-softlock-match.md).
 Use the generic offline headless kit for the pinned Skirmish library example. Verify the complete factory and project installer precedence, compare replay and restore with the original host and time both executables. See [checks](../agent-handoffs/fledge-apps-library-auto.md).
 
