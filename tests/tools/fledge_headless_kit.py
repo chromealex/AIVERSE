@@ -152,13 +152,17 @@ else:
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_offline_distribution(self):
-        self.distribution(False)
+        self.distribution()
 
     @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
     def test_income_kit(self):
-        self.distribution(True)
+        self.distribution("income")
 
-    def distribution(self, income):
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_sample_kit(self):
+        self.distribution("samples")
+
+    def distribution(self, factories=None):
         fixture = "tests/tools/fledge_headless_targets"
         shutil.copytree(REPO / fixture, self.repo / fixture)
         app = Path("apps/headless/fledge")
@@ -181,6 +185,7 @@ else:
                                      f"-DEXPECT={expected}", *options],
                                     capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout + result.stderr
 
         if sys.platform == "darwin":
             processor = "CMAKE_OSX_ARCHITECTURES"
@@ -191,21 +196,27 @@ else:
             hook.write_text('set(CMAKE_SYSTEM_PROCESSOR "${TEST_PROCESSOR}")\n')
             flags = [f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={hook}"]
         configure("OFF", "-DNEMI_NUMERIC_MODE=float", f"-D{processor}=x86_64", *flags)
-        if income:
+        if factories:
             pin.write_text(digest)
+
+            def check(ok, expected="Income factory changed", target="nemi_headless_kit_check"):
+                proc = subprocess.run(["cmake", "--build", build, "--target", target],
+                                      capture_output=True, text=True, env=env, timeout=60)
+                output = proc.stdout + proc.stderr
+                self.assertEqual(proc.returncode == 0, ok, output)
+                if not ok:
+                    self.assertIn(expected, output)
+
+            if factories == "samples":
+                from fledge_factory_kits import exercise
+                exercise(REPO, self.repo, self.kit, configure, check, self.root / "compiler unavailable")
+                return
+
             factory = Path("examples/native/income")
             native = self.repo / factory
             shutil.copytree(REPO / factory, native)
             other = self.root / "other factory"
             shutil.copytree(native, other)
-
-            def check(ok):
-                proc = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_kit_check"],
-                                      capture_output=True, text=True, env=env, timeout=60)
-                output = proc.stdout + proc.stderr
-                self.assertEqual(proc.returncode == 0, ok, output)
-                if not ok:
-                    self.assertIn("Income factory changed", output)
 
             for candidate in ("", self.kit):
                 configure("ON", f"-DNEMI_NATIVE_DIR:PATH={native}", f"-DNEMI_FLEDGE_HEADLESS_KIT={candidate}")

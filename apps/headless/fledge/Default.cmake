@@ -1,6 +1,31 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
 set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted headless source kit created by tools/fledge/headless_kit.py")
 
+# Read a small regular factory input. An empty result fails admission.
+function(nemi_headless_factory_input result path)
+    set(${result} "" PARENT_SCOPE)
+    if(IS_SYMLINK "${path}" OR IS_DIRECTORY "${path}" OR NOT EXISTS "${path}")
+        return()
+    endif()
+    file(SIZE "${path}" bytes)
+    if(bytes LESS 1 OR bytes GREATER 65536)
+        return()
+    endif()
+    file(READ "${path}" text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    # Accept LF or CRLF checkouts. Reject unread bytes after an embedded NUL.
+    file(SHA256 "${path}" raw)
+    string(SHA256 digest "${text}")
+    if(NOT raw STREQUAL digest)
+        string(REPLACE "\n" "\r\n" windows "${text}")
+        string(SHA256 alternate "${windows}")
+        if(NOT raw STREQUAL alternate)
+            return()
+        endif()
+    endif()
+    set(${result} "${text}" PARENT_SCOPE)
+endfunction()
+
 # native/Build.cmake loads the project registry after headless selection.
 # Only the version 1 LivePatch factory maps to the built-in resource_goal
 # owner. A different ENTRY (including createTypedIncomeModule) needs C++.
@@ -10,33 +35,106 @@ function(nemi_headless_income_factory result directory)
        OR EXISTS "${directory}/project_ai.fdg")
         return()
     endif()
-    foreach(input CMakeLists.txt Income.cpp)
-        if(NOT EXISTS "${directory}/${input}" OR IS_DIRECTORY "${directory}/${input}"
-           OR IS_SYMLINK "${directory}/${input}")
-            return()
-        endif()
-    endforeach()
-    file(READ "${directory}/CMakeLists.txt" declaration)
+    nemi_headless_factory_input(declaration "${directory}/CMakeLists.txt")
     string(STRIP "${declaration}" declaration)
     if(NOT declaration STREQUAL "nemi_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)")
         return()
     endif()
-    file(READ "${directory}/Income.cpp" source)
-    string(REPLACE "\r\n" "\n" source "${source}")
+    nemi_headless_factory_input(source "${directory}/Income.cpp")
     string(SHA256 fingerprint "${source}")
     if(fingerprint STREQUAL "59d557a75b31aec5fb5e5e72d128bad660a04438bd925db744c6879aa1ec3572")
         set(${result} ON PARENT_SCOPE)
     endif()
 endfunction()
 
+# These twelve projects compile one source each. Pin the entire native
+# directory, including registration, source names and potential local headers.
+# Refresh a pin only after comparing the C++ behavior with project_modules.
+function(nemi_headless_sample_factory result directory)
+    set(${result} OFF PARENT_SCOPE)
+    get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../.." ABSOLUTE)
+    set(expected "")
+    set(samples
+        "demos/campaign-encounter:ca532e2380fc33d2101f2cada1548658da5caae1582919675ba1654c97a83f9b"
+        "demos/fog-memory:527347b5d6537a4d3f135ce2f12ca681f519c61ce95f8d543fd8b6d79b7e701a"
+        "demos/order-upgrade:80297e2f0649a2ae677dddc437698f128b1111ef7af9a53ac6f2d6f3c29de8ce"
+        "demos/selection-targeting:2fed9774bca79073e77e5b27457d80137864e73081477d60938cd3db003b084c"
+        "examples/genres/rts/action-rpg:ab71c1066bb91f1a0a9099ad6ce433c392428e6c4c0d028329b23865ca535a97"
+        "examples/genres/rts/city-builder:d5c0949f9c8efeb6ba71803ca2619a2471309b1b5b08d9206b4575768f4abc79"
+        "examples/genres/rts/colony:19c4ee9f490a965bb71aed53ff16b9f310cc23c785961dcac29971a1a0c6f3e1"
+        "examples/genres/rts/idle:cd1f4b1bfa9b6a5458ce31f01e65ccfc42b9d61930c13824f8f9168ccfef3b19"
+        "examples/genres/rts/moba:b1e97c077cca7fcc7bfd8648db2116e8d0a3eea4c8eae114083fd823c912cedb"
+        "examples/genres/rts/survival:bec141efbdd940fc1c6d0fb18dd4839aad3eabaa4a18b51b4f1b2d8b5708fe1b"
+        "examples/genres/rts/survivors:6f81484885138fd6822c75708ec756d5a3ba32352666e020b472b3d79dcfd958"
+        "examples/genres/rts/tower-defense:3214380cd0e32810ac61318e14b6e61f8244d2d7e0565ca5a581cca3c985807d"
+    )
+    foreach(entry IN LISTS samples)
+        string(REPLACE ":" ";" pair "${entry}")
+        list(GET pair 0 project)
+        if(directory STREQUAL "${root}/${project}/native")
+            list(GET pair 1 expected)
+            break()
+        endif()
+    endforeach()
+    if(NOT expected)
+        return()
+    endif()
+    set(${result} changed PARENT_SCOPE)
+    file(REAL_PATH "${directory}" real)
+    if(NOT real STREQUAL directory)
+        return()
+    endif()
+    file(GLOB files RELATIVE "${directory}" "${directory}/*")
+    list(LENGTH files count)
+    if(NOT count EQUAL 2)
+        return()
+    endif()
+    set(inputs "")
+    foreach(name IN LISTS files)
+        set(path "${directory}/${name}")
+        nemi_headless_factory_input(text "${path}")
+        if(text STREQUAL "")
+            return()
+        endif()
+        string(SHA256 digest "${text}")
+        string(APPEND inputs "${name}:${digest}\n")
+    endforeach()
+    string(SHA256 actual "${inputs}")
+    if(actual STREQUAL expected)
+        set(${result} ON PARENT_SCOPE)
+    endif()
+endfunction()
+
 # The build must also detect a replacement that preserved file timestamps.
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
-    nemi_headless_income_factory(valid "${CMAKE_CURRENT_LIST_DIR}/../../../examples/native/income")
-    if(NOT valid)
-        message(FATAL_ERROR "Income factory changed since kit selection")
+    if(DEFINED SAMPLE_NATIVE)
+        nemi_headless_sample_factory(valid "${SAMPLE_NATIVE}")
+        if(NOT valid STREQUAL "ON")
+            message(FATAL_ERROR "Sample factory changed since headless selection")
+        endif()
+    else()
+        nemi_headless_income_factory(valid "${CMAKE_CURRENT_LIST_DIR}/../../../examples/native/income")
+        if(NOT valid)
+            message(FATAL_ERROR "Income factory changed since kit selection")
+        endif()
     endif()
     return()
 endif()
+
+function(nemi_headless_factory_guard factory)
+    set(options)
+    if(factory STREQUAL "sample")
+        set(options "-DSAMPLE_NATIVE=${_native_dir}")
+    endif()
+    add_custom_target(nemi_headless_factory_check
+        COMMAND "${CMAKE_COMMAND}" ${options} -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" VERBATIM)
+    # Program.cmake creates these targets after selection.
+    if(_kit_candidate)
+        cmake_language(DEFER CALL add_dependencies nemi_headless_kit_check nemi_headless_factory_check)
+    else()
+        cmake_language(DEFER CALL add_dependencies nemi_headless nemi_headless_factory_check)
+    endif()
+endfunction()
 
 # Only switch standard builds. A project can provide its own C++
 # factories and Lua sources, neither of which the standalone compiler reads.
@@ -71,17 +169,26 @@ function(nemi_headless_default result)
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
     # Match the exact checked-in source and content pairs. A same-named
     # project elsewhere may supply unrelated native factories.
-    set(genres action-rpg city-builder colony idle moba survival survivors tower-defense)
     set(labs universal_ai universal_ai_director universal_ai_gather mechanics520)
-    set(demos campaign-encounter fog-memory order-upgrade selection-targeting)
     set(data_projects)
     foreach(example genres/rts/turn-based projectiles world/picture-stones world/streamed meta/forwardtest)
         list(APPEND data_projects "${PROJECT_SOURCE_DIR}/examples/${example}")
     endforeach()
     set(supported OFF)
-    if(((name IN_LIST genres AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/genres/rts/${name}")
-        OR (name IN_LIST demos AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/demos/${name}")
-        OR (name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"))
+    set(sample OFF)
+    if(_native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND (NOT NEMI_NATIVE_DIR OR NEMI_NATIVE_DIR STREQUAL _native_dir))
+        nemi_headless_sample_factory(sample "${_native_dir}")
+    endif()
+    if(sample STREQUAL "changed")
+        message(WARNING "Sample factory inputs changed. AUTO requires native headless.")
+        return()
+    elseif(sample)
+        set(supported ON)
+        if(ARGC GREATER 1)
+            set(${ARGV1} sample PARENT_SCOPE)
+        endif()
+    elseif(name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"
        AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND EXISTS "${_native_dir}/CMakeLists.txt"
        AND NOT EXISTS "${_native_dir}/project_ai.fdg"
@@ -119,7 +226,7 @@ function(nemi_headless_default result)
                     "${_native_dir}/CMakeLists.txt" "${_native_dir}/Income.cpp")
                 nemi_headless_income_factory(supported "${_native_dir}")
                 if(ARGC GREATER 1 AND supported)
-                    set(${ARGV1} ON PARENT_SCOPE)
+                    set(${ARGV1} income PARENT_SCOPE)
                 endif()
             endif()
         elseif(name STREQUAL "shroomwars"
@@ -254,12 +361,9 @@ function(nemi_headless_kit result)
     if(_native_dir)
         file(GLOB installers CONFIGURE_DEPENDS "${_native_dir}/project_native.fdg" "${_native_dir}/project_ai.fdg")
     endif()
-    if(pin AND installers)
-        return()
-    endif()
     set(_kit_candidate ON)
-    nemi_headless_default(eligible income)
-    if(NOT eligible OR (NEMI_NATIVE_DIR AND NOT installers AND NOT income))
+    nemi_headless_default(eligible factory)
+    if(NOT eligible OR (pin AND installers) OR (NEMI_NATIVE_DIR AND NOT installers AND NOT factory))
         return()
     endif()
     nemi_fledge_target_arch(arch)
@@ -286,11 +390,8 @@ function(nemi_headless_kit result)
     endif()
     execute_process(COMMAND ${verify} RESULT_VARIABLE status TIMEOUT 90 OUTPUT_QUIET)
     if(status STREQUAL "0")
-        if(income)
-            add_custom_target(nemi_headless_income_check
-                COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" VERBATIM)
-            # Program.cmake creates this target after selection.
-            cmake_language(DEFER CALL add_dependencies nemi_headless_kit_check nemi_headless_income_check)
+        if(factory)
+            nemi_headless_factory_guard("${factory}")
         endif()
         set(${result} "${kit}" PARENT_SCOPE)
         set(_nemi_kit_verify "${verify}" PARENT_SCOPE)
@@ -342,7 +443,10 @@ function(nemi_select_headless result)
     endif()
     set(NEMI_FLEDGE_SOURCE "${checkout}")
     if(mode STREQUAL "AUTO")
-        nemi_headless_default(eligible)
+        nemi_headless_default(eligible factory)
+        if(eligible AND factory STREQUAL "sample" AND NOT CMAKE_SCRIPT_MODE_FILE)
+            nemi_headless_factory_guard("${factory}")
+        endif()
         if(NOT eligible)
             if(ARGC GREATER 1 AND APPLE AND NEMI_DESKTOP AND NOT CMAKE_CROSSCOMPILING
                AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$"
