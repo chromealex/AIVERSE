@@ -1,5 +1,6 @@
 // Documents of a game without a tree: maps are large, and only a few of their values count.
 use game_data as data
+use number_prefix as prefix
 
 struct Doc {
 	text, plain: [u8]
@@ -186,7 +187,7 @@ fn number(d: Doc, at: At) -> f64 {
 			return text[x.from]=='-' ? -size : size
 		}
 	}
-	return f64(text_of(d, at.row))
+	return prefix.decimal(text_of(d, at.row),0).value
 }
 
 test "numbers of a document" {

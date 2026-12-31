@@ -1,6 +1,7 @@
 // Writes mechanics into the rules of a game (docs/game-format.md "Effects"). Nodes of the rules are never changed, only replaced.
 use amounts
 use game_data as data
+use game_document as document
 use mechanic_blocks as blocks
 
 fn _num(v: f64) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, 3), names: [], items: [] }
@@ -13,7 +14,7 @@ fn _list_of(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text
 
 fn _object_of(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
 
-fn _f64(x: data.Node, otherwise: f64) -> f64 = x.kind==data.NUMBER ? f64(x.text) : otherwise
+fn _f64(x: data.Node, otherwise: f64) -> f64 = document.as_double(x,otherwise)
 
 // The list `name` of an object, or an empty one; a copy that may grow.
 fn _own_list(at: data.Node, name: str) -> data.Node {
