@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Run the distributed ECS server on the shared journal and packet layer with restart tests. See [checks](../agent-handoffs/fledge-media-shard-server.md).
+
 Bind shard rules to ECS pools and compare tick queries, emitted effects and child IDs to WorldShard.cpp. See [checks](../agent-handoffs/fledge-media-shard-step.md).
 
 Move WorldShard tick message and component archives to Fledge with native byte comparisons. See [checks](../agent-handoffs/fledge-media-shard-codec.md).
