@@ -18,6 +18,8 @@ Bind anonymous event arguments and missing Lua parameters using the same rules a
 
 Preserve signed 64-bit Lua limits, native trigger periods and generic handler diagnostics. See [checks](../agent-handoffs/fledge-core-project-wide-limits.md).
 
+Resolve local and global hook destinations independently while loading NativeLua chunks. See [checks](../agent-handoffs/fledge-core-twin-local-targets.md).
+
 Check partial assignment and error order for long state keys against LuaTwin. See [checks](../agent-handoffs/fledge-core-twin-multiple-keys.md).
 
 Validate NativeLua state proxy keys on use, including bracketed writes, array copies and rule names. See [checks](../agent-handoffs/fledge-core-twin-state-proxy.md).
