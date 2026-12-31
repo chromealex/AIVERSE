@@ -18,6 +18,8 @@ Bind anonymous event arguments and missing Lua parameters using the same rules a
 
 Preserve signed 64-bit Lua limits, native trigger periods and generic handler diagnostics. See [checks](../agent-handoffs/fledge-core-project-wide-limits.md).
 
+Validate NativeLua state proxy keys on use, including bracketed writes, array copies and rule names. See [checks](../agent-handoffs/fledge-core-twin-state-proxy.md).
+
 Carry remaining command and script budgets across nested project callbacks. See [checks](../agent-handoffs/fledge-core-project-budget.md).
 
 Count runtime errors across log eviction and rollback, separating command diagnostics from native refusals. See [checks](../agent-handoffs/fledge-core-script-errors.md).
