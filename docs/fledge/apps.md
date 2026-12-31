@@ -3,6 +3,7 @@
 Check the compiler prerequisites of the headless job when installing a Mac runner. See [checks](../agent-handoffs/fledge-apps-mac-prereqs.md).
 
 Require the standalone runner in desktop Clang jobs and keep native jobs for cross-platform checksum comparison. See [checks](../agent-handoffs/fledge-apps-desktop-ci.md).
+Build the pinned compiler and fetch locked packages on macOS and Linux CI. See [checks](../agent-handoffs/fledge-apps-setup-fledge.md).
 
 Compare native and Fledge project command callbacks using recorded replay commands, state and costs. See [checks](../agent-handoffs/fledge-apps-project-orders.md).
 
