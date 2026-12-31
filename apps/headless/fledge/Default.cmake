@@ -75,9 +75,10 @@ function(nemi_headless_sample_factory result directory)
         "examples/native/universal_ai_gather:c9b8763874d440d06c650ce7ba502af0ec97a909e7134c68f0ad6e39824ff618:13"
     )
     set(expected_count 2)
+    set(world_processes_pin "41c3ad6c3f900e00166655eaba4a26e2197206296ca3e1df3bcc7372ac7d0795")
     set(strategy_pin "20e4315b31b432f6910044c2a3ba3356b1f31096d020f9b49052bfb03394cd62")
     set(libraries_pin "ae1068ac7d2e55fcaefe8a31052214f5c6cefd35ac8d91032b1d90a07667332f")
-    set(copy_counts 2 3 7 16) # Income with optional twin, strategy and libraries
+    set(copy_counts 2 3 7 16) # world_processes, Income with optional twin, strategy and libraries
     foreach(entry IN LISTS samples)
         string(REPLACE ":" ";" pair "${entry}")
         list(GET pair 0 project)
@@ -95,7 +96,7 @@ function(nemi_headless_sample_factory result directory)
         endif()
     endforeach()
     if(directory STREQUAL "${root}/examples/native/world_processes")
-        set(expected "41c3ad6c3f900e00166655eaba4a26e2197206296ca3e1df3bcc7372ac7d0795")
+        set(expected "${world_processes_pin}")
     elseif(directory STREQUAL "${root}/examples/native/strategy")
         set(expected_count 7)
         set(expected "${strategy_pin}")
@@ -166,6 +167,12 @@ function(nemi_headless_sample_factory result directory)
         elseif(count EQUAL 16 AND actual STREQUAL libraries_pin)
             set(${result} copy_library_demo PARENT_SCOPE)
         endif()
+        return()
+    endif()
+    # The ordinary module documents a two-file copy. The planetary project
+    # uses the same ID with a different factory and its own physics host.
+    if(count EQUAL 2 AND actual STREQUAL world_processes_pin)
+        set(${result} copy_world_processes PARENT_SCOPE)
         return()
     endif()
     # Income lives outside a project's native/ directory in the engine.

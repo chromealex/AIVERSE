@@ -1,4 +1,4 @@
-"""Verify AUTO for complete copies of the two built-in Skirmish installers."""
+"""Verify AUTO for documented copies of built-in native factories."""
 import argparse
 import hashlib
 import json
@@ -44,10 +44,18 @@ def exercise_installer_copies(work, source):
         os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 
     for example, module, cpp in (("libraries", "library_demo", "LibraryDemo.cpp"),
-                                 ("strategy", "strategy_demo", "Strategy.cpp")):
+                                 ("strategy", "strategy_demo", "Strategy.cpp"),
+                                 ("world_processes", "world_processes", "WorldProcessesModule.cpp")):
         project = work / ("Renamed " + example)
         native = project / "native"
-        shutil.copytree(ROOT / "examples/native" / example, native)
+        shipped = ROOT / "examples/native" / example
+        ordinary = example == "world_processes"
+        if ordinary:
+            native.mkdir(parents=True)
+            for name in ("CMakeLists.txt", cpp):
+                shutil.copyfile(shipped / name, native / name)
+        else:
+            shutil.copytree(shipped, native)
         (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
         (project / "a.json").write_text('{"size":[8,8],"players":[{"team":1}]}')
         (project / "rules.json").write_text('{"include":["fragment.json"]}')
@@ -64,8 +72,10 @@ def exercise_installer_copies(work, source):
         check("data", b"Project inputs changed")
         configure("OFF")
         replace_preserving_stamp(fragment, original)
-        for name in ("project_native.fdg", "CMakeLists.txt", cpp,
-                     "systems-settings.json" if example == "libraries" else "Definitions.h"):
+        inputs = ["CMakeLists.txt", cpp]
+        if not ordinary:
+            inputs += ["project_native.fdg", "systems-settings.json" if example == "libraries" else "Definitions.h"]
+        for name in inputs:
             configure("ON")
             path = native / name
             original = path.read_bytes()
@@ -82,7 +92,23 @@ def exercise_installer_copies(work, source):
         configure("OFF")
         extra.rename(project / extra.name)
         configure("ON")
-        installer = native / "project_native.fdg"
+        if ordinary:
+            # Even the shipped planet host cannot replace the ordinary factory.
+            native.rename(project / "ordinary")
+            shutil.copytree(shipped / "planet-demo/native", native)
+            configure("OFF")
+            native.rename(project / "planet")
+            shutil.copytree(shipped, native)
+            configure("OFF")
+            native.rename(project / "all")
+            (project / "ordinary").rename(native)
+            configure("ON")
+            extra = native / "unregistered.cpp"
+            extra.write_text("// extra")
+            check("factory", b"Sample factory changed")
+            configure("OFF")
+            extra.rename(project / extra.name)
+        installer = native / (cpp if ordinary else "project_native.fdg")
         moved = project / installer.name
         installer.rename(moved)
         configure("OFF")
