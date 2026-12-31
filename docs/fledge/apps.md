@@ -2,6 +2,7 @@
 
 Build the city tool with the standalone network programs and compare mixed C++ and Fledge sessions over loopback UDP. See [checks](../agent-handoffs/fledge-apps-city-udp.md).
 Bind the city CLI to the virtual load test, loopback UDP server, bots, tickets and client mirror. Compare reports, process status and real UDP sessions with native. See [checks](../agent-handoffs/fledge-apps-city-cli.md).
+Select a separately pinned planet-demo installer for compiler-free builds. Verify both architectures, distinguish the flat factory with the same ID and compare saved state and speed with native gravity. See [checks](../agent-handoffs/fledge-apps-planet-distribution.md).
 
 Check Wizard handlers and generated tables through the installed rule factory before AUTO selects compiler-backed headless. Recheck all maps on build and retain native fallback for custom Lua. See [checks](../agent-handoffs/fledge-apps-wizard-auto.md).
 
