@@ -1,0 +1,125 @@
+use ecs_registry as reg
+use ecs_world as world
+use game/pairs
+
+// Same lifecycle as compare/old_sums/ecs_copy.cpp, including a destination
+// that starts with unrelated types and has a live snapshot of its own.
+fn _copy(cow: bool) -> bool! {
+	let src = reg.registry(reg.types())
+	let row = reg.key[world.Pool[[int]]]("Row")
+	let singleton = reg.key[reg.Resource[[int]]]("Singleton")
+	let late = reg.key[world.Pool[int]]("Late")
+	let resource = reg.key[reg.Resource[int]]("Late")
+	let first = world.create(src.scene.entities)
+	let rows = reg.bind_component[[int]](src, row, x => copy(x))?
+	let state = reg.bind_resource[[int]](src, singleton, x => copy(x))?
+	world.put(rows, first, [1])
+	reg.set_resource(state, [2])
+	reg.enable_cow(src, cow)
+	let before = reg.keep(src)
+	let col = reg.bind_component[int](src, late, none)?
+	let extra = reg.bind_resource[int](src, resource, x => x)?
+	let id = reg.type_id(src.types, "Late")
+	let j = reg.track(src, id)
+	world.put(col, first, 3)
+	reg.set_resource(extra, 4)
+	let second = world.create(src.scene.entities)
+	world.put(rows, second, [5])
+	world.destroy_later(src.scene, first)
+	let after = reg.keep(src)
+	reg.restore(before)?
+	assert len(src.columns)==1&&len(reg.active_resources(src))==1
+	assert !world.alive(src.scene.entities, second)&&reg.column(src, late)==none&&reg.singleton(src, resource)==none
+	let next = reg.bind_component[int](src, late, none)?
+	let replacement = reg.bind_resource[int](src, resource, x => x)?
+	world.put(next, first, 33)
+	reg.set_resource(replacement, 44)
+	let replaced = reg.keep(src)
+	reg.restore(after)?
+	assert pairs.the(reg.column(src, late)).data[0]==3&&pairs.the(reg.read(extra))==4
+	assert len(j.seen)==1&&len(src.scene.leave)==2
+	let dst = reg.registry(reg.types())
+	let old = world.create(dst.scene.entities)
+	let prev = reg.component[int](dst, "Other", none)?
+	let prev_state = reg.resource[int](dst, "Other", x => x)?
+	world.put(prev, old, 9)
+	reg.set_resource(prev_state, 8)
+	let prior = reg.keep(dst)
+	reg.copy_from(dst, src)
+	reg.copy_from(dst, dst)
+	assert len(dst.columns)==2&&len(reg.active_resources(dst))==2&&!has(dst.types.ids, "Other")
+	assert reg.shared_resources(dst)==(cow ? 2 : 0)&&len(dst.columns[id].journal.seen)==1
+	let wrong = reg.key[world.Pool[int]]("Row")
+	assert reg.column(dst, wrong)==none
+	let target = pairs.the(reg.column(dst, row))
+	let target_state = pairs.the(reg.singleton(dst, singleton))
+	let checkpoint = reg.keep(dst)
+	target.data[world.write_row(target, second)][0] = 50
+	pairs.the(reg.write(target_state))[0] = 20
+	world.flush(dst.scene)
+	assert !world.alive(dst.scene.entities, first)&&target.data[0][0]==50
+	let recycled = world.create(dst.scene.entities)
+	assert recycled.index==first.index&&recycled.gen==1
+	assert world.alive(src.scene.entities, first)&&rows.data[1][0]==5&&pairs.the(reg.read(state))[0]==2
+	assert len(src.scene.entities.later)==1&&world.has(col, first)
+	let modified = reg.keep(dst)
+	reg.restore(checkpoint)?
+	assert target.data[1][0]==5&&pairs.the(reg.read(target_state))[0]==2
+	reg.restore(modified)?
+	assert target.data[0][0]==50&&pairs.the(reg.read(target_state))[0]==20
+	reg.restore(prior)?
+	assert prev.data[0]==9&&pairs.the(reg.read(prev_state))==8&&len(dst.scene.leave)==1
+	assert reg.column(dst, row)==none&&len(dst.columns)==1
+	reg.restore(replaced)?
+	assert pairs.the(reg.column(src, late)).data[0]==33&&pairs.the(reg.read(replacement))==44
+	reg.clear(src)
+	assert len(src.columns)==0&&len(reg.active_resources(src))==0&&src.cow==cow
+	reg.restore(after)?
+	assert len(src.columns)==2&&world.alive(src.scene.entities, second)
+	for snapshot in [before, after, replaced, prior, checkpoint, modified] { reg.release(snapshot) }
+	return true
+}
+
+test "ECS register after snapshot, assign deep worlds and restore older membership" {
+	if let ok = _copy(false) { assert ok } else why { assert why=="" }
+}
+test "ECS register after snapshot, assign shared worlds and restore older membership" {
+	if let ok = _copy(true) { assert ok } else why { assert why=="" }
+}
+
+// A copied world must not reuse a source page ID for a different page
+// in the same position, including after both worlds have diverged.
+fn _diverge() -> bool! {
+	let a = reg.registry(reg.types())
+	let b = reg.registry(reg.types())
+	let k = reg.key[world.Pool[int]]("numbers")
+	let item = reg.key[reg.Resource[[int]]]("counter")
+	let p = reg.bind_component[int](a, k, none)?
+	let s = reg.bind_resource[[int]](a, item, x => copy(x))?
+	reg.set_resource(s, [7])
+	for n in 0..600 { world.put(p, world.create(a.scene.entities), n) }
+	reg.enable_cow(a, true)
+	reg.copy_from(b, a)
+	assert reg.shared_pages(a)==3&&reg.shared_pages(b)==3
+	assert reg.shared_resources(a)==1&&reg.shared_resources(b)==1
+	let q = pairs.the(reg.column(b, k))
+	let first = reg.keep(b)
+	world.changes(p, 0)
+	p.data[0] = 100
+	world.changes(q, 0)
+	q.data[0] = 200
+	let second = reg.keep(b)
+	reg.restore(first)?
+	assert q.data[0]==0&&p.data[0]==100
+	reg.restore(second)?
+	assert q.data[0]==200&&q.data[599]==599
+	reg.clear(b)
+	reg.release(first)
+	reg.release(second)
+	assert reg.shared_resources(a)==0&&reg.shared_pages(a)==0
+	assert pairs.the(reg.read(s))[0]==7
+	return true
+}
+test "ECS copied worlds diverge on the first page without confusing shared IDs" {
+	if let ok = _diverge() { assert ok } else why { assert why=="" }
+}

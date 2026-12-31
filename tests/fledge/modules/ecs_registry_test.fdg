@@ -168,8 +168,11 @@ fn _guards() -> bool! {
 	reg.each_range(p, 3, 10, (entity, row) => push(visited, row))
 	assert len(visited)==1
 	let k = reg.keep(r)
-	if let _ = reg.resource[int](r, "late", x => x) { return false } else why { assert why=="ECS setup complete" }
-	assert len(r.types.ids)==1&&len(r.scene.leave)==1
+	let late = reg.resource[int](r, "late", x => x)?
+	reg.set_resource(late, 5)
+	assert len(r.types.ids)==2&&len(r.scene.leave)==1&&len(reg.active_resources(r))==1
+	reg.restore(k)?
+	assert len(reg.active_resources(r))==0&&len(r.scene.leave)==1
 	reg.release(k)
 	reg.release(k)
 	if let _ = reg.restore(k) { return false } else why { return why=="ECS snapshot already released" }

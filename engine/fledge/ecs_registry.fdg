@@ -21,6 +21,10 @@ struct Entry {
 	shared: fn() -> int
 	save: fn(bool) -> Saved
 	mode: fn(bool)
+	serial: long
+	expose: fn(bool)
+	discard: fn()
+	install: fn(Registry)
 }
 struct Column {
 	entry: Entry
@@ -38,11 +42,44 @@ struct Registry {
 	columns: {int: Column}
 	resources: {int: Entry}
 	cow: bool
-	sealed: bool
+	serial: long
+	assigning: bool
 }
 
 fn registry(t: Types) -> Registry =
-	Registry { types: t, scene: world.world(), columns: {}, resources: {}, cow: false, sealed: false }
+	Registry { types: t, scene: world.world(), columns: {}, resources: {}, cow: false, serial: 0, assigning: false }
+
+// A module that needs typed access in another world keeps the registration
+// key. Only the exact key used to register that type can receive a handle.
+// Resolve on the owner, before dispatching jobs. No global pointer table.
+struct Key[T] { name: str, current: [T] }
+fn key[T](name: str) -> Key[T] = Key { name, current: [] }
+
+fn _expose[T](k: Key[T], value: T, on: bool) {
+	if on { push(k.current, value) } else { pop(k.current) }
+}
+
+fn _lookup[T](entry: Entry, k: Key[T]) -> T? {
+	entry.expose(true)
+	var result: T? = none
+	if len(k.current)>0 { result = k.current[0] }
+	entry.expose(false)
+	return result
+}
+
+fn column[T](r: Registry, k: Key[world.Pool[T]]) -> world.Pool[T]? {
+	if !has(r.types.ids, k.name) { return none }
+	let id = r.types.ids[k.name]
+	if !has(r.columns, id) { return none }
+	return _lookup(r.columns[id].entry, k)
+}
+
+fn singleton[T](r: Registry, k: Key[Resource[T]]) -> Resource[T]? {
+	if !has(r.types.ids, k.name) { return none }
+	let id = r.types.ids[k.name]
+	if !has(r.resources, id) { return none }
+	return _lookup(r.resources[id], k)
+}
 
 fn _ids(items: [int]) -> [int] {
 	sort(items)
@@ -127,17 +164,42 @@ fn _mode[T](p: world.Pool[T], on: bool) {
 // Omit clone only for value components. A component containing mutable
 // references needs its own copy constructor, even for paged snapshots.
 fn component[T](r: Registry, name: str, clone: (fn(T) -> T)?) -> world.Pool[T]! {
-	if r.sealed { fail("ECS setup complete") }
-	let id = type_id(r.types, name)
-	if has(r.columns, id) { fail("ECS component registration: "+name) }
+	return bind_component(r, key[world.Pool[T]](name), clone)?
+}
+
+fn bind_component[T](r: Registry, k: Key[world.Pool[T]], clone: (fn(T) -> T)?) -> world.Pool[T]! {
+	let id = type_id(r.types, k.name)
+	if has(r.columns, id) { fail("ECS component registration: "+k.name) }
+	return _component(r, id, k, clone)
+}
+
+fn _component[T](r: Registry, id: int, k: Key[world.Pool[T]], clone: (fn(T) -> T)?) -> world.Pool[T] {
+	r.serial += 1
 	let p: world.Pool[T] = world.member(r.scene)
 	let j = log.journal()
 	let entry = Entry { active: () => len(p.data)>0, shared: () => _pages(p), save: cow => _keep_pool(p, j, cow, clone),
-		mode: on => _mode(p, on) }
+		mode: on => _mode(p, on), serial: r.serial, expose: on => _expose(k, p, on),
+		discard: () => world.unpaged(p), install: dst => _copy_pool(dst, id, k, p, j, clone) }
 	r.columns[id] = Column { entry, journal: j, track: () => log.attach(p, j), size: () => len(p.owner), owner: i => p.owner[i],
 		find: e => world.row(p, e), touch: i => world.changes(p, i), prepare: () => world.prepare_parallel_write(p) }
 	entry.mode(r.cow)
 	return p
+}
+
+fn _copy_pool[T](dst: Registry, id: int, k: Key[world.Pool[T]], src: world.Pool[T], j: log.Journal, clone: (fn(T) -> T)?) {
+	let p = _component(dst, id, k, clone)
+	if dst.cow {
+		let state = world.keep_with(src, clone)
+		world.restore_with(p, state, clone)
+		// New page IDs must be different from every imported page and link.
+		p.made = src.made
+		world.release(src, state)
+	} else if let f = clone {
+		_fill(p, src.slot, src.owner, src.data, f)
+	} else {
+		_fill(p, src.slot, src.owner, src.data, x => x)
+	}
+	if j.on { log.merge(track(dst, id), j) }
 }
 
 fn track(r: Registry, id: int) -> log.Journal {
@@ -241,13 +303,28 @@ fn _resource_mode[T](s: Resource[T], on: bool) {
 }
 
 fn resource[T](r: Registry, name: str, clone: fn(T) -> T) -> Resource[T]! {
-	if r.sealed { fail("ECS setup complete") }
-	let id = type_id(r.types, name)
-	if has(r.resources, id) { fail("ECS resource registration: "+name) }
+	return bind_resource(r, key[Resource[T]](name), clone)?
+}
+
+fn bind_resource[T](r: Registry, k: Key[Resource[T]], clone: fn(T) -> T) -> Resource[T]! {
+	let id = type_id(r.types, k.name)
+	if has(r.resources, id) { fail("ECS resource registration: "+k.name) }
+	return _resource(r, id, k, clone)
+}
+
+fn _resource[T](r: Registry, id: int, k: Key[Resource[T]], clone: fn(T) -> T) -> Resource[T] {
+	r.serial += 1
 	let s = Resource { cell: [], clone }
 	r.resources[id] = Entry { active: () => len(s.cell)>0, shared: () => len(s.cell)>0&&s.cell[0].held>1 ? 1 : 0, save: cow => _save_resource(s, cow),
-		mode: on => _resource_mode(s, on) }
+		mode: on => _resource_mode(s, on), serial: r.serial, expose: on => _expose(k, s, on),
+		discard: () => erase(s), install: dst => _copy_resource(dst, id, k, s) }
 	return s
+}
+
+fn _copy_resource[T](dst: Registry, id: int, k: Key[Resource[T]], src: Resource[T]) {
+	let s = _resource(dst, id, k, src.clone)
+	if len(src.cell)==0 { return }
+	if dst.cow { _share(s, src.cell[0]) } else { set_resource(s, s.clone(src.cell[0].value)) }
 }
 
 fn enable_cow(r: Registry, on: bool) {
@@ -257,8 +334,8 @@ fn enable_cow(r: Registry, on: bool) {
 	r.cow = on
 }
 
-// A rollback snapshot belongs to its registry. Setup finishes before
-// the first snapshot. Resource values can still be set or erased at runtime.
+// A rollback snapshot belongs to its registry and retains the exact set
+// of registrations at capture. Later types can be registered again.
 struct Snapshot { entries: [Saved], live: bool }
 
 fn _allocator(w: world.Entities) -> Saved {
@@ -276,10 +353,57 @@ fn _load(w: world.Entities, gens: [int], alive: [u8], free: [int], later: [ecs.E
 	w.later = copy(later)
 }
 
-fn keep(r: Registry) -> Snapshot {
-	r.sealed = true
+fn _replace(r: Registry, t: Types, cols: {int: Column}, resources: {int: Entry}, leave: [fn(int)], cow: bool) {
+	for id in keys(r.columns) {
+		let old = r.columns[id].entry
+		if !has(cols, id)||cols[id].entry.serial!=old.serial { old.discard() }
+	}
+	for id in keys(r.resources) {
+		let old = r.resources[id]
+		if !has(resources, id)||resources[id].serial!=old.serial { old.discard() }
+	}
+	r.types = t
+	r.columns = copy(cols)
+	r.resources = copy(resources)
+	r.scene.leave = copy(leave)
+	enable_cow(r, cow)
+}
+
+fn _registrations(r: Registry) -> Saved {
+	let t = r.types
+	let cols = copy(r.columns)
+	let resources = copy(r.resources)
+	let leave = copy(r.scene.leave)
 	let on = r.cow
-	let entries: [Saved] = [Saved { restore: () => enable_cow(r, on), release: _nothing }, _allocator(r.scene.entities)]
+	return Saved { restore: () => _replace(r, t, cols, resources, leave, on), release: _nothing }
+}
+
+fn clear(r: Registry) {
+	_replace(r, r.types, {}, {}, [], r.cow)
+	_load(r.scene.entities, [], [], [], [])
+}
+
+// Build the new inventory before retiring any entry. Assignment invalidates
+// direct borrows of dst. Resolve handles again with the source keys.
+fn copy_from(dst, src: Registry) {
+	dst.assigning = true
+	let same = src.assigning
+	dst.assigning = false
+	if same { return }
+	let next = registry(src.types)
+	next.serial = dst.serial
+	next.cow = src.cow
+	for id in _ids(keys(src.columns)) { src.columns[id].entry.install(next) }
+	for id in _ids(keys(src.resources)) { src.resources[id].install(next) }
+	_replace(dst, next.types, next.columns, next.resources, next.scene.leave, next.cow)
+	dst.serial = next.serial
+	let w = src.scene.entities
+	_load(dst.scene.entities, w.gens, w.alive, w.free, w.later)
+}
+
+fn keep(r: Registry) -> Snapshot {
+	let on = r.cow
+	let entries: [Saved] = [_registrations(r), _allocator(r.scene.entities)]
 	for id in _ids(keys(r.columns)) { push(entries, r.columns[id].entry.save(on)) }
 	for id in _ids(keys(r.resources)) { push(entries, r.resources[id].save(on)) }
 	return Snapshot { entries, live: true }
