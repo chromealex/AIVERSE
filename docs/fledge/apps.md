@@ -1123,8 +1123,17 @@ cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm6
 cmake --build "$BUILD" --target nemi_headless
 ```
 
-The catalog digest covers simulation scripts and the ordered registrations
-on each map. Keep the project files alongside the kit when moving the build.
+The same commands support a project-local copy of the version 1 Income
+factory with an edited single Lua tick. Keep CMakeLists.txt and Income.cpp
+from examples/native/income unchanged in the project's native directory,
+register income once in the rules and place the edit in native/income.twin.lua.
+Omit --native-dir. This variant needs CMake on the producer as well.
+It binds the exact twin bytes and rechecks the factory, rules and maps
+offline. Use a generic kit for the unedited example. Additional script
+catalogs and custom factories cannot be combined with this variant.
+
+For ordinary Lua projects the catalog digest covers simulation scripts
+and the ordered registrations on each map. Keep the project files alongside the kit when moving the build.
 Package a new kit after changing a simulation script or its map assignment.
 The C-only configuration stops if the kit no longer matches.
 

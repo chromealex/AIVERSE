@@ -53,9 +53,15 @@ if sys.argv[1:] == ["--version"]:
 elif sys.argv[1:] == ["fetch", "--locked"]:
     Path("locked").touch()
 elif sys.argv[1] == "run":
-    assert sys.argv[2:-1] == ["--interpret", "--feature", "float", "tools/wizard_catalog.fdg"]
+    assert sys.argv[2:-2] == ["--interpret", "--feature", "float"]
     assert Path(sys.argv[-1]).is_file()
-    print("ok")
+    if sys.argv[-2] == "tools/income_catalog.fdg":
+        import hashlib
+        assert Path(sys.argv[-1]).name == "income.twin.lua"
+        print(hashlib.sha256(Path(sys.argv[-1]).read_bytes()).hexdigest())
+    else:
+        assert sys.argv[-2] == "tools/wizard_catalog.fdg"
+        print("ok")
 else:
     assert sys.argv[1:6] == ["build", "--release", "--feature", "float", "--target-arch"]
     assert sys.argv[6] in os.getenv("TEST_KIT_ARCH","x86_64").split(";") and sys.argv[7] == "main.fdg"
@@ -83,6 +89,13 @@ else:
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
     def test_universal_catalog(self):
+        self._universal_catalog(False)
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cmake"), "macOS CMake")
+    def test_universal_income(self):
+        self._universal_catalog(True)
+
+    def _universal_catalog(self, income):
         app = self.repo / "apps/headless/fledge"
         for script in (REPO / "apps/headless/fledge").glob("*.cmake"):
             shutil.copyfile(script, app / script.name)
@@ -93,12 +106,20 @@ else:
         # Only the producer has the compiler. Keep real project, inventory,
         # manifest and payload verification for both target architectures.
         game = self.root / "external project"
-        (game / "scripts").mkdir(parents=True)
+        game.mkdir()
         (game / "game.json").write_text('{"rules":"rules.json","maps":[{"file":"map.json"}]}')
-        (game / "rules.json").write_text('{"scripts":["scripts/hooks.lua"]}')
         (game / "map.json").write_text('{"size":[8,8]}')
-        script = game / "scripts/hooks.lua"
-        script.write_text("function on_start() state.count=1 end")
+        if income:
+            (self.engine / "tools/income_catalog.fdg").write_text("// income checker")
+            shutil.copytree(REPO / "examples/native/income", game / "native")
+            (game / "rules.json").write_text('{"nativeModules":[{"id":"income"}]}')
+            script = game / "native/income.twin.lua"
+            script.write_text("function tick(s) s.v.amount=1 end")
+        else:
+            (game / "scripts").mkdir()
+            (game / "rules.json").write_text('{"scripts":["scripts/hooks.lua"]}')
+            script = game / "scripts/hooks.lua"
+            script.write_text("function on_start() state.count=1 end")
         kits = []
         for arch in ("arm64", "x86_64"):
             self.kit = app / "distribution" / f"darwin-{arch}-float"
@@ -127,7 +148,8 @@ if(EXPECT)
     if(NOT n EQUAL 2 OR NOT binding STREQUAL EXPECT)
         message(FATAL_ERROR "Missing verified project pair")
     endif()
-    add_custom_target(check_pair COMMAND ${_nemi_kit_verify} VERBATIM)
+    add_custom_target(nemi_headless_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
+    add_custom_target(check_pair DEPENDS nemi_headless_kit_check)
 elseif(pair OR _nemi_kit_verify)
     message(FATAL_ERROR "Ineligible project pair")
 endif()
@@ -162,6 +184,14 @@ endif()
         check(False)
         configure()
         script.write_bytes(original)
+        if income:
+            for path in (game / "rules.json", game / "native/Income.cpp", self.engine / "tools/income_catalog.fdg"):
+                configure(expected)
+                before = path.read_bytes()
+                path.write_bytes(before.replace(b"income", b"unknown") if path.name == "rules.json" else before + b" ")
+                self.call(arch="x86_64", flags=("--catalog-project", game), success=False)
+                configure()
+                path.write_bytes(before)
         for kit in kits:
             original = (kit / "manifest.json").read_bytes()
             document = json.loads(original)

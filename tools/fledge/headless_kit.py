@@ -155,6 +155,33 @@ def metadata(arch, mode, app):
             "inputs": {p.relative_to(ROOT).as_posix(): source_digest(p) for p in paths}}
 
 
+def income_catalog(root, mode, compiler, info):
+    # The exact native registration and implementation are checked by the
+    # same CMake policy as live AUTO. Only the producer interprets the
+    # engine checker. The Lua source itself is always an input file.
+    from tools.fledge.headless_data import inputs
+
+    native = root / "native"
+    inputs(root, sample="income")
+    twin = native / "income.twin.lua"
+    if twin.is_symlink() or not twin.is_file() or twin.stat().st_size > 16384:
+        raise KitError("expected a regular Income tick")
+    raw = digest(twin)
+    policy = ROOT / "apps/headless/fledge/Default.cmake"
+    subprocess.run(["cmake", f"-DSAMPLE_NATIVE={native}", f"-DEXPECT_FACTORY=copy_income_{raw}",
+                    "-P", policy], check=True, capture_output=True, timeout=30)
+    checker = ENGINE / "tools/income_catalog.fdg"
+    info["inputs"][checker.relative_to(ROOT).as_posix()] = source_digest(checker)
+    if compiler is not None:
+        flags = ["--feature", "float"] if mode == "float" else []
+        accepted = subprocess.check_output([compiler, "run", "--interpret", *flags,
+                                            "tools/income_catalog.fdg", twin], cwd=ENGINE,
+                                           stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        if accepted.strip() != raw.encode("ascii"):
+            raise KitError("Income source changed during validation")
+    info["catalog"] = raw
+
+
 def identity(arch, mode, options, *, compiler=None, pin=None):
     info = metadata(arch, mode, options.app)
     catalog = options.catalog_project
@@ -166,15 +193,18 @@ def identity(arch, mode, options, *, compiler=None, pin=None):
             raise KitError("expected a catalog project directory")
         root = catalog.resolve(strict=True)
         native = root / "native"
-        if (native.exists() != bool(options.native_dir)
-                or options.native_dir and options.native_dir.resolve(strict=True) != native):
-            raise KitError("include only the catalog project installers")
         if compiler is None:
             if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin):
                 raise KitError("expected a catalog digest")
         elif subprocess.check_output([compiler, "--version"], text=True,
                                      stderr=subprocess.DEVNULL).strip() != info["fledge"]:
             raise KitError("catalog validation requires the pinned compiler")
+        if not options.native_dir and (native / "CMakeLists.txt").is_file():
+            income_catalog(root, mode, compiler, info)
+            return info, []
+        if (native.exists() != bool(options.native_dir)
+                or options.native_dir and options.native_dir.resolve(strict=True) != native):
+            raise KitError("include only the catalog project installers")
         checker = ENGINE / "tools/wizard_catalog.fdg"
         info["inputs"][checker.relative_to(ROOT).as_posix()] = source_digest(checker)
         from tools.fledge.headless_data import inputs

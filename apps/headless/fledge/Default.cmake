@@ -177,10 +177,20 @@ function(nemi_headless_sample_factory result directory)
             set(${result} "copy_income_${raw}" PARENT_SCOPE)
             return()
         endif()
-        if(_kit_candidate OR NOT NEMI_FLEDGE_SOURCE OR NEMI_FLEDGE_RULES)
+        set(engine "${root}/engine/fledge")
+        if(_kit_candidate)
+            # A catalog hint only selects a candidate. The existing kit
+            # verifier checks its entire manifest before enabling this host.
+            if(raw STREQUAL _kit_catalog_digest AND NOT NEMI_FLEDGE_RULES)
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    "${twin}" "${engine}/tools/income_catalog.fdg")
+                set(${result} "copy_income_${raw}" PARENT_SCOPE)
+            endif()
             return()
         endif()
-        set(engine "${root}/engine/fledge")
+        if(NOT NEMI_FLEDGE_SOURCE OR NEMI_FLEDGE_RULES)
+            return()
+        endif()
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${twin}" "${engine}/tools/income_catalog.fdg" "${engine}/game/lua_tokens.fdg"
             "${engine}/game/twin_syntax.fdg" "${engine}/game/twin_tick.fdg")
