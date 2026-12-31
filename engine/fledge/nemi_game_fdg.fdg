@@ -21,6 +21,7 @@ use game/headless_bench
 use game/lua_tokens
 use game/script_event_names
 use game/match_transfer as transfer
+use game/outcome as match_report
 use game/tables
 use required_files
 use generation_cli as gen
@@ -291,3 +292,5 @@ fn _run_at(g: game.Game, i: int) {
 	required_files.borrowed(text,first,next_at)
 
 @export(nemi_game_fdg_event_names) fn event_names() -> [str] = script_event_names.by_type()
+@export(nemi_game_fdg_outcome_write) fn outcome_write(result:int,tick:long,rows:[match_report.OutcomeRow],out:[u8]) -> bool =
+	match_report.write(result,tick,rows,out)
