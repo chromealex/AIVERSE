@@ -1,6 +1,7 @@
 # Fledge in the engine: world
 
 Compare the runtime toolkit example with the native library consumer. See [checks](../agent-handoffs/fledge-world-library-toolkit.md).
+Compare the standalone AppConsumer screen, command output and presentation policies to the original C++ example. See [checks](../agent-handoffs/fledge-world-library-app.md).
 
 Measure reading locomotion settings from one schema traversal at startup. See [checks](../agent-handoffs/fledge-world-library-locomotion-cost.md).
 
