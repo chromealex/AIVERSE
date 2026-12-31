@@ -30,7 +30,7 @@ def run(serial):
         return result
 
 
-def retry(serial, reason, failures, expected):
+def retry(serial, reason, failures, expected, attempts=1):
     calls = []
 
     def build(source, compiler, *args, **env):
@@ -51,7 +51,7 @@ def retry(serial, reason, failures, expected):
                 assert str(error) == expected
             else:
                 raise AssertionError("compiler failure swallowed")
-        assert len(calls) == (2 if serial and "os error 28)" in reason else 1)
+        assert len(calls) == attempts
         assert calls[0] == calls[-1]
         assert calls[0][1]["FLEDGE_CACHE"] == Path(work) / "objects"
 
@@ -79,8 +79,13 @@ if __name__ == "__main__":
     metadata_race(True)
     assert run(True) == run(False)
     full = "No space left on device (os error 28)"
-    retry(True, full, 1, "complete")
-    retry(True, full, 2, full)
+    retry(True, full, 1, "complete", 2)
+    retry(True, full, 2, full, 2)
+    stub = "clang failed: clang: line 3: object.tmp: No space left on device"
+    retry(True, stub, 1, "complete", 2)
+    retry(True, stub, 2, stub, 2)
+    retry(False, stub, 1, stub)
+    retry(True, "No space left on device", 1, "No space left on device")
     retry(False, full, 1, full)
     retry(True, "compiler error", 1, "compiler error")
     print("Both generation schedules agree and retries are bounded")

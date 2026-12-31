@@ -324,7 +324,11 @@ def make_one(name, compiler, folder, made_by, features):
                        FLEDGE_CACHE=folder / "objects", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
                 return
             except SystemExit as error:
-                if attempt or "os error 28)" not in str(error) or os.environ.get("FLEDGE_GENERATE_SERIAL") != "1":
+                # The stub shell reports ENOSPC in words when creating an
+                # object. The compiler reports errno when writing a C unit.
+                reason = str(error)
+                exhausted = "os error 28)" in reason or ("clang failed:" in reason and "No space left on device" in reason)
+                if attempt or not exhausted or os.environ.get("FLEDGE_GENERATE_SERIAL") != "1":
                     raise
                 print(f"{name}: temporary storage exhausted, retrying with the same compiler cache", file=sys.stderr)
 
