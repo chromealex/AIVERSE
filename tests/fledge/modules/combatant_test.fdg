@@ -7,7 +7,9 @@ use game/actor_host as host
 use game/actor_people as people
 use game/actor_rules
 use game/bot_navigation as nav
+use game/game_core as core
 use game/headless_actor as arena
+use game/host_systems
 use game/match_run as run
 use game/match_setup as setup
 use game/num
@@ -149,4 +151,19 @@ test "combatant mesh patrol and explicit goal use the actor navigation rooms" {
 	assert patrol.w[mind.DECISION]==mind.PATROLS
 	a.h.state[1] = -1
 	assert bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,0)==none
+}
+
+test "combatant shared collision replay needs no grid result authority" {
+	let a = _open(RULES,MAP)?
+	let b = _config(HARD)?
+	// actor_match_record supplies shared grid bodies without a GameCore.
+	a.h.shared = host_systems.SharedMatch {grid_vehicles:false,damage_types:[]}
+	assert !a.h.g.core.grid&&a.h.g.core.systems==none
+	assert bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,-1)!=none
+	// A real grid may already have frozen the result even if the actor mode has not.
+	let o = core.new_match_outcome()
+	o.result = 1
+	a.h.g.core.grid = true
+	a.h.g.match_outcome = o
+	assert bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,-1)==none
 }
