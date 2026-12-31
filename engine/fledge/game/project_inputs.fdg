@@ -1,0 +1,79 @@
+// ScriptEngine.cpp hooks and ScriptCommands.cpp pushScriptArgs. Project
+// hook invocation, admission and payment remain with their current owners.
+// Serial argument assembly is SIMD and GPU-TWIN exempt.
+use game/command
+use game/effects
+use game/game
+use game/pairs
+use game/pools
+use game/project_tables
+use game/rule_scripts as scripts
+use game/script_command_names as names
+use game/twin_api
+use game/twin_tick as vm
+use game/twin_units as units
+use game/vec
+
+fn _optional(e:pools.Entity) -> vm.Value = e.index!=pools.NONE ? units._handle(e) : vm._nil()
+
+fn _selection(list:[pools.Entity]) -> vm.Value =
+	vm._list(map(list,e=>unchecked(long(pools.packed(e)))),0,false)
+
+fn before_damage(h:vm.Hook,g:game.Game,b:scripts.Blow) -> [vm.Value]! {
+	let f={"player":vm._number(b.player),"amount":vm._fx(b.amount)}
+	if b.unit.index!=pools.NONE { f["unit"]=units._handle(b.unit) }
+	if pools.alive(g.living,b.source) { f["source"]=units._handle(b.source) }
+	let types=pairs.the(g.core.rules).damage_types
+	if b.type_>=0&&b.type_<len(types) { f["damage_type"]=vm._text(types[b.type_]) }
+	return [vm._record(h,f)]
+}
+
+fn before_command(h:vm.Hook,g:game.Game,c:command.Command) -> [vm.Value]! {
+	let f={"type":vm._text(names.name(c.type_)),"units":_selection(c.units),
+		"x":vm._fx(c.point.x),"z":vm._fx(c.point.z),"param":vm._number(c.param),
+		"queue":vm._bool(c.flags&command.CMD_QUEUE!=0)}
+	if c.target_.index!=pools.NONE { f["target"]=units._handle(c.target_) }
+	return [vm._number(c.player),vm._record(h,f)]
+}
+
+fn _type(g:game.Game,index:int) -> vm.Value! {
+	if let id=twin_api.type_name(g,index) { return vm._text(split(id,"\0")[0]) }
+	fail("invalid type for script hook")
+}
+
+fn can_build(h:vm.Hook,g:game.Game,player,type_:int,at:vec.V3,builder:pools.Entity) -> [vm.Value]! =
+	[vm._number(player),_type(g,type_)?,vm._fx(at.x),vm._fx(at.z),_optional(builder)]
+
+fn can_train(h:vm.Hook,g:game.Game,player,type_:int,producer:pools.Entity) -> [vm.Value]! =
+	[vm._number(player),_type(g,type_)?,_optional(producer)]
+
+fn named(h:vm.Hook,g:game.Game,player:int,arg:str) -> [vm.Value]! = [vm._number(player),vm._text(arg)]
+
+fn can_cast(h:vm.Hook,g:game.Game,caster:pools.Entity,index:int,target:pools.Entity,at:vec.V3) -> [vm.Value]! {
+	if let u=pools.find(g.unit,caster) {
+		let abilities=pairs.the(g.core.rules).types[u.type_].abilities
+		if index>=0&&index<len(abilities) {
+			let id=effects.ability_for(g,caster,index).id
+			return [units._handle(caster),vm._text(split(id,"\0")[0]),
+				pools.alive(g.living,target) ? units._handle(target) : vm._nil(),vm._fx(at.x),vm._fx(at.z)]
+		}
+	}
+	fail("invalid ability for script hook")
+}
+
+// The named handler and its default on_command have identical arguments.
+// order_of has already decoded slots, including Q16 points and enum names.
+fn order(h:vm.Hook,g:game.Game,o:scripts.Order) -> [vm.Value]! {
+	let args=project_tables.load(h,o.args)?
+	let f=h.records[int(args.n)].fields
+	for k in keys(f) {
+		let v=f[k]
+		if v.kind==vm.STRING&&contains(v.text,"\0") { f[k]=vm._text(split(v.text,"\0")[0]) }
+		if contains(k,"\0") {
+			f[split(k,"\0")[0]]=f[k]
+			remove(f,k)
+		}
+	}
+	f["units"]=_selection(o.units)
+	return [vm._number(o.player),vm._text(split(o.id,"\0")[0]),args]
+}
