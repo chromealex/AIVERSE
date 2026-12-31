@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Verify save-version selection and reject incomplete command cooldown rows in native and scripted matches. See [checks](../agent-handoffs/fledge-world-native-cooldowns.md).
+
 Check the direct trigger diagnostics with and without a named project source, including per-handler disablement. See [checks](../agent-handoffs/fledge-world-project-trigger-errors.md).
 
 Match the isolated per-call work limit of live Lua twins and compare recovery, reports and diagnostics to the native host. See [checks](../agent-handoffs/fledge-world-twin-scope.md).

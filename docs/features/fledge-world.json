@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/native_cooldowns_test.fdg",
+    "docs/agent-handoffs/fledge-world-native-cooldowns.md",
     "docs/agent-handoffs/fledge-world-project-trigger-errors.md",
     "tests/fledge/modules/twin_live_test.fdg",
     "tests/tools/fledge_twin_scope.py",
