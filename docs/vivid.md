@@ -2584,3 +2584,13 @@ in Studio. The lens spans 385 mm at a distance of 1.5 m, with yaw 16°
 and pitch 3°. Editing the same asset retains the current view.
 Use `studio.humanCamera` with `view: "face"` to return to this framing.
 The `full` and `torso` commands resume the normal Studio lens.
+
+For measured and transferred heads, Studio asks PRISMA for up to 4 × 4
+depth-tested samples per pixel before tone mapping. A 2,621,440-sample
+budget reduces this to 2 × 2 and then the original FXAA preview. Unsupported
+backends and disabled HDR also retain FXAA. This does not change model
+radii, the picking viewport, shadow resolution or HTML5. To compare the
+same Studio fixture, capture with and without `NEMI_HDR=off` using
+`tests/vivid/portrait_studio.py --frames` under each of `studio`, `iris`
+and `omar`. Pass the two parent folders in baseline-first order to
+`python3 tests/vivid/portrait_sampling.py` (Pillow, 1280 × 800 fixture).

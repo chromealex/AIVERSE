@@ -370,3 +370,10 @@ Share the HTML5 portrait lens and eye-relative target with Studio for measured
 and transferred heads. Preserve manual orbit during edits, restore the previous
 lens on full or torso framing and on exit, and exercise the signed Creator
 camera commands on all three assets.
+
+### Native fine hair sampling
+
+Compare native brow and beard coverage on all three close portraits with
+the 9a01644949 captures. Use PRISMA's existing bounded raster sampling,
+retain the original Studio pass for unsupported targets, and check
+camera commands and skin values after resolve.

@@ -116,7 +116,8 @@
     "apps/studio-native/StudioScene.cpp",
     "tests/vivid/portrait_key.py",
     "apps/studio-native/StudioScene.h",
-    "engine/character/vivid/HumanPortraitCamera.h"
+    "engine/character/vivid/HumanPortraitCamera.h",
+    "tests/vivid/portrait_sampling.py"
   ],
   "traits": {
     "editable": true,

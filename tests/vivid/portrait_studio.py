@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import statistics
 import shutil
 import socket
 import subprocess
@@ -235,8 +237,12 @@ def run(args, root, stack):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])
+    stderr = subprocess.DEVNULL
+    if args.raster:
+        env['NEMI_VIVID_TIMINGS'] = '1'
+        stderr = stack.enter_context((root / 'raster.log').open('wb'))
     host = subprocess.Popen([args.studio.resolve(), '--no-focus', '--listen', port, '--project', project],
-                            cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=stderr)
     stack.callback(stop, host)
 
     def listening():
@@ -252,6 +258,19 @@ def run(args, root, stack):
         assert args.look.stem in ('iris', 'omar') and not sculpt
         sculpt = dict(version=1, meshes=['VividHead'], identities={args.look.stem: 1}, values={}, landmarks=[])
     exercise(mcp, args.frames, measured, sculpt, transferred)
+    if args.raster:
+        log = (root / 'raster.log').read_text(errors='replace')
+        samples = re.findall(r'output=(\d+)x(\d+) scene=(\d+)x(\d+) axis=(\d+) resolved=(\d+)', log)
+        assert samples, 'no ready portrait frame'
+        for sample in set(samples):
+            w, h, rw, rh, rate, resolved = map(int, sample)
+            print(f'Raster {w}x{h} to {rw}x{rh}, axis {rate}, resolved {resolved}', flush=True)
+            assert rw == w * rate and rh == h * rate and resolved == int(rate > 1)
+            assert rate == (1 if args.raster == 'native' else 4 if w*h*16 <= 2560*1024 else 2)
+        gpu = [float(t) for t in re.findall(r'completed_gpu_ms=([0-9.]+)', log) if float(t)>0]
+        if gpu:
+            print(f'GPU median {statistics.median(gpu):.2f} ms over {len(gpu)} ready frames')
+        print('PASS portrait raster', args.raster)
 
 
 if __name__ == '__main__':
@@ -259,6 +278,7 @@ if __name__ == '__main__':
     for key in ('studio', 'mcp', 'head', 'look', 'archive'):
         parser.add_argument('--' + key, type=Path, required=True)
     parser.add_argument('--frames', type=Path)
+    parser.add_argument('--raster', choices=('sampled','native'))
     parser.add_argument('--sculpt', type=Path)
     with tempfile.TemporaryDirectory(prefix='vivid-studio-') as tmp, ExitStack() as cleanup:
         run(parser.parse_args(), Path(tmp).resolve(), cleanup)

@@ -2403,6 +2403,7 @@ StudioScene::~StudioScene() {
         if (thumbDepth_.valid()) device_->destroyTexture(thumbDepth_);
         mapWater_.shutdown(*device_);
         nereid_.shutdown(*device_);
+        if(portraitPost_)portraitPost_->shutdown();
         antialiasing_.shutdown();
         renderer_.shutdown();
         if(deviceLifetime_)deviceLifetime_->retire();
@@ -4177,6 +4178,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             prePortraitFov_.reset();
         }
     };
+    if(portraitPost_ && portraitPost_->pendingTargetRetirements())portraitPost_->collectRetiredTargets();
     if(facialMode_!=facialRequested) {
         restoreLens();
         facialMode_=facialRequested;
@@ -4277,7 +4279,35 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 0. : std::chrono::duration<double>(frameStart-facialFrameStart_).count();
             facialFrameStart_=frameStart;
             beginDeviceFrame(framebufferWidth,framebufferHeight);
-            renderer_.beginScene(portraitCamera,framebufferWidth,framebufferHeight);
+            // The authored brow and beard ribbons are often narrower than
+            // one display pixel. Average depth-tested samples before tonemapping.
+            // Keep the original FXAA view (including its output size) isolated.
+            auto* portraitPass=&antialiasing_;
+            int renderWidth=framebufferWidth,renderHeight=framebufferHeight;
+            if(portraitAsset) {
+                if(!portraitPostAttempted_) {
+                    portraitPostAttempted_=true;
+                    auto post=std::make_unique<render::Prisma>();
+                    post->setGpuDeviceLease(deviceLifetime_->lease());
+                    if(post->init(*device_)) {
+                        render::PrismaSettings settings;
+                        settings.hdr=render::HdrMode::On;
+                        post->setSettings(std::move(settings));
+                        post->setQuality(render::PrismaQuality::High);
+                        post->setMacroRasterSampling(4,2560ull*1024);
+                        portraitPost_=std::move(post);
+                    } else post->shutdown();
+                }
+                if(portraitPost_) {
+                    const auto size=portraitPost_->renderSizeForOutput(framebufferWidth,framebufferHeight);
+                    if(portraitPost_->macroRasterSamplingActive()) {
+                        renderWidth=size.first;
+                        renderHeight=size.second;
+                        portraitPass=portraitPost_.get();
+                    }
+                }
+            }
+            renderer_.beginScene(portraitCamera,renderWidth,renderHeight);
             renderer_.clearDynamicGiOverlay(); // map GI must not leak into the isolated facial preview
             vivid::applyHumanStudioLighting(renderer_,facialBinding.studioLighting,foot,h,
                                             eyeOrigin,portraitAsset?scale:0.f);
@@ -4315,7 +4345,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             pass.clearColor[1]=bg.y;
             pass.clearColor[2]=bg.z;
             pass.clearColor[3]=1.f;
-            renderer_.render(pass,&antialiasing_);
+            renderer_.render(pass,portraitPass);
             renderer_.resolvePostFx();
             device_->endPass();
             const bool compiling=actor && renderer_.hasPendingModelPipelineJobs();
@@ -4361,6 +4391,10 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                     std::chrono::steady_clock::now()-frameStart).count();
                 std::fprintf(stderr,"[vivid-frame] interval_ms=%.3f submit_ms=%.3f completed_gpu_ms=%.3f\n",
                              elapsed*1000.,cpu,double(device_->gpuFrameMs()));
+                const auto& stats=portraitPass->stats();
+                std::fprintf(stderr,"[vivid-raster] output=%dx%d scene=%dx%d axis=%u resolved=%d\n",
+                             framebufferWidth,framebufferHeight,renderWidth,renderHeight,
+                             stats.macroRasterSamplesPerAxis,int(stats.macroRasterResolved));
             }
             facialError_=!submitted?reason:compiling?"Preparing character materials":loading;
             return;
