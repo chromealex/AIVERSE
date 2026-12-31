@@ -1,5 +1,9 @@
 # Fledge in the engine: world
 
+Port the bot startup example and authored waypoint input against Commander, Waypoints and the original FPS archive. See [checks](../agent-handoffs/fledge-world-library-bots.md).
+
+Port the library_demo simulation and version 8 archive. Compare ongoing workshop operations to the original project. See [checks](../agent-handoffs/fledge-world-library-demo.md).
+
 Check per-tick wheel controller packing and independent telemetry. See [checks](../agent-handoffs/fledge-world-vehicle-batch.md).
 
 Preserve entity-index order across vehicle collisions and share the actor contact kernel with the native adapter. See [checks](../agent-handoffs/fledge-world-vehicle-order.md).
