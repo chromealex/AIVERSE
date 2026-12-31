@@ -729,3 +729,20 @@ Move the four local comparison settings into the shipped HTML5 shell.
 Use the normal InputFlow controls and real Renderer3D output. Test
 fragment navigation, reset and cold and warm loads against the manually
 configured portrait. Leave catalog packs and unlinked defaults intact.
+
+### HTML5 age views · d1c490e7dc
+
+The full measured pack exposes four age links in demos/vivid-portrait/index.html.
+Open #8, #24, #58 or #90. The bare URL preserves the standard camera.
+The first layout shifted the canvas by a fractional pixel, producing a
+1262 × 1264 capture. Removing vertical link padding restored the 1262 × 1262
+frame. All four links now match the earlier locally staged comparison PNGs
+byte for byte. tests/vivid/portrait_views.cjs also checks each against
+manual settings, reset and navigation. Iris and Omar keep their original
+34-year start. The Nobody cold and warm runs are recorded in
+docs/evidence/vivid-living-face-views-web.log.txt. No generated faces or
+new screenshots are published. Native code did not change in this stage.
+
+The reference lighting and materials still differ. Next couple squint and
+eye widening to eyelids and wet lash roots on the rigid portraits and
+check full blink priority. The oral cavity remains open work.

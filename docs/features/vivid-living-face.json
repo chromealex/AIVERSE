@@ -444,12 +444,13 @@
         "docs/evidence/vivid-living-face-arcs-catalog.json",
         "docs/evidence/vivid-living-face-motion-native.json",
         "docs/evidence/vivid-living-face-motion-web.json",
-        "docs/evidence/vivid-living-face-motion-catalog.json"
+        "docs/evidence/vivid-living-face-motion-catalog.json",
+        "docs/evidence/vivid-living-face-views-web.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "f558e7686f tracked 27 expression renders, native preview pose weights and twelve profile applies, and ran nine Mac tests.",
+      "note": "d1c490e7dc tested four Nobody age links, manual frame equality, reset, browser history and unchanged catalog starts. Cold and warm Nobody interaction exercised in Chromium.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -560,7 +561,8 @@
         "docs/evidence/vivid-living-face-arcs-catalog.json",
         "docs/evidence/vivid-living-face-motion-native.json",
         "docs/evidence/vivid-living-face-motion-web.json",
-        "docs/evidence/vivid-living-face-motion-catalog.json"
+        "docs/evidence/vivid-living-face-motion-catalog.json",
+        "docs/evidence/vivid-living-face-views-web.json"
       ]
     },
     "handoff": {
@@ -603,8 +605,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-motion-native.json",
-    "docs/evidence/vivid-living-face-motion-web.json",
-    "docs/evidence/vivid-living-face-motion-catalog.json"
+    "docs/evidence/vivid-living-face-views-web.json"
   ]
 }
