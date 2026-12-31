@@ -2459,10 +2459,22 @@ strip uses jaw U = 0.927 on the measured portrait and 0.953 on the
 catalog atlas. Both endpoints fit ten bits at 8000 units per U. The same
 packed V locates the last surface pixel and the release triangle. Invalid
 anchors yield no position. The result is in local metres. Apply the same
-model transform as the head in a scaled scene. HTML5 draws free drops
-with one SpectraFX BatchWorld in the depth-tested scene pass. The current
-billboard has a fixed launch speed and size. Collision, arbitrary head
-gravity and detached particles in Studio remain open.
+model transform as the head in a scaled scene. HTML5 and Studio use
+FaceDropEffect in the depth-tested SpectraFX scene pass. Studio passes
+the portrait transform as the particle view space, so speed, gravity and
+size stay in metres. Only the launch point follows the animated node.
+Pausing preview playback freezes both tracks and airborne drops.
+Rebinding, sculpting, comparing the original or drying clears airborne
+drops. The effect uses a fixed launch speed and size. Collision and
+arbitrary head gravity remain open.
+
+On a measured or transferred bust, set age 58 and skin wetness 0.875
+in Human Creator. Apply the profile and let preview animation play.
+Use the face camera to inspect the jaw. The linked Studio test accepts
+`--drips` to check two native draw submissions and `--raster sampled`
+to verify PRISMA sampling on the standard Mac fixture. The separate
+`studio_facial_gpu` test reads back a Metal target and checks falling
+pixels below a known jaw patch, pause, resume and clearing.
 
 Pass the sampled FaceWeather to ActorMouth::overrideFor. Studio and Creator
 use the same fixed-step advanceFaceRunoff with authored humidity on the skin

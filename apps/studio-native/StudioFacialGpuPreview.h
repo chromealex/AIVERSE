@@ -6,6 +6,10 @@
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/ActorMouth.h"
+#if NEMI_VIVID_AGE
+#include "engine/character/vivid/FaceDrips.h"
+#include "engine/fx/ParticleSystem.h"
+#endif
 #include "engine/character/vivid/HumanPortraitGaze.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/render/RenderDeviceLifetime.h"
@@ -102,6 +106,14 @@ private:
     render::Pose pose_;
     vivid::ActorHair actorHair_;
     vivid::ActorMouth mouth_;
+#if NEMI_VIVID_AGE
+    vivid::FaceDrips jaw_;
+    std::vector<vivid::FaceDeparture> departures_;
+    std::unique_ptr<fx::ParticleSystem> drops_;
+    int dropEffect_=-1,headNode_=-1;
+    void resetDrops();
+    bool submitDrops(render::Renderer3D&,float dt,std::string& error);
+#endif
     vivid::HumanPortraitBlink lids_;
     int previewClipBase_=-1,activePreviewClip_=-1;
     std::vector<render::mat4> nodeWorld_;

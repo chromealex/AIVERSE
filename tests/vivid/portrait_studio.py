@@ -58,6 +58,7 @@ export function activate(studio) {
     if(group) group.open=true;
     if(action==="edit"){field("portrait-age",8);age.scrollIntoView({block:"center"})}
     if(action==="pressure")field("portrait-pressLeft",.8);
+    if(action==="adult")field("portrait-age",58);
     if(action==="wet")field("skin-wetness",.875);
     // The host suspends hidden preview surfaces. Reveal Apply before submitting.
     if(action==="apply"){
@@ -125,7 +126,7 @@ def fixture(project, head, look):
     return measured
 
 
-def exercise(mcp, frames, measured, sculpt, transferred):
+def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None):
     call = mcp.call
     mcp.request('tools/list')
 
@@ -205,6 +206,14 @@ def exercise(mcp, frames, measured, sculpt, transferred):
             assert probe(view)['view'] == view
             frame(view)
         print('PASS linked full, torso and face camera commands', flush=True)
+    if drip_log:
+        probe('adult')
+        probe('wet')
+        apply(58, .875, 0)
+        def draws():
+            return drip_log.read_text(errors='replace').count('[vivid-drips] drawn=2')
+        until(lambda: draws() >= 2, 'two native frames with a water drop', 45)
+        print('PASS linked SpectraFX jaw drop', flush=True)
     for action in ('edit', 'pressure', 'wet'):
         probe(action)
     apply(8, .875, .8)
@@ -238,7 +247,7 @@ def run(args, root, stack):
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])
     stderr = subprocess.DEVNULL
-    if args.raster:
+    if args.raster or args.drips:
         env['NEMI_VIVID_TIMINGS'] = '1'
         stderr = stack.enter_context((root / 'raster.log').open('wb'))
     host = subprocess.Popen([args.studio.resolve(), '--no-focus', '--listen', port, '--project', project],
@@ -257,7 +266,8 @@ def run(args, root, stack):
     if transferred:
         assert args.look.stem in ('iris', 'omar') and not sculpt
         sculpt = dict(version=1, meshes=['VividHead'], identities={args.look.stem: 1}, values={}, landmarks=[])
-    exercise(mcp, args.frames, measured, sculpt, transferred)
+    exercise(mcp, args.frames, measured, sculpt, transferred,
+             root / 'raster.log' if args.drips else None)
     if args.raster:
         log = (root / 'raster.log').read_text(errors='replace')
         samples = re.findall(r'output=(\d+)x(\d+) scene=(\d+)x(\d+) axis=(\d+) resolved=(\d+)', log)
@@ -278,6 +288,7 @@ if __name__ == '__main__':
     for key in ('studio', 'mcp', 'head', 'look', 'archive'):
         parser.add_argument('--' + key, type=Path, required=True)
     parser.add_argument('--frames', type=Path)
+    parser.add_argument('--drips', action='store_true')
     parser.add_argument('--raster', choices=('sampled','native'))
     parser.add_argument('--sculpt', type=Path)
     with tempfile.TemporaryDirectory(prefix='vivid-studio-') as tmp, ExitStack() as cleanup:

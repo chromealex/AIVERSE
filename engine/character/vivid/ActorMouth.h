@@ -92,7 +92,8 @@ public:
     // One instance per preview. The renderer borrows this vector until flush.
     const std::vector<render::Material>* overrideFor(const render::Model& model,
             std::span<const render::NodePose> pose,const HumanAppearance& look,const FaceFrame* expression=nullptr,
-            double seconds=0,const FaceWeather* sampled=nullptr,const render::float2* blanch=nullptr) {
+            double seconds=0,const FaceWeather* sampled=nullptr,const render::float2* blanch=nullptr,
+            std::vector<FaceDeparture>* releases=nullptr) {
         const float gap=opening(pose);
         const bool folds=expression && skin_>=0 && size_t(skin_)<model.materials.size() &&
             std::any_of(expression->values.begin(),expression->values.end(),[](float x){return x>0;});
@@ -106,7 +107,7 @@ public:
             const auto row=model.materials[skin_].fixedLight;
             const render::float3 authored{row.x,row.y,row.z};
             coordinates=(blanch?faceContactRow(authored,*blanch,wet):authored);
-            if(!sampled)advanceFaceRunoff(runoff_,wet,frost,look.get("portrait.wind"),seconds,look.get("portrait.age"));
+            if(!sampled)advanceFaceRunoff(runoff_,wet,frost,look.get("portrait.wind"),seconds,look.get("portrait.age"),releases);
             if(wet>.06f) {
                 const auto beads=faceBeadCoordinates(sampled?sampled->runoff:runoff_,wet,frost,
                     model.materials[skin_].name=="VIVID_TRANSFER_Skin");
@@ -116,7 +117,7 @@ public:
             surface|=blanch!=nullptr;
         }
 #else
-        (void)seconds;(void)sampled;(void)blanch;
+        (void)seconds;(void)sampled;(void)blanch;(void)releases;
 #endif
         if(gap<0 && !folds && !surface)return nullptr;
         if(revision_!=model.materialRevision || materials_.size()!=model.materials.size()) {

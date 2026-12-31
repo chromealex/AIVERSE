@@ -120,7 +120,9 @@
     "tests/vivid/portrait_sampling.py",
     "tests/vivid/portrait_runoff.cjs",
     "engine/character/vivid/FaceDrips.h",
-    "tests/vivid/portrait_drips.cjs"
+    "tests/vivid/portrait_drips.cjs",
+    "engine/character/vivid/FaceDropEffect.h",
+    "apps/studio-native/CMakeLists.txt"
   ],
   "traits": {
     "editable": true,
@@ -131,7 +133,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Three presentation tracks release drops on the posed jaw in HTML5 through SpectraFX. Detached drops in Studio, full film and collisions, hair dynamics and visual parity remain open.",
+      "note": "Three presentation tracks release drops on the posed jaw in HTML5 through SpectraFX. Detached drops in Studio, full film and collisions, hair dynamics and visual parity remain open. Check native SpectraFX drops against the shared metre-space effect.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",

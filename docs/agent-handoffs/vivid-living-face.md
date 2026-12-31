@@ -391,3 +391,9 @@ Transfer the final portion of each track to the lower jaw on catalog
 portraits. Capture release events from the existing 120 Hz clock, resolve
 them on the live mesh and submit cosmetic drops to one shared SpectraFX
 world. Verify native interpolation and actual HTML5 falling pixels.
+
+### Studio airborne drops
+
+Use the shared HTML5 effect definition, portrait transform and existing
+ActorMouth surface clock. Verify a native release, pause, clearing and
+rebind through Metal and the linked Human Creator preview.
