@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Finish [bot settings](../agent-handoffs/fledge-world-bot-config.md), [combat decisions](../agent-handoffs/fledge-world-combatant.md), [waypoint navigation](../agent-handoffs/fledge-world-bot-navigation.md) and [race tracks](../agent-handoffs/fledge-world-race-bot.md). Check native output and [match timings](../agent-handoffs/fledge-world-bot-hosts.md) before retiring any callers.
+
 Check [match transfer](../agent-handoffs/fledge-world-match-transfer.md) against the original section boundaries, pending commands and Lua replay timings.
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
