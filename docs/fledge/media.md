@@ -1,6 +1,7 @@
 # Fledge in the engine: media
 
 Apply CityNet snapshots to a local ECS match with prediction, events and account state. See [checks](../agent-handoffs/fledge-media-city-mirror.md).
+Run remote city bots through real CityNet clients and compare their packets with runBots on the same clock. See [checks](../agent-handoffs/fledge-media-city-bots.md).
 
 Check the final CityNet account lifecycle across server restart, seat changes and offline sale. See [checks](../agent-handoffs/fledge-media-city-accounts.md).
 
