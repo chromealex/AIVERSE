@@ -15,6 +15,7 @@
     "engine/fledge/game/headless_rules.fdg",
     "engine/fledge/game/twin_tick.fdg",
     "engine/fledge/game/twin_syntax.fdg",
+    "engine/fledge/game/lua_tokens.fdg",
     "engine/fledge/game/twin_sequence.fdg",
     "tests/fledge/modules/project_tables_test.fdg",
     "tests/fledge/modules/project_calls_test.fdg",
