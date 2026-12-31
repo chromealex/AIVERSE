@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Voxel server](../agent-handoffs/fledge-apps-voxel-target.md) uses the standalone network selection. Check [CLI parity](../agent-handoffs/fledge-apps-voxel-parity.md) and [live loopback](../agent-handoffs/fledge-apps-voxel-live.md) against the native server before switching.
+
 [Generated map reuse](../agent-handoffs/fledge-apps-generation-reuse.md) compares retained source with the original document traversal before timing the two runners.
 
 [Generation CLI](../agent-handoffs/fledge-apps-generation-cli.md) shares map options and reporting across hosts. Keep original hash bytes, paths and quiet output under parity checks.

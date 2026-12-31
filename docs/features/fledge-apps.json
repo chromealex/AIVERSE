@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "games/voxel-sandbox/native/CMakeLists.txt",
+    "tests/tools/fledge_voxel_target.py",
+    "tests/tools/fledge_voxel_live.py",
+    "docs/agent-handoffs/fledge-apps-voxel-target.md",
+    "docs/agent-handoffs/fledge-apps-voxel-parity.md",
+    "docs/agent-handoffs/fledge-apps-voxel-live.md",
     "tests/fledge/modules/headless_generate_test.fdg",
     "docs/agent-handoffs/fledge-apps-generation-reuse.md",
     "engine/fledge/generation_cli.fdg",
