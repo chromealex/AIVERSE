@@ -61,16 +61,17 @@ export function activate(studio) {
     if(action==="adult")field("portrait-age",58);
     if(action==="wet")field("skin-wetness",.875);
     // The host suspends hidden preview surfaces. Reveal Apply before submitting.
-    if(action==="apply"){
-      const apply=btn("Apply to preview");
-      apply.scrollIntoView({block:"center"});
-      apply.click();
-    }
+    if(action==="reveal")btn("Apply to preview").scrollIntoView({block:"center"});
+    if(action==="apply")btn("Apply to preview").click();
     if(action==="save")btn("Save profile").click();
     if(action==="reset")btn("Reset values").click();
     if(action==="load")btn("Load profile").click();
     const {preview,look,face}=await invoke("humanAppearanceInfo");
+    const rect=btn("Apply to preview")?.getBoundingClientRect();
+    const draft=id=>Number(panel.querySelector('#human-'+id)?.value);
     return {landmarks:face?.landmarks??[],identities:face?.identities??{},
+      inView:!!rect && rect.height>0 && rect.bottom>0 && rect.top<innerHeight,
+      draftWet:draft("skin-wetness"),draftPressure:draft("portrait-pressLeft"),
       transferred:look.materials.VIVID_TRANSFER_Skin==="skin",measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
       applied:look.values["portrait.age"],pressure:look.values["portrait.pressLeft"],wet:look.values["skin.wetness"],
       canApply:!!btn('Apply to preview')&&!btn('Apply to preview').disabled,
@@ -156,18 +157,30 @@ def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None):
         print('PASS authored landmarks', len(actual), flush=True)
 
     def state(**expected):
+        observed = {}
+
         def check():
+            nonlocal observed
             observed = probe()
             if all(observed.get(k) == v for k, v in expected.items()):
                 return observed
-        return until(check, str(expected), 150)
+        try:
+            return until(check, str(expected), 150)
+        except RuntimeError:
+            keys = ('revision', 'ready', 'age', 'draftWet', 'draftPressure',
+                    'canApply', 'inView', 'applied', 'wet', 'pressure')
+            print('Last appearance state', {k: observed.get(k) for k in keys}, flush=True)
+            raise
 
     def apply(age, wetness, pressure):
-        previous = state(age=str(age), canApply=True)['revision']
+        probe('reveal')
+        previous = state(age=str(age), draftWet=wetness, draftPressure=pressure,
+                         canApply=True, inView=True)['revision']
         probe('apply')
         current = state(applied=age, wet=wetness, ready=True)
         assert current['revision'] > previous
         assert abs(current.get('pressure', 0) - pressure) < .001
+        print('PASS linked draft and frame', age, wetness, pressure, flush=True)
 
     def ui(**options):
         request = call('editor_ui', panel=PANEL, **options)['request']
