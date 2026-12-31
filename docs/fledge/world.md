@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Parse persistent project state and game.data fields through the ordinary Lua table operations. Keep direct native state separate. See [checks](../agent-handoffs/fledge-world-project-table-syntax.md).
+
 Expose core.trig_started and direct std.triggers schedules to project Lua callbacks while keeping native twins isolated. See [checks](../agent-handoffs/fledge-world-project-triggers.md).
 
 Match NativeLua resource and type lookup arguments, function aliases and diagnostics in real headless twins. See [checks](../agent-handoffs/fledge-world-twin-names.md).

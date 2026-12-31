@@ -44,7 +44,7 @@ fn _name(r: _Reader) -> str! {
 fn _local(r: _Reader) -> str! {
 	let name = _name(r)?
 	if r.project&&name=="tick" { return name }
-	if _project_table(r,name)||_parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
+	if r.project&&name=="state"||_project_table(r,name)||_parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","math","error"],name) {
 		fail("twin: reserved name "+name)
 	}
 	return name
@@ -185,7 +185,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			node.line = line
 			continue
 		}
-		if !contains(["call","apply","query","index","var","reference"],node.op) { break }
+		if !contains(["call","apply","query","index","var","reference","project_state"],node.op) { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
 		if nested>_DEPTH { fail("twin: field chain too deep") }
@@ -234,6 +234,7 @@ fn unit_control(name:str) -> bool = contains([
 
 fn _primary(r: _Reader, depth: int) -> Node! {
 	let word = _peek(r)
+	if r.project&&_take(r,"state") { return Node {line:0,op:"project_state",text:"",args:[]} }
 	if r.extended&&_take(r,"function") {
 		let fn_ = _function_body(r,depth,true,"",r.lines[r.at-1])?
 		fn_.op = "anonymous"
@@ -324,6 +325,11 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
+	if r.project&&name=="game.units"&&_peek(r)=="{" {
+		// Consume only the table literal. A trailing [1] selects the
+		// first returned handle, not the first field of the filter.
+		return Node {line:0,op:"query",text:name,args:[_primary(r,depth+1)?]}
+	}
 	if !_take(r,"(") {
 		if r.extended&&name=="fx.ONE_RAW" { return Node {line:0,op:"int",text:"65536",args:[]} }
 		if r.extended&&name=="math.maxinteger" { return Node {line:0,op:"int",text:"9223372036854775807",args:[]} }
@@ -506,11 +512,21 @@ fn _duplicate_close(r:_Reader) -> ! {
 	fail(prefix+"multiple to-be-closed variables in local list")
 }
 
+// Only the last subscript is writable. Preserve all earlier lookups,
+// including the entity expression, for the VM's parallel target pass.
+fn _project_edit(n:Node) -> Node! {
+	if n.op!="index" { fail("project: expected a table field") }
+	return Node {line:0,op:"edit",text:"",args:n.args}
+}
+
+fn _data_call(r:_Reader) -> bool = r.project&&_peek(r)=="game"&&r.tokens[r.at+1]=="."&&r.tokens[r.at+2]=="data"
+
 fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 	if local {
 		let name = r.extended ? (_loop_name(r)?) : (_local(r)?)
 		return Node {line:0,op:_attribute(r)?,text:name,args:[]}
 	}
+	if r.project&&_peek(r)=="state"||_data_call(r) { return _project_edit(_atom(r,depth)?)? }
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
 		let owner = _peek(r)
 		let state = _state(r,depth)?
@@ -544,7 +560,11 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 }
 
 fn _assignment(r:_Reader,depth:int,local:bool) -> Node! {
-	let targets = [_target(r,depth,local)?]
+	return _assignment_from(r,depth,local,_target(r,depth,local)?)?
+}
+
+fn _assignment_from(r:_Reader,depth:int,local:bool,first:Node) -> Node! {
+	let targets = [first]
 	if r.extended {
 		var closing = targets[0].op=="close"
 		while _take(r,",") {
@@ -631,6 +651,11 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if r.extended&&_take(r,"function") { return _function(r,depth,false)? }
 		if r.extended&&_literal(r) { return _function(r,depth,true)? }
 		return _assignment(r,depth,true)?
+	}
+	if _data_call(r) {
+		let first=_atom(r,depth)?
+		if first.op=="query" { return first }
+		return _assignment_from(r,depth,false,_project_edit(first)?)?
 	}
 	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!_project_table(r,_peek(r))&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
 		return _assignment(r,depth,false)?
