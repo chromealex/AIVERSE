@@ -7933,3 +7933,26 @@ also covers cold and warm visits, signed Studio and MCP persistence,
 lid closure and nine Mac tests. Next inspect highlights on the
 measured head and strand density. New frames remain local.
 The full release and platform checks remain open.
+
+### 2026-12-31 · Fine scalp sampling · 0171ba2a0e
+
+tools/vivid-creator/nobody.mjs --fine-groom includes a second set of
+real scalp roots. The original trial with 60,050 ordinary scalp fibres
+ran on Nobody but failed on Iris. Fourteen deformation channels on
+607,697 vertices required 17,015,516 texels, beyond the 2^24 limit.
+Keeping the posterior cap at standard density leaves 55,229 ordinary
+scalp fibres on Nobody, 54,506 on Iris and Omar. Both catalog meshes
+fit at 15,956,668 texels and retain all channels. The first blink
+comparison used standard-density geometry and failed the unchanged
+buffer assertion. Rebuilt both pre-blink baselines from the fine source.
+
+tests/vivid/portrait_fine_groom.py checks centreline motion, pigment,
+ribbon width, morph storage and matched frames. Width times chord
+stays within 1% at all four anchors. In the 58 and 90 year temple
+patches high-frequency contrast drops from 16.03 to 13.43 and 11.59
+to 10.34 at DPR 2. This does not establish a match to the source.
+A combined run exhausted disk space during screenshot capture. The
+four docs/evidence/vivid-living-face-fine-groom-*.json reports cover
+cold and warm Chrome runs, both Studio sessions via MCP and nine Mac tests.
+Next address scalp exposure and skin light balance. New frames stay
+local. Platform and release gates remain open.

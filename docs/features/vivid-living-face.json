@@ -183,7 +183,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "The two fitted textures reuse the catalog dimensions and material slots. Cold and warm Chrome runs recorded for both actors. Full platform performance remains open.",
+      "note": "Fine sampling adds vertices and increases the measured live pack from 120 to 148 MiB. Both catalog heads use 15,956,668 of 16,777,216 morph texels. Cold and warm Chrome runs recorded, full platform performance remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -215,7 +215,11 @@
         "docs/evidence/vivid-living-face-catalog-youth.json",
         "docs/evidence/vivid-living-face-catalog-lids.json",
         "docs/evidence/vivid-living-face-camera.json",
-        "docs/evidence/vivid-living-face-catalog-surface.json"
+        "docs/evidence/vivid-living-face-catalog-surface.json",
+        "docs/evidence/vivid-living-face-fine-groom-nobody.json",
+        "docs/evidence/vivid-living-face-fine-groom-iris.json",
+        "docs/evidence/vivid-living-face-fine-groom-omar.json",
+        "docs/evidence/vivid-living-face-fine-groom-native.json"
       ]
     },
     "platforms": {
@@ -240,7 +244,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Use transfer_surface.py on Iris and Omar after the fitted lid pass. The measured export needs --skin --pores. Compare frontal zoom at 2x and 3x.",
+      "note": "Append --fine-groom to the --age-groom export. Run the existing catalog passes from the bust with the fine source.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -279,12 +283,16 @@
         "docs/evidence/vivid-living-face-catalog-youth.json",
         "docs/evidence/vivid-living-face-catalog-lids.json",
         "docs/evidence/vivid-living-face-camera.json",
-        "docs/evidence/vivid-living-face-catalog-surface.json"
+        "docs/evidence/vivid-living-face-catalog-surface.json",
+        "docs/evidence/vivid-living-face-fine-groom-nobody.json",
+        "docs/evidence/vivid-living-face-fine-groom-iris.json",
+        "docs/evidence/vivid-living-face-fine-groom-omar.json",
+        "docs/evidence/vivid-living-face-fine-groom-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "b82f7414fc verified slope directions, oil correlation, unchanged non-surface assets, Chrome close-ups, both eyelids and cheeks, Studio persistence via MCP and nine Mac tests for the catalog surface pass.",
+      "note": "0171ba2a0e verified the original scalp trajectory and transmission, widths and sampling area, morph capacity, four ages and Chrome input across three heads, both Studio sessions and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -315,7 +323,11 @@
         "docs/evidence/vivid-living-face-catalog-lids.json",
         "docs/evidence/vivid-living-face-camera.json",
         "docs/evidence/vivid-living-face-camera-native.json",
-        "docs/evidence/vivid-living-face-catalog-surface.json"
+        "docs/evidence/vivid-living-face-catalog-surface.json",
+        "docs/evidence/vivid-living-face-fine-groom-nobody.json",
+        "docs/evidence/vivid-living-face-fine-groom-iris.json",
+        "docs/evidence/vivid-living-face-fine-groom-omar.json",
+        "docs/evidence/vivid-living-face-fine-groom-native.json"
       ]
     },
     "handoff": {
@@ -358,6 +370,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-catalog-surface.json"
+    "docs/evidence/vivid-living-face-fine-groom-nobody.json",
+    "docs/evidence/vivid-living-face-fine-groom-iris.json",
+    "docs/evidence/vivid-living-face-fine-groom-omar.json",
+    "docs/evidence/vivid-living-face-fine-groom-native.json"
   ]
 }

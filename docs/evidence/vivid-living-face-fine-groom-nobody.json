@@ -1,0 +1,11 @@
+{
+  "sha": "0171ba2a0e2efeba6f344c4991594527f65bf98f",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-fine2 build/output/playwright/nobody-fine2-check; python3 -B tests/vivid/portrait_fine_groom.py build/nb-flow3/live build/nb-fine2/live build/output/playwright/nobody-view-check build/output/playwright/nobody-fine2-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-fine-groom-nobody.log.txt",
+  "sha256": "f3c4e1ff3870ac948ef02fa58485d894adf89a45ca43c8ad06e7687a4b31fc32"
+}
