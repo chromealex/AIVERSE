@@ -349,7 +349,8 @@ function(nemi_headless_default result)
     # fallback cannot match, and probing the same relative folder twice
     # cannot select a different project. Do not resolve against the build
     # directory: the executable may run from a different working directory.
-    if(NOT NEMI_PORTABLE_PATHS AND DEFINED _nemi_templates_default
+    # TemplatePackages.cmake omits that definition in a C-only build.
+    if(NOT NEMI_HEADLESS_ONLY AND NOT NEMI_PORTABLE_PATHS AND DEFINED _nemi_templates_default
        AND NOT NEMI_TEMPLATES_DIR STREQUAL _nemi_templates_default
        AND NOT NEMI_TEMPLATES_DIR STREQUAL ""
        AND NOT NEMI_TEMPLATES_DIR MATCHES "^([.]/)?templates/?$")

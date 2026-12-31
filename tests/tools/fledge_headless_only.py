@@ -32,11 +32,23 @@ def exercise(base, source):
         assert run.returncode == 0, "root configure failed"
         cache = (build / "CMakeCache.txt").read_text()
         assert "CMAKE_CXX_COMPILER:" not in cache
+        assert "NEMI_TEMPLATES_DIR" not in (build / "compile_commands.json").read_text()
         commands = json.loads((build / "compile_commands.json").read_text())
         names = sorted(Path(row["file"]).name for row in commands)
         assert names == ["deflate.c", "gpu.c", "jpeg.c", "png.c", "program.c", "stb.c"], names
 
     configure(True)
+    custom = base / "installed games"
+    custom.mkdir()
+    fixture(custom / "skirmish")
+    for mode in ("deterministic", "float"):
+        configure(True, "-DNEMI_PORTABLE_PATHS=OFF", f"-DNEMI_NUMERIC_MODE={mode}",
+                  f"-DNEMI_TEMPLATES_DIR:PATH={custom}", f"-DNEMI_CONTENT_DIR:PATH={custom}/skirmish")
+        # Selecting a different installation must not bypass module checks.
+        configure(False, f"-DNEMI_TEMPLATES_DIR:PATH={custom}",
+                  f"-DNEMI_NATIVE_DIR:PATH={ROOT}/tests/fledge/pulse/native")
+        configure(True, "-UNEMI_NATIVE_DIR")
+    configure(True, "-UNEMI_NATIVE_DIR", "-UNEMI_TEMPLATES_DIR")
     configure(False, "-DNEMI_FLEDGE_HEADLESS=OFF")
     configure(False, "-DNEMI_PROTECT_CONTENT=ON")
     configure(False, "-DNEMI_NATIVE_HOT_RELOAD=ON")
