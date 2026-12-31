@@ -1,0 +1,11 @@
+{
+  "sha": "4074627a06ce9762779d1a28c275dce0fcc5a063",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; actor=iris; echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-lash\" \"build/output/playwright/$actor-lash-check\"; python3 -B tests/vivid/portrait_lashes.py \"$(cat build/nb-local-ref.txt)\" build/shade-iris build/lash-iris build/output/playwright/iris-socket-check build/output/playwright/iris-lash-check;  "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-lashes-iris.log.txt",
+  "sha256": "5e1aaae1560c7b1e14b9617daa87b9a0283c77ba1dd145621b212fd53af38f13"
+}

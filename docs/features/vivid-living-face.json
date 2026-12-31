@@ -192,7 +192,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "The initial polynomial graph linked four programs on age. Packed globe data restored the two-link limit on all three heads. First blink linked zero. Full platform timing remains open.",
+      "note": "The measured and catalog packs use 14280420 and 16255512 morph texels respectively. All six runs linked two programs on age changes and zero on first blink. Full platform timing remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -240,7 +240,11 @@
         "docs/evidence/vivid-living-face-aperture-nobody.json",
         "docs/evidence/vivid-living-face-aperture-iris.json",
         "docs/evidence/vivid-living-face-aperture-omar.json",
-        "docs/evidence/vivid-living-face-aperture-native.json"
+        "docs/evidence/vivid-living-face-aperture-native.json",
+        "docs/evidence/vivid-living-face-lashes-nobody.json",
+        "docs/evidence/vivid-living-face-lashes-iris.json",
+        "docs/evidence/vivid-living-face-lashes-omar.json",
+        "docs/evidence/vivid-living-face-lashes-native.json"
       ]
     },
     "platforms": {
@@ -265,7 +269,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "See Eyelid aperture in the demo README. Use the same blink pack and viewport for the previous and current build.",
+      "note": "See the individual lash pass in the Creator and portrait demo READMEs. Compare both packs at the same viewport and device scale.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -320,12 +324,16 @@
         "docs/evidence/vivid-living-face-aperture-nobody.json",
         "docs/evidence/vivid-living-face-aperture-iris.json",
         "docs/evidence/vivid-living-face-aperture-omar.json",
-        "docs/evidence/vivid-living-face-aperture-native.json"
+        "docs/evidence/vivid-living-face-aperture-native.json",
+        "docs/evidence/vivid-living-face-lashes-nobody.json",
+        "docs/evidence/vivid-living-face-lashes-iris.json",
+        "docs/evidence/vivid-living-face-lashes-omar.json",
+        "docs/evidence/vivid-living-face-lashes-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "953199a3ee checked paired margin fits and age travel, matched RGB over five ages, partial and full blink, gaze and key sweeps, both Studio sessions and nine Mac tests.",
+      "note": "4074627a06 checked lash radii, centre lines, surface distance and blink travel, 45 paired frames, two Studio sessions and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -372,7 +380,11 @@
         "docs/evidence/vivid-living-face-aperture-nobody.json",
         "docs/evidence/vivid-living-face-aperture-iris.json",
         "docs/evidence/vivid-living-face-aperture-omar.json",
-        "docs/evidence/vivid-living-face-aperture-native.json"
+        "docs/evidence/vivid-living-face-aperture-native.json",
+        "docs/evidence/vivid-living-face-lashes-nobody.json",
+        "docs/evidence/vivid-living-face-lashes-iris.json",
+        "docs/evidence/vivid-living-face-lashes-omar.json",
+        "docs/evidence/vivid-living-face-lashes-native.json"
       ]
     },
     "handoff": {
@@ -415,9 +427,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-aperture-nobody.json",
-    "docs/evidence/vivid-living-face-aperture-iris.json",
-    "docs/evidence/vivid-living-face-aperture-omar.json",
-    "docs/evidence/vivid-living-face-aperture-native.json"
+    "docs/evidence/vivid-living-face-lashes-nobody.json",
+    "docs/evidence/vivid-living-face-lashes-iris.json",
+    "docs/evidence/vivid-living-face-lashes-omar.json",
+    "docs/evidence/vivid-living-face-lashes-native.json"
   ]
 }

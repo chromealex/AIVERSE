@@ -8033,3 +8033,27 @@ two samples of the key elevation. The source also integrates horizontal
 extent and individual lash occlusion. Next check upper-lid skin, lash
 density and the fold above the eye independently of globe shading.
 Platform, performance and release gates are open.
+
+### 2026-12-31 · Individual eyelashes · 4074627a06
+
+Run tools/vivid-creator/transfer_lashes.py after the scalp pass.
+The pinned Nobody generator fits 248 upper and 83 lower fibres to
+the measured face and separately to Iris and Omar. The catalog lid
+has only 28 stations. Measuring against just its vertices overestimated
+the gap at up to 2.071 mm. Sampling actual triangle edges in twelfths
+bounds the maximum at 0.361 mm there. All three heads stay below
+0.75 mm at the four sampled ages with lids open and closed.
+
+tests/vivid/portrait_lashes.py checks all eleven stations against the
+source curves and taper, unchanged other primitives, travel and texture
+capacity. The four docs/evidence/vivid-living-face-lashes-*.json reports
+cover 45 paired WebGL frames including partial closure, gaze and key
+sweeps, six cold and warm runs, two linked Studio sessions and nine
+Mac tests. Screenshots remain local. The native tests cover loading
+and editing. Frame comparisons cover WebGL only.
+
+The fine tips disappear at fit scale. The pass samples dry fibres.
+Wet clumping and individual lash shadows remain open. The original
+age series still differs in light, skin relief, brows and beard density.
+Next compare matched lighting and facial hair at portrait scale.
+Platform, performance and release checks remain open.
