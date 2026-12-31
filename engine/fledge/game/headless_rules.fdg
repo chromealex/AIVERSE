@@ -6,6 +6,7 @@ use game/lab_rules
 use game/lua_tokens
 use game/lab_bench
 use game/wizard_binding as wizard
+use game/project_hooks
 use game/rule_scripts
 use game/template_rules as standard
 use game_data as data
@@ -157,7 +158,16 @@ fn _prefix(names:[str],binding:Binding?) -> int = binding==none ? wizard.prefix(
 fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! {
 	let n = _prefix(names,binding)
 	let initial = names[..n]
-	let base = select_binding(initial,binding)
+	var base = select_binding(initial,binding)
+	if n>0&&base==none&&binding==none {
+		if let plan=project_hooks.read(initial,sources) {
+			let hashes:{str:str}={}
+			for name in initial {
+				hashes[name]=str(digests.hex(digests.sha256(data.bytes_of(data.text_in(sources,name,""))),false))
+			}
+			base=Binding {alternatives:[],names:initial,hashes,register:s=>project_hooks.install(s,plan)}
+		}
+	}
 	if n>0 {
 		if let b = base { _verify(b,initial[..],sources)? }
 		else { fail(host+": the project needs compiled rule scripts") }
@@ -171,7 +181,7 @@ fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! 
 fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
 	let scripts = entries(rules,map_)
 	let n = _prefix(scripts,binding)
-	if n>0&&select_binding(scripts[..n],binding)==none { fail("headless: the project needs compiled rule scripts") }
+	if n>0&&select_binding(scripts[..n],binding)==none&&(binding!=none||!project_hooks.candidate(scripts[..n])) { fail("headless: the project needs compiled rule scripts") }
 	battle_project._embed(rules, map_, read)?
 	return _bound(rules,scripts,binding)
 }

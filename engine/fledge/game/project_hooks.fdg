@@ -1,0 +1,120 @@
+// Project Lua registers callbacks only. Parse and validate the whole file
+// before installing any handlers, then allocate a fresh VM per match.
+use game/game
+use game/lua_tokens
+use game/num
+use game/project_log
+use game/rule_scripts as rules
+use game/script
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+use game_data as data
+
+const STANDARD = "scripts/std/triggers.lua"
+struct Callback { kind:str, period:long, body:syntax.Node }
+struct Reader { tokens:[str], lines:[int], at:int }
+
+fn candidate(names:[str]) -> bool {
+	for name in names {
+		if name==STANDARD { continue }
+		if !starts_with(name,"scripts/")||!ends_with(name,".lua")||starts_with(name,"scripts/std/")||starts_with(name,"scripts/wizard/") { return false }
+		for part in split(name,"/") {
+			if part==""||part==".."||part=="."||contains(part,"\\") { return false }
+		}
+	}
+	return true
+}
+
+fn _take(r:Reader) -> str! {
+	let token=r.tokens[r.at]
+	if token=="" { fail("unexpected end of script") }
+	r.at++
+	return token
+}
+
+fn _need(r:Reader,word:str) -> ! {
+	if _take(r)?!=word { fail("expected "+word) }
+}
+
+fn _period(r:Reader) -> long! {
+	let word=_take(r)?
+	if !is_long(word)||long(word)<0||long(word)>2147483647 { fail("invalid period") }
+	return long(word)
+}
+
+fn _body(r:Reader,kind:str,period:long) -> Callback! {
+	_need(r,"(")?
+	var param=""
+	if kind!="start"&&r.tokens[r.at]!=")" { param=_take(r)? }
+	_need(r,")")?
+	let parsed=syntax.project_body(r.tokens,r.lines,r.at,param)?
+	r.at=parsed.next
+	let checked=vm.prepare_project(parsed.body)?
+	return Callback {kind,period,body:parsed.body}
+}
+
+fn _file(source:str,standard:bool,out:[Callback]) -> ! {
+	let lines:[int]=[]
+	let tokens=lua_tokens.located(source,true,lines)?
+	let r=Reader {tokens,lines,at:0}
+	let before=len(out)
+	var period:long=1
+	while tokens[r.at]!="" {
+		let mode=_take(r)?
+		if mode==";" { continue }
+		if standard {
+			if mode=="std" {
+				for word in [".","period",".","triggers","="] { _need(r,word)? }
+				period=_period(r)?
+			} else {
+				if mode!="function"||len(out)!=before { fail("expected one trigger override") }
+				for word in ["std",".","triggers"] { _need(r,word)? }
+				push(out,_body(r,"triggers",period)?)
+			}
+			continue
+		}
+		_need(r,"(")?
+		var kind=mode
+		if mode=="on" {
+			let name=_take(r)?
+			if name!="\"start\""&&name!="\"tick\"" { fail("unsupported event") }
+			kind=name[1..len(name)-1]
+		} else if mode=="every" { period=_period(r)? }
+		else { fail("unsupported registration") }
+		_need(r,",")?
+		_need(r,"function")?
+		push(out,_body(r,kind,period)?)
+		_need(r,")")?
+	}
+	if len(out)==before { fail("no callbacks") }
+	if standard { out[before].period=period }
+}
+
+fn read(names:[str],sources:data.Node) -> [Callback]! {
+	if !candidate(names) { fail("unsupported script path") }
+	let out:[Callback]=[]
+	for name in names { _file(data.text_in(sources,name,""),name==STANDARD,out)? }
+	return out
+}
+
+fn _run(h:vm.Hook,g:game.Game) {
+	let before=h.errors
+	project_log.attach(h,g)
+	vm.invoke(h,g,"tick","",none)
+	project_log.detach(h)
+	if h.errors!=before { rules.mistake(g,h.last) }
+}
+
+fn _add(s:rules.Scripts,c:Callback,h:vm.Hook) {
+	if c.kind=="triggers" {
+		rules.instead(s,script.ordinal_std_fn(script.StdFn.Triggers),c.period,(g,args)=>_run(h,g))
+	} else if c.kind=="every" { rules.every(s,num.of(c.period),(g,e)=>_run(h,g)) }
+	else { rules.on(s,c.kind,(g,e)=>_run(h,g)) }
+}
+
+fn install(s:rules.Scripts,plan:[Callback]) {
+	for c in plan {
+		if let h=vm.prepare_project(c.body) { _add(s,c,h) }
+		else why { rules.wrong(s,0,why) }
+	}
+}
