@@ -18,6 +18,7 @@ use game/match_setup as setup
 use game/num
 use game/outside
 use game/pairs
+use game/rule_scripts
 use game/pools
 use game/sides
 use game/traffic
@@ -61,7 +62,19 @@ struct Peer {
 	told:bool
 }
 
+// Borrowed only for one ordered broadcast. Never part of the match or a save.
+struct Scratch {
+	things:[city.CityThing]
+	states:[city.CityState]
+	order:[long]
+	shots:[city.CityShot]
+	eye:[city.CityEye]
+	work,sizes:[int]
+	out:[u8]
+}
+
 struct Server {
+	scratch:Scratch
 	r:run.Run
 	opt:Options
 	accounts:project.Accounts?
@@ -107,7 +120,11 @@ fn start(rules,world:data.Node,seed:u64,o:Options,accounts:project.FileAccounts?
 }
 
 fn start_with(rules,world:data.Node,seed:u64,o:Options,accounts:project.Accounts?) -> Server! {
-	let wish=setup.Wish {rules:"",map_:"",seed,rate:20,ways:-1,host:none,script:none,delay:0,record:false,role:run.Role.Authority}
+	return start_bound(rules,world,seed,o,accounts,none)
+}
+
+fn start_bound(rules,world:data.Node,seed:u64,o:Options,accounts:project.Accounts?,script:rule_scripts.Scripts?) -> Server! {
+	let wish=setup.Wish {rules:"",map_:"",seed,rate:20,ways:-1,host:none,script,delay:0,record:false,role:run.Role.Authority}
 	let match_=setup.begin_loaded(wish,rules,world)?
 	let g=match_.g
 	if direct.direct_control_rules(g)==none { fail("city server: the rules have no \"directControl\" heroes") }
@@ -122,7 +139,8 @@ fn start_with(rules,world:data.Node,seed:u64,o:Options,accounts:project.Accounts
 		max_entities:min(4000,max(8,o.max_entities)),rest_ms:o.rest_ms,keepalive_ms:o.keepalive_ms,involved:o.involved,
 		save_seconds:o.save_seconds,empty_seats:o.empty_seats,traffic_per_player:o.traffic_per_player,
 		traffic_max_scale:o.traffic_max_scale,key:o.key[..],clock:o.clock}
-	let s=Server {r:match_.run,opt,accounts,content:project.content_id(rules,world),seats:[],peers:[],waiting:[],
+	let scratch=Scratch {things:[],states:[],order:[],shots:[],eye:[],work:[],sizes:[],out:[]}
+	let s=Server {scratch,r:match_.run,opt,accounts,content:project.content_id(rules,world),seats:[],peers:[],waiting:[],
 		controller_sequence:0,guests:0,known:[],last_incident:0,
 		stats:Stats {reliable_bytes:0,commands:0,rejected:0,snapshots:0,entities:0,snapshot_bytes:0,
 			events:0,broadcast_ns:0,fixed_told:0,sim_events:0,premises_told:0,by_type:[]}}

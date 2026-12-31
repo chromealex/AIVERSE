@@ -219,7 +219,7 @@ fn main() {
 '''
 
 
-def pair(build, cache, floating, d, env, extra=()):
+def pair(build, cache, floating, d, env, extra=(), *, release=False):
     arch = subprocess.check_output(["lipo", "-archs", build / "libnemi_engine.a"], text=True).split()
     for p in (ROOT / "engine/fledge").iterdir():
         if p.suffix == ".fdg" or p.name in ("game", "fledge.toml", "fledge.lock", "gpu.c"):
@@ -241,7 +241,12 @@ def pair(build, cache, floating, d, env, extra=()):
     cmd = [os.environ.get("FLEDGE", "fledge"), "run"]
     if floating:
         cmd.extend(["--feature", "float"])
-    result = subprocess.run([*cmd, "probe.fdg"], cwd=d, env=env, stdout=subprocess.PIPE)
+    probe = [*cmd, "probe.fdg"]
+    if release:
+        subprocess.run([cmd[0], "build", "--release", *cmd[2:], "probe.fdg", "-o", "city-probe"],
+                       cwd=d, env=env, check=True)
+        probe = ["./city-probe"]
+    result = subprocess.run(probe, cwd=d, env=env, stdout=subprocess.PIPE)
     current = result.stdout
     if result.returncode:
         raise SystemExit(current.decode())
@@ -251,6 +256,7 @@ def pair(build, cache, floating, d, env, extra=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
+    parser.add_argument("--release", action="store_true", help="compare the complete compiled authority and client")
     parser.add_argument("--continuous", action="store_true", help="keep moving through tick 80 to probe long float trajectories")
     parser.add_argument("--release-bench", action="store_true", help="time the client snapshot loop with an optimized standalone build")
     opt = parser.parse_args()
@@ -278,7 +284,7 @@ def main():
                               {"type": "pilot", "pos": [9, 3], "owner": 2}]}
         (d / "rules.json").write_text(json.dumps(rules))
         (d / "map.json").write_text(json.dumps(world))
-        reference, current, cmd = pair(build, cache, floating, d, env)
+        reference, current, cmd = pair(build, cache, floating, d, env, release=opt.release)
 
         def bench(result, runtime):
             samples = []
@@ -293,7 +299,7 @@ def main():
             return result
 
         reference = bench(reference, "C++")
-        current = bench(current, "Fledge JIT")
+        current = bench(current, "Fledge Release" if opt.release else "Fledge JIT")
         if opt.release_bench:
             entry = "use game/city_client as client\nuse net_conn as net\nuse time\n"
             loop = FLEDGE[FLEDGE.index("fn bench()"):FLEDGE.index("fn submit(")]

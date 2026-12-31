@@ -170,20 +170,21 @@ fn _things(s:srv.Server,incidents:[traffic.TrafficIncident]) -> [city.CityThing]
 	if s.opt.involved {
 		for i in incidents { if i.subject.index!=pools.NONE { involved[i.subject.index]=true } }
 	}
-	let things:[city.CityThing]=[]
+	let things=s.scratch.things
+	pairs.clear(things)
 	for e in g.unit.owner {
 		let u=pools.get(g.unit,e)
 		if u.type_>=len(types)||types[u.type_].structure||!pools.has(g.transform,e) { continue }
 		var owner=pools.has(g.owner,e) ? int(pools.get(g.owner,e).player) : 0
 		var players=human[owner]
-		if has(driven,e.index) { owner=driven[e.index]; players=true }
+		if len(driven)>0&&has(driven,e.index) { owner=driven[e.index]; players=true }
 		if s.opt.involved&&!players&&!has(involved,e.index) { continue }
 		let pos=pools.get(g.transform,e).pos
 		let id=int(e.index)
 		if id>=len(s.known) { pairs.resize(s.known,id+1+len(s.known)/2,BLANK) }
 		push(things,city.CityThing {x:num.steps(pos.x),z:num.steps(pos.z),hp:num.steps(u.hp),most:num.steps(types[u.type_].max_hp),
 			face_x:num.float(u.facing.x),face_z:num.float(u.facing.z),id,kind:u.type_,owner,
-			flags:(players ? 1 : 0)|(has(inside,e.index) ? 2 : 0)})
+			flags:(players ? 1 : 0)|(len(inside)>0&&has(inside,e.index) ? 2 : 0)})
 	}
 	return things
 }
@@ -202,12 +203,16 @@ fn broadcast(s:srv.Server) {
 	}
 	let things=_things(s,incidents)
 	let n=len(things)
-	let states=array(n,city.CityState {what:0,x:0,z:0,id:0,rest:0,moving:false})
-	let order=array(n,long(0))
+	let buf=s.scratch
+	let states=buf.states
+	let order=buf.order
+	pairs.resize(states,n,city.CityState {what:0,x:0,z:0,id:0,rest:0,moving:false})
+	pairs.resize(order,n,long(0))
 	pairs.resize(s.stats.by_type,len(core.rules(g).types),long(0))
 	city.look(things,s.known,tick,rest,states)
 	city.squares(states,order)
-	let shots:[city.CityShot]=[]
+	let shots=buf.shots
+	pairs.clear(shots)
 	for e in g.projectile.owner {
 		if !pools.has(g.transform,e) { continue }
 		let t=pools.get(g.transform,e).pos
@@ -215,25 +220,26 @@ fn broadcast(s:srv.Server) {
 			source:unchecked(int(pools.get(g.projectile,e).source.index))})
 	}
 	let radius=num.of(s.opt.radius)
-	var work:[int]=[]
-	var sizes:[int]=[]
-	var out:[u8]=[]
+	let eye=buf.eye
 	for p in s.peers {
 		if !p.ready { continue }
 		let hero=direct.direct_control_hero_of(g,p.slot)
 		if !pools.alive(g.living,hero) { continue }
 		let pos=pools.get(g.transform,hero).pos
-		let eye=[city.CityEye {x:num.steps(pos.x),z:num.steps(pos.z),id:int(hero.index),radius:s.opt.radius,
-			tick,keep,most:s.opt.max_entities,told:0,room:0,units:0,stood:0,packets:0}]
+		let view=city.CityEye {x:num.steps(pos.x),z:num.steps(pos.z),id:int(hero.index),radius:s.opt.radius,
+			tick,keep,most:s.opt.max_entities,told:0,room:0,units:0,stood:0,packets:0}
+		if len(eye)==0 { push(eye,view) } else { eye[0]=view }
 		while true {
 			let rows=len(p.units)
-			if len(work)<3*n+rows {
-				work=array(3*n+rows,0)
-				sizes=array(n/city.MANY+rows/city.LEAVING+3,0)
-				out=array(1024+2*n*(city.UNIT+1)+rows*5,0)
-			}
+			// A smaller peer table can coincide with more live units. Grow each
+			// capacity independently, since their per-unit costs are different.
+			let bytes=1024+2*n*(city.UNIT+1)+rows*5
+			let packets=n/city.MANY+rows/city.LEAVING+3
+			if len(buf.work)<3*n+rows { buf.work=array(3*n+rows,0) }
+			if len(buf.sizes)<packets { buf.sizes=array(packets,0) }
+			if len(buf.out)<bytes { buf.out=array(bytes,0) }
 			eye[0].told=p.units_used
-			city.see(states,order,shots,p.units,eye,work,s.stats.by_type,out,sizes)
+			city.see(states,order,shots,p.units,eye,buf.work,s.stats.by_type,buf.out,buf.sizes)
 			if eye[0].told>=0 { break }
 			var larger=rows*2
 			while larger<eye[0].room { larger*=2 }
@@ -242,6 +248,8 @@ fn broadcast(s:srv.Server) {
 			p.units=next
 		}
 		p.units_used=eye[0].told
+		let out=buf.out
+		let sizes=buf.sizes
 		p.conn.show(net._at(out,0),sizes[0])
 		s.stats.snapshots+=1
 		s.stats.entities+=eye[0].units
