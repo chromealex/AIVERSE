@@ -109,6 +109,9 @@ set(NEMI_DESKTOP ON)
 set(NEMI_TEMPLATES_DIR templates)
 set(NEMI_CONTENT_DIR templates/skirmish)
 set(_native_dir "${PROJECT_SOURCE_DIR}/templates/skirmish/native")
+if(NEMI_NATIVE_DIR)
+    set(_native_dir "${NEMI_NATIVE_DIR}")
+endif()
 set(CMAKE_OSX_ARCHITECTURES "${ARCHES}")
 set(app "${PROJECT_SOURCE_DIR}/apps/headless/fledge")
 include("${app}/Default.cmake")
@@ -166,6 +169,17 @@ endif()
                        env=env, check=True, capture_output=True, timeout=90)
         slices = subprocess.check_output(["lipo", "-archs", build / "nemi_headless"], text=True)
         self.assertEqual(sorted(slices.split()), ["arm64", "x86_64"])
+        libraries = self.repo / "examples/native/libraries"
+        shutil.copytree(REPO / "examples/native/libraries", libraries)
+        configure(True, f"-DNEMI_NATIVE_DIR:PATH={libraries}")
+        check()
+        source = libraries / "LibraryDemo.cpp"
+        saved = source.read_bytes()
+        rewrite(source, saved + b" ")
+        check("Sample factory changed")
+        configure(False)
+        rewrite(source, saved)
+        configure(True, "-DNEMI_NATIVE_DIR=")
         for kit in (arm, intel):
             for name, why in (("program.c", "kit file mismatch"), ("manifest.json", "distribution manifest mismatch"),
                               (None, "distribution pin")):
@@ -274,6 +288,10 @@ endif()
     def test_sample_kit(self):
         self.distribution("samples")
 
+    @unittest.skipUnless(sys.platform in ("linux", "darwin") and shutil.which("cmake"), "desktop CMake")
+    def test_library_distribution(self):
+        self.distribution("library")
+
     def distribution(self, factories=None):
         fixture = "tests/tools/fledge_headless_targets"
         shutil.copytree(REPO / fixture, self.repo / fixture)
@@ -286,6 +304,13 @@ endif()
         manifest = kit / "manifest.json"
         original = manifest.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
+        if factories == "library":
+            native = self.repo / "examples/native/libraries"
+            shutil.copytree(REPO / "examples/native/libraries", native)
+            generic = self.kit
+            self.kit = bound = self.root / "bound-library"
+            self.call("create", flags=["--native-dir", native])
+            self.kit = generic
         self.checkout.rename(self.root / "compiler unavailable")
         env = os.environ.copy()
         for key in ("FLEDGE", "FLEDGE_HOME", "NEMI_FLEDGE_SOURCE", "NEMI_FLEDGE_HEADLESS_KIT"):
@@ -318,6 +343,37 @@ endif()
                 self.assertEqual(proc.returncode == 0, ok, output)
                 if not ok:
                     self.assertIn(expected, output)
+
+            if factories == "library":
+                for choice in ("", self.kit, bound):
+                    configure("ON", f"-DNEMI_NATIVE_DIR:PATH={native}", f"-DNEMI_FLEDGE_HEADLESS_KIT={choice}")
+                    check(True)
+                    configure("OFF", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+                    configure("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
+                    configure("OFF", "-DNEMI_CONTENT_DIR=templates/road_race")
+                    configure("ON", "-DNEMI_CONTENT_DIR=templates/skirmish")
+                    for name in ("LibraryDemo.cpp", "project_native.fdg", "Workshop.h"):
+                        path = native / name
+                        original_source = path.read_bytes()
+                        saved = path.stat()
+                        path.write_bytes(original_source + b" ")
+                        os.utime(path, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+                        check(False, "Sample factory changed")
+                        configure("OFF")
+                        path.write_bytes(original_source)
+                        configure("ON")
+                    # An older generic inventory predating the library registration
+                    # must not be used, even when the distribution pin still matches.
+                    entry = self.engine / "project_native.fdg"
+                    original_source = entry.read_bytes()
+                    entry.write_bytes(b"previous generic registration")
+                    check(False, "stale or incompatible inputs")
+                    configure("OFF")
+                    entry.write_bytes(original_source)
+                    configure("ON")
+                configure("OFF", "-DNEMI_NATIVE_DIR=")
+                configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=")
+                return
 
             if factories == "samples":
                 from fledge_factory_kits import exercise

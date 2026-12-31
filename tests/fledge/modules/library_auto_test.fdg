@@ -1,0 +1,31 @@
+use game/match_run as run
+use game/match_setup as setup
+use project_native
+
+fn _create(modules:str) -> setup.Played! {
+	let rows = join(array(12,"\"............\""),",")
+	return setup.begin(setup.Wish {
+		rules:"{\"nativeModules\":"+modules+",\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+}
+
+test "generic library factory is opt-in and staged installers replace it" {
+	let empty = _create("[]")?
+	assert len(empty.g.core.native.entries)==0&&len(empty.run.project_parts.all)==0
+	assert !any(empty.run.systems,t=>t.name=="native.library_demo")
+	let id = "[{\"id\":\"library_demo\",\"config\":{}}]"
+	if !project_native.handles("library_demo") {
+		if let _ = _create(id) { assert false } else why { assert contains(why,"not compiled into this build") }
+		return
+	}
+	let active = _create(id)?
+	assert len(active.g.core.native.entries)==1
+	let e = active.g.core.native.entries[0]
+	assert e.id=="library_demo"&&e.version==8
+	assert any(active.run.systems,t=>t.name=="native.library_demo")
+	assert run.step(active.run)&&run.step(empty.run)
+	assert len(empty.g.core.native.entries)==0
+	if let _ = _create("[{\"id\":\"library_demo_v9\"}]") { assert false } else why { assert contains(why,"not compiled into this build") }
+}
