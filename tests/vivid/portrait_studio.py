@@ -58,6 +58,8 @@ export function activate(studio) {
     if(group) group.open=true;
     if(action==="edit"){field("portrait-age",8);age.scrollIntoView({block:"center"})}
     if(action==="pressure")field("portrait-pressLeft",.8);
+    if(action==="right")field("portrait-wind",35);
+    if(action==="left")field("portrait-wind",-35);
     if(action==="adult")field("portrait-age",58);
     if(action==="wet")field("skin-wetness",.875);
     // The host suspends hidden preview surfaces. Reveal Apply before submitting.
@@ -71,6 +73,7 @@ export function activate(studio) {
     const draft=id=>Number(panel.querySelector('#human-'+id)?.value);
     return {landmarks:face?.landmarks??[],identities:face?.identities??{},
       inView:!!rect && rect.height>0 && rect.bottom>0 && rect.top<innerHeight,
+      wind:look.values["portrait.wind"]??0,draftWind:draft("portrait-wind"),
       draftWet:draft("skin-wetness"),draftPressure:draft("portrait-pressLeft"),
       transferred:look.materials.VIVID_TRANSFER_Skin==="skin",measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
       applied:look.values["portrait.age"],pressure:look.values["portrait.pressLeft"],wet:look.values["skin.wetness"],
@@ -150,7 +153,7 @@ def fixture(project, head, look, shared=None):
     return measured
 
 
-def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None):
+def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None, wind=False):
     call = mcp.call
     mcp.request('tools/list')
 
@@ -195,13 +198,18 @@ def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None):
             print('Last appearance state', {k: observed.get(k) for k in keys}, flush=True)
             raise
 
-    def apply(age, wetness, pressure):
+    def apply(age, wetness, pressure, speed=0):
+        if wind:
+            state(draftWind=speed)
         probe('reveal')
         previous = state(age=str(age), draftWet=wetness, draftPressure=pressure,
                          canApply=True, inView=True)['revision']
         probe('apply')
         current = state(applied=age, wet=wetness, ready=True)
         assert current['revision'] > previous
+        if wind:
+            assert current['wind'] == speed
+            print('PASS signed wind', speed, flush=True)
         assert abs(current.get('pressure', 0) - pressure) < .001
         print('PASS linked draft and frame', age, wetness, pressure, flush=True)
 
@@ -245,14 +253,18 @@ def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None):
     if drip_log:
         probe('adult')
         probe('wet')
-        apply(58, .875, 0)
+        if wind:
+            probe('right')
+        apply(58, .875, 0, 35)
         def draws():
             return drip_log.read_text(errors='replace').count('[vivid-drips] drawn=2')
         until(lambda: draws() >= 2, 'two native frames with a water drop', 45)
         print('PASS linked SpectraFX jaw drop', flush=True)
+    if wind:
+        probe('left')
     for action in ('edit', 'pressure', 'wet'):
         probe(action)
-    apply(8, .875, .8)
+    apply(8, .875, .8, -35)
     verify_sculpt()
     frame('edited')
     probe('save')
@@ -263,7 +275,7 @@ def exercise(mcp, frames, measured, sculpt, transferred, drip_log=None):
     ui(choose=[dict(label='Saved profile', value='character')])
     state(canLoad=True)
     probe('load')
-    apply(8, .875, .8)
+    apply(8, .875, .8, -35)
     state(measured=measured)
     verify_sculpt()
     print('PASS linked age, cheek pressure, wetness, save, reset, load and apply')
@@ -308,7 +320,7 @@ def run(args, root, stack):
         assert args.look.stem in ('iris', 'omar') and not sculpt
         sculpt = dict(version=1, meshes=['VividHead'], identities={args.look.stem: 1}, values={}, landmarks=[])
     exercise(mcp, args.frames, measured, sculpt, transferred,
-             root / 'raster.log' if args.drips else None)
+             root / 'raster.log' if args.drips else None, args.wind)
     if args.raster:
         log = (root / 'raster.log').read_text(errors='replace')
         samples = re.findall(r'output=(\d+)x(\d+) scene=(\d+)x(\d+) axis=(\d+) resolved=(\d+)', log)
@@ -329,6 +341,7 @@ if __name__ == '__main__':
     for key in ('studio', 'mcp', 'head', 'look', 'archive'):
         parser.add_argument('--' + key, type=Path, required=True)
     parser.add_argument('--frames', type=Path)
+    parser.add_argument('--wind', action='store_true')
     parser.add_argument('--drips', action='store_true')
     parser.add_argument('--link-buffers', action='store_true',
                         help='Share immutable test geometry under build and verify it after shutdown')

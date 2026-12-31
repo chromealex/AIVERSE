@@ -655,3 +655,12 @@ temperature clears the detached particles. To test, run
 `node tests/vivid/portrait_drips.cjs http://127.0.0.1:8000/`.
 The observer compares actual framebuffer pixels around SpectraFX draws
 and checks downward travel and exact restoration of the dry image.
+
+### Crosswind
+
+On supported rigid portrait packs, move Wind (Ветер) from −35 to +35 m/s.
+At zero the ribbons return to their authored pose. The Studio equivalent
+is Crosswind (m/s) with playback running. A single 120 Hz VIVID guide
+drives four age-dependent scalp fields. Roots, brows and facial hair stay
+fixed. Wetness and frost attenuate motion. This approximation omits
+individual lock collisions and wind-dependent shading normals.

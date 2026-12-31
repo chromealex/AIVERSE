@@ -109,6 +109,7 @@ bool StudioFacialGpuPreview::clear(
     facial_.clear();
     animator_.setModel(nullptr);
     pose_.clear();
+    portraitHair_={};
     lids_={};
     expressionTransition_={};
     nodeWorld_.clear();
@@ -218,6 +219,7 @@ bool StudioFacialGpuPreview::sync(
 #if NEMI_VIVID_AGE
             resetDrops();jaw_={};headNode_=-1;
 #endif
+            portraitHair_={};
             lids_={};
             model_=head;hair_=hair;
             modelKey_="studio-creator-head/"+serial;hairKey_=hair?"studio-creator-hair/"+serial:std::string();
@@ -305,6 +307,7 @@ bool StudioFacialGpuPreview::sync(
         for(const auto& [name,v]:binding.vectors())
             ikTargets.emplace(name,render::float3{v[0],v[1],v[2]});
         // MetaHuman skeletons get presentation drivers (half/twist, jaw, eyes).
+        if(binding.appearance())vivid::HumanPortraitHair::separate(*prepared.model);
         auto nextRig=vivid::buildMetaHumanRig(*prepared.model);
         if(binding.face() && binding.face()->isPortraitLibrary()) {
             vivid::addHumanHairFringes(*prepared.model,[](const render::Material& m){
@@ -351,6 +354,8 @@ bool StudioFacialGpuPreview::sync(
                 // A partial artist rig can still display authored clips and static poses.
             }
         }
+        vivid::HumanPortraitHair nextHair;
+        if(binding.appearance())nextHair.bind(*prepared.model,nextLids);
         vivid::ActorMouth nextMouth;
         nextMouth.bind(*prepared.model);
 #if NEMI_VIVID_AGE
@@ -394,6 +399,7 @@ bool StudioFacialGpuPreview::sync(
 #if NEMI_VIVID_AGE
         resetDrops();jaw_=std::move(nextJaw);headNode_=nextHead;
 #endif
+        portraitHair_=std::move(nextHair);
         lids_=std::move(nextLids);
         model_=published;
         modelKey_=key;
@@ -594,7 +600,13 @@ bool StudioFacialGpuPreview::submit(
         const bool overlay=animation.faceIdle && animation.clip.empty()
             ? lids_.apply(pose_,vivid::humanIdleBlink(animator_.time(0)),wet)
             : lids_.applyLashes(pose_,wet);
-        if(overlay)draw.flags|=render::kDrawKeepMorphPipeline;
+        const float frost=binding.appearance()?binding.appearance()->get("portrait.frost"):0.f;
+        if(!portraitHair_.step(wind,wet,frost,animation.playing?frameDt:0.f)){
+            error="Invalid portrait wind response";
+            return false;
+        }
+        portraitHair_.apply(pose_,lids_);
+        if(overlay || portraitHair_.available())draw.flags|=render::kDrawKeepMorphPipeline;
     }
     draw.pose=&pose_;
     const float runoffDt=animation.playing?frameDt:0.f;

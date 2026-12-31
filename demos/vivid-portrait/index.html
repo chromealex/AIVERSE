@@ -53,7 +53,8 @@ a{color:inherit}
 <label for="wet">Начальная влажность <output>0%</output></label><input id="wet" type="range" value="0">
 <div class="pair"><div><label for="light">Зрачок <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0"></div>
 <div id="keyControl" hidden><label for="key">Свет <output id="keyValue">0°</output></label><input id="key" type="range" min="-60" max="60" value="0"></div></div>
-<label for="temp">Температура воздуха <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20">
+<div class="pair"><div><label for="temp">Температура <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20"></div>
+<div id="windControl" hidden><label for="wind">Ветер <output>0 м/с</output></label><input id="wind" type="range" min="-35" max="35" value="0"></div></div>
 <label for="expression">Складки от мимики <output>Покой</output></label><input id="expression" type="range" min="0" max="3" value="0" step="1">
 <div class="pair"><div><label for="gaze">Взгляд <output>0°</output></label><input id="gaze" type="range" min="-12" max="12" value="0"></div>
 <div id="lids" hidden><label for="blink">Смыкание век <output>0%</output></label><input id="blink" type="range" value="0"></div>
@@ -69,8 +70,8 @@ a{color:inherit}
 </main>
 <script>
 const loading=document.querySelector('#loading'), panel=document.querySelector('fieldset'), state=document.querySelector('#state');
-const slots={age:0,press:1,wet:2,light:3,temp:4,expression:5,gaze:11,blink:12,key:14,orbit:16,zoom:17};
-const units={press:'%',wet:'%',temp:' °C',gaze:'°',blink:'%',key:'°',orbit:'°',zoom:'%'};
+const slots={age:0,press:1,wet:2,light:3,temp:4,expression:5,gaze:11,blink:12,key:14,orbit:16,zoom:17,wind:18};
+const units={press:'%',wet:'%',temp:' °C',gaze:'°',blink:'%',key:'°',orbit:'°',zoom:'%',wind:' м/с'};
 const controls=panel.querySelectorAll('input[type=range]');
 // Leave keyboard navigation of native input elements to the browser.
 for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{

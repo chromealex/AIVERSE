@@ -3,6 +3,7 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/core/ECS.h"
 #include "engine/character/vivid/HumanPortraitGaze.h"
+#include "engine/character/vivid/HumanPortraitHair.h"
 #include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/character/vivid/FaceWeather.h"
 #include "engine/character/vivid/FaceContact.h"
@@ -33,19 +34,20 @@ constexpr bool studioPortrait=false;
 #endif
 flow::InputFlow inputs;
 constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
-                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth","FaceShape","Orbit","Zoom"};
+                                "StartX","StartY","PointerX","PointerY","Hold","Gaze","Blink","Idle","KeyAzimuth","FaceShape","Orbit","Zoom","Wind"};
 constexpr const char* expressions[]={"idle","smile","anger","surprise"};
 struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
     float gaze=0,blink=0;
     bool idle=false;
     float keyDegrees=0;
     int sculpt=0;
-    float orbit=16,zoom=1;
+    float orbit=16,zoom=1,wind=0;
     int side=0;
     vivid::CheekTouch grip{};
 };
 struct Contact {
     vivid::HumanPortraitBlink lids;
+    vivid::HumanPortraitHair hair;
     vivid::FaceDrips jaw;
     std::vector<vivid::FaceDeparture> releases;
     bool bust=false, fitted=studioPortrait;
@@ -96,7 +98,7 @@ void refresh(render::float3 viewer){
                length(stream.sample.offset-contact.uploaded[i])>.00001f;
     }
     if(visible && settings.sculpt==applied.sculpt && !moved && settings.orbit==applied.orbit && settings.idle==applied.idle && settings.gaze==applied.gaze && settings.age==applied.age && settings.pressure==applied.pressure &&
-       settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
+       settings.wind==applied.wind && settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
         dirty=false;
         return;
     }
@@ -114,10 +116,11 @@ void refresh(render::float3 viewer){
     physis::EnvironmentalResponse air;
     air.temperature=Real::fromInt(int(std::round(settings.celsius)));
     air.humidity=Real::fromRatio(1,2);
+    air.wind.x=Real::fromInt(int(std::round(settings.wind)));
     vivid::FaceWeather surface;
     surface.film=settings.wetness;
     for(int tick=0;tick<360;++tick)surface=vivid::stepFaceWeather(surface,air,{},1,settings.age);
-    if(!visible || applied.wetness!=settings.wetness || applied.celsius!=settings.celsius || applied.age!=settings.age)
+    if(!visible || applied.wind!=settings.wind || applied.wetness!=settings.wetness || applied.celsius!=settings.celsius || applied.age!=settings.age)
     {
         scene.get<vivid::FaceWeather>(subject)=surface;
         if(dropFx>=0)spray.clear();
@@ -141,6 +144,8 @@ void refresh(render::float3 viewer){
         if(!vivid::aimHumanPortraitEyes(*visible,contact.lids.fixation(viewer,settings.idle),settings.gaze))throw std::runtime_error("Missing portrait sockets");
         contact.lids.fitEyeMargins(*visible);
         vivid::applyHumanAppearance(*visible,look);
+        if(contact.hair.bind(*visible,contact.lids))
+            EM_ASM({document.getElementById("windControl").hidden=false;});
         overrides.bind(*visible);
         if(contact.fitted && !contact.jaw.bind(*visible))throw std::runtime_error("Portrait jaw strip missing");
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
@@ -180,7 +185,7 @@ void refresh(render::float3 viewer){
             visible->markGeometryChanged();
         }
         if(settings.age!=applied.age || settings.pressure!=applied.pressure ||
-           settings.wetness!=applied.wetness || settings.light!=applied.light || settings.celsius!=applied.celsius){
+           settings.wind!=applied.wind || settings.wetness!=applied.wetness || settings.light!=applied.light || settings.celsius!=applied.celsius){
             visible->materials=original->materials;
             vivid::applyHumanAppearance(*visible,look);
             visible->markMaterialChanged();
@@ -225,6 +230,7 @@ int nemiMain(int,char**){
         portraitInput(11,.5f);
         portraitInput(14,.5f);
         portraitInput(16,.7f);
+        portraitInput(18,.5f);
         portraitInput(4,40.f/60.f);
         std::string data;
         if(!readFile("look.json",data))throw std::runtime_error("Missing portrait look");
@@ -247,6 +253,7 @@ int nemiMain(int,char**){
         auto& contact=scene.get<Contact>(subject);
         contact.bust=original->findMaterial("Jersey")>=0;
         contact.fitted=studioPortrait || original->findMaterial("VIVID_TRANSFER_Skin")>=0;
+        vivid::HumanPortraitHair::separate(*original);
         render::prepareModelUpload(*original);
         renderer.lighting.fogDensity=0;
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
@@ -276,6 +283,7 @@ int nemiMain(int,char**){
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5))),24*axis(11)-12,axis(12),axis(13)>.5f,120*axis(14)-60,int(std::round(2*axis(15)))};
             auto& current=scene.get<Settings>(subject);
+            current.wind=std::round(70*axis(18)-35);
             const bool wide=studioPortrait || scene.get<Contact>(subject).bust;
             render::float2 start{axis(6),axis(7)},end{axis(8),axis(9)};
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
@@ -326,6 +334,9 @@ int nemiMain(int,char**){
         if(contact.lids.available())draw.flags|=render::kDrawKeepMorphPipeline;
         auto& weather=scene.get<vivid::FaceWeather>(subject);
         draw.pose=contact.lids.sample(blink,weather.film*(1.f-weather.frost));
+        if(!contact.hair.step(weather.wind.x,weather.film*(1.f-weather.frost),weather.frost,dt))
+            throw std::runtime_error("Invalid portrait wind");
+        draw.pose=contact.hair.overlay(draw.pose,contact.lids);
         draw.world=render::mat4::identity();
         const auto elapsed=std::clamp(dt,0.,.1);
         contact.releases.clear();

@@ -579,3 +579,12 @@ Omar retains strong brow and nasolabial shadows. Perceived age and
 lid silhouette still need work. The release base advanced to dc60b7a993.
 Dry three-way merges for the three common paths returned zero, with
 valid combined JSON. The new combined build has not been tested.
+
+### Signed portrait wind
+
+Merged origin/6.0.0 at dc60b7a993 into the feature branch (76e84834b4).
+Check the combined build. Couple the unrigged measured and fitted
+ribbons to HumanGroomRuntime and the existing signed portrait wind.
+Keep the CPU source geometry, root positions, lashes and brows fixed.
+Use the renderer morph path for both light and shadow, exercise the
+existing Studio wind setting and route HTML5 wind through InputFlow.

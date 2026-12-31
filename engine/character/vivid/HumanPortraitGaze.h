@@ -18,6 +18,7 @@ class HumanPortraitBlink {
     size_t lashes=0;
     std::array<size_t,4> slots{},wetOpen{},wetClosed{};
     std::array<float,4> factors{};
+    bool transferred=false;
 public:
     bool bind(const render::Model& head,const std::map<std::string,float>& ages) {
         pose.clear();
@@ -63,12 +64,16 @@ public:
                 }
                 lashes=j;
             }
+            transferred=catalog;
             render::bindPose(head,pose);
             return true;
         }
         return false;
     }
     bool available() const { return !pose.empty(); }
+    std::array<float,4> ageWeights() const {
+        return {factors[0],factors[transferred?3:1],factors[transferred?1:3],factors[2]};
+    }
     // Nobody goz/portre.ts PORTRE_BAKIS minus the eye midpoint from
     // yasGozler, in metres. Ages 24 and 58 have the same midpoint.
     // Measured and transferred lids share the 8 and 90 slots.

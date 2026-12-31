@@ -1,13 +1,55 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include <nemilib/modeling/Modeling.h>
 #include <iostream>
-#include "engine/character/vivid/HumanPortraitGaze.h"
+#include "engine/character/vivid/HumanPortraitHair.h"
 #if NEMI_VIVID_CONTACT
 #include "engine/character/vivid/FaceContact.h"
 #endif
 using namespace nemi;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){try{
+ {
+  render::Model m;
+  m.nodes.emplace_back().mesh=0;
+  auto& mesh=m.meshes.emplace_back();
+  mesh.name="VividHead";
+  mesh.morphTargetNames={"VIVID_TRANSFER_8","VIVID_TRANSFER_58","VIVID_TRANSFER_90",
+                         "VIVID_BLINK_8","VIVID_BLINK_24","VIVID_BLINK_58","VIVID_BLINK_90"};
+  m.materials.emplace_back().name="VIVID_TRANSFER_Skin";
+  m.materials.emplace_back().name="VIVID_AGE_Chestnut";
+  mesh.primitives.emplace_back().material=0;
+  auto& p=mesh.primitives.emplace_back();
+  p.material=1;p.vertexCount=18;p.morphTargets=7;
+  p.morphDeltas.resize(18*7*6);
+  for(int n:{4,5})for(int i=0;i<n;++i)for(int side:{-1,1}){
+   auto& v=m.vertices.emplace_back();
+   v.pos={side*.0001f,i*.005f,0};v.uv.x=float(i)/(n-1);
+  }
+  m.finalize();
+  vivid::HumanPortraitHair::separate(m);
+  check(m.findNode("Groom")==1 && m.meshes[0].primitives.size()==1,"catalog split");
+  vivid::HumanPortraitBlink lids;
+  check(lids.bind(m,{}),"catalog lids");
+  auto gpu=m;
+  vivid::HumanPortraitHair hair;
+  check(hair.bind(gpu,lids),"ribbon bind");
+  const auto& d=gpu.meshes[1].primitives.front().morphDeltas;
+  check(d.size()==4*18*6 && m.meshes[1].primitives.front().morphTargets==7,"source preserved");
+  for(int age=0;age<4;++age){
+   const auto a=d.begin()+age*18*6;
+   check(a[0]==0&&a[6]==0&&a[36]>.003f&&a[36]==a[42],"fixed root and paired tips");
+   check(std::all_of(a+48,a+108,[](float x){return x==0;}),"fixed brow");
+  }
+  for(int i=0;i<120;++i)check(hair.step(35,0,0,1./120),"guide step");
+  float dry=hair.bend();
+  check(dry>0 && hair.step(-35,0,0,0) && hair.bend()==dry,"pause");
+  auto pose=hair.overlay(nullptr,lids);
+  check(pose && pose->at(1).w[1]==dry*lids.ageWeights()[1],"age pose");
+  check(hair.step(35,1,0,0) && hair.bend()<dry,"wet damping");
+  for(int i=0;i<120;++i)check(hair.step(-35,0,0,1./120),"reverse step");
+  check(hair.bend()<0 && hair.step(-35,0,1,0) && hair.bend()==0,"reverse and frost");
+  check(!hair.step(NAN,0,0,0)&&hair.step(0,0,0,0)&&!hair.overlay(nullptr,lids),"dry reset");
+ }
  {
   render::Model head;
   head.nodes.emplace_back().mesh=0;
