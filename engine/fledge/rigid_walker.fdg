@@ -1,6 +1,10 @@
 // Character.cpp queries against rigid_scene's pre-step world. One scratch
 // buffer per active call. GPU-TWIN and SIMD exempt for serial scene queries.
 use box3d/bodies
+use box3d/capsules
+use box3d/distances
+use box3d/spheres
+use box3d/hulls
 use box3d/lanes
 use box3d/maths
 use box3d/movers
@@ -9,6 +13,7 @@ use box3d/types
 use box3d/worlds
 use capsule_walk as walk
 use rigid_scene as sc
+use encoding
 
 const MASK:u64 = sc.STILL_ONES|sc.FREE_ONES|sc.LED_ONES|sc.WALKERS
 
@@ -23,7 +28,25 @@ struct State {
 
 fn state(feet:vec3) -> State = State {row:[feet.x,feet.y,feet.z,0.0,0.0,0.0,0.0,0.0],ground:sc.NO_BODY,grounded:false}
 
+// The hull distance query ignores radii, so a ground probe with skin and
+// the following body contact can share the same exact local segment.
+value struct Gap { index:int, a,b:vec3, result:types.DistanceOutput }
+
+value struct Leaf {
+	index:int
+	frame:types.Transform
+	handle:long
+	kind:int
+	at:vec3
+}
+
 struct Motor {
+	gaps:[Gap]
+	used:int
+	input:types.DistanceInput
+	simplex:types.SimplexCache
+	trace:[types.Simplex]
+	cast:types.ShapeCastInput
 	scene:sc.Solids
 	filter:types.QueryFilter
 	self:long
@@ -34,9 +57,9 @@ struct Motor {
 	solver:[types.CollisionPlane]
 	list:[walk.WalkPush]
 	count:[int]
-	nearby:[types.ShapeId]
+	nearby:[Leaf]
 	region:types.AABB
-	valid:bool
+	valid,empty:bool
 	buffer:[types.PlaneResult]
 	found:int
 	nearest:f32
@@ -45,8 +68,17 @@ struct Motor {
 
 fn motor(scene:sc.Solids,mask:u64,self:long) -> Motor {
 	let filter = types.QueryFilter {category_bits:sc.ASKS,mask_bits:mask,id:0,name:""}
-	return Motor {scene,filter,self,talk:array(24,0.0),ids:[0],
-		nearby:[],region:types.new_aabb(),valid:false,buffer:array(64,types.new_plane_result()),
+	let origin = vec3(0.0,0.0,0.0)
+	let input = types.new_distance_input()
+	input.transform = maths.TRANSFORM_IDENTITY
+	input.proxy_b.points = [origin,origin]
+	input.proxy_b.count = 2
+	return Motor {scene,filter,self,
+		input,simplex:types.new_simplex_cache(),trace:[],used:0,
+		cast:types.ShapeCastInput {proxy:input.proxy_b,translation:origin,max_fraction:1.0,can_encroach:true},
+		gaps:array(8,Gap {index:0,a:origin,b:origin,result:types.new_distance_output()}),
+		talk:array(24,0.0),ids:[0],
+		nearby:[],region:types.new_aabb(),valid:false,empty:false,buffer:array(64,types.new_plane_result()),
 		touched:array(256,walk.WalkTouch {body:0,nx:0.0,ny:0.0,nz:0.0,depth:0.0,x:0.0,y:0.0,z:0.0,bx:0.0,by:0.0,bz:0.0,kind:0}),
 		planes:array(64,walk.WalkPlane {x:0.0,y:0.0,z:0.0,depth:0.0,limit:0.0,push:0.0,clips:false}),
 		solver:array(64,types.new_collision_plane()),
@@ -69,15 +101,27 @@ fn _accept(m:Motor,shape:types.ShapeId) -> bool {
 	return !shapes.shape_is_sensor(w,shape)&&(m.self==sc.NO_BODY||sc.handle_of(m.scene,shapes.shape_get_body(w,shape))!=m.self)
 }
 
-fn _touch(m:Motor,shape:types.ShapeId,rows:[types.PlaneResult],n:int) -> bool {
-	if !_accept(m,shape) { return true }
+fn _leaf(m:Motor,shape:types.ShapeId) -> Leaf {
 	let w = m.scene.world
-	let id = shapes.shape_get_body(w,shape)
-	let handle = sc.handle_of(m.scene,id)
+	let item = w.shapes[shape.index1-1]
+	let id = bodies.make_body_id(w,item.body_id)
 	// Prediction proxies carry the dynamic category even when kinematic.
-	let category = shapes.shape_get_filter(w,shape).category_bits
+	let category = item.filter.category_bits
 	let kind = (category&sc.FREE_ONES!=0 ? 1 : 0)|(category&sc.WALKERS!=0 ? 2 : 0)
 	let at:vec3 = kind&2!=0 ? bodies.body_get_position(w,id) : vec3(0.0,0.0,0.0)
+	return Leaf {index:shape.index1-1,frame:bodies.get_body_transform_quick(w,w.bodies[item.body_id]),
+		handle:sc.handle_of(m.scene,id),kind,at}
+}
+
+fn _touch(m:Motor,shape:types.ShapeId,rows:[types.PlaneResult],n:int) -> bool {
+	if !_accept(m,shape) { return true }
+	return _append(m,_leaf(m,shape),rows,n)
+}
+
+fn _append(m:Motor,leaf:Leaf,rows:[types.PlaneResult],n:int) -> bool {
+	let handle = leaf.handle
+	let at = leaf.at
+	let kind = leaf.kind
 	for i in 0..min(n,len(m.touched)-m.found) {
 		let p = rows[i].plane
 		let v = rows[i].point
@@ -98,7 +142,10 @@ fn _ray(m:Motor,shape:types.ShapeId,normal:vec3,fraction:f32) -> f32 {
 // order while reusing nearby leaves for successive ground and wall probes.
 // Outside the cached bounds or while recording, use the regular mover.
 fn _remember(m:Motor,id:types.ShapeId) -> bool {
-	if _accept(m,id) { push(m.nearby,id) }
+	if !shapes.shape_is_sensor(m.scene.world,id) {
+		let leaf = _leaf(m,id)
+		if m.self==sc.NO_BODY||leaf.handle!=m.self { push(m.nearby,leaf) }
+	}
 	return len(m.nearby)<64
 }
 
@@ -108,31 +155,113 @@ fn _bounds(v:vec3,c:types.Capsule) -> types.AABB {
 		upper_bound:maths.max3(c.center1,c.center2)+r},v)
 }
 
+// Match signed zero as well. A reused witness can affect a push packet.
+fn _same(a,b:f32) -> bool = a==b&&(a!=0.0||encoding.f32_bits(f64(a))==encoding.f32_bits(f64(b)))
+fn _same_point(a,b:vec3) -> bool = _same(a.x,b.x)&&_same(a.y,b.y)&&_same(a.z,b.z)
+
+fn _known(m:Motor,index:int,a,b:vec3) -> bool {
+	let i = index&7
+	if m.used&(1<<i)==0 { return false }
+	let g = m.gaps[i]
+	return g.index==index&&_same_point(g.a,a)&&_same_point(g.b,b)
+}
+
+fn _hull(m:Motor,index:int,xf:types.Transform,c:types.Capsule) -> int {
+	let a = maths.inv_transform_point(xf,c.center1)
+	let b = maths.inv_transform_point(xf,c.center2)
+	let i = index&7
+	if !_known(m,index,a,b) {
+		let hull = m.scene.world.shapes[index].hull
+		let input = m.input
+		let empty = input.proxy_a.points
+		input.proxy_a.points = hull.points
+		input.proxy_a.count = hull.vertex_count
+		input.proxy_b.points[0] = a
+		input.proxy_b.points[1] = b
+		input.proxy_b.radius = c.radius
+		m.simplex.count = 0
+		// Same cold GJK as hulls.collide_mover_and_hull. Never warm-start
+		// a different query with a previous simplex.
+		let result = distances.shape_distance(input,m.simplex,m.trace,0)
+		input.proxy_a.points = empty
+		m.gaps[i] = Gap {index,a,b,result}
+		m.used |= 1<<i
+	}
+	let g = m.gaps[i].result
+	if g.distance==0.0||!(g.distance<=c.radius) { return 0 }
+	let plane = types.Plane {normal:maths.rotate_vector(xf.q,g.normal),offset:c.radius-g.distance}
+	m.buffer[0] = types.PlaneResult {plane,point:maths.transform_point(xf,g.point_a),triangle_index:0,child_index:0,material_index:0}
+	return 1
+}
+
+// A cast starts with the same local GJK query as the hull contact. Reuse
+// its separating plane only to prove a miss. Let Box3D resolve all hits.
+fn _miss(m:Motor,index:int,xf:types.Transform,c:types.Capsule,d:vec3) -> bool {
+	if m.used&(1<<(index&7))==0||!(c.radius>0.0) { return false }
+	let a = maths.inv_transform_point(xf,c.center1)
+	let b = maths.inv_transform_point(xf,c.center2)
+	if !_known(m,index,a,b) { return false }
+	let g = m.gaps[index&7].result
+	if g.distance==0.0 { return true }
+	let denominator = dot(maths.inv_rotate_vector(xf.q,d),g.normal)
+	if denominator>=0.0 { return true }
+	let slop = types.LINEAR_SLOP
+	var target_ = max(slop,c.radius-slop)
+	if g.distance<target_+0.25*slop {
+		if g.distance<=2.0*slop { return false }
+		target_ = g.distance-slop
+	}
+	return (target_-g.distance)/denominator>=1.0
+}
+
+// Only the fraction is consumed. Convex casts need the two local
+// points, not shape_cast_shape's general scratch space for 128 vertices.
+fn _fraction(m:Motor,index:int,xf:types.Transform,c:types.Capsule,d:vec3) -> f32 {
+	let shape = m.scene.world.shapes[index]
+	if shapes.is_convex(shape.type) {
+		let cast = m.cast
+		cast.proxy.points[0] = maths.inv_transform_point(xf,c.center1)
+		cast.proxy.points[1] = maths.inv_transform_point(xf,c.center2)
+		cast.proxy.radius = c.radius
+		cast.translation = maths.inv_rotate_vector(xf.q,d)
+		cast.can_encroach = c.radius>0.0
+		if shape.type==types.CAPSULE_SHAPE { return capsules.shape_cast_capsule(shape.capsule,cast).fraction }
+		if shape.type==types.SPHERE_SHAPE { return spheres.shape_cast_sphere(shape.sphere,cast).fraction }
+		return hulls.shape_cast_hull(shape.hull,cast).fraction
+	}
+	let input = types.ShapeCastInput {proxy:types.ShapeProxy {points:[c.center1,c.center2],count:2,radius:c.radius},
+		translation:d,max_fraction:1.0,can_encroach:c.radius>0.0}
+	return shapes.shape_cast_shape(shape,xf,input).fraction
+}
+
 // One accepted leaf needs no traversal ordering. Preserve the package
 // box sweep test and fall back for ambiguous hits and long movements.
 fn _cast(m:Motor,v:vec3,c:types.Capsule,d:vec3) -> f32 {
 	let w = m.scene.world
+	if m.empty { return 1.0 }
 	let box = _bounds(v,c)
 	let total = types.AABB {lower_bound:maths.min3(box.lower_bound,box.lower_bound+d),
 		upper_bound:maths.max3(box.upper_bound,box.upper_bound+d)}
 	if m.valid&&len(m.nearby)<64&&maths.aabb_contains(m.region,total) {
 		var index = -1
-		for id in m.nearby {
-			let a = w.fat_aabbs[id.index1-1]
+		var frame = maths.TRANSFORM_IDENTITY
+		if len(m.nearby)==0 { return 1.0 }
+		let ext = maths.aabb_extents(box)
+		let center = maths.aabb_center(box)
+		for leaf in m.nearby {
+			let a = w.fat_aabbs[leaf.index]
 			if !maths.aabb_overlaps(total,a) { continue }
-			let ext = maths.aabb_extents(box)
-			if !lanes.test_bounds_ray_overlap(a.lower_bound-ext,a.upper_bound+ext,maths.aabb_center(box),d) { continue }
+			if !lanes.test_bounds_ray_overlap(a.lower_bound-ext,a.upper_bound+ext,center,d) { continue }
+			let xf = maths.to_relative_transform(leaf.frame,v)
+			if w.shapes[leaf.index].type==types.HULL_SHAPE&&_miss(m,leaf.index,xf,c,d) { continue }
 			if index>=0 { index = -2; break }
-			index = id.index1-1
+			index = leaf.index
+			frame = xf
 		}
 		if index== -1 { return 1.0 }
 		if index>=0 {
-			let shape = w.shapes[index]
-			let frame = bodies.get_body_transform_quick(w,w.bodies[shape.body_id])
-			let input = types.ShapeCastInput {proxy:types.ShapeProxy {points:[c.center1,c.center2],count:2,radius:c.radius},
-				translation:d,max_fraction:1.0,can_encroach:c.radius>0.0}
-			let hit = shapes.shape_cast_shape(shape,maths.to_relative_transform(frame,v),input)
-			return hit.fraction==0.0 ? 1.0 : hit.fraction
+			let fraction = _fraction(m,index,frame,c,d)
+			return fraction==0.0 ? 1.0 : fraction
 		}
 	}
 	return worlds.world_cast_mover(w,v,c,d,m.filter,shape=>_accept(m,shape))
@@ -140,9 +269,11 @@ fn _cast(m:Motor,v:vec3,c:types.Capsule,d:vec3) -> f32 {
 
 fn _contacts(m:Motor,v:vec3,c:types.Capsule) -> int {
 	m.found = 0
+	if m.empty { return 0 }
 	let w = m.scene.world
 	let bounds = _bounds(v,c)
 	if !m.valid&&!w.recording.on&&!w.locked {
+		m.used = 0
 		m.region = maths.aabb_inflate(bounds,0.5)
 		worlds.world_overlap_aabb(w,m.region,m.filter,id=>_remember(m,id))
 		m.valid = true
@@ -151,13 +282,13 @@ fn _contacts(m:Motor,v:vec3,c:types.Capsule) -> int {
 		worlds.world_collide_mover(w,v,c,m.filter,(shape,rows,n)=>_touch(m,shape,rows,n))
 		return m.found
 	}
-	for id in m.nearby {
-		let index = id.index1-1
+	for leaf in m.nearby {
+		let index = leaf.index
 		if !maths.aabb_overlaps(bounds,w.fat_aabbs[index]) { continue }
 		let shape = w.shapes[index]
-		let frame = bodies.get_body_transform_quick(w,w.bodies[shape.body_id])
-		let n = shapes.collide_mover(m.buffer,64,shape,maths.to_relative_transform(frame,v),c)
-		if n>0&&!_touch(m,id,m.buffer,n) { break }
+		let xf = maths.to_relative_transform(leaf.frame,v)
+		let n = shape.type==types.HULL_SHAPE ? _hull(m,index,xf,c) : shapes.collide_mover(m.buffer,64,shape,xf,c)
+		if n>0&&!_append(m,leaf,m.buffer,n) { break }
 	}
 	return m.found
 }
@@ -201,8 +332,22 @@ fn _ask(m:Motor,what:int) -> int {
 	return 0
 }
 
+// Reject an empty filter once per call in small prediction worlds. The
+// package applies the same two category tests to every leaf. Any potential
+// match still goes through the normal broad phase, including our own body.
+fn _excluded(m:Motor) -> bool {
+	let w = m.scene.world
+	if w.locked||w.recording.on||len(w.shapes)>8 { return false }
+	for shape in w.shapes {
+		if shape.id!=types.NULL_INDEX&&shapes.should_query_collide(shape.filter,m.filter) { return false }
+	}
+	return true
+}
+
 fn _host(m:Motor,p:[f32],q:types.Quat,origin:vec3,free,ground:bool) -> walk.Host {
+	m.used = 0
 	m.valid = false
+	m.empty = _excluded(m)
 	while len(m.nearby)>0 { pop(m.nearby) }
 	let turn = [q.v.x,q.v.y,q.v.z,q.s,origin.x,origin.y,origin.z]
 	return walk.host(p,m.talk,m.ids,m.touched,m.planes,what=>_ask(m,what),m.self,turn,free,ground)

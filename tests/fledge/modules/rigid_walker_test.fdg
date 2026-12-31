@@ -131,3 +131,96 @@ test "rigid walker packets reject truncation and clamp hostile axes" {
 	let packet = motor.pack(wish,flags)
 	assert len(packet)==5&&packet[0]==129&&packet[1]==127&&packet[2]==0&&packet[3]==128&&packet[4]==3
 }
+
+// Ground queries and movement use different radii on the same axis.
+// Compare cold package queries even when the previous capsule was tangent.
+fn _same_bits(a,b:f32) -> bool = encoding.f32_bits(f64(a))==encoding.f32_bits(f64(b))
+
+test "rigid walker reuses only the exact hull segment and keeps first cast fractions" {
+	let scene = sc.scene(sc.usual_rules())
+	let box = sc.wish(rules.STILL,rules.BOX)
+	box.size = vec3(1.0,2.0,2.0)
+	box.place = vec3(0.85,0.0,0.0)
+	let m = motor.motor(scene,motor.MASK,0)
+	let ref = motor.motor(scene,motor.MASK,0)
+	let none_ = vec3(0.0,0.0,0.0)
+	let turns:[f32] = [0.0,0.013,-0.23]
+	let radii:[f32] = [0.39,0.35,0.301,0.35]
+	let offsets:[f32] = [0.0,0.00499,0.005,0.00501,0.01,0.02,0.5,-0.02,-0.1,-0.15,0.25]
+	for turn in turns {
+		box.turn = maths.make_quat_from_axis_angle(vec3(0.0,0.0,1.0),turn)
+		let handle = sc.create(scene,box)
+		assert handle!=sc.NO_BODY
+		motor._host(m,motor.defaults(),maths.make_quat_identity(),none_,false,true)
+		for x in offsets {
+			let v = vec3(x,0.0,0.0)
+			for r in radii {
+				let c = types.Capsule {center1:vec3(0.0,-0.25,0.0),center2:vec3(0.0,0.25,0.0),radius:r}
+				let n = motor._contacts(m,v,c)
+				ref.found = 0
+				worlds.world_collide_mover(scene.world,v,c,ref.filter,(shape,rows,count)=>motor._touch(ref,shape,rows,count))
+				assert n==ref.found
+				if n>0 {
+					let a = m.touched[0]
+					let b = ref.touched[0]
+					assert a.body==handle&&a.body==b.body&&a.kind==b.kind&&_same_bits(a.depth,b.depth)
+					assert _same_bits(a.nx,b.nx)&&_same_bits(a.ny,b.ny)&&_same_bits(a.nz,b.nz)
+					assert _same_bits(a.x,b.x)&&_same_bits(a.y,b.y)&&_same_bits(a.z,b.z)
+				}
+				for dx in offsets {
+					let d = vec3(dx,0.0,0.03)
+					let expected = worlds.world_cast_mover(scene.world,v,c,d,ref.filter,id=>motor._accept(ref,id))
+					assert _same_bits(motor._cast(m,v,c,d),expected)
+				}
+			}
+		}
+		assert m.used!=0&&len(m.input.proxy_a.points)==0
+		assert sc.destroy(scene,handle)
+	}
+}
+
+test "rigid walker invalidates support when a shape slot changes geometry" {
+	let scene = sc.scene(sc.usual_rules())
+	let p = motor.defaults()
+	let m = motor.motor(scene,motor.MASK,0)
+	let floor = sc.wish(rules.STILL,rules.BOX)
+	floor.size = vec3(3.0,1.0,3.0)
+	floor.place = vec3(0.0,-0.5,0.0)
+	let base = sc.create(scene,floor)
+	let s = motor.state(vec3(0.0,0.0,0.0))
+	let still:[f32] = [0.0,0.0,0.0]
+	assert motor.step(m,p,s,still,0,sc.seconds(scene),false)
+	assert s.grounded&&s.ground==base&&m.used!=0
+	assert sc.destroy(scene,base)
+	// Same transform, smaller hull. Reusing the old GJK result here
+	// would silently keep the character standing in the air.
+	floor.size = vec3(3.0,0.8,3.0)
+	assert sc.create(scene,floor)!=sc.NO_BODY
+	assert motor.step(m,p,s,still,0,sc.seconds(scene),false)
+	assert !s.grounded&&s.ground==sc.NO_BODY&&s.row[1]<0.0
+}
+
+test "rigid walker rechecks category masks on a newly added proxy" {
+	let scene = sc.scene(sc.usual_rules())
+	let p = motor.defaults()
+	let at = vec3(0.0,0.0,0.0)
+	let still:[f32] = [0.0,0.0,0.0]
+	let m = motor.motor(scene,sc.FREE_ONES,0)
+	let floor = sc.wish(rules.STILL,rules.BOX)
+	floor.size = vec3(3.0,1.0,3.0)
+	floor.place = vec3(0.0,-0.5,0.0)
+	assert sc.create(scene,floor)!=sc.NO_BODY
+	let s = motor.state(at)
+	assert motor.step(m,p,s,still,0,sc.seconds(scene),false)
+	assert m.empty&&!s.grounded
+	// A kinematic prediction proxy may carry the dynamic category.
+	floor.motion = rules.LED
+	floor.category = sc.FREE_ONES
+	let added = sc.create(scene,floor)
+	let ready = motor.state(at)
+	assert motor.step(m,p,ready,still,0,sc.seconds(scene),false)
+	assert !m.empty&&ready.grounded&&ready.ground==added
+	assert sc.destroy(scene,added)
+	assert motor.step(m,p,ready,still,0,sc.seconds(scene),false)
+	assert m.empty&&!ready.grounded
+}
