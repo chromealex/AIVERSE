@@ -7978,3 +7978,31 @@ The measured age 58 frame still has stronger forehead highlights,
 darker lids and a thinner frontal hairline than the source. Next
 align skin response and orbital lighting. New frames remain local.
 Platform, performance and release gates are open.
+
+### 2026-12-31 · Skin reflection and studio orbit · 5d12cce2b5
+
+HumanMaterials supplies skinOil to the GGX path for opaque age heads.
+ModelShaders uses the measured roughness map to estimate sebum, a
+smoother normal on the broad lobe and correlated Smith visibility.
+The previous sharp additive response stays on other skin materials.
+The transferred map blends two finishes. Its oil is approximate.
+PortraitCamera.h rotates the three HEYKEL centres relative to camera
+pitch and yaw. The web demo uses a directional key, two local lights
+and a hemisphere approximation. Area integration remains open.
+
+The first BRDF-only run reduced the measured 58 forehead peak from
+215 to 204 with the previous lighting. Adding the rig brought it to
+196. The other measured peaks changed from 200 to 186 at age 8,
+214 to 194 at 24 and 217 to 203 at 90. These are 8-bit grayscale
+values in a fixed forehead patch. This does not prove a visual match.
+The eye region still reads dark. Mean brightness in the measured
+lid patch fell by 0.56 at age 58. Next isolate orbital occlusion,
+lash coverage and sclera lighting from broad skin changes.
+
+The early sample-only check lacked key and orbit captures. A read
+during capture also reached an incomplete PNG. The finished cold
+and warm Chrome runs passed on three heads. See the four
+docs/evidence/vivid-living-face-reflection-*.json reports for
+tests/vivid/portrait_specular.py, the light centre test, both Studio
+sessions and nine Mac tests. Captures remain local. Platform,
+performance and release gates are open.

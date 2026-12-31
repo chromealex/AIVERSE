@@ -188,7 +188,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Scalp transmission uses pigment alpha and existing taps. Chrome cold and warm runs logged shader links and buffer uploads. Platform performance remains open.",
+      "note": "Chrome cold and warm runs logged shader links and buffer uploads. Weighted GGX reuses the roughness tap. Full GPU timing and platform performance remain open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -228,7 +228,11 @@
         "docs/evidence/vivid-living-face-scalp-nobody.json",
         "docs/evidence/vivid-living-face-scalp-iris.json",
         "docs/evidence/vivid-living-face-scalp-omar.json",
-        "docs/evidence/vivid-living-face-scalp-native.json"
+        "docs/evidence/vivid-living-face-scalp-native.json",
+        "docs/evidence/vivid-living-face-reflection-nobody.json",
+        "docs/evidence/vivid-living-face-reflection-iris.json",
+        "docs/evidence/vivid-living-face-reflection-omar.json",
+        "docs/evidence/vivid-living-face-reflection-native.json"
       ]
     },
     "platforms": {
@@ -253,7 +257,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Run tools/vivid-creator/transfer_scalp.py after the measured export or the complete catalog transfer. Use the resulting directory as the portrait demo input.",
+      "note": "Use the same age pack for each render. See the portrait demo README for matched lighting and material comparisons.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -300,12 +304,16 @@
         "docs/evidence/vivid-living-face-scalp-nobody.json",
         "docs/evidence/vivid-living-face-scalp-iris.json",
         "docs/evidence/vivid-living-face-scalp-omar.json",
-        "docs/evidence/vivid-living-face-scalp-native.json"
+        "docs/evidence/vivid-living-face-scalp-native.json",
+        "docs/evidence/vivid-living-face-reflection-nobody.json",
+        "docs/evidence/vivid-living-face-reflection-iris.json",
+        "docs/evidence/vivid-living-face-reflection-omar.json",
+        "docs/evidence/vivid-living-face-reflection-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "75a01cda7f verified unchanged geometry and RGB, age-dependent scalp transmission under two key directions and at four home ages on three heads, Studio MCP with both catalog packs and nine native tests.",
+      "note": "5d12cce2b5 checked four ages and relighting on three portraits, isolated the BRDF at fixed lighting on Nobody, checked HEYKEL light centres, Studio MCP with both catalog packs and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -344,7 +352,11 @@
         "docs/evidence/vivid-living-face-scalp-nobody.json",
         "docs/evidence/vivid-living-face-scalp-iris.json",
         "docs/evidence/vivid-living-face-scalp-omar.json",
-        "docs/evidence/vivid-living-face-scalp-native.json"
+        "docs/evidence/vivid-living-face-scalp-native.json",
+        "docs/evidence/vivid-living-face-reflection-nobody.json",
+        "docs/evidence/vivid-living-face-reflection-iris.json",
+        "docs/evidence/vivid-living-face-reflection-omar.json",
+        "docs/evidence/vivid-living-face-reflection-native.json"
       ]
     },
     "handoff": {
@@ -387,9 +399,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-scalp-nobody.json",
-    "docs/evidence/vivid-living-face-scalp-iris.json",
-    "docs/evidence/vivid-living-face-scalp-omar.json",
-    "docs/evidence/vivid-living-face-scalp-native.json"
+    "docs/evidence/vivid-living-face-reflection-nobody.json",
+    "docs/evidence/vivid-living-face-reflection-iris.json",
+    "docs/evidence/vivid-living-face-reflection-omar.json",
+    "docs/evidence/vivid-living-face-reflection-native.json"
   ]
 }
