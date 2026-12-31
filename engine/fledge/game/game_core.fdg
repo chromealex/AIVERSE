@@ -218,6 +218,13 @@ struct TriggersConfig {
 	set: triggers.TriggerSet?
 }
 
+// The caller participates too. A negative count selects the standalone default.
+// Return the starting counter for callers that settle one system at a time.
+fn set_path_workers(batch: PathBatch, workers: int) -> u64 {
+	batch.width = workers<0 ? 16 : min(63, workers)+1
+	return batch.solved
+}
+
 fn new_path_batch() -> PathBatch {
 	return PathBatch {
 		width: 1,

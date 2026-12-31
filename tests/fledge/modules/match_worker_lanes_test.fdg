@@ -1,0 +1,38 @@
+// The mixed runner keeps a loan across systems. Run the real dispatch
+// with different helper counts without resetting it or serializing lanes.
+use game/game
+use game/game_core as core
+use game/match_run as sim
+use parallel_tick_test as scene
+
+fn _run(g:game.Game,action:fn(game.Game),helpers,counts:[long]) {
+	let batch = g.core.path_batch
+	let before = core.set_path_workers(batch,int(helpers[0]))
+	action(g)
+	let n = long(batch.solved-before)
+	assert g.core.path_batch.width==helpers[0]+1
+	assert n>=0
+	if helpers[0]==0 { assert n==0 }
+	counts[0]+=n
+}
+
+test "mixed match submits only new searches and follows worker replacement" {
+	let workload = scene.Scene {size:32,units:24,ticks:14,together:8,movement:"{}",extra:""}
+	let serial = scene._start(workload)?
+	let mixed = scene._start(workload)?
+	sim.set_path_workers(serial,0)
+	let helpers:[long] = [0]
+	let counts:[long] = [0]
+	for system in mixed.systems {
+		if system.name=="orders"||system.name=="movement" {
+			let action = system.run
+			system.run = g => _run(g,action,helpers,counts)
+		}
+	}
+	for i in 0..workload.ticks {
+		helpers[0] = i%4==0 ? 0 : i%4==1 ? 1 : i%4==2 ? 3 : 7
+		assert scene._tick(mixed,workload)==scene._tick(serial,workload)
+		assert u64(counts[0])==mixed.g.core.path_batch.solved
+	}
+	assert counts[0]>=workload.together&&serial.g.core.path_batch.solved==0
+}

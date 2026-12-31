@@ -1,5 +1,6 @@
 // A match while the game layer in Fledge has it.
 #include "engine/game/fledge/MatchSession.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Script.h"
@@ -218,8 +219,10 @@ Real matchReal(int64_t bits) {
 }
 MatchArgs& MatchArgs::add(Real v) { w.push_back(bitsOf(v)); return *this; }
 
-void runMatchSystem(Simulation& sim, MatchSystem system) {
-    onLoan(sim, [&](Session& s) { return s.run(RunSystem, int(system), nullptr, 0); });
+uint64_t runMatchSystem(Simulation& sim, MatchSystem system) {
+    // RunSystem has no data buffer. The count is the current number of helpers.
+    const auto* pool = sim.workers();
+    return uint64_t(onLoan(sim, [&](Session& s) { return s.run(RunSystem, int(system), nullptr, pool ? int64_t(pool->workerCount()) : 0); }));
 }
 
 void runMatchCommand(Simulation& sim, const Command& c) {

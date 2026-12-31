@@ -182,7 +182,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     }
     // System order is part of the rules: changing it changes outcomes (and replays).
     // These systems are Fledge (engine/fledge/game); the match stays there from one to the next.
-    const auto run = [&](const char* name, MatchSystem system) { sim.addFledgeSystem(coreSystemAccess(name), [system](Simulation& s) { runMatchSystem(s, system); }); };
+    const auto run = [&](const char* name, MatchSystem system) { sim.addFledgeSystem(coreSystemAccess(name), [this, system](Simulation& s) { batchedPaths_ += runMatchSystem(s, system); }); };
     run("economy", MatchSystem::Economy);
     run("fields", MatchSystem::Fields);
     run("production", MatchSystem::Production);

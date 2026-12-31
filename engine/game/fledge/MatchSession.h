@@ -17,7 +17,8 @@ enum class MatchSystem : int {
     Progression, Environment, Death, Capture, Creep, Gridfields, Vision, Environment3, Modes, Victory, Triggers,
     Traffic, Dungeon, Fidelity, Transit, HeatWalls, Outcome, GameplayClock,
 };
-void runMatchSystem(Simulation& sim, MatchSystem system);
+// Number of searches submitted to Fledge batches during this call.
+uint64_t runMatchSystem(Simulation& sim, MatchSystem system);
 void runMatchCommand(Simulation& sim, const Command& command);
 
 // What else C++ asks of a match: numbers in the order of the arguments of the function in engine/fledge/game/calls.fdg.

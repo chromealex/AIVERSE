@@ -110,29 +110,12 @@ inline const std::vector<Entity>& mapPlaced(const World& w) {
     return p ? p->placed : kNone;
 }
 
-// Path searches of the orders pass that wait to run together on the simulation's workers (Units.cpp, sysOrders).
-// Empty between systems, never part of the state.
-struct PathBatch {
-    struct Item { Entity unit; MapPathJob job; };
-    bool collecting = false;
-    uint64_t solved = 0;                              // searches run so far (diagnostics, tests)
-    std::vector<Item> items;                          // request order; a dropped request has no unit
-    std::vector<uint32_t> itemOf;                     // entity index -> item + 1, 0: none
-    std::vector<std::unique_ptr<PathSearch>> lanes;   // search buffers, kept between ticks
-    bool has(Entity e) const { return e.index < itemOf.size() && itemOf[e.index] != 0; }
-    void drop(Entity e) {
-        if (!has(e)) return;
-        items[itemOf[e.index] - 1].unit = kNullEntity;
-        itemOf[e.index] = 0;
-    }
-};
-
 class GameCore final {
 public:
     GameCore();
     explicit GameCore(std::vector<NativeDefinition> nativeDefinitions);
     const std::vector<NativeDefinition>& nativeDefinitions() const { return nativeDefinitions_; }
-    uint64_t batchedPaths() const { return pathBatch_.solved; }   // path searches that ran together on the workers
+    uint64_t batchedPaths() const { return batchedPaths_; }   // path searches that ran together on the workers
     ~GameCore();
     // Runtime CPU/GPU choice for the module's compute algorithms (engine/compute/ComputePolicy.h): the host owns the
     // profiler, the policy and a dedicated compute device (never the window's render device). Today the ORCA solve of
@@ -484,9 +467,7 @@ private:
     void ioRoutes(Archive& a, GameState& gs);
     void hashRoutes(Simulation& sim, Hasher& h);
     int routeIndex(Simulation& sim, Entity a, Entity b) const;
-    // A unit's path to m.goal (Units.cpp): rules movement.pathRequests "sync" runs findPath now; "async" queues the
-    // search (Mobile::pathWait) and servePathWaits runs the waiting searches through the NAV path request scheduler.
-    PathBatch pathBatch_;
+    uint64_t batchedPaths_ = 0;   // Fledge search diagnostics only, outside snapshots and checksums
 
     // fidelity mechanics hooks (Originals.cpp)
     void hashOriginals(Simulation& sim, Hasher& h);

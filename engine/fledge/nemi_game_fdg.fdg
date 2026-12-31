@@ -75,9 +75,12 @@ fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 	let g = m.g
 	if what==0 { crossing.load(g, crossing.Row { w: _taken(at, n), at: 0 }) } // the match from C++
 	if what==6 { crossing.refresh(g, crossing.Row { w: _taken(at, n), at: 0 }) } // and what a script did to it
-	if what==1 { // a system
+	if what==1 { // RunSystem passes the current worker count instead of a buffer.
+		let batch = g.core.path_batch
+		let before = game_core.set_path_workers(batch, int(n))
 		_run_at(g, int(a))
 		game.flush(g)
+		return long(batch.solved-before)
 	}
 	if what==2 { game_core.apply_command(g, _command_at(_taken(at, n), 0)) }
 	if what==3 { // a computer player
