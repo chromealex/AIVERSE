@@ -420,6 +420,8 @@ finds the classes of the frameworks while the program runs, so one C file serves
 
 ## Ready, waits for its callers
 
+- `engine/net/city/CityNet.h`: `city.fdg` and the public options, accounts, server and client records in `game/city_*.fdg`
+- `engine/net/city/CityNet.cpp`: `city.fdg`, `game/city_project.fdg`, `game/city_server.fdg`, `game/city_broadcast.fdg`, `game/city_client.fdg`
 - `engine/net/city/CityMeta.cpp`: `game/city_meta.fdg`
 - `engine/net/city/CityMeta.h`: `game/city_meta.fdg`
 

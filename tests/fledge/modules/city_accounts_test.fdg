@@ -1,0 +1,101 @@
+// Follow tests/tests_city_net.inc through the real loopback command and account paths.
+use game/city_broadcast as relay
+use game/city_client as client
+use game/city_project as project
+use game/city_server as srv
+use game/command
+use game/commerce as trade
+use game/components
+use game/num
+use game/pairs
+use game/sides
+use game_data as data
+use net_conn as net
+
+fn _restart(store:project.FileAccounts) -> srv.Server! {
+	let rules=data.parse(@"{""types"":{""pilot"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""pilot""]},""resources"":{""cash"":{""start"":1000}},
+		""commerce"":{""currency"":""cash"",""dayMinutes"":5,""weekDays"":7,""sellShare"":0.8,""accounts"":""external"",
+		""bank"":{""rateWeek"":0.02,""unsecured"":2000,""collateralShare"":0.5,""termWeeks"":10,""graceWeeks"":1},
+		""businesses"":{""kiosk"":{""kinds"":[""shop""],""setup"":100,""incomeDay"":50,""costDay"":10}}}}")?
+	let world=data.parse(@"{""size"":[32,16],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pilot"",""pos"":[4.5,4.5],""owner"":1},{""type"":""pilot"",""pos"":[28.5,12.5],""owner"":2}],
+		""premises"":[{""id"":""kiosk"",""kind"":""shop"",""at"":[5,5],""price"":500,""rentWeek"":70},
+		{""id"":""flat"",""kind"":""flat"",""at"":[26,12],""price"":300,""rentWeek"":40}]}")?
+	let opt=srv.defaults()
+	opt.empty_seats=false
+	return srv.start(rules,world,1,opt,store)
+}
+
+fn _join(s:srv.Server,slot:int,player:str) -> client.Client! {
+	let pair=net.pair(net.usual_pair())
+	assert srv.attach(s,slot,pair[0],player)?
+	return client.open(pair[1],s.content,"",[])
+}
+
+fn _run(s:srv.Server,clients:[client.Client],count:int) -> ! {
+	for _ in 0..count {
+		let now=(s.r.g.tick+1)*50
+		for c in clients { client.poll(c,now) }
+		srv.poll(s,now)?
+		relay.step(s)?
+	}
+	for c in clients { client.poll(c,s.r.g.tick*50) }
+}
+
+fn _deal(c:client.Client,op:trade.CommerceOp,value:int) {
+	let x=command.new_command()
+	x.type_=components.CMD_COMMERCE
+	x.player=9
+	x.param=long(trade.ordinal_commerce_op(op))|(long(value)<<24)
+	assert client.submit(c,x)
+}
+
+fn _saved(store:project.FileAccounts) -> data.Node =
+	data.member(data.member(data.member(store.records,"ann"),"account"),"commerce")
+
+test "city ownership survives restart and changes seat before offline sale" {
+	let clock:[long]=[1000]
+	let store=project.open_at("",()=>clock[0])?
+	let s=_restart(store)?
+	let a=_join(s,1,"ann")?
+	assert !srv.attach(s,2,net.pair(net.usual_pair())[0],"ann")?
+	_run(s,[a],25)?
+	assert client.ready(a)&&a.account.cash==0
+	sides.of(s.r.g,s.r.g.player_economy,1).stock[0]=num.of(1000)
+	_deal(a,trade.CommerceOp.Buy,0)
+	_run(s,[a],25)?
+	assert a.account.cash==500*65536
+	_deal(a,trade.CommerceOp.Open,trade.commerce_business(s.r.g,"kiosk"))
+	_run(s,[a],25)?
+	assert a.account.cash==400*65536
+	clock[0]=2000
+	client.close(a)
+	_run(s,[],3)?
+	assert len(s.peers)==0&&len(project.absent(store,500)?)==0
+	let next=_restart(store)?
+	let g=next.r.g
+	let shop=pairs.the(trade.commerce_store(g)).premises[0]
+	assert shop.owner!=0&&shop.business==trade.commerce_business(g,"kiosk")
+	let b=_join(next,1,"bob")?
+	_run(next,[b],25)?
+	sides.of(g,g.player_economy,1).stock[0]=num.of(1000)
+	_deal(b,trade.CommerceOp.Buy,0)
+	_run(next,[b],25)?
+	assert b.account.cash==1000*65536&&trade.commerce_slot_of(g,shop.owner)==0
+	let back=_join(next,2,"ann")?
+	_run(next,[b,back],25)?
+	assert client.ready(back)&&back.account.cash>=400*65536&&trade.commerce_slot_of(g,shop.owner)==2
+	assert !srv.sell_out(next,"ann")?&&!srv.sell_out(next,"nobody")?
+	client.close(back)
+	_run(next,[b],3)?
+	clock[0]+=700000
+	let away=project.absent(store,604800)?
+	assert len(away)==1&&away[0]=="ann"
+	let before=long(data.member(_saved(store),"wallet").text)
+	assert srv.sell_out(next,"ann")?
+	assert shop.owner==0&&shop.business == -1
+	let after=long(data.member(_saved(store),"wallet").text)
+	assert abs(after-before-400*65536)<700
+	assert len(data.member(_saved(store),"premises").items)==0&&len(project.absent(store,604800)?)==0
+}
