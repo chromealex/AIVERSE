@@ -1,0 +1,47 @@
+// Authored links are canonicalized here. Runtime routes can still contain
+// repeated edges, which count individually against the search budget.
+use game/num
+use game/vec
+use game/bot_navigation as nav
+use game_rows as doc
+use rules_doc as rules
+
+fn read(b:rules.Book[num.Num]) -> [nav.Waypoint]! {
+	let root = doc.At {row:0}
+	if !rules.is_list(b,root)||rules.size(b,root)>512 { fail("bots.waypoints: expected at most 512 nodes") }
+	let count = rules.size(b,root)
+	let nodes:[nav.Waypoint] = []
+	let seen = array(count,-1)
+	for item in rules.items(b,root) {
+		if !rules.is_object(b,item) { fail("bots: expected object") }
+		for key in rules.members(b,item) {
+			if key.name!="point"&&key.name!="links"&&key.name!="cover" { fail("bots: unknown setting '"+key.name+"'") }
+		}
+		let p = rules.at(b,item,"point")
+		if !rules.is_list(b,p)||rules.size(b,p)!=3 { fail("bots.waypoints.point: expected [x,y,z]") }
+		let xyz:[num.Num] = []
+		for v in rules.items(b,p) {
+			if !rules.is_number(b,v) { fail("bots.waypoints.point: expected numbers") }
+			push(xyz,rules.as_real(b,v,num.zero())?)
+		}
+		let cover = rules.at(b,item,"cover")
+		if cover.row>=0&&!rules.is_truth(b,cover) { fail("bots.waypoints.cover: expected bool") }
+		let edges = rules.at(b,item,"links")
+		if !rules.is_list(b,edges) { fail("bots.waypoints.links: expected array") }
+		let links:[long] = []
+		for edge in rules.items(b,edges) {
+			if !rules.is_number(b,edge) { fail("bots.waypoints.links: invalid node index") }
+			let n = rules.as_real(b,edge,num.zero())?
+			if num.steps(n)%65536!=0||n<num.zero()||n>=num.of(count) { fail("bots.waypoints.links: invalid node index") }
+			let index = int(num.floored(n))
+			if seen[index]!=len(nodes) {
+				seen[index] = len(nodes)
+				push(links,long(index))
+			}
+		}
+		sort(links)
+		push(nodes,nav.Waypoint {point:vec.V3 {x:xyz[0],y:xyz[1],z:xyz[2]},cover:rules.as_flag(b,cover,false),links})
+	}
+	if !nav.valid(nodes) { fail("bots.waypoints: unsupported coordinates") }
+	return nodes
+}
