@@ -186,7 +186,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Fine sampling adds vertices and increases the measured live pack from 120 to 148 MiB. Both catalog heads use 15,956,668 of 16,777,216 morph texels. Cold and warm Chrome runs recorded, full platform performance remains open.",
+      "note": "Scalp transmission uses pigment alpha and existing taps. Chrome cold and warm runs logged shader links and buffer uploads. Platform performance remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -222,7 +222,11 @@
         "docs/evidence/vivid-living-face-fine-groom-nobody.json",
         "docs/evidence/vivid-living-face-fine-groom-iris.json",
         "docs/evidence/vivid-living-face-fine-groom-omar.json",
-        "docs/evidence/vivid-living-face-fine-groom-native.json"
+        "docs/evidence/vivid-living-face-fine-groom-native.json",
+        "docs/evidence/vivid-living-face-scalp-nobody.json",
+        "docs/evidence/vivid-living-face-scalp-iris.json",
+        "docs/evidence/vivid-living-face-scalp-omar.json",
+        "docs/evidence/vivid-living-face-scalp-native.json"
       ]
     },
     "platforms": {
@@ -247,7 +251,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Append --fine-groom to the --age-groom export. Run the existing catalog passes from the bust with the fine source.",
+      "note": "Run tools/vivid-creator/transfer_scalp.py after the measured export or the complete catalog transfer. Use the resulting directory as the portrait demo input.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -290,12 +294,16 @@
         "docs/evidence/vivid-living-face-fine-groom-nobody.json",
         "docs/evidence/vivid-living-face-fine-groom-iris.json",
         "docs/evidence/vivid-living-face-fine-groom-omar.json",
-        "docs/evidence/vivid-living-face-fine-groom-native.json"
+        "docs/evidence/vivid-living-face-fine-groom-native.json",
+        "docs/evidence/vivid-living-face-scalp-nobody.json",
+        "docs/evidence/vivid-living-face-scalp-iris.json",
+        "docs/evidence/vivid-living-face-scalp-omar.json",
+        "docs/evidence/vivid-living-face-scalp-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "0171ba2a0e verified the original scalp trajectory and transmission, widths and sampling area, morph capacity, four ages and Chrome input across three heads, both Studio sessions and nine Mac tests.",
+      "note": "75a01cda7f verified unchanged geometry and RGB, age-dependent scalp transmission under two key directions and at four home ages on three heads, Studio MCP with both catalog packs and nine native tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -330,7 +338,11 @@
         "docs/evidence/vivid-living-face-fine-groom-nobody.json",
         "docs/evidence/vivid-living-face-fine-groom-iris.json",
         "docs/evidence/vivid-living-face-fine-groom-omar.json",
-        "docs/evidence/vivid-living-face-fine-groom-native.json"
+        "docs/evidence/vivid-living-face-fine-groom-native.json",
+        "docs/evidence/vivid-living-face-scalp-nobody.json",
+        "docs/evidence/vivid-living-face-scalp-iris.json",
+        "docs/evidence/vivid-living-face-scalp-omar.json",
+        "docs/evidence/vivid-living-face-scalp-native.json"
       ]
     },
     "handoff": {
@@ -373,9 +385,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-fine-groom-nobody.json",
-    "docs/evidence/vivid-living-face-fine-groom-iris.json",
-    "docs/evidence/vivid-living-face-fine-groom-omar.json",
-    "docs/evidence/vivid-living-face-fine-groom-native.json"
+    "docs/evidence/vivid-living-face-scalp-nobody.json",
+    "docs/evidence/vivid-living-face-scalp-iris.json",
+    "docs/evidence/vivid-living-face-scalp-omar.json",
+    "docs/evidence/vivid-living-face-scalp-native.json"
   ]
 }

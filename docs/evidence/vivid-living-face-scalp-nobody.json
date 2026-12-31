@@ -1,0 +1,11 @@
+{
+  "sha": "75a01cda7f4c690b47b7b79083c96f9c144c2423",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-shade build/output/playwright/nobody-shade-check; python3 -B tests/vivid/portrait_scalp.py build/nb-fine2/live build/nb-shade/live build/output/playwright/nobody-fine2-check build/output/playwright/nobody-shade-check; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-scalp-nobody.log.txt",
+  "sha256": "7c2d0fc6f3e404e5c3dcaf6cf7b5f331b460a4ee5a3a7fe7d1a2e2ac02e82177"
+}

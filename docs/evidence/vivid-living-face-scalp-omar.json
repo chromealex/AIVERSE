@@ -1,0 +1,11 @@
+{
+  "sha": "75a01cda7f4c690b47b7b79083c96f9c144c2423",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1; actor=omar; echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-shade\" \"build/output/playwright/$actor-shade-check\"; python3 -B tests/vivid/portrait_scalp.py build/fine2-omar build/shade-omar build/output/playwright/omar-fine2-check build/output/playwright/omar-shade-check; python3 -B tests/vivid/portrait_lids.py build/nb-fine2/live \"build/finekid-$actor\" \"build/shade-$actor\" \"build/output/playwright/$actor-shade-sample\" \"build/output/playwright/$actor-shade-check\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-scalp-omar.log.txt",
+  "sha256": "16aa747940708be3acabd0e337c6368579430acc7ed124af4f6a0ee25360bb77"
+}

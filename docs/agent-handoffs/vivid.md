@@ -7956,3 +7956,25 @@ four docs/evidence/vivid-living-face-fine-groom-*.json reports cover
 cold and warm Chrome runs, both Studio sessions via MCP and nine Mac tests.
 Next address scalp exposure and skin light balance. New frames stay
 local. Platform and release gates remain open.
+
+### 2026-12-31 · Directional scalp transmission · 312199bd4c and 75a01cda7f
+
+tools/vivid-creator/transfer_scalp.py estimates optical depth from
+four sets of posed scalp ribbons. Opaque age atlases use alpha for
+transmission. The graph supplies the additional angular path under
+the main light in ModelShaders on Metal and GLSL. The ambient bake
+remains. This is an approximation of Nobody's fibre light response.
+
+The first test included the end of a sideburn under the right light
+at 58% of frame height. Twelve pixels at the temple exceeded one
+level. tests/vivid/portrait_scalp.py now checks the central face
+and the entire jaw and neck separately, requiring zero changes over
+one level there. The matched RGB and geometry checks remain exact.
+The three Chrome reports compare the four age anchors and both key
+directions. The native report covers two Studio MCP sessions and
+nine tests. See docs/evidence/vivid-living-face-scalp-*.json.
+
+The measured age 58 frame still has stronger forehead highlights,
+darker lids and a thinner frontal hairline than the source. Next
+align skin response and orbital lighting. New frames remain local.
+Platform, performance and release gates are open.
