@@ -1,5 +1,9 @@
 # Fledge in the engine: world
 
+Exercise action bot startup against the original library examples. See [checks](../agent-handoffs/fledge-world-library-action-bots.md).
+
+Check the library encounter startup projection against its native consumer. See [checks](../agent-handoffs/fledge-world-library-encounter.md).
+
 Port the bot startup example and authored waypoint input against Commander, Waypoints and the original FPS archive. See [checks](../agent-handoffs/fledge-world-library-bots.md).
 
 Port the library_demo simulation and version 8 archive. Compare ongoing workshop operations to the original project. See [checks](../agent-handoffs/fledge-world-library-demo.md).

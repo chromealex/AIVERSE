@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_report_tools.py",
+    "docs/agent-handoffs/fledge-apps-report-tools.md",
     "docs/agent-handoffs/fledge-apps-catalog-installers.md",
     "docs/agent-handoffs/fledge-apps-stub-disk-retry.md",
     "docs/agent-handoffs/fledge-apps-packed-extensions.md",

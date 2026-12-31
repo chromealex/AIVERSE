@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Use one Fledge implementation of offline report commands for the native and standalone runners. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
+
 Enable standalone headless for pinned catalog simulations combined with Fledge project installers and AI policies. Exercise stale inputs and native fallback. See [checks](../agent-handoffs/fledge-apps-catalog-installers.md).
 
 Recognize the stub compiler diagnostic for exhausted scratch space. Test one serial retry and retain fatal errors. See [checks](../agent-handoffs/fledge-apps-stub-disk-retry.md).
