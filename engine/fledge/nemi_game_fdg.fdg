@@ -18,6 +18,9 @@ use game/game
 use game/game_core
 use game/grid_fields
 use game/headless_bench
+use game/lua_tokens
+use game/tables
+use required_files
 use generation_cli as gen
 use replay_checks as checks
 use game/heat_map
@@ -274,3 +277,9 @@ fn _run_at(g: game.Game, i: int) {
 
 @export(nemi_game_fdg_generate_summary) fn generate_summary(info,dimensions:str,planet:bool,count:long,digest:u64) -> str! =
 	gen.summary(data.parse(info)?,data.parse(dimensions)?,planet,count,digest)
+
+// Native Lua shares source admission, dependency paths and serialized key
+// probes with standalone matches. Pass lengths for arbitrary byte strings.
+@export(nemi_game_fdg_float_literal) fn float_literal(text:str) -> str = lua_tokens.float_literal(text)
+@export(nemi_game_fdg_blob_has_key) fn blob_has_key(blob,key:[u8]) -> bool = tables.blob_has_key_bytes(blob,key)
+@export(nemi_game_fdg_required_files) fn script_dependencies(text:str) -> [str] = required_files.paths(text)

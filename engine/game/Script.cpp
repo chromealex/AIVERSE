@@ -1,5 +1,6 @@
 // Lua VM core: sandbox, fx numbers, canonical state serialization, handlers and dispatch.
 // Design and determinism rules: Script.h / docs/scripting.md.
+#include "fledge/generated/nemi_game_fdg.h"
 #include "ScriptInternal.h"
 #include <algorithm>
 #include <cctype>
