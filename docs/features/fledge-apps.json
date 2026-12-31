@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/wizard_catalog.fdg",
+    "tests/tools/fledge_wizard_auto.py",
+    "docs/agent-handoffs/fledge-apps-wizard-auto.md",
     "tests/fledge/modules/strategy_auto_test.fdg",
     "examples/native/strategy/project_native.fdg",
     "docs/agent-handoffs/fledge-apps-strategy-auto.md",
