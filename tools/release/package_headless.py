@@ -1,0 +1,81 @@
+"""Write explicitly supplied, trusted generic headless kits into an engine ZIP."""
+import hashlib
+import json
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import zipfile
+
+from headless_sources import replacements
+
+DEST = "apps/headless/fledge/distribution"
+PLATFORMS = {"macos": "darwin", "linux": "linux", "windows": "win32"}
+
+
+def _entry(name):
+    info = zipfile.ZipInfo("Nemi/" + name)
+    info.create_system = 3
+    info.external_attr = (stat.S_IFREG | 0o644) << 16
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
+def _write(z, dest, directory, manifest, raw, pin):
+    # Copy the exact inventory accepted by the verifier. Check the bytes
+    # while streaming them to the temporary ZIP, including the large C file.
+    for name, expected in sorted(manifest["files"].items()):
+        if "\\" in name or ":" in name or any(part in ("", ".", "..") for part in name.split("/")):
+            raise ValueError("invalid payload name")
+        digest = hashlib.sha256()
+        with (directory / name).open("rb") as src, z.open(_entry(dest + "/" + name), "w") as out:
+            for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != expected:
+            raise ValueError("payload changed during packaging")
+    z.writestr(_entry(dest + "/manifest.json"), raw)
+    z.writestr(_entry(dest + ".sha256"), pin + "\n")
+
+
+def include(z, archive, args, root, excluded, version):
+    """Return overrides for git archive members whose exact bytes the kit requires."""
+    try:
+        if any(m.name == DEST or m.name.startswith(DEST + "/") for m in archive.getmembers()):
+            raise ValueError("duplicate distribution")
+        cmake = archive.getmember("CMakeLists.txt")
+        if not cmake.isfile() or f"project(NEMI VERSION {version} ".encode() not in archive.extractfile(cmake).read():
+            raise ValueError("source version mismatch")
+        tools = Path(root) / "tools"
+        used = set()
+        overrides = {}
+        for folder in args.headless_kit:
+            directory = Path(folder).absolute()
+            raw = (directory / "manifest.json").read_bytes()
+            manifest = json.loads(raw)
+            arch, mode = manifest["arch"], manifest["mode"]
+            platform = PLATFORMS[args.platform]
+            if platform != manifest["platform"] or version != manifest["engine"]:
+                raise ValueError("incompatible kit")
+            if args.platform == "macos" and args.mac_arch == "arm64" and arch != "arm64":
+                raise ValueError("incompatible architecture")
+            pin = hashlib.sha256(raw).hexdigest()
+            # No project flags. The canonical verifier rejects project bindings,
+            # community hosts, wrong pins, links and unlisted payload files.
+            subprocess.run([sys.executable, "-B", tools / "fledge/headless_kit.py", "verify", directory,
+                            "--arch", arch, "--mode", mode, "--manifest-sha256", pin],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            dest = f"{DEST}/{platform}-{arch}-{mode}"
+            if dest in used:
+                raise ValueError("duplicate kit")
+            used.add(dest)
+            for name, data in replacements(archive, manifest, excluded).items():
+                if overrides.setdefault(name, data) != data:
+                    raise ValueError("inconsistent sources")
+            subprocess.run([sys.executable, "-B", tools / "release/release_assets.py", "scan-paths",
+                            "--root", root, "--root", args.bin, "--root", directory, directory],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _write(z, dest, directory, manifest, raw, pin)
+        return overrides
+    except (OSError, KeyError, TypeError, ValueError, RecursionError, subprocess.SubprocessError) as error:
+        raise SystemExit("Cannot include headless kit. Check source revision, target, payload and path privacy.") from error

@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-distribution-zip.md",
+    "tests/tools/fledge_distribution_zip.py",
+    "tools/release/package_headless.py",
     "tests/tools/fledge_generation_order.py",
     "docs/agent-handoffs/fledge-apps-serial-generation.md",
     "tests/tools/fledge_replay_checks.py",

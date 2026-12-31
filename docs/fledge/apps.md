@@ -4,6 +4,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Sequential generation](../agent-handoffs/fledge-apps-serial-generation.md) limits concurrent compiler scratch files during headless integration. Compare all generated files with the parallel build before landing.
 
+[Headless in engine packages](../agent-handoffs/fledge-apps-distribution-zip.md) puts verified generic Fledge sources, codecs, licences and a pinned manifest into the engine ZIP. Check the extracted package without either compiler, including stale source rejection.
+
 [Replay checkpoints](../agent-handoffs/fledge-apps-replay-checks.md) share the playback cursor, first mismatch and terminal checksum log in Fledge. Check both hosts against the C++ runner including stale and duplicate ticks.
 
 [Bot sidecars](../agent-handoffs/fledge-apps-headless-bot-file.md) share JSON and binary seat formatting with native headless. Check older numeric slot files, optional controller continuations, diagnostics and resumed runs.
