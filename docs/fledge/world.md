@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Match the isolated per-call work limit of live Lua twins and compare recovery, reports and diagnostics to the native host. See [checks](../agent-handoffs/fledge-world-twin-scope.md).
+
 Share script execution limits across callbacks per tick and isolate command work by player, including rewinds. See [checks](../agent-handoffs/fledge-world-project-limits.md).
 Separate module and script command dispatch after shared validation and before payment. See [checks](../agent-handoffs/fledge-world-script-dispatch.md).
 

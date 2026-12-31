@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_live_test.fdg",
+    "tests/tools/fledge_twin_scope.py",
+    "docs/agent-handoffs/fledge-world-twin-scope.md",
     "engine/fledge/game/project_hooks.fdg",
     "engine/fledge/game/project_guards.fdg",
     "tests/fledge/modules/project_limits_test.fdg",
