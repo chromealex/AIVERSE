@@ -1,7 +1,7 @@
 # Short-circuit callback selection in NativeLua
 
-Base ad5e3064e2. Registration 51836b15ea. Implementation 415378e439.
-Shared progress 31.4% switched, 59.1% written. No Ready credit added.
+Base ad5e3064e2. Registration e9bc5f6c55. Implementation c940ac84e5.
+Shared progress 31.4% switched, 59.2% written. No Ready credit added.
 
 LuaTwin::load in engine/game/NativeLua.cpp runs the file with the world
 hidden and only then checks the final callback values. Lua and/or return
