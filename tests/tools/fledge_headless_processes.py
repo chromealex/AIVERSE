@@ -31,6 +31,7 @@ def project(case, root):
     """Use the exact demo, then the optional fixtures from world_processes_gamecore_native_test.cpp."""
     target = root / "planet-demo"
     (target / "maps").mkdir(parents=True)
+    shutil.copytree(PROJECT / "native", target / "native")
     for name in ("game.json", "rules.json", "maps/planet.json"):
         shutil.copyfile(PROJECT / name, target / name)
     if case == "demo":

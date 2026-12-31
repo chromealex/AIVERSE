@@ -72,11 +72,14 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
     ai = native / "project_ai.fdg"
     if native.is_symlink():
         raise ValueError("linked native directory")
+    planet = sample == "planet_demo"
+    if planet:
+        sample = "world_processes"
     if sample:
         # CMake verifies the complete factory against its source pins on
         # configure and every build. The data must request that exact owner.
         if (not (native / "CMakeLists.txt").is_file() or ai.exists() or ai.is_symlink()
-                or installer.is_symlink() or installer.is_file() != (sample in BUILTIN_COPIES)
+                or installer.is_symlink() or installer.is_file() != (planet or sample in BUILTIN_COPIES)
                 or (installer.exists() and not installer.is_file())):
             raise ValueError("sample factory changed")
     elif native.exists():
@@ -117,6 +120,12 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         doc = _document(root / path)
         if not isinstance(doc, dict):
             raise ValueError("expected object")
+        if planet and game_map:
+            # PlanetDemoModule::setup needs both Surface and authored PHYSIS.
+            world = doc.get("world")
+            if (not isinstance(world, dict) or not isinstance(world.get("bodies"), list)
+                    or not world["bodies"] or not isinstance(doc.get("physis"), dict)):
+                raise ValueError("planet map requires world bodies and PHYSIS")
         if sample and "nativeModules" in doc:
             modules = doc["nativeModules"]
             if (not rules or not isinstance(modules, list) or len(modules) != 1

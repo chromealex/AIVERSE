@@ -28,7 +28,11 @@ def exercise_installer_copies(work, source):
             # A staged --native or --ai override changes the generic key.
             keys = list((build / "headless-fledge" / mode).glob("*/binding.key"))
             assert len(keys) == 1
-            assert keys[0].read_text().strip() == hashlib.sha256(f";;{mode}".encode()).hexdigest()
+            binding = ";;" + mode
+            if example == "planet-demo":
+                installer = (native / "project_native.fdg").as_posix()
+                binding = f"--native;{installer};{installer};{mode}"
+            assert keys[0].read_text().strip() == hashlib.sha256(binding.encode()).hexdigest()
 
     def check(target, expected=None):
         p = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_"+target+"_check"],
@@ -122,6 +126,33 @@ def exercise_installer_copies(work, source):
         installer.symlink_to(moved)
         configure("OFF")
         print(example, "generic installer and copy guards OK", flush=True)
+
+    # Same registration ID as the flat module, but never a generic binding.
+    example = "planet-demo"
+    project = work / "Planet relocated"
+    native = project / "native"
+    shutil.copytree(ROOT / "examples/native/world_processes/planet-demo", project)
+    for mode in ("deterministic", "float"):
+        for explicit in (False, True):
+            configure("ON", mode, explicit)
+            check("factory")
+            check("data")
+    for path in native.iterdir():
+        original = path.read_bytes()
+        replace_preserving_stamp(path, original + b" ")
+        check("factory", b"Sample factory changed")
+        configure("OFF")
+        replace_preserving_stamp(path, original)
+        configure("ON")
+    level = project / "maps/planet.json"
+    original = level.read_bytes()
+    replace_preserving_stamp(level, b'{"size":[8,8]}')
+    check("data", b"Project inputs changed")
+    configure("OFF")
+    replace_preserving_stamp(level, original)
+    configure("ON")
+    configure("OFF", mode, True, "-DNEMI_NATIVE_HOT_RELOAD=ON")
+    print("Planet copy with dedicated installer OK", flush=True)
 
 
 if __name__ == "__main__":

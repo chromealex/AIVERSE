@@ -16,6 +16,7 @@ set(_project_fledge)
 # A pinned project copy uses the engine's generic installer. Its own
 # installer is an input to the factory guard, never a compiler override.
 get_property(_builtin_copy DIRECTORY PROPERTY NEMI_HEADLESS_BUILTIN_COPY)
+get_property(_planet_copy DIRECTORY PROPERTY NEMI_HEADLESS_PLANET_COPY)
 if(_native_dir AND NOT _builtin_copy)
     foreach(_kind IN ITEMS native ai)
         file(GLOB _binding CONFIGURE_DEPENDS "${_native_dir}/project_${_kind}.fdg")
@@ -198,7 +199,7 @@ if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_headless_bw_finish COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_bw_finish.py"
                 $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}" ${_bw_args})
-        elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo/native")
+        elseif(_planet_copy OR _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo/native")
             add_test(NAME fledge_headless_planet_kit COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_planet_distribution)
             add_test(NAME fledge_headless_planet COMMAND "${Python3_EXECUTABLE}" -B

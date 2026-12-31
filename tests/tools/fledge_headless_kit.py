@@ -538,8 +538,18 @@ endif()
                     configure("OFF")
                     manifest.write_bytes(saved)
                     configure("ON")
-                configure("ON", "-DNEMI_CONTENT_DIR:STRING=templates/skirmish", "-DNEMI_NATIVE_DIR=",
-                          "-DTEST_PHYSICS_TARGET=OFF", f"-D{processor}=x86_64")
+                # Relocation preserves the planet installer, even in a universal build.
+                copy = self.root / "Planet copy"
+                shutil.copytree(REPO / path, copy)
+                configure("ON", f"-DNEMI_CONTENT_DIR:PATH={copy}", "-DNEMI_NATIVE_DIR=",
+                          "-DTEST_PHYSICS_TARGET=OFF")
+                check(True)
+                check(True, target="nemi_headless_data_check")
+                configure("OFF", f"-D{processor}=x86_64", f"-DNEMI_FLEDGE_HEADLESS_KIT={generic}")
+                configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT={planet}")
+                check(True)
+                configure("ON", "-DNEMI_FLEDGE_HEADLESS_KIT=", "-DNEMI_CONTENT_DIR:STRING=templates/skirmish",
+                          "-DNEMI_NATIVE_DIR=", f"-D{processor}=x86_64")
                 return
 
             if factories in ("libraries", "strategy"):
