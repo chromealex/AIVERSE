@@ -990,9 +990,8 @@ fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy
 		data.crossings = composite_planner.crossings(regions,ts)
 	}
 	let graph = pairs.the(data.crossings)
-	let planner = composite_planner.new_composite_planner()
-	composite_planner.use_cache(planner, pairs.the(h).legs)
-	composite_planner.composite_planner_build(planner, graph.regions, p1 => _step_hybrid_path(me, p1), (p1, p2, p3, p4, p5) => _solve(s, me, k, m, q, p1, p2, p3, p4, p5), [], [])
+	let planner = composite_planner.for_crossings(graph, pairs.the(h).legs, p1 => _step_hybrid_path(me, p1),
+		(p1, p2, p3, p4, p5) => _solve(s, me, k, m, q, p1, p2, p3, p4, p5))
 	let cq = composite_planner.new_composite_query()
 	cq.leg_budget = 4*k*k
 	cq.max_visits = 1<<20

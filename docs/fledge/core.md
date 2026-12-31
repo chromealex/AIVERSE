@@ -212,6 +212,7 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 - `engine/pack/FileCopy.h`: `pack_cache.fdg` for replacing and copying package files.
 - `engine/pack/Packages.h`: `pack_cache.fdg`, `chunk_loads.fdg` for installed versions and package roots.
 
+- `engine/nav/CompositePlanner.h`: `game/composite_planner.fdg` for mutable regions, crossings, links, ordered A* and smoothing, including owner-managed leg caches. [Native comparison](../agent-handoffs/fledge-core-composite-planner.md).
 - `engine/nav/MapGrid.h`: `game/map_grid.fdg`, `game/map_grid_sphere.fdg`, `game/map_hpa.fdg` and `game/flow_field.fdg` for the grid, telemetry, modes and queued ways.
 - `engine/nav/PathRequestQueue.h`: `game/path_request_queue.fdg` for immediate mobile requests and budgeted MapPathJob searches. The Fledge interfaces are specialized to the two engine uses.
 
