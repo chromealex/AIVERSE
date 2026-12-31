@@ -38,13 +38,13 @@ class Kit(unittest.TestCase):
         self.engine = self.repo / "engine/fledge"
         write(self.engine / "generated/VERSION", "test pin")
         for name in ("fledge.toml", "fledge.lock", "game/system.fdg", "gpu.c", "shared.fdg", "project_native.fdg", "project_ai.fdg"):
-            write(self.engine / name, name)
+            write(self.engine / name, "/* GPU */" if name.endswith(".c") else name)
         (self.engine / "alias.fdg").symlink_to("shared.fdg")
         for name in ("LICENSE", "THIRD-PARTY-NOTICES", "std/lib/jpeg.c", "std/lib/png.c",
                      "std/lib/stb.c", "std/lib/deflate.c", "vendor/libdeflate/libdeflate.h",
                      "vendor/libdeflate/COPYING", "vendor/libdeflate/lib/utils.c",
                      "vendor/stb/LICENSE.txt", "vendor/stb/stb_image.h", "vendor/stb/stb_image_write.h"):
-            write(self.checkout / name, name)
+            write(self.checkout / name, "/* codec */" if name.endswith(".c") else name)
         write(self.compiler, """#!/usr/bin/env python3
 from pathlib import Path
 import os, sys
@@ -112,8 +112,7 @@ set(_native_dir "${PROJECT_SOURCE_DIR}/templates/skirmish/native")
 set(CMAKE_OSX_ARCHITECTURES "${ARCHES}")
 set(app "${PROJECT_SOURCE_DIR}/apps/headless/fledge")
 include("${app}/Default.cmake")
-include("${app}/UniversalKit.cmake")
-nemi_universal_kit(pair)
+nemi_headless_kit(pair)
 if(NOT CMAKE_OSX_ARCHITECTURES STREQUAL ARCHES)
     message(FATAL_ERROR "Architecture list leaked from selection")
 endif()
@@ -121,7 +120,8 @@ if(EXPECT)
     if(NOT "${pair}" STREQUAL "${app}/distribution/darwin-arm64-float;${app}/distribution/darwin-x86_64-float")
         message(FATAL_ERROR "Expected two kits in canonical order")
     endif()
-    add_custom_target(nemi_headless_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
+    set(_nemi_headless_kit "${pair}")
+    include("${app}/Program.cmake")
 elseif(pair OR _nemi_kit_verify)
     message(FATAL_ERROR "Ineligible distribution selected")
 endif()
@@ -162,6 +162,10 @@ endif()
         arm.with_suffix(".sha256").write_text(pin(arm))
         configure(True)
         check()
+        subprocess.run(["cmake", "--build", build, "--target", "nemi_headless"],
+                       env=env, check=True, capture_output=True, timeout=90)
+        slices = subprocess.check_output(["lipo", "-archs", build / "nemi_headless"], text=True)
+        self.assertEqual(sorted(slices.split()), ["arm64", "x86_64"])
         for kit in (arm, intel):
             for name, why in (("program.c", "kit file mismatch"), ("manifest.json", "distribution manifest mismatch"),
                               (None, "distribution pin")):

@@ -1,6 +1,6 @@
 # Direct world_processes on Skirmish
 
-Base `69119fccd8`, implementation `a39cf162c3`, branch codex/nemi-skirmish-process. Latest integrated progress.py reading was 31.4% switched and 58.6% written.
+Base `69119fccd8`, implementation `a39cf162c3`, branch codex/nemi-skirmish-process. Latest integrated progress.py reading was 31.4% switched and 58.7% written.
 
 ## Existing installer
 

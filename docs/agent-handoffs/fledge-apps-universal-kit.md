@@ -1,6 +1,6 @@
 # Universal offline kit checks
 
-Base 69119fccd8, plan 1891293ee1, code b4fb4a3f7f. Last shared measurement was 31.4% switched and 58.6% written.
+Base 69119fccd8, plan 1891293ee1, code b4fb4a3f7f. Last shared measurement was 31.4% switched and 58.7% written.
 
 `apps/headless/fledge/UniversalKit.cmake` accepts exactly arm64 and x86_64 on macOS, in either order. Include after Default.cmake and call `nemi_universal_kit(pair)` from the offline kit branch. It returns an empty result on refusal or the two directories in arm64, x86_64 order with one `_nemi_kit_verify` command for the build dependency and CTest. The caller must propagate both to the program target and keep that check ahead of compilation.
 

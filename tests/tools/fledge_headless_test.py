@@ -68,6 +68,32 @@ def profile_files(program, root, project):
     assert rows(".split") == split
 
 
+def universal_replays(program, root, options, mode):
+    cpus = subprocess.check_output(["lipo", "-archs", program], text=True).split()
+    assert sorted(cpus) == ["arm64", "x86_64"], cpus
+    recordings = {}
+    for cpu in cpus:
+        arch = ["/usr/bin/arch", "-" + cpu]
+        if subprocess.run([*arch, "/usr/bin/true"], capture_output=True).returncode:
+            print(f"{cpu} unavailable for replay")
+            continue
+        target = root / (cpu + ".rpl")
+        command = [*arch, program, *options, "--quiet"]
+        subprocess.run([*command, "--record", target], cwd=root, capture_output=True, check=True, timeout=90)
+        label = "x64" if cpu == "x86_64" else cpu
+        assert target.read_bytes().endswith(f"|apple-{label}|{mode}".encode()), cpu
+        recordings[cpu] = command, target
+    assert recordings
+    for cpu, (command, _) in recordings.items():
+        for source, (_, replay) in recordings.items():
+            result = subprocess.run([*command, "--replay", replay], cwd=root,
+                                    text=True, capture_output=True, timeout=90)
+            if mode == "float" and cpu != source:
+                assert result.returncode == 2 and "float replay from another build (" in result.stderr, result
+            else:
+                assert result.returncode == 0 and "Replay OK: 60 ticks" in result.stdout, result
+
+
 def exercise(program, root, numeric_mode="deterministic", target_arch=None):
     project = Path("samples/skirmish")
     fixture(root / project)
@@ -108,7 +134,9 @@ def exercise(program, root, numeric_mode="deterministic", target_arch=None):
     assert loaded.count(" u=  0 s= 1") == 2
     raw = (root / "one.rpl").read_bytes()
     assert raw.startswith(b"RTRP\x03\0\0\0") and b"|fledge_" in raw and raw.endswith(b"|" + numeric_mode.encode("ascii"))
-    if target_arch:
+    if target_arch == "universal":
+        universal_replays(program, root, options, numeric_mode)
+    elif target_arch:
         arch = "x64" if target_arch == "x86_64" else target_arch
         assert raw.endswith(f"-{arch}|{numeric_mode}".encode("ascii")), raw[-100:]
     # Native runPlaytest publishes its JSON even if optional writes fail.

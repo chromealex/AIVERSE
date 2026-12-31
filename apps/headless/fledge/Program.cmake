@@ -3,7 +3,7 @@ if(_nemi_headless_kit)
     set(_rules_args)
     set(_rules_inputs)
     add_custom_target(nemi_headless_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
-    nemi_add_fledge_executable(nemi_headless "${_nemi_headless_kit}/program.c" "${_nemi_headless_kit}")
+    nemi_add_headless_from_kit()
     add_dependencies(nemi_headless nemi_headless_kit_check)
 else()
     include("${CMAKE_CURRENT_LIST_DIR}/Standalone.cmake")
@@ -54,12 +54,20 @@ if(_nemi_headless_kit)
 elseif(NEMI_NATIVE_DIR OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP OR _rules_args OR _project_fledge)
     set(_distribution_kind bound)
 endif()
-add_custom_target(nemi_headless_distribution
-    COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
-        "${CMAKE_COMMAND}" "-DKIND=${_distribution_kind}" "-DPYTHON=${Python3_EXECUTABLE}"
-        "-DARCH=${_headless_arch}" "-DMODE=${NEMI_NUMERIC_MODE}"
-        "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
-        -P "${CMAKE_CURRENT_LIST_DIR}/Distribution.cmake"
+set(_dist_arches "${_headless_arch}")
+if(_headless_arch STREQUAL "universal")
+    set(_dist_arches arm64 x86_64)
+endif()
+set(_dist_commands)
+foreach(cpu IN LISTS _dist_arches)
+    list(APPEND _dist_commands
+        COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+            "${CMAKE_COMMAND}" "-DKIND=${_distribution_kind}" "-DPYTHON=${Python3_EXECUTABLE}"
+            "-DARCH=${cpu}" "-DMODE=${NEMI_NUMERIC_MODE}"
+            "-DDESTINATION=${CMAKE_BINARY_DIR}/headless-distribution"
+            -P "${CMAKE_CURRENT_LIST_DIR}/Distribution.cmake")
+endforeach()
+add_custom_target(nemi_headless_distribution ${_dist_commands}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
 get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
 if(_data_only)
@@ -85,7 +93,10 @@ if(NEMI_BUILD_TESTS)
     if(_nemi_headless_kit)
         add_test(NAME fledge_headless_kit_verify COMMAND ${_nemi_kit_verify})
     endif()
-    if(_nemi_headless_kit AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
+    if(_nemi_headless_kit AND _headless_arch STREQUAL "universal")
+        add_test(NAME fledge_headless_universal_kit COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit.py" Kit.test_universal_distribution)
+    elseif(_nemi_headless_kit AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
         add_test(NAME fledge_headless_kit COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
             --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}")
@@ -216,6 +227,11 @@ if(NEMI_BUILD_TESTS)
     set(_actor_content_args)
     if(NEMI_NUMERIC_MODE STREQUAL "float")
         list(APPEND _actor_content_args --float)
+    endif()
+    if(EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json" AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
+        add_test(NAME fledge_headless_world_processes COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_world_processes.py"
+            $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}/skirmish" ${_actor_content_args})
     endif()
     add_test(NAME fledge_headless_actor_content COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_actor_content.py"

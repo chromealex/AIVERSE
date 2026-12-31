@@ -1,15 +1,28 @@
 include_guard(GLOBAL)
 
+function(nemi_fledge_arch_supported result)
+    list(LENGTH CMAKE_OSX_ARCHITECTURES count)
+    if(count LESS 2 OR (APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64;x86_64|x86_64;arm64)$"))
+        set(${result} ON PARENT_SCOPE)
+    else()
+        set(${result} OFF PARENT_SCOPE)
+    endif()
+endfunction()
+
 function(nemi_fledge_target_arch result)
     # Fledge may run on a different CPU than the C compiler (e.g. Rosetta).
     # Float replay IDs must describe the final executable.
     set(_headless_arch "${CMAKE_SYSTEM_PROCESSOR}")
     if(APPLE AND CMAKE_OSX_ARCHITECTURES)
         list(LENGTH CMAKE_OSX_ARCHITECTURES _headless_count)
-        if(_headless_count GREATER 1)
-            message(FATAL_ERROR "Fledge embeds one architecture in each replay ID. Build each program separately for each architecture.")
+        nemi_fledge_arch_supported(valid)
+        if(NOT valid)
+            message(FATAL_ERROR "Universal Fledge requires arm64 and x86_64")
+        elseif(_headless_count GREATER 1)
+            set(_headless_arch universal)
+        else()
+            set(_headless_arch "${CMAKE_OSX_ARCHITECTURES}")
         endif()
-        set(_headless_arch "${CMAKE_OSX_ARCHITECTURES}")
     endif()
     string(TOLOWER "${_headless_arch}" _headless_arch)
     if(_headless_arch MATCHES "^(amd64|x64)$")
@@ -33,5 +46,38 @@ function(nemi_add_fledge_executable name program runtime)
     if(WIN32)
         target_link_libraries(${name} PRIVATE ws2_32)
         target_link_options(${name} PRIVATE -Wl,--stack,8388608)
+    endif()
+endfunction()
+
+# Clang preprocesses each slice separately. Keep the CPU-specific replay
+# constant and the generated runtime together, even under Rosetta.
+function(nemi_fledge_universal_source output arm intel)
+    file(GENERATE OUTPUT "${output}.in" CONTENT
+"#if defined(__arm64__) || defined(__aarch64__)
+#include \"${arm}\"
+#elif defined(__x86_64__)
+#include \"${intel}\"
+#else
+#error Unsupported macOS CPU
+#endif
+")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${output}.in" "${output}"
+        DEPENDS "${output}.in" ${ARGN} VERBATIM)
+endfunction()
+
+function(nemi_add_headless_from_kit)
+    list(GET _nemi_headless_kit 0 runtime)
+    if(_headless_arch STREQUAL "universal")
+        set(program "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge/${NEMI_NUMERIC_MODE}/universal-kit/program.c")
+        list(GET _nemi_headless_kit 1 intel)
+        get_filename_component(root "${runtime}" DIRECTORY)
+        get_filename_component(arm "${runtime}" NAME)
+        get_filename_component(intel "${intel}" NAME)
+        nemi_fledge_universal_source("${program}" "${arm}/program.c" "${intel}/program.c")
+        nemi_add_fledge_executable(nemi_headless "${program}" "${runtime}")
+        target_include_directories(nemi_headless PRIVATE "${root}")
+    else()
+        nemi_add_fledge_executable(nemi_headless "${runtime}/program.c" "${runtime}")
     endif()
 endfunction()

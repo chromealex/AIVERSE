@@ -79,16 +79,30 @@ function(nemi_fledge_standalone_program name app entry stem)
         get_filename_component(_file "${entry}" NAME)
         set(_entry "${PROJECT_SOURCE_DIR}/apps/${_app_dir}/fledge/${_file}.fdg")
     endif()
-    add_custom_command(OUTPUT "${_work}/${stem}.c"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_work}"
-        COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
-            "${Python3_EXECUTABLE}" -B "${_builder}" --app ${app} --release
-            --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}"
-            ${_rules_args} --emit-c-only "${_work}/${stem}.pending.c"
-        COMMAND "${CMAKE_COMMAND}" -E rename "${_work}/${stem}.pending.c" "${_work}/${stem}.c"
-        DEPENDS ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${_entry}"
-            "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
-            "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
-        VERBATIM)
+    set(cpus "${_headless_arch}")
+    if(_headless_arch STREQUAL "universal")
+        set(cpus arm64 x86_64)
+    endif()
+    foreach(cpu IN LISTS cpus)
+        set(folder "${_work}")
+        if(_headless_arch STREQUAL "universal")
+            string(APPEND folder "/${cpu}")
+        endif()
+        add_custom_command(OUTPUT "${folder}/${stem}.c"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${folder}"
+            COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+                "${Python3_EXECUTABLE}" -B "${_builder}" --app ${app} --release
+                --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${cpu}"
+                ${_rules_args} --emit-c-only "${folder}/${stem}.pending.c"
+            COMMAND "${CMAKE_COMMAND}" -E rename "${folder}/${stem}.pending.c" "${folder}/${stem}.c"
+            DEPENDS ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${_entry}"
+                "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
+                "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
+            VERBATIM)
+    endforeach()
+    if(_headless_arch STREQUAL "universal")
+        nemi_fledge_universal_source("${_work}/${stem}.c" "arm64/${stem}.c" "x86_64/${stem}.c"
+            "${_work}/arm64/${stem}.c" "${_work}/x86_64/${stem}.c")
+    endif()
     nemi_add_fledge_executable(${name} "${_work}/${stem}.c" "${NEMI_FLEDGE_SOURCE}" ${_extra})
 endfunction()
