@@ -356,3 +356,10 @@ The linked Studio preview failed to load the 174092532 byte head.bin.
 Keep StudioFacialGpuPreview's 128 MiB file limit. Partition at glTF
 view boundaries after conversion and compare every view including
 sparse blink indices and values. Recheck the signed Creator session.
+
+### Portrait key and studio lighting
+
+Share the HEYKEL camera-following directions between native Studio and
+the HTML5 demo. Sample the lower part of the key to reach the eye sockets.
+Keep other presets and scene lighting unchanged. Check light positions,
+zoom and orbit, skin transitions, highlights and three linked sessions.

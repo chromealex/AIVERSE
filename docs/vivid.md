@@ -1987,8 +1987,8 @@ workflow, output contract and limitations.
 
 ## Studio lighting rigs — 2026-11-20
 
-VIVID Appearance → Студийное освещение provides eight original preview rigs:
-neutral, portrait, warm, cool, dramatic, rim, gel and catalog. Each combines a
+VIVID Appearance → Студийное освещение provides nine preview rigs:
+neutral, portrait, warm, cool, dramatic, rim, gel, catalog and nobody. Each combines a
 shadowed directional key and three point lights, with hemisphere fill. Rotate
 the rig, adjust overall brightness, or toggle the smooth floor/wall cyclorama.
 These are Nemi rigs inspired by the environment-switching workflow, not copies
@@ -1999,10 +1999,19 @@ smooth-normal geometry, scaled to the imported character's bind bounds.
 The settings are preview-only and retained until project reset; they never alter
 character textures, exported appearance or map lighting. Native validated method:
 `studio.humanStudioLighting` with optional `settings:{preset,rotation,gain,backdrop}`.
-The response contains settings and eight preset labels. Switching light settings
+The response contains settings and nine preset labels. Switching light settings
 does not advance the character binding revision or rebuild its GPU meshes.
 Native Creator accepts `--studio-lighting neutral` (or another preset ID) for
 repeatable captures. Without this option its legacy optical-test setup is retained.
+
+
+Select `nobody` with `studio.humanStudioLighting` or pass
+`--studio-lighting nobody` to Creator. This preset follows camera yaw
+and pitch. Rotation swings the key and its lower sample together while
+the side and rim sources follow the camera. The two samples approximate
+the centre and bottom row of the HEYKEL key. They share the HTML5 light
+placement and gains. Only the directional sample casts a key shadow.
+The preview retains its own camera framing, backdrop and shadow filter.
 
 Workflow reference: [Epic MetaHuman viewport environments](https://dev.epicgames.com/documentation/metahuman/navigating-metahuman-creator-in-unreal-engine).
 

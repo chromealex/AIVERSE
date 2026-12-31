@@ -28,6 +28,11 @@ export function activate(studio) {
   studio.ops.register('portrait_probe', async ({action,sculpt}) => {
     document.querySelector('.tour__close')?.click();
     const invoke=(m,p={})=>studio.invoke("studio."+m,p);
+    if(action==="lighting"){
+      const settings={preset:"nobody",rotation:0,gain:1,backdrop:true};
+      const response=await invoke("humanStudioLighting",{settings});
+      return {preset:response.settings.preset,available:response.presets.some(p=>p.id==="nobody")};
+    }
     if(action==="bind"){
       const assets=await invoke("assets");
       const entry=assets.files.find(f=>f.path.endsWith("head.gltf"));
@@ -187,6 +192,9 @@ def exercise(mcp, frames, measured, sculpt, transferred):
     ui()
     state(visible=True, ready=True, bound=True, canApply=True, measured=measured)
     print('PASS native appearance window and first frame', flush=True)
+    if measured or transferred:
+        assert probe('lighting') == {'preset': 'nobody', 'available': True}
+        print('PASS linked Nobody light preset', flush=True)
     verify_sculpt()
     frame('first')
     for action in ('edit', 'pressure', 'wet'):

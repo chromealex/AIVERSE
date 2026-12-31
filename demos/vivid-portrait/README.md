@@ -578,3 +578,19 @@ the same device scale within each pair. The catalog pairs include
 the brow shadow on the age atlas. The measured pair also covers
 fine hairs on the child's cheeks. This pass retains a fixed footprint
 when zooming in.
+
+### Camera-following key
+
+The portrait uses the VIVID `nobody` studio preset. The shadowed
+directional light represents the centre of Nobody's HEYKEL key.
+A second sample 0.7875 m down the panel represents the centre of
+the bottom row of its outer four-by-four grid. It moves with the
+key control. The side and rim boxes follow the camera independently.
+The raster approximation uses three local lights and one shadow
+map. It does not integrate a continuous rectangular emitter.
+
+Compare two matching portrait_bench.cjs runs with
+`python3 -B tests/vivid/portrait_key.py nobody "$BEFORE" "$AFTER"`.
+Substitute iris or omar for the catalog packs. The test samples fixed
+upper-lid and forehead patches at the home view, checks clipping and
+compares clear pixels. It does not measure source-image similarity.

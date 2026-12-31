@@ -1,6 +1,7 @@
 #pragma once
 // Presentation-only authoring light rigs. No scene/gameplay state or asset mutation.
 #include "engine/render/Renderer3D.h"
+#include "HumanPortraitLight.h"
 #include "engine/render/AdaptiveShadowResolution.h"
 #include "engine/data/Json.h"
 #include <array>
@@ -13,9 +14,31 @@ struct HumanStudioPreset {
  render::float3 ambient,background;
  std::array<render::PointLight,3> lights;
 };
-inline const std::array<HumanStudioPreset,8>& humanStudioPresets(){
+// Keep studio and web light colours and falloff on the same renderer path.
+// A stage without model metadata uses the normalised adult eye anchor.
+inline HumanStudioPreset nobodyStudioPreset(const HumanPortraitLight& r,render::float3 origin,float scale){
+ using P=render::PointLight;
+ return {"nobody","09 · Nobody",r.key,r.white,r.keyGain,r.sky,{.012f,.012f,.015f},{{
+  P{origin+r.fill*scale,3.4f*scale,{1.f,.95f,.93f},.15f},
+  P{origin+r.rim*scale,2.8f*scale,{1.f,.96f,.95f},1.6f},
+  P{origin+r.lower*scale,3.04f*scale,r.white,r.lowerGain}}}};
+}
+inline HumanStudioPreset nobodyStudioPreset(){
+ render::Camera camera;camera.pitch=0;camera.yaw=0;
+ return nobodyStudioPreset(portraitLight(camera),{0,.93f,0},1.f/1.72f);
+}
+inline void applyPortraitSources(render::Renderer3D& renderer,const HumanPortraitLight& rig,
+                                 render::float3 origin,float scale,float gain=1.f) {
+ const auto p=nobodyStudioPreset(rig,origin,scale);
+ auto& l=renderer.lighting;
+ l.sunDir=p.keyDirection;l.sunColor=p.keyColor;l.sunIntensity=p.key*gain;
+ l.skyColor=p.ambient*gain;l.groundColor=rig.ground*gain;
+ renderer.lights.setQuality(render::LightQuality::High);
+ for(auto light:p.lights){light.intensity*=gain;renderer.lights.add(light);}
+}
+inline const std::array<HumanStudioPreset,9>& humanStudioPresets(){
  using render::PointLight;
- static const std::array<HumanStudioPreset,8> presets={{
+ static const std::array<HumanStudioPreset,9> presets={{
   {"neutral","01 · Нейтральная студия",{-.45f,.7f,1},{1,.96f,.9f},.85f,{.20f,.23f,.28f},{.22f,.24f,.28f},{{PointLight{{.8f,.8f,.8f},2.8f,{.8f,.9f,1},.4f},PointLight{{-.65f,1.15f,-.6f},2.5f,{1,1,1},.65f},PointLight{{0,1.6f,.1f},2.5f,{1,.95f,.9f},.3f}}}},
   {"portrait","02 · Мягкий портрет",{-.35f,.45f,1},{1,.88f,.78f},.7f,{.24f,.22f,.23f},{.29f,.24f,.23f},{{PointLight{{.65f,.85f,1},3,{.82f,.88f,1},.45f},PointLight{{-.6f,1.15f,-.6f},2.5f,{1,.8f,.66f},.5f},PointLight{{0,.3f,1},2.5f,{1,.92f,.85f},.2f}}}},
   {"warm","03 · Тёплый вечер",{-.8f,.4f,.7f},{1,.62f,.32f},1.05f,{.16f,.13f,.16f},{.22f,.12f,.075f},{{PointLight{{.8f,.8f,.8f},3,{.48f,.65f,1},.3f},PointLight{{-.6f,1,-.7f},2.5f,{1,.46f,.18f},.8f},PointLight{{0,1.5f,0},2.5f,{1,.78f,.5f},.2f}}}},
@@ -23,7 +46,8 @@ inline const std::array<HumanStudioPreset,8>& humanStudioPresets(){
   {"dramatic","05 · Контрастный портрет",{-.9f,.4f,.45f},{1,.85f,.68f},1.1f,{.055f,.065f,.085f},{.035f,.04f,.055f},{{PointLight{{.85f,.8f,.8f},2.5f,{.55f,.7f,1},.08f},PointLight{{.7f,1.2f,-.6f},2.5f,{.7f,.82f,1},.75f},PointLight{{0,1.6f,0},2.5f,{1,.8f,.6f},.15f}}}},
   {"rim","06 · Контровой свет",{.1f,.45f,1},{.8f,.88f,1},.35f,{.07f,.09f,.12f},{.055f,.07f,.09f},{{PointLight{{-.65f,1.05f,-.55f},2.5f,{.55f,.75f,1},1.1f},PointLight{{.65f,1.05f,-.55f},2.5f,{1,.68f,.4f},1.1f},PointLight{{0,.85f,1},2.5f,{1,.95f,.9f},.25f}}}},
   {"gel","07 · Цветные фильтры",{-.7f,.6f,.7f},{.45f,.8f,1},.8f,{.10f,.055f,.14f},{.12f,.045f,.18f},{{PointLight{{.7f,.85f,.5f},2.5f,{1,.2f,.5f},.75f},PointLight{{-.6f,1.15f,-.6f},2.5f,{.2f,.8f,1},.9f},PointLight{{.6f,1.3f,-.5f},2.5f,{.8f,.3f,1},.7f}}}},
-  {"catalog","08 · Светлый каталог",{-.2f,.65f,1},{1,.98f,.95f},.8f,{.34f,.35f,.38f},{.72f,.73f,.75f},{{PointLight{{.8f,.9f,.9f},3,{1,1,1},.5f},PointLight{{-.8f,.9f,.9f},3,{1,1,1},.35f},PointLight{{0,1.5f,-.6f},3,{1,1,1},.6f}}}}
+  {"catalog","08 · Светлый каталог",{-.2f,.65f,1},{1,.98f,.95f},.8f,{.34f,.35f,.38f},{.72f,.73f,.75f},{{PointLight{{.8f,.9f,.9f},3,{1,1,1},.5f},PointLight{{-.8f,.9f,.9f},3,{1,1,1},.35f},PointLight{{0,1.5f,-.6f},3,{1,1,1},.6f}}}},
+  nobodyStudioPreset(),
  }};return presets;
 }
 struct HumanStudioLighting {
@@ -40,12 +64,23 @@ struct HumanStudioLighting {
  }
  Json describe()const {auto j=Json::object(),items=Json::array();for(const auto& p:humanStudioPresets()){auto item=Json::object();item.set("id",Json::string(p.id));item.set("label",Json::string(p.label));item.set("sources",Json::number(int64_t(4)));items.push(item);}j.set("settings",toJson());j.set("presets",items);return j;}
 };
-inline void applyHumanStudioLighting(render::Renderer3D& renderer,const HumanStudioLighting& settings,render::float3 foot,float height){
+inline void applyHumanStudioLighting(render::Renderer3D& renderer,const HumanStudioLighting& settings,render::float3 foot,float height,
+                                     render::float3 eyeOrigin={},float unitsPerMetre=0.f){
  // Character-stage shadow coverage: independent of camera zoom, includes
  // outstretched arms and nearby floor. Do not spend facial texels on the room.
  const float sh=std::max(.01f,height);
  renderer.setShadowBounds(foot+render::float3{-.75f,-.05f,-.75f}*sh,
                           foot+render::float3{.75f,1.15f,.75f}*sh);
+ if(settings.preset=="nobody"){
+  const bool measured=unitsPerMetre>0;
+  const auto scale=measured?unitsPerMetre:sh/1.72f;
+  const auto origin=measured?eyeOrigin:foot+render::float3{0,.93f*sh,0};
+  renderer.lighting=render::Lighting{};renderer.lighting.fogDensity=0;
+  renderer.lighting.shadowContactHardening=false;
+  renderer.lighting.shadowSoftness=.006f*scale;
+  applyPortraitSources(renderer,portraitLight(renderer.camera(),settings.rotation),origin,scale,settings.gain);
+  return;
+ }
  const auto& p=settings.rig();const float a=settings.rotation*.01745329252f;
  auto rotate=[&](render::float3 v){return render::float3{std::cos(a)*v.x+std::sin(a)*v.z,v.y,-std::sin(a)*v.x+std::cos(a)*v.z};};
  renderer.lighting=render::Lighting{};auto& l=renderer.lighting;l.fogDensity=0;l.sunDir=rotate(p.keyDirection);l.sunColor=p.keyColor;l.sunIntensity=p.key*settings.gain;l.skyColor=p.ambient*settings.gain;l.groundColor=p.ambient*(.55f*settings.gain);// Portrait rigs use a broad fixed soft key. The general PCSS path uses a

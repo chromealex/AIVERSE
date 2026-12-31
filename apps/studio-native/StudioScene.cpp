@@ -4253,7 +4253,13 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             const float scale=2.f/std::max({extent.x,extent.y,extent.z,.0001f});
             const float h=std::max(.01f,extent.y*scale);
             const float3 foot{0,-extent.y*.5f*scale,0};
-            vivid::applyHumanStudioLighting(renderer_,facialBinding.studioLighting,foot,h);
+            // Measured and transferred VIVID portraits place the midpoint
+            // of the eyes at zero in metres before portraitTransform.
+            const bool portraitAsset=model->findMaterial("VIVID_AGE_Skin")>=0 ||
+                                     model->findMaterial("VIVID_TRANSFER_Skin")>=0;
+            const auto eyeOrigin=(model->boundsMax+model->boundsMin)*(-.5f*scale);
+            vivid::applyHumanStudioLighting(renderer_,facialBinding.studioLighting,foot,h,
+                                            eyeOrigin,portraitAsset?scale:0.f);
             vivid::updateHumanStudioShadows(renderer_,shadowResolution_,h,framebufferHeight);
             const auto bg=facialBinding.studioLighting.rig().background;
             if(facialBinding.studioLighting.backdrop)renderer_.drawMesh(studioCyclorama_,mat4::trs(foot,{}, {h,h,h}),{bg.x,bg.y,bg.z,1},kDrawNoCastShadow,0);

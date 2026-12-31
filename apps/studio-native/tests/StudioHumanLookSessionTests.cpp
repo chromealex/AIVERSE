@@ -169,8 +169,15 @@ int main() {
    vivid::playHumanPreview(animator,0,false);animator.evaluate(pose);render::worldMatrices(fixture,pose,world);NEMI_TEST_CHECK(world[2].transformPoint({}).y< -1.3f);
 
   }
-  const auto lightInfo=call("studio.humanStudioLighting")["result"];NEMI_TEST_CHECK(lightInfo["presets"].size()==8);
+  const auto lightInfo=call("studio.humanStudioLighting")["result"];NEMI_TEST_CHECK(lightInfo["presets"].size()==9);
   auto lightParams=Json::object();auto lights=Json::parse(R"({"preset":"gel","rotation":90,"gain":0.75,"backdrop":true})");lightParams.set("settings",lights);
+  NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams)["result"]["settings"].getStr("preset")=="gel");
+  lights.set("preset",Json::string("nobody"));lightParams.set("settings",lights);
+  NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams)["result"]["settings"].getStr("preset")=="nobody");
+  const auto nobody=vivid::HumanStudioLighting::fromJson(lights);
+  const auto source=vivid::humanStudioPointLights(nobody,{0,0,0},1.72f,0);
+  NEMI_TEST_CHECK(source[3].intensity>0 && source[3].radius>0);
+  lights.set("preset",Json::string("gel"));lightParams.set("settings",lights);
   NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams)["result"]["settings"].getStr("preset")=="gel");
   lights.set("preset",Json::string("unknown"));lightParams.set("settings",lights);NEMI_TEST_CHECK(call("studio.humanStudioLighting",lightParams).has("error"));
   NEMI_TEST_CHECK(call("studio.humanStudioLighting")["result"]["settings"].getStr("preset")=="gel");

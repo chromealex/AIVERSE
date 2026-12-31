@@ -2203,8 +2203,18 @@ struct CreatorApp {
         // vertex overrides and material batches BEFORE the separate ID
         // diagnostic is allowed to corroborate a CPU-picked source vertex.
         // drawModel stages colour commands; render() executes them below.
-        if(previewLightSweep&&sequenceFrames)studioLighting.preset=humanStudioPresets()[size_t(std::min(sequenceFrame/48,7))].id;
-        if(studioLightingEnabled){vivid::applyHumanStudioLighting(renderer,studioLighting,studioFoot,studioHeight);vivid::updateHumanStudioShadows(renderer,shadowResolution,studioHeight,dev.framebufferHeight());const auto bg=studioLighting.rig().background;renderer.drawMesh(floor,{}, {bg.x,bg.y,bg.z,1},kDrawNoCastShadow,0);}
+        if(previewLightSweep&&sequenceFrames){
+            const auto& presets=humanStudioPresets();
+            studioLighting.preset=presets[std::min(size_t(sequenceFrame/48),presets.size()-1)].id;
+        }
+        if(studioLightingEnabled){
+            const bool portraitAsset=human.head && (human.head->findMaterial("VIVID_AGE_Skin")>=0 ||
+                                                     human.head->findMaterial("VIVID_TRANSFER_Skin")>=0);
+            vivid::applyHumanStudioLighting(renderer,studioLighting,studioFoot,studioHeight,{},portraitAsset?1.f:0.f);
+            vivid::updateHumanStudioShadows(renderer,shadowResolution,studioHeight,dev.framebufferHeight());
+            const auto bg=studioLighting.rig().background;
+            renderer.drawMesh(floor,{}, {bg.x,bg.y,bg.z,1},kDrawNoCastShadow,0);
+        }
         else renderer.drawMesh(floor,{}, {0.25f,0.26f,0.3f,1});
         ModelDraw draw;
         draw.model=human.head.get();

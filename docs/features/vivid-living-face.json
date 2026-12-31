@@ -110,7 +110,11 @@
     "tests/vivid/portrait_beard.py",
     "tests/vivid/portrait_coverage.py",
     "tools/vivid-creator/pack_studio.py",
-    "tests/vivid/portrait_pack.py"
+    "tests/vivid/portrait_pack.py",
+    "engine/character/vivid/HumanPortraitLight.h",
+    "engine/character/vivid/HumanStudioLighting.h",
+    "apps/studio-native/StudioScene.cpp",
+    "tests/vivid/portrait_key.py"
   ],
   "traits": {
     "editable": true,
