@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Keep C-only headless module defaults and packaging errors aligned with the full desktop runner. Verify all disabled switches and the explicit voxel host in the [configuration checks](../agent-handoffs/fledge-apps-headless-only-modules.md).
+
 Allow equivalent LF and CRLF terminators on the single compiler pin line when verifying an offline source kit. See [checks](../agent-handoffs/fledge-apps-kit-pin-lines.md).
 
 Run copied games with the verified built-in Fledge factory and check that native registration and all project inputs still match. See [checks](../agent-handoffs/fledge-apps-sample-copies.md).
