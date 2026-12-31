@@ -220,6 +220,8 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 - `engine/pack/FileCopy.h`: `pack_cache.fdg` for replacing and copying package files.
 - `engine/pack/Packages.h`: `pack_cache.fdg`, `chunk_loads.fdg` for installed versions and package roots.
 
+- `engine/nav/VolumeNavigation.h`: game/volume_navigation.fdg binds GridLinks and unsigned search limits to air_ways.fdg and navigation/volume, preserving raw cells, incoming links and partial paths. [Checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
+- `engine/nav/StaticMeshScene.h`: game/static_mesh_scene.fdg validates a single baked static mesh and feeds triangles to game/ground_mesh.fdg. [Checks](../agent-handoffs/fledge-core-nav-volume-scene.md).
 - `engine/nav/GridLinks.h`: game/grid_links.fdg owns directed incidence, runtime switches, traversal ticks, kernel words, both bounds and graph overlays. [Checks](../agent-handoffs/fledge-core-nav-links.md).
 - `engine/nav/GridLineOfSight.h`: game/grid_line_of_sight.fdg checks side cells in order and pulls visible path indices. [Checks](../agent-handoffs/fledge-core-nav-links.md).
 - `engine/nav/NavGround.h`: game/ground_mesh.fdg connects the navigation/ground floors and steps to game/nav_mesh.fdg with the same area and height conventions. [Checks](../agent-handoffs/fledge-core-nav-links.md).
