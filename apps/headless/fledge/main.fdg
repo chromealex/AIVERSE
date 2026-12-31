@@ -32,7 +32,7 @@ fn _append(path,text:str) {
 
 fn main() {
 	let profiler = twin_profile.open(key=>process.env(key),()=>time.monotonic(),()=>time.now(),_append)
-	let reply = headless_cli.run_profiled(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line),profiler)
+	let reply = headless_cli.run_console(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line),profiler,line => print(line))
 	if reply.out!="" { print(reply.out) }
 	if reply.error!="" { _stderr(reply.error+"\n") }
 	exit(reply.code)

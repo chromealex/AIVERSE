@@ -31,7 +31,16 @@ struct Reply { code: int, out, error: str }
 
 fn _error(why: str) -> Reply = Reply { code: 2, out: "", error: "error: "+why }
 
-fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?) -> Reply! {
+// The executable writes completed lines before the next tick or file operation.
+// Library callers can still collect the entire reply without a console.
+fn _deliver(lines:[str], stdout:(fn(str))?) {
+	if let send=stdout {
+		for line in lines { send(line) }
+		while len(lines)>0 { pop(lines) }
+	}
+}
+
+fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?, stdout:(fn(str))?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
@@ -68,8 +77,10 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		let cost = places.fixed(f64(time.monotonic()-setup)/1000000.0, 0)
 		push(lines, $"Setup: {cost} ms")
 	}
+	_deliver(lines,stdout)
 	let generated = generate.report(a, project.generated, write)?
 	if generated!="" { push(lines, generated) }
+	_deliver(lines,stdout)
 	if part=="setup" { return Reply { code: 0, out: join(lines, "\n"), error: "" } }
 	if starts_with(part, "bench-") {
 		let reply = benches.run(r, a, histogram)
@@ -97,6 +108,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	let events: {int: int} = {}
 	let times: [str] = []
 	if !a.quiet { push(lines, $"Match: {project.map_path}  seed={a.seed}") }
+	_deliver(lines,stdout)
 	let start = time.monotonic()
 	while sim.result(r)==0&&r.g.tick<limit {
 		restore.before(verification, r)?
@@ -116,8 +128,10 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		sums.observe(rep, r)
 		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { roster.status(lines, r.g) }
 		if a.save_at>0&&r.g.tick==a.save_at*r.g.tick_rate&&a.save_file!="" {
+			_deliver(lines,stdout)
 			push(lines, saves.save(r, a.save_file, write)?)
 		}
+		if len(lines)>0&&stdout!=none { _deliver(lines,stdout) }
 	}
 	let end = restore.finish(verification, r)
 	if end.code!=0 { return Reply { code: end.code, out: join(lines, "\n"), error: end.error } }
@@ -132,11 +146,13 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		let profile = headless_report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
 		push(lines, profile[..len(profile)-1])
 	}
+	_deliver(lines,stdout)
 	if let p = profiler { sampling.write(p) }
 	if a.tick_times!="" { write(a.tick_times, match_bytes.letters(join(times, ""))) }
 	sums.write_log(rep, a.checksum_log, write)
 	push(lines, sums.summary(rep))
 	if a.record!="" {
+		_deliver(lines,stdout)
 		let saved = files.save(rep, r, a.record, write)
 		if saved.code!=0 { return Reply { code: saved.code, out: join(lines, "\n"), error: saved.error } }
 		push(lines, saved.out)
@@ -165,9 +181,13 @@ fn run_logging(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn
 }
 
 fn run_profiled(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?,profiler:sampling.Profile?) -> Reply {
+	return run_console(args,default_project,build,read,write,histogram,hpa,sight,sources,stderr,profiler,none)
+}
+
+fn run_console(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?,profiler:sampling.Profile?,stdout:(fn(str))?) -> Reply {
 	if let a = options.parse_with_hpa(args,default_project,hpa) {
 		a.vision_debug = vision.debug_mode(sight)
-		if let reply = _play(a, build, histogram, read, write, sources, stderr, profiler) { return reply } else why { return _error(why) }
+		if let reply = _play(a, build, histogram, read, write, sources, stderr, profiler, stdout) { return reply } else why { return _error(why) }
 	} else why {
 		let streams = options.diagnostic(why)
 		return Reply {code:2,out:streams[0],error:streams[1]}
