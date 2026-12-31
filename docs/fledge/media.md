@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Run the city authority with timed admissions, account sweeps, durable state and live reports. See [checks](../agent-handoffs/fledge-media-city-serve.md).
+
 Connect runBots to the mirror and check both reports against the original client. See [checks](../agent-handoffs/fledge-media-bots-view.md).
 
 Apply CityNet snapshots to a local ECS match with prediction, events and account state. See [checks](../agent-handoffs/fledge-media-city-mirror.md).

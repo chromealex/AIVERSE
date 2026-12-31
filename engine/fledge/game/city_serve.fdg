@@ -1,0 +1,168 @@
+// apps/city/main.cpp runServe. GPU-TWIN and SIMD exempt for serial network,
+// clock and account operations. CityNet owns the simulation and broadcasts.
+use city
+use city_load
+use fs
+use game/city_bots as bots
+use game/city_broadcast as relay
+use game/city_load_run as load
+use game/city_meta as meta
+use game/city_project as project
+use game/city_server as srv
+use game/headless_rules
+use json
+use meta_data as base
+use meta_service as service
+use net_conn as net
+use relaunch
+use time
+
+struct Options {
+	port:int
+	accounts,meta_config,meta_state,key:str
+	absent_seconds,sweep_seconds:long
+}
+
+fn defaults() -> Options = Options {port:47800,accounts:"",meta_config:"",meta_state:"",key:"",
+	absent_seconds:604800,sweep_seconds:3600}
+
+struct Listener { port:int,poll:fn(long)->[net.Conn],close:fn() }
+struct Host {
+	listen:fn(int)->Listener?
+	now:fn()->long
+	sleep:fn(int)
+	emit:fn(str)
+	rss_mb:fn()->f64
+}
+
+struct _Storage { accounts:project.Accounts?,files:project.FileAccounts?,world:meta.MetaAccounts? }
+
+fn _document(path:str,optional:bool) -> json.Value! {
+	if optional&&(path==""||!fs.exists(path)) { return json.Null }
+	let size=fs.info(path)?.size
+	if size>2147483647 { fail("JSON text is too large") }
+	if optional&&size==0 { return json.Null }
+	return base.read(fs.read(path,0,size)?)
+}
+
+fn _commit(path:str,state,rows:json.Value,revision,now:long) -> bool {
+	if path=="" { return true }
+	let tmp=path+".tmp"
+	if fs.is_link(tmp) { return false }
+	let next=base.copy_of(state)
+	service.apply_rows(next,rows,revision,now)
+	if let _=fs.write(tmp,json.write(next)) {
+		if let _=fs.rename(tmp,path) { return true }
+	}
+	return false
+}
+
+fn _stamp(stamp:[long],clock:fn()->long) -> long {
+	stamp[0]=clock()
+	return stamp[0]
+}
+
+fn _storage(opt:Options,clock:fn()->long) -> _Storage! {
+	if opt.meta_config!="" {
+		let initial=_document(opt.meta_state,true)?
+		let state=base.is_null(initial) ? service.new_state() : initial
+		let config=_document(opt.meta_config,false)?
+		let path=opt.meta_state
+		// MetaAccounts samples the clock for each request. Preserve the exact
+		// sample in its durable snapshot, even at a second boundary.
+		let stamp=[long(0)]
+		if let backend=service.service(config,service.parts(),state,
+			(revision,rows)=>_commit(path,state,rows,revision,stamp[0]),n=>1) {
+			let world=meta.open_at(backend,()=>_stamp(stamp,clock))
+			return _Storage {accounts:meta.store(world),files:none,world}
+		} else why { fail(base.why_of(why)) }
+	}
+	if opt.accounts!="" {
+		let files=project.open_at(opt.accounts,clock)?
+		return _Storage {accounts:project.files(files),files,world:none}
+	}
+	return _Storage {accounts:none,files:none,world:none}
+}
+
+fn _sweep(s:srv.Server,store:_Storage,seconds:long,h:Host) -> ! {
+	var away:[str]=[]
+	if let world=store.world { away=meta.absent(world,seconds) }
+	else if let files=store.files { away=project.absent(files,seconds)? }
+	var sold=0
+	for player in away {
+		if srv.sell_out(s,player)? { sold++ }
+	}
+	if sold>0 { h.emit($"sold out {sold} absent players") }
+}
+
+fn _run(s:srv.Server,store:_Storage,seconds:int,opt:Options,h:Host,door:Listener) -> ! {
+	let content=relaunch.hex16(unchecked(long(s.content)))
+	h.emit($"city server: port {door.port}, {len(s.seats)} seats, content {content}")
+	let rate=s.r.g.tick_rate
+	let start=h.now()
+	var last=start
+	var sweep=start
+	var peak=0
+	var late:long=0
+	var sum=0.0
+	var slow=0.0
+	var steps=0
+	let st=s.stats
+	var bytes=st.snapshot_bytes+st.reliable_bytes
+	var entities=st.entities
+	var snaps=st.snapshots
+	while true {
+		let now=h.now()
+		let elapsed=now-start
+		if seconds>0&&elapsed>long(seconds)*1000 { break }
+		for conn in door.poll(now) { srv.admit(s,conn) }
+		peak=max(peak,len(s.peers))
+		srv.poll(s,now)?
+		if opt.sweep_seconds>0&&u64(now-sweep)>=unchecked(u64(opt.sweep_seconds)*1000) {
+			sweep=now
+			_sweep(s,store,opt.absent_seconds,h)?
+		}
+		let due=(s.r.g.tick+1)*1000/rate
+		if elapsed>=due {
+			if elapsed>due+1000/rate { late++ }
+			let from=time.monotonic()
+			relay.step(s)?
+			let ms=f64(time.monotonic()-from)/1000000.0
+			sum+=ms
+			slow=max(slow,ms)
+			steps++
+		} else { h.sleep(1) }
+		if now-last>=5000 {
+			h.emit(city_load.state([elapsed/1000,len(s.peers),late,st.snapshot_bytes+st.reliable_bytes-bytes,
+				st.entities-entities,st.snapshots-snaps,peak],
+				[f64(now-last)/1000.0,steps==0 ? 0.0 : sum/f64(steps),slow,h.rss_mb()]))
+			bytes=st.snapshot_bytes+st.reliable_bytes
+			entities=st.entities
+			snaps=st.snapshots
+			last=now
+			sum=0.0
+			slow=0.0
+			steps=0
+			late=0
+			peak=len(s.peers)
+		}
+	}
+	srv.save_all(s)?
+}
+
+fn serve(a:load.Settings,opt:Options,read:fn(str)->str!,binding:headless_rules.Binding?,h:Host) -> bots.Result! {
+	let p=load.prepare(read,a.map_file,a.patch,max(1,a.seats),binding)?
+	let store=_storage(opt,a.options.clock)?
+	a.options.involved=a.replicate=="involved"
+	a.options.key=city.from_hex(opt.key)
+	if opt.key!=""&&len(a.options.key)!=32 { fail("--key: 64 hex digits") }
+	let s=srv.start_bound(p.rules,p.world,a.seed,a.options,store.accounts,p.selection.script)?
+	_sweep(s,store,opt.absent_seconds,h)?
+	if let door=h.listen(opt.port&65535) {
+		if let _=_run(s,store,a.seconds,opt,h,door) {
+			door.close()
+			return bots.Result {code:0,out:"",error:""}
+		} else why { door.close(); fail(why) }
+	}
+	return bots.Result {code:1,out:"",error:$"cannot open UDP port {opt.port}"}
+}

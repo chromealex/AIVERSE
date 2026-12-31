@@ -314,6 +314,23 @@ fn _kept(s: json.Value, name: str) -> json.Value = starts_with(name, "live/") ? 
 
 fn _draft(state: json.Value) -> base.Draft = base.draft((part, key) => base.copy_of(_kept(state, part)[key]), part => base.names(_kept(state, part)))
 
+// A file-backed service can project the same delta onto a candidate state
+// before accepting the commit. The live state advances only after success.
+fn apply_rows(state, rows: json.Value, revision, now: long) {
+	for part in keys(base.fields(rows)) {
+		let to = section(state, part)
+		for k in keys(base.fields(rows[part])) {
+			if base.is_null(rows[part][k]) {
+				base.take(to, k)
+			} else {
+				base.put(to, k, rows[part][k])
+			}
+		}
+	}
+	base.put(state, "revision", base.number(revision+1))
+	base.put(state, "time", base.number(now))
+}
+
 fn execute(s: Service, who: base.Caller, q: base.Request, now: long) -> base.Answer {
 	let d = _draft(s.state)
 	let revision = base.whole(s.state, "revision")
@@ -325,18 +342,7 @@ fn execute(s: Service, who: base.Caller, q: base.Request, now: long) -> base.Ans
 		base.put(base.inner(rows, place[..cut]), place[cut+1..], d.rows[place])
 	}
 	if !s.commit(revision, rows) { return base.refused(base.Refused(base.Conflict, "storage CAS")) }
-	for part in keys(base.fields(rows)) {
-		let to = section(s.state, part)
-		for k in keys(base.fields(rows[part])) {
-			if base.is_null(rows[part][k]) {
-				base.take(to, k)
-			} else {
-				base.put(to, k, rows[part][k])
-			}
-		}
-	}
-	base.put(s.state, "revision", base.number(revision+1))
-	base.put(s.state, "time", base.number(now))
+	apply_rows(s.state, rows, revision, now)
 	return out
 }
 
