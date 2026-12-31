@@ -5,18 +5,22 @@
 use archive
 use bot_mind as mind
 use bot_ways
+use game/actor
 use game/actor_gear
 use game/actor_host as host
 use game/actor_people
 use game/actor_regions
 use game/actor_rules
 use game/actor_standing
+use game/bot_config as settings
+use game/bot_navigation as nav
+use game/command as cmd
+use game/game_core
 use game/nav_mesh
 use game/num
 use game/pairs
 use game/pools
 use game/vec
-use game_rows as doc
 use match_people as m
 use rules_doc as rules
 use world_solids
@@ -50,12 +54,9 @@ fn _allowed() -> [str] = [
 	"arrivalRadius", "retreatHealth", "strafe"
 ]
 
-fn _settings(b: rules.Book[num.Num]) -> Bots! {
-	let top = doc.At { row: 0 }
-	if !rules.is_object(b, top) { fail("bots: expected object") }
-	for x in rules.members(b, top) { if len(filter(_allowed(), a => a==x.name))==0 { fail("bots: unknown setting '"+x.name+"'") } }
-	let kind = rules.at(b, top, "preset")
-	if kind.row>=0&&!rules.is_text(b, kind) { fail("bots.preset: expected string") }
+fn combatant_config(b: rules.Book[num.Num]) -> Bots! {
+	settings.keys(b,_allowed())?
+	let kind = settings.preset(b)?
 	let w = array(mind.WORDS, long(0))
 	let n = array(mind.NUMBERS, num.zero())
 	w[mind.REACTION] = 12
@@ -71,7 +72,7 @@ fn _settings(b: rules.Book[num.Num]) -> Bots! {
 	n[mind.AIM_ERROR] = num.ratio(1, 2000)
 	n[mind.LIKES] = num.of(15)
 	n[mind.ARRIVED] = num.of(1)
-	match rules.as_text(b, kind, "normal") {
+	match kind {
 		"normal" => {}
 		"easy" => {
 			w[mind.REACTION] = 30
@@ -100,44 +101,33 @@ fn _settings(b: rules.Book[num.Num]) -> Bots! {
 			n[mind.LIKES] = num.of(25)
 			w[mind.FLEES_AT] = 60
 		}
-		_ => fail("bots.preset: unknown combatant preset '"+rules.as_text(b, kind, "normal")+"'")
+		_ => fail("bots.preset: unknown combatant preset '"+kind+"'")
 	}
-	_whole(b, "navigationBudget", w, mind.WAYS, 16, 8192)?
-	_whole(b, "reactionTicks", w, mind.REACTION, 0, 3600)?
-	_whole(b, "memoryTicks", w, mind.MEMORY, 0, 36000)?
-	_whole(b, "sensorTicks", w, mind.SENSOR, 1, 3600)?
-	_real(b, "sightRange", n, mind.SIGHT, num.of(1), num.of(10000))?
-	_real(b, "halfFov", n, mind.HALF_VIEW, num.ratio(1, 360), num.ratio(1, 2))?
-	_real(b, "turnPerTick", n, mind.TURN, num.from_steps(1), num.ratio(1, 2))?
-	_real(b, "aimTolerance", n, mind.AIM_NEAR, num.zero(), num.ratio(1, 8))?
-	_real(b, "aimError", n, mind.AIM_ERROR, num.zero(), num.ratio(1, 8))?
-	_real(b, "preferredRange", n, mind.LIKES, num.of(1), num.of(10000))?
-	_real(b, "arrivalRadius", n, mind.ARRIVED, num.ratio(1, 10), num.of(10))?
-	_whole(b, "retreatHealth", w, mind.FLEES_AT, 0, 100)?
-	_whole(b, "strafe", w, mind.STRAFE, 0, 1000)?
+	w[mind.WAYS] = settings.integer(b,"navigationBudget",w[mind.WAYS],16, 8192)?
+	w[mind.REACTION] = settings.integer(b,"reactionTicks",w[mind.REACTION],0, 3600)?
+	w[mind.MEMORY] = settings.integer(b,"memoryTicks",w[mind.MEMORY],0, 36000)?
+	w[mind.SENSOR] = settings.integer(b,"sensorTicks",w[mind.SENSOR],1, 3600)?
+	n[mind.SIGHT] = settings.number(b,"sightRange",n[mind.SIGHT],num.of(1), num.of(10000))?
+	n[mind.HALF_VIEW] = settings.number(b,"halfFov",n[mind.HALF_VIEW],num.ratio(1, 360), num.ratio(1, 2))?
+	n[mind.TURN] = settings.number(b,"turnPerTick",n[mind.TURN],num.from_steps(1), num.ratio(1, 2))?
+	n[mind.AIM_NEAR] = settings.number(b,"aimTolerance",n[mind.AIM_NEAR],num.zero(), num.ratio(1, 8))?
+	n[mind.AIM_ERROR] = settings.number(b,"aimError",n[mind.AIM_ERROR],num.zero(), num.ratio(1, 8))?
+	n[mind.LIKES] = settings.number(b,"preferredRange",n[mind.LIKES],num.of(1), num.of(10000))?
+	n[mind.ARRIVED] = settings.number(b,"arrivalRadius",n[mind.ARRIVED],num.ratio(1, 10), num.of(10))?
+	w[mind.FLEES_AT] = settings.integer(b,"retreatHealth",w[mind.FLEES_AT],0, 100)?
+	w[mind.STRAFE] = settings.integer(b,"strafe",w[mind.STRAFE],0, 1000)?
 	return Bots { w, n, minds: [], rooms: [], stale: false }
 }
 
-fn _whole(b: rules.Book[num.Num], key: str, w: [long], i: int, low, high: long) -> ! {
-	let j = rules.at(b, doc.At { row: 0 }, key)
-	if j.row<0 { return }
-	if !rules.is_number(b, j)||num.steps(rules.as_real(b, j, num.zero())?)%65536!=0 { fail("bots."+key+": expected integer") }
-	w[i] = num.floored(rules.as_real(b, j, num.zero())?)
-	if w[i]<low||w[i]>high { fail("bots."+key+": outside range") }
-}
-
-fn _real(b: rules.Book[num.Num], key: str, n: [num.Num], i: int, low, high: num.Num) -> ! {
-	let j = rules.at(b, doc.At { row: 0 }, key)
-	if j.row<0 { return }
-	if !rules.is_number(b, j) { fail("bots."+key+": expected number") }
-	n[i] = rules.as_real(b, j, num.zero())?
-	if n[i]<low||n[i]>high { fail("bots."+key+": outside range") }
-}
+fn valid_config(s:Bots) -> bool = len(s.w)==mind.WORDS&&len(s.n)==mind.NUMBERS&&mind.sound_rules(s.w,s.n)
+fn valid_state(x:Memory) -> bool = len(x.w)==mind.REACTION&&mind.sound_state(x.w,[x.known.x,x.known.y,x.known.z])
+fn eye(h:host.Host,k:int) -> vec.V3 = _up(actor_people.pos(h.people,k),host.tall(h,k)-num.ratio(1,10))
+fn center(h:host.Host,k:int) -> vec.V3 = _up(actor_people.pos(h.people,k),num.part(host.tall(h,k),2))
 
 fn begin(h: host.Host) -> ! {
 	h.minds = none
 	if h.rules.bots==""||h.rules.bots=="null" { return }
-	let s = _settings(actor_rules.book(h.rules.bots)?)?
+	let s = combatant_config(actor_rules.book(h.rules.bots)?)?
 	if h.land==none { s.rooms = _all_rooms(h)? }
 	for _ in 0..h.people.count { push(s.minds, no_memory()) }
 	h.minds = s
@@ -260,8 +250,7 @@ fn _middle(low: vec.V3, x, z: int, y: num.Num) -> vec.V3 {
 // Can a standing body go straight?
 fn _clear(h: host.Host, from, to: vec.V3) -> bool {
 	let c = h.rules.motor
-	let half = num.part(c.height, 2)
-	return host.cast(h, _up(from, half), to-from, host.v3(c.radius, half-_skin(), c.radius))==none
+	return nav.clear_path(h.solids,from,to,c.radius,c.height)
 }
 
 // Up at the lower side, across, then down, as a step is walked.
@@ -549,11 +538,33 @@ fn _think(h: host.Host, s: Bots, k: int) {
 		goal[0] = x.door
 		break
 		} } }
-	_decide(h, s, k, mem, want, goal[0], goes, rooms)
+	if let a = _decide(h,s,k,mem,goal[0],goes,rooms,none) {
+		var action = 0
+		if want!=none&&vec.length(pairs.the(want).pos-here)<=h.rules.mechanics.reach-num.ratio(1,2)&&a[4]&mind.KEY_FIRE==0 {
+			action = m.INTERACT
+		} else if h.rules.mechanics.enabled&&actor_people.health(p,k)<60&&mem.w[mind.DECISION]!=mind.FIGHTS&&p.act1[m.ACT1*(k-1)]==0 {
+			for t in p.bags[k-1] { if t.kind==1 { action = m.HEAL; break } }
+		}
+		let still = action==m.HEAL
+		_keys(h,k,still ? 0 : a[0],still ? 0 : a[1],a[4],num.from_steps(a[2]),num.from_steps(a[3]),action)
+	}
 }
 
-fn _decide(h: host.Host, s: Bots, k: int, mem: Memory, want: host.Lying?, goal: vec.V3, goes: bool, rooms: int) {
-	if h.state[1]!=0 { return }
+// Combatant.h also exposes a controller outside ActorHost::thinkBot. Its
+// caller owns memory, submits the command and may supply authored waypoints.
+fn combatant_command(h:host.Host,k:int,s:Bots,nodes:[nav.Waypoint],mem:Memory,objective:vec.V3?,room:int) -> cmd.Command? {
+	if k<1||k>h.people.count||room< -1||room>=len(s.rooms) { return none }
+	let route = nav.prepare(nodes)?
+	let args_ = _decide(h,s,k,mem,objective??vec.new_v3(),objective!=none,room,route)?
+	let c = cmd.command_with([],args_)
+	c.type_ = 1
+	c.player = k
+	c.seq = mem.w[mind.SEQUENCE]
+	return c
+}
+
+fn _decide(h:host.Host,s:Bots,k:int,mem:Memory,goal:vec.V3,goes:bool,rooms:int,route:nav.Points?) -> [long]? {
+	if h.state[1]!=0||h.shared!=none&&game_core.result(h.g)!=0 { return none }
 	let p = h.people
 	let r = h.rules
 	let here = actor_people.pos(p, k)
@@ -561,14 +572,19 @@ fn _decide(h: host.Host, s: Bots, k: int, mem: Memory, want: host.Lying?, goal: 
 	let n = s.n[..]
 	for i in 0..mind.REACTION { w[i] = mem.w[i] }
 	actor_people.put(n, mind.KNOWN, mem.known)
-	let who: [long] = []
-	let at: [num.Num] = []
+	let who:[long] = array(p.count*mind.PERSON,0)
+	let at = array(p.count*mind.PERSON,num.zero())
 	for i in 1..p.count+1 {
-		for v in [long(i), actor_people.team(p, i), actor_people.life(p, i), actor_people.health(p, i)] { push(who, v) }
-		let there = actor_people.pos(p, i)
-		for v in [there.x, there.y, there.z, host.tall(h, i)] { push(at, v) }
+		let offset = (i-1)*mind.PERSON
+		who[offset] = i
+		who[offset+1] = actor_people.team(p,i)
+		who[offset+2] = actor_people.life(p,i)
+		who[offset+3] = actor_people.health(p,i)
+		actor_people.put(at,offset,actor_people.pos(p,i))
+		at[offset+3] = host.tall(h,i)
 	}
-	let gun = r.weapons[min(actor_people.arm1(p, k, 0), len(r.weapons)-1)]
+	let index = actor_people.arm1(p,k,0)
+	let gun = r.weapons[index<len(r.weapons) ? index : 0]
 	w[mind.LAST_SEQUENCE] = actor_people.as_long(actor_people.key(p, k, m.I_LAST_SEQUENCE))
 	w[mind.AMMO] = actor_people.arm(p, k, m.ROUNDS)
 	w[mind.RESERVE] = actor_people.arm(p, k, m.RESERVE)
@@ -600,35 +616,40 @@ fn _decide(h: host.Host, s: Bots, k: int, mem: Memory, want: host.Lying?, goal: 
 		n[mind.ZONE_RADIUS] = r.zone_wide
 		n[mind.ZONE_END] = r.zone_end
 	}
-	if rooms>=0 { n[mind.ARRIVED_WAY] = num.least(num.part(_cell(), 8), num.ratio(1, 10)) } else { n[mind.ARRIVED_WAY] = n[mind.ARRIVED] }
-	let points: [num.Num] = []
-	let cover: [u8] = []
-	if !mind.think(w, n, who, at, k-1, points, cover, (kind, number) => _answer(h, s, k, rooms, n, kind, number)) { return }
-	let act = [0]
-	let still = [false]
-	if want!=none&&vec.length(pairs.the(want).pos-here)<=r.mechanics.reach-num.ratio(1, 2)&&w[mind.KEYS]&mind.KEY_FIRE==0 {
-		act[0] = m.INTERACT
-	} else if r.mechanics.enabled&&actor_people.health(p, k)<60&&w[mind.DECISION]!=mind.FIGHTS&&p.act1[m.ACT1*(k-1)]==0 {
-		for t in p.bags[k-1] { if t.kind==1 { still[0] = true } }
-		if still[0] { act[0] = m.HEAL }
-	}
-	_keys(h, k, still[0] ? 0 : w[mind.AHEAD], still[0] ? 0 : w[mind.ASIDE], w[mind.KEYS], n[mind.YAW], n[mind.PITCH], act[0])
-	mem.lost = !mind.sound_state(w, n)
-	if mem.lost {
+	if rooms>=0 { n[mind.ARRIVED_WAY] = num.least(num.part(s.rooms[rooms].core.cfg.cell, 8), num.ratio(1, 10)) } else { n[mind.ARRIVED_WAY] = n[mind.ARRIVED] }
+	let points:[num.Num] = route==none ? [] : pairs.the(route).coords
+	let cover:[u8] = route==none ? [] : pairs.the(route).cover
+	if !mind.think(w,n,who,at,k-1,points,cover,(kind,number)=>_answer(h,s,k,rooms,n,kind,number,route)) { return none }
+	let args_ = [w[mind.AHEAD],w[mind.ASIDE],num.steps(n[mind.YAW]),num.steps(n[mind.PITCH]),w[mind.KEYS],h.g.tick,long(0),long(0)]
+	// ActorBots.cpp only saves the new memory after decodeInput accepts
+	// the command. A float yaw just below one turn can round to Q16 65536.
+	if route==none&&!actor.are_keys(args_) { return none }
+	mem.w = w[0..mind.REACTION]
+	mem.known = actor_people.three(n,mind.KNOWN)
+	mem.lost = !mind.sound_state(w,n)
+	if mem.lost&&route==none {
 		mem.w = no_memory().w
 		mem.known = vec.new_v3()
-		return
 	}
-	mem.w = w[0..mind.REACTION]
-	mem.known = actor_people.three(n, mind.KNOWN)
+	return args_
 }
 
-fn _answer(h: host.Host, s: Bots, k, rooms: int, n: [num.Num], kind: int, number: long) -> bool {
+fn _answer(h: host.Host, s: Bots, k, rooms: int, n: [num.Num], kind: int, number: long, route:nav.Points?) -> bool {
 	let from = actor_people.three(n, mind.FROM)
 	if kind==mind.SWEEP { return host.cast(h, from, actor_people.three(n, mind.WAY), actor_people.three(n, mind.HALF))!=none }
 	if kind==mind.STEP {
 		let here = actor_people.pos(h.people, k)
-		if rooms<0 { return _clear(h, here, from) } // straight or not at all
+		if rooms<0 {
+			if let path = route {
+				let motor = h.rules.motor
+				if let step = nav.step(h.solids,path,here,from,motor.radius,motor.height,number) {
+					actor_people.put(n,mind.FROM,step)
+					return true
+				}
+				return false
+			}
+			return number>0&&_clear(h,here,from)
+		}
 		if let next = _step(h, s, s.rooms[rooms], here, from, number) {
 			actor_people.put(n, mind.FROM, next)
 			return true
@@ -664,14 +685,14 @@ fn read(a: archive.Archive) -> Memory {
 	if archive.left(a)==0 { return Memory { w: x.w, known: x.known, lost: true } }
 	let version = archive.wide(archive.Archive { writing: false, data: a.data, at: a.at, ok: true, from_steps: false }, 0, 4)
 	bytes(a, x)
-	if version==1&&a.ok&&archive.left(a)==0&&mind.sound_state(x.w, [x.known.x, x.known.y, x.known.z]) { return x }
+	if version==1&&a.ok&&archive.left(a)==0&&valid_state(x) { return x }
 	let lost = no_memory()
 	lost.lost = true
 	return lost
 }
 
 fn _said(text: str) -> str {
-	if let b = actor_rules.book(text) { if let _ = _settings(b) { return "" } else e { return e } }
+	if let b = actor_rules.book(text) { if let _ = combatant_config(b) { return "" } else e { return e } }
 	return "broken"
 }
 
