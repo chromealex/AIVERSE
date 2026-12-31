@@ -98,6 +98,9 @@ def exercise(args, work):
     configure("ON", "ON", "-DNEMI_FLEDGE_HEADLESS_KIT=")
     configure("ON", "OFF", "-DNEMI_FLEDGE_COMMUNITY_HOST=OFF")
     configure("ON", "ON", "-DNEMI_FLEDGE_COMMUNITY_HOST=ON")
+    configure("ON", "ON", "-DTEST_CLIENT_LOADER=ON", "-DNEMI_NATIVE_HOT_RELOAD=ON")
+    configure("OFF", "OFF", "-DTEST_CLIENT_LOADER=OFF")
+    configure("ON", "ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
     for flag in ("NEMI_PROTECT_CONTENT", "NEMI_NATIVE_HOT_RELOAD"):
         configure("OFF", "OFF", f"-D{flag}=ON")
         configure("ON", "ON", f"-D{flag}=OFF")

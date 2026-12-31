@@ -58,6 +58,11 @@ def exercise(kit, mode, arch, work, pulse=None, lab=False, community=False):
             configure("OFF", f"-DEXPECT_COMMUNITY={expected}", *options)
         host("ON", f"-DNEMI_FLEDGE_COMMUNITY_KIT:PATH={kit}", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}",
              f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}", "-DNEMI_FLEDGE_COMMUNITY_HOST=ON", *settings)
+        host("ON", "-DNEMI_NATIVE_HOT_RELOAD=ON", "-DTEST_CLIENT_LOADER=ON")
+        host("OFF", "-DNEMI_PROTECT_CONTENT=ON")
+        host("ON", "-DNEMI_PROTECT_CONTENT=OFF")
+        host("OFF", "-DTEST_CLIENT_LOADER=OFF")
+        host("ON", "-DNEMI_NATIVE_HOT_RELOAD=OFF")
         for option, blocked, restored in (
             ("NEMI_PROTECT_CONTENT", "ON", "OFF"), ("NEMI_NATIVE_HOT_RELOAD", "ON", "OFF"),
             ("NEMI_FLEDGE_HEADLESS", "OFF", "AUTO"), ("NEMI_FLEDGE_COMMUNITY_HOST", "OFF", "ON"),

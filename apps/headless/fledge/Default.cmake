@@ -792,7 +792,9 @@ function(nemi_select_headless result)
         if(NOT eligible)
             if(ARGC GREATER 1 AND APPLE AND NEMI_DESKTOP AND NOT CMAKE_CROSSCOMPILING
                AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$"
-               AND NOT NEMI_NATIVE_HOT_RELOAD AND NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$")
+               # Gather installs its own factory even when the game needs C++.
+               AND (NOT NEMI_NATIVE_HOT_RELOAD OR TARGET nemi_native_hot)
+               AND NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$")
                 nemi_fledge_arch_supported(arch_supported)
                 if(arch_supported)
                     set(${ARGV1} "${checkout}" PARENT_SCOPE)
