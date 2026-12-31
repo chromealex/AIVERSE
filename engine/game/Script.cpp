@@ -4,7 +4,6 @@
 #include "ScriptInternal.h"
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
@@ -167,21 +166,10 @@ double toDouble(lua_State* L, int idx) {
 }
 
 std::string fxText(Real v) {
-    // integer-only: identical text on every platform (no printf of doubles)
-    const bool neg = v < Real{};
-    uint64_t r = neg ? uint64_t(0) - uint64_t(q16(v)) : uint64_t(q16(v));
-    uint64_t ip = r >> kQ16FracBits;
-    uint64_t frac = ((r & uint64_t(kQ16One - 1)) * 10000 + uint64_t(kQ16One / 2)) >> kQ16FracBits; // 4 decimals
-    if (frac >= 10000) { ++ip; frac -= 10000; }
-    std::string s = (neg && (ip || frac) ? "-" : "") + std::to_string(ip);
-    if (frac) {
-        char buf[8];
-        std::snprintf(buf, sizeof buf, "%04u", unsigned(frac));
-        std::string f = buf;
-        while (!f.empty() && f.back() == '0') f.pop_back();
-        s += "." + f;
-    }
-    return s;
+    uint8_t bytes[24];
+    const auto at = nemi_game_fdg_fx_text(q16(v), {bytes, 24});
+    if (at < 0 || at >= 24) throw std::runtime_error("invalid fixed-point text offset");
+    return std::string(reinterpret_cast<const char*>(bytes + at), size_t(24 - at));
 }
 
 namespace {
@@ -361,21 +349,14 @@ int sbToNumber(lua_State* L, Vm& vm) {
         lua_Integer base = lua_tointeger(L, 2);
         size_t len = 0;
         const char* s = lua_tolstring(L, 1, &len);
-        if (!s || base < 2 || base > 36) { lua_pushnil(L); return 1; }
-        lua_Integer v = 0;
-        bool neg = false, any = false;
-        size_t i = 0;
-        while (i < len && (s[i] == ' ' || s[i] == '\t')) ++i;
-        if (i < len && s[i] == '-') { neg = true; ++i; }
-        for (; i < len; ++i) {
-            int c = s[i], d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : 99;
-            if (d >= base) break;
-            v = lua_Integer(uint64_t(v) * uint64_t(base) + uint64_t(d));
-            any = true;
+        int64_t value = 0;
+        if (!s || base < 2 || base > 36 ||
+            !nemi_game_fdg_parse_base({reinterpret_cast<uint8_t*>(const_cast<char*>(s)), int64_t(len)},
+                                      int32_t(base), {&value, 1})) {
+            lua_pushnil(L);
+            return 1;
         }
-        while (i < len && (s[i] == ' ' || s[i] == '\t')) ++i;
-        if (!any || i != len) { lua_pushnil(L); return 1; }
-        lua_pushinteger(L, neg ? lua_Integer(0 - uint64_t(v)) : v);
+        lua_pushinteger(L, value);
         return 1;
     }
     if (lua_type(L, 1) == LUA_TNUMBER) return fail(vm, "tonumber: got a float - use fx() or integers");
@@ -482,9 +463,8 @@ int sbRequire(lua_State* L, Vm& vm) {
 }
 
 // Sorted pairs, address-free tostring / string.format, strict globals (installed after loading).
-// Native sorted pairs (see the prelude): upvalues 1 table.sort, 2 keyless. Same checks, error texts and
-// levels (luaL_error reports the caller's position, as error(msg, 2) in the Lua version), same traversal
-// for the first offending key, same sort call; the iterator returns k, t[k] (a non-raw read, as before).
+// Upvalues are table.sort and keyless. Validate keys in traversal order,
+// then read values through t[k] so __index runs at iteration time.
 int sortedPairsIter(lua_State* L) {
     const lua_Integer i = lua_tointeger(L, lua_upvalueindex(3)) + 1;
     lua_pushinteger(L, i);
@@ -540,7 +520,7 @@ int makeSortedPairs(lua_State* L) {
 }
 
 const char* kPrelude = R"LUA(
-local rawnext, rawtype, sort, rawtostring, getmt, fmt, select, error = next, type, table.sort, tostring, getmetatable, string.format, select, error
+local rawtype, sort, rawtostring, getmt, fmt, select, error = type, table.sort, tostring, getmetatable, string.format, select, error
 local order = { boolean = 1, number = 2, string = 3 }
 local function keyless(a, b)
   local ta, tb = rawtype(a), rawtype(b)
@@ -548,29 +528,7 @@ local function keyless(a, b)
   if ta == "boolean" then return (not a) and b end
   return a < b
 end
--- sorted_pairs(t): the keys collected (raw next) and checked, sorted with table.sort (plain `<` when all keys
--- are numbers or all strings, keyless otherwise), then walked in that order returning k, t[k]. Built in C by
--- the host (nemi_sorted_pairs: the same steps, without a VM loop per key); this Lua version is the fallback.
-local sorted_pairs = nemi_sorted_pairs and nemi_sorted_pairs(sort, keyless)
-if not sorted_pairs then sorted_pairs = function(t)
-  if rawtype(t) ~= "table" then error("pairs: table expected, got " .. rawtype(t), 2) end
-  local keys, n, kind, mixed = {}, 0, nil, false
-  for k in rawnext, t do
-    local tk = rawtype(k)
-    if not order[tk] then error("pairs: " .. tk .. " keys have no deterministic order (use integer or string keys)", 2) end
-    if kind ~= tk then if kind == nil then kind = tk else mixed = true end end
-    n = n + 1
-    keys[n] = k
-  end
-  -- only numbers or only strings: keyless is plain `<`, so let table.sort compare natively (same order)
-  if mixed or kind == "boolean" then sort(keys, keyless) else sort(keys) end
-  local i = 0
-  return function()
-    i = i + 1
-    local k = keys[i]
-    if k ~= nil then return k, t[k] end
-  end, t, nil
-end end
+local sorted_pairs = nemi_sorted_pairs(sort, keyless)
 nemi_sorted_pairs = nil
 pairs = sorted_pairs
 _G.sorted_pairs = sorted_pairs
@@ -621,9 +579,7 @@ bool Vm::open(Mode m, size_t limit) {
         lua_pushcfunction(L, bind<sbToNumber>); lua_setglobal(L, "tonumber");
         openSimMath(*this);
     }
-    // prelude (both modes: sorted pairs are also handy in view scripts); it keeps `next` as a local
-    lua_pushcfunction(L, [](lua_State* S) -> int { lua_settop(S, 2); if (lua_next(S, 1)) return 2; lua_pushnil(S); return 1; });
-    lua_setglobal(L, "next");
+    // Both sandboxes install ordered iteration without exposing raw next.
     lua_pushcfunction(L, makeSortedPairs);
     lua_setglobal(L, "nemi_sorted_pairs");
     lua_getglobal(L, LUA_TABLIBNAME);
@@ -634,7 +590,6 @@ bool Vm::open(Mode m, size_t limit) {
         if (log) log(true, std::string("prelude: ") + lua_tostring(L, -1));
         lua_pop(L, 1);
     }
-    lua_pushnil(L); lua_setglobal(L, "next");
     if (m == Mode::View) { lua_pushnil(L); lua_setglobal(L, "collectgarbage"); }
     lua_sethook(L, countHook, LUA_MASKCOUNT, kHookStep);
     return true;

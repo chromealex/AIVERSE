@@ -6,6 +6,7 @@ use game/command
 use game_data
 use real
 use game/num
+use script_numbers as numbers
 use game/pools
 use game/game
 use game/twin_api as api
@@ -487,19 +488,9 @@ fn _fx_call(name:str,args:[Value]) -> Value! {
 // Script.cpp fxText rounds the magnitude of q16(v) to four decimals.
 // Unsigned subtraction also covers the minimum signed Q16 value.
 fn _fx_text(v:num.Num) -> str {
-	let bits = unchecked(u64(num.steps(v)))
-	let negative = v<num.zero()
-	let magnitude = negative ? unchecked(u64(0)-bits) : bits
-	var whole = magnitude>>16
-	var fraction = ((magnitude&65535)*10000+32768)>>16
-	if fraction>=10000 { whole+=1; fraction-=10000 }
-	let sign = negative&&(whole!=0||fraction!=0) ? "-" : ""
-	let digits = sign+str(whole)
-	if fraction==0 { return digits }
-	let padded = str(fraction+10000)
-	var end = len(padded)
-	while padded[end-1]=='0' { end-- }
-	return digits+"."+padded[1..end]
+	let out:[u8] = array(24,0)
+	let at = numbers.fx_text(num.steps(v),out)
+	return str(out[at..])
 }
 
 // safe_tostring never prints a pointer. fxConcat uses Lua type names

@@ -2,6 +2,7 @@
 // argument adjustment, deterministic byte scanning and Lua table access.
 use game/twin_tick as vm
 use game/num
+use script_numbers as numbers
 
 fn kind(v:vm.Value) -> str {
 	if v.kind==vm.NIL { return "nil" }
@@ -13,48 +14,22 @@ fn kind(v:vm.Value) -> str {
 	return "table"
 }
 
-fn _digit(c:int) -> int {
-	if c>='0'&&c<='9' { return c-'0' }
-	if c>='A'&&c<='Z' { return c-'A'+10 }
-	if c>='a'&&c<='z' { return c-'a'+10 }
-	return 99
-}
-
-fn _space(c:int,explicit:bool) -> bool = c==' '||c==9||!explicit&&c>=10&&c<=13
-
 // luaO_str2num first attempts a decimal signed integer or a wrapping
 // hexadecimal integer. Valid nonintegers are forbidden in simulation.
 // Script.cpp's explicit-base loop instead wraps for every base and only
 // recognizes a minus sign. It consumes the entire length, including NULs.
 fn _parse(s:str,base:int,as_base:bool) -> vm.Value! {
-	let explicit = base!=0
-	var radix = explicit ? base : 10
-	var i = 0
-	var end = len(s)
-	while i<end&&_space(s[i],explicit) { i++ }
-	while end>i&&_space(s[end-1],explicit) { end-- }
-	if i==end { return vm._nil() }
-	let negative = s[i]=='-'
-	if negative||!explicit&&s[i]=='+' { i++ }
-	let hex = !explicit&&i+1<end&&s[i]=='0'&&(s[i+1]|32)=='x'
-	if hex { i+=2; radix=16 }
-	let start = i
-	let limit:u64 = negative ? 0x8000000000000000 : 0x7fffffffffffffff
-	var overflow = false
-	var n:u64 = 0
-	while i<end {
-		let d = _digit(s[i])
-		if d>=radix { break }
-		if !hex&&!explicit&&n>(limit-u64(d))/10 { overflow = true }
-		n = unchecked(n*u64(radix)+u64(d))
-		i++
-	}
-	if i==end&&i>start&&!overflow { return vm._number(negative ? unchecked(long(u64(0)-n)) : unchecked(long(n))) }
-	if explicit { return vm._nil() }
-	var digits = i-start
+	let result = numbers.scan(s,base)
+	if result.valid { return vm._number(result.value) }
+	if base!=0 { return vm._nil() }
+	var i = result.next
+	let end = result.end
+	let hex = result.hex
+	let radix = hex ? 16 : 10
+	var digits = i-result.start
 	if i<end&&s[i]=='.' {
 		i++
-		while i<end&&_digit(s[i])<radix {
+		while i<end&&numbers.digit(s[i])<radix {
 			digits++
 			i++
 		}
@@ -64,7 +39,7 @@ fn _parse(s:str,base:int,as_base:bool) -> vm.Value! {
 		i++
 		if i<end&&(s[i]=='+'||s[i]=='-') { i++ }
 		let from = i
-		while i<end&&_digit(s[i])<10 { i++ }
+		while i<end&&numbers.digit(s[i])<10 { i++ }
 		if i==from { return vm._nil() }
 	}
 	if i!=end { return vm._nil() }

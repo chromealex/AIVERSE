@@ -1,6 +1,7 @@
 // The game layer of a match: library nemi_game_fdg. C++ (engine/game/fledge/MatchSession.cpp) hands a match over, lets systems, commands and
 // computer players run on it, and takes it back. The modules are in the folder `game`; how they came from C++ is in docs/fledge/world.md.
 use c as std_c
+use script_numbers
 use game/calls
 use game/combat
 use game/command
@@ -297,3 +298,7 @@ fn _run_at(g: game.Game, i: int) {
 @export(nemi_game_fdg_event_names) fn event_names() -> [str] = script_event_names.by_type()
 @export(nemi_game_fdg_outcome_write) fn outcome_write(result:int,tick:long,rows:[match_report.OutcomeRow],out:[u8]) -> bool =
 	match_report.write(result,tick,rows,out)
+
+@export(nemi_game_fdg_fx_text) fn fx_text(raw:long,out:[u8]) -> int = script_numbers.fx_text(raw,out)
+@export(nemi_game_fdg_parse_base) fn parse_base(text:[u8],base:int,out:[long]) -> bool =
+	script_numbers.parse_base(text,base,out)

@@ -345,6 +345,25 @@ void queryBindings() {
         NEMI_TEST_CHECK(lua_gettop(vm.L) == base + 1 && lua_type(vm.L, -1) == LUA_TSTRING);
         NEMI_TEST_CHECK(std::string(lua_tostring(vm.L, -1)) == kApiVersionString);
         lua_pop(vm.L, 1);
+        NEMI_TEST_CHECK(luaL_dostring(vm.L, R"lua(
+            assert(next == nil and nemi_sorted_pairs == nil and pairs == sorted_pairs)
+            local t = {[true]=1,[false]=2,[-2]=3,[10]=4,[3]=5,x=6,a=7}
+            local keys = {}
+            for k,v in pairs(t) do
+                assert(t[k] == v)
+                keys[#keys+1] = tostring(k)
+            end
+            assert(table.count(t) == 7 and table.concat(keys,",") == "false,true,-2,3,10,a,x")
+            assert(not pcall(pairs, {[{}]=1}))
+            assert(tostring(fx(-1,2)) == "-0.5")
+        )lua") == LUA_OK);
+        if (mode == game::script::Mode::Sim) {
+            NEMI_TEST_CHECK(luaL_dostring(vm.L, R"lua(
+                assert(tonumber("ffffffffffffffff",16) == -1 and tonumber(" -zZ\t",36) == -1295)
+                assert(tonumber("1\0",2) == nil and tonumber("+1",10) == nil)
+                assert(tonumber("1",4294967298) == nil and tonumber("1",0) == nil)
+            )lua") == LUA_OK);
+        }
         const char* queries = R"(
             assert(game.tick() == 0 and game.tick_rate() > 0 and game.time() ~= nil and game.seed() ~= nil)
             assert(#game.players() == 3 and game.player(1).alive and game.player_alive(1))
