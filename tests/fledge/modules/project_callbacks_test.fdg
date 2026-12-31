@@ -89,3 +89,67 @@ test "project unsupported forms leave no partial handlers" {
 		if let _=_plan("function ready() end "+code) { assert false }
 	}
 }
+
+test "project file helper closures see lexical names before callback parameters" {
+	let m=_match(@"
+	local function value() return 1 end
+	local function saved() return value() end
+	local function value() return 2 end
+	local function recurse(n)
+		if n==0 then return saved(),value() end
+		return recurse(n-1)
+	end
+	on('start',function()
+		local x,y=recurse(3)
+		state.order=x..':'..y
+	end)
+	on('tick',function(value)
+		state.order=state.order..':'..saved()..':'..value
+	end)")?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="1:2:1:0"
+}
+
+test "project file helper bindings cannot leak, mutate or resolve forward" {
+	let helper="local function f() return 1 end "
+	let cb="on('start',function() state.n=f() end) "
+	for code in [cb+helper,helper+"function f() end "+cb,
+		helper+"on('start',function() f=nil end)",
+		"local function f() return g() end local function g() return 2 end "+cb] {
+		if let _=_plan(code) { assert false }
+	}
+	let files=data.new_object()
+	data.put(files,"scripts/a.lua",data.text_of(helper+cb))
+	data.put(files,"scripts/b.lua",data.text_of(cb))
+	if let _=attached.factory(["scripts/a.lua","scripts/b.lua"],none,files,"headless") { assert false }
+}
+
+test "project registration keeps its original local handler" {
+	let m=_match(@"
+	local function init(...) state.order=select('#',...) end
+	on('start',init)
+	local function add(t) state.order=state.order..'a'..t end
+	on('tick',add)
+	local function add(t) state.order=state.order..'b'..t end
+	on('tick',add)")?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="0a0b0"
+}
+
+test "project registered globals retain identity across replacement" {
+	let m=_match(@"
+	function on_start() state.order=(state.order or '')..'s' end
+	on('start',on_start)
+	on('start',on_start)
+	function on_tick(t) state.order=state.order..'a'..t end
+	on('tick',on_tick)
+	function on_tick(t) state.order=state.order..'b'..t end")?
+	let s=scripts._of(m.g)
+	run.step(m.run)
+	if len(s.said)>0 { fail(s.said[0].text) }
+	assert tables.text(s.state,"order")=="ssa0b0"
+}

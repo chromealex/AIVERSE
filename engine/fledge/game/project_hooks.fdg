@@ -15,7 +15,7 @@ use game/twin_tick as vm
 use game_data as data
 
 const STANDARD = "scripts/std/triggers.lua"
-struct Callback { kind,name,file:str, period:long, value:num.Num, body:syntax.Node }
+struct Callback { kind,name,file:str, period:long, value:num.Num, body:syntax.Node, registered:bool }
 struct Reader { file:str, tokens:[str], lines:[int], at:int }
 
 fn candidate(names:[str]) -> bool {
@@ -59,7 +59,11 @@ fn _direct(n:syntax.Node) -> bool {
 	return false
 }
 
-fn _body(r:Reader,kind,name:str,period:long) -> Callback! {
+// A file node captures declarations in order, before the VM binds event
+// arguments. Each registration sees exactly the prefix loaded so far.
+struct Scope { declarations:[syntax.Node], names:{str:bool} }
+
+fn _body(r:Reader,kind,name:str,period:long,scope:Scope) -> Callback! {
 	_need(r,"(")?
 	let params:[str]=[]
 	let line=r.lines[r.at-(kind=="function" ? 3 : 2)]
@@ -75,8 +79,50 @@ fn _body(r:Reader,kind,name:str,period:long) -> Callback! {
 	let parsed=with_arg ? (syntax.project_parameters(r.tokens,r.lines,r.at,params)?) : (syntax.project_body(r.tokens,r.lines,r.at,len(params)==0 ? "" : params[0])?)
 	parsed.body.line=line
 	r.at=parsed.next
-	let checked=vm.prepare_project(_copy(parsed.body))?
-	return Callback {kind,name,file:r.file,period,value:num.zero(),body:parsed.body}
+	return _bind(r,kind,name,period,scope,parsed.body)?
+}
+
+// addHandler stores the current Lua function by reference. Resolve a
+// file-local name here, before any subsequent declaration can shadow it.
+fn _handler(r:Reader,kind,name:str,period:long,scope:Scope,out:[Callback]) -> Callback! {
+	let target=_take(r)?
+	if target=="function" { return _body(r,kind,name,period,scope)? }
+	if !has(scope.names,target) {
+		// Native addHandler retains the function object, even if a later
+		// chunk overwrites the global. Suppress only that object's implicit
+		// on_<event> registration, never an explicit second registration.
+		var at=len(out)
+		while at>0 {
+			at--
+			let c=out[at]
+			if c.kind=="function"&&c.name==target {
+				c.registered=true
+				return Callback {kind,name,file:c.file,period,value:num.zero(),body:c.body,registered:false}
+			}
+		}
+		fail("unknown project handler")
+	}
+	var i=len(scope.declarations)-1
+	while scope.declarations[i].text!=target { i-- }
+	let line=scope.declarations[i].line
+	let args=[syntax.Node {line,op:"var",text:target,args:[]}]
+	if kind!="start" { push(args,syntax.Node {line,op:"project_arg",text:"0",args:[]}) }
+	let call=syntax.Node {line,op:"apply",text:target,args}
+	return _bind(r,kind,name,period,scope,syntax.Node {line,op:"block",text:"",args:[call]})?
+}
+
+fn _bind(r:Reader,kind,name:str,period:long,scope:Scope,body:syntax.Node) -> Callback! {
+	if len(scope.declarations)>0 {
+		// Project callbacks may outlive this invocation. Mutable captures
+		// would escape rollback and cannot be rebuilt from the declaration.
+		syntax._frozen(body,scope.names)?
+		let file=syntax.Node {line:0,op:"file",text:str(len(scope.declarations)),args:scope.declarations[..]}
+		let statements=[file]
+		for child in body.args { push(statements,child) }
+		body.args=statements
+	}
+	let checked=vm.prepare_project(_copy(body))?
+	return Callback {kind,name,file:r.file,period,value:num.zero(),body,registered:false}
 }
 
 fn _text(r:Reader) -> str! {
@@ -110,6 +156,7 @@ fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
 	let tokens=lua_tokens.located(source,true,lines)?
 	let r=Reader {file,tokens,lines,at:0}
 	let before=len(out)
+	let scope=Scope {declarations:[],names:{}}
 	var period:long=1
 	while tokens[r.at]!="" {
 		let mode=_take(r)?
@@ -121,16 +168,26 @@ fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
 			} else {
 				if mode!="function"||len(out)!=before { fail("expected one trigger override") }
 				for word in ["std",".","triggers"] { _need(r,word)? }
-				push(out,_body(r,"triggers","",period)?)
+				push(out,_body(r,"triggers","",period,scope)?)
 			}
+			continue
+		}
+		if mode=="local" {
+			if len(scope.declarations)>=200 { fail("too many file locals") }
+			let helper=syntax.project_helper(tokens,lines,r.at)?
+			r.at=helper.next
+			scope.names[helper.body.text]=true
+			syntax._frozen(helper.body,scope.names)?
+			push(scope.declarations,helper.body)
 			continue
 		}
 		if mode=="function" {
 			let fn_=_take(r)?
+			if has(scope.names,fn_) { fail("cannot reassign file helper") }
 			if !syntax.project_name(fn_) {
 				fail("unsupported project function")
 			}
-			push(out,_body(r,"function",fn_,0)?)
+			push(out,_body(r,"function",fn_,0,scope)?)
 			continue
 		}
 		_need(r,"(")?
@@ -159,8 +216,7 @@ fn _file(file,source:str,standard:bool,out:[Callback]) -> ! {
 			value=_amount(r)?
 		} else { fail("unsupported registration") }
 		_need(r,",")?
-		_need(r,"function")?
-		let cb=_body(r,kind,event,period)?
+		let cb=_handler(r,kind,event,period,scope,out)?
 		cb.value=value
 		if mode=="on_field_threshold"&&tokens[r.at]=="," {
 			r.at++
@@ -257,7 +313,10 @@ fn install(s:rules.Scripts,plan:[Callback]) {
 			h.session=session
 			h.module_id=len(c.file)>59 ? "..."+c.file[len(c.file)-56..] : c.file
 			_add(s,c,h)
-			if c.kind=="function" { globals[c.name]=h }
+			if c.kind=="function" {
+				if c.registered { if has(globals,c.name) { remove(globals,c.name) } }
+				else { globals[c.name]=h }
+			}
 		} else why { rules.wrong(s,0,why) }
 	}
 	// The native host looks these up after executing all top-level

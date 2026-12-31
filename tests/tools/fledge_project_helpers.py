@@ -2,6 +2,55 @@
 import fledge_project_hooks as hooks
 
 SCRIPTS = {
+    "scripts/closures.lua": """local function decoy(v) return 99 end
+function before_damage(info)
+  local f = state.callback
+  if not f then return info.amount end
+  state.seen = f(3)
+  local n = 5
+  local function answer(k) return n + k end
+  game.data(info.unit).reply = answer
+  return 1
+end
+on("start", function()
+  local u = game.spawn("footman", 1, 12, 12)
+  local n = 10
+  local function add(k) n = n + k return n end
+  state.callback = add
+  game.damage(u, 5)
+  local f = game.data(u).reply
+  local result = f(n)
+  state.callback = nil
+  game.data(u).reply = nil
+  game.log("dispatch=closures", state.seen, n, result)
+end)
+""",
+    "scripts/registered.lua": """function on_start()
+  game.log("dispatch=start")
+end
+on("start", on_start)
+on("start", on_start)
+function on_tick(t)
+  if t % 20 == 0 then game.log("dispatch=explicit", t) end
+end
+on("tick", on_tick)
+function on_tick(t)
+  if t % 20 == 0 then game.log("dispatch=implicit", t) end
+end
+""",
+    "scripts/reference.lua": """local function init(...)
+  game.log("dispatch=argc", select("#", ...))
+end
+on("start", init)
+local function report(t)
+  game.log("dispatch=first", t)
+end
+every(1, report)
+local function report(t)
+  game.log("dispatch=second", t)
+end
+every(1, report)
+""",
     "scripts/recursive.lua": """local function sum(n)
   if n <= 0 then return 0, 0 end
   local total, depth = sum(n - 1)
@@ -69,6 +118,20 @@ end)
 # ScriptEngine.cpp calls delayed by global name. The function itself and the
 # first handler retain the earlier lexical binding even after save and load.
 EXPECTED = {
+    "scripts/closures.lua": [(0, "closures 13 13 18")],
+    "scripts/registered.lua": [
+        (0, "start"), (0, "start"),
+        (0, "explicit 0"), (0, "implicit 0"),
+        (20, "explicit 20"), (20, "implicit 20"),
+        (40, "explicit 40"), (40, "implicit 40"),
+    ],
+    "scripts/reference.lua": [
+        (0, "argc 0"),
+        (20, "first 20"),
+        (20, "second 20"),
+        (40, "first 40"),
+        (40, "second 40"),
+    ],
     "scripts/recursive.lua": [
         (0, "start 15 5"),
         (20, "next 20 21 6 36"),
