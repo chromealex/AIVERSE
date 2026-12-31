@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Require the standalone runner in desktop Clang jobs and keep native jobs for cross-platform checksum comparison. See [checks](../agent-handoffs/fledge-apps-desktop-ci.md).
+
 Compare native and Fledge project command callbacks using recorded replay commands, state and costs. See [checks](../agent-handoffs/fledge-apps-project-orders.md).
 
 Compare script output before an in-progress save with the native executable on POSIX. See [checks](../agent-handoffs/fledge-apps-live-pipe.md).

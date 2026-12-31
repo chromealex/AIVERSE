@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    ".github/workflows/ci.yml",
+    ".github/scripts/check-headless-runner.py",
+    ".github/scripts/test-check-headless-runner.py",
+    "docs/agent-handoffs/fledge-apps-desktop-ci.md",
     "tests/tools/fledge_project_orders.py",
     "docs/agent-handoffs/fledge-apps-project-orders.md",
     "tests/tools/fledge_headless_live.py",
