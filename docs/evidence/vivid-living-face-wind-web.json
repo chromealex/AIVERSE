@@ -1,0 +1,11 @@
+{
+  "sha": "4e1773923e4be135f0feee72cf08cc4ce7a8069c",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-wind build/output/playwright/nobody-wind-check; node tests/vivid/portrait_wind.cjs http://127.0.0.1:58094/ build/output/playwright/wind nobody iris omar; python3 -B tests/vivid/portrait_wind.py build/output/playwright/wind;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-wind-web.log.txt",
+  "sha256": "814edd65fe64baf48820fdd5abde007fc74507c1df8e5fd4a7c3ad8e3f884691"
+}

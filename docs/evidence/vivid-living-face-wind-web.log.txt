@@ -1,0 +1,70 @@
+PASS iris cavity, limbus, linear colour, three vessel layers and asymmetric sclera
+cold ready ms 2145
+cold portrait width 1261 DPR 2
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 9.300000071525574
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Nobody pupil, fold and gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 79.0 to submit 127.7 to next RAF 128.3 first age edit 127.7 pressure n=2 to submit 26.8
+cold pressure age 34 n=9 median ms to upload 20.6 in GL upload calls 18.3 to submit 40.7
+cold pressure age 8 n=9 median ms to upload 19.0 in GL upload calls 19.1 to submit 41.5
+cold pressure age 90 n=9 median ms to upload 18.9 in GL upload calls 16.3 to submit 34.0
+cold active pressure and gaze round trip across ages passed
+cold two sculpts across four ages and neutral reset passed
+cold blink 8 100 links 0 submit 9.799999952316284
+cold blink 24 100 links 0 submit 14.700000047683716
+cold blink 58 100 links 0 submit 10.399999976158142
+cold blink 90 100 links 0 submit 6.399999976158142
+cold blink 34 50 links 0 submit 4.100000023841858
+cold blink 34 100 links 0 submit 11.299999952316284
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1276
+warm portrait width 1261 DPR 2
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 16.700000047683716
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Nobody pupil, fold and gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 71.7 to submit 113.8 to next RAF 114.5 first age edit 120.3 pressure n=2 to submit 44.5
+warm pressure age 34 n=9 median ms to upload 20.3 in GL upload calls 20.8 to submit 44.4
+warm pressure age 8 n=9 median ms to upload 18.3 in GL upload calls 19.8 to submit 42.8
+warm pressure age 90 n=9 median ms to upload 19.1 in GL upload calls 2.8 to submit 26.8
+warm active pressure and gaze round trip across ages passed
+warm two sculpts across four ages and neutral reset passed
+warm blink 8 100 links 0 submit 11.399999976158142
+warm blink 24 100 links 0 submit 9
+warm blink 58 100 links 0 submit 9.100000023841858
+warm blink 90 100 links 0 submit 15.400000095367432
+warm blink 34 50 links 0 submit 9.5
+warm blink 34 100 links 0 submit 11.799999952316284
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+wind nobody 34 { links: 0, uploads: 0, allocated: 0 }
+wind nobody 8 { links: 0, uploads: 0, allocated: 0 }
+wind nobody 90 { links: 0, uploads: 0, allocated: 0 }
+PASS signed wind and dry reset nobody
+wind iris 34 { links: 0, uploads: 0, allocated: 0 }
+wind iris 8 { links: 0, uploads: 0, allocated: 0 }
+wind iris 90 { links: 0, uploads: 0, allocated: 0 }
+PASS signed wind and dry reset iris
+wind omar 34 { links: 0, uploads: 0, allocated: 0 }
+wind omar 8 { links: 0, uploads: 0, allocated: 0 }
+wind omar 90 { links: 0, uploads: 0, allocated: 0 }
+PASS signed wind and dry reset omar
+PASS scalp wind nobody 34 still-left still-right left-right 48140 48587 50906
+PASS scalp wind nobody 8 still-left still-right left-right 53575 54474 56976
+PASS scalp wind nobody 90 still-left still-right left-right 27655 27547 29623
+PASS scalp wind iris 34 still-left still-right left-right 35767 35775 37699
+PASS scalp wind iris 8 still-left still-right left-right 39672 40260 41887
+PASS scalp wind iris 90 still-left still-right left-right 18487 18318 19992
+PASS scalp wind omar 34 still-left still-right left-right 51168 51627 54237
+PASS scalp wind omar 8 still-left still-right left-right 54738 55405 57348
+PASS scalp wind omar 90 still-left still-right left-right 26805 26824 29220

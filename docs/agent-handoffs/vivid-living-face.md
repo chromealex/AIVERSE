@@ -588,3 +588,31 @@ ribbons to HumanGroomRuntime and the existing signed portrait wind.
 Keep the CPU source geometry, root positions, lashes and brows fixed.
 Use the renderer morph path for both light and shadow, exercise the
 existing Studio wind setting and route HTML5 wind through InputFlow.
+
+### Signed crosswind · 4e1773923e
+
+Merged 6.0.0 through dc60b7a993 at 76e84834b4. The preview splits
+tagged catalog scalp primitives before copying the CPU model. Only
+the render copy trades unused groom channels for four age fields.
+HumanPortraitHair projects the guide bend perpendicular to each
+segment. A shared 120 Hz guide drives the fields. Zero wind resets
+immediately. Wetness and frost attenuate motion. Rigid roots and
+unchanged brow stations are covered by vivid_face_shape.
+
+Initial web frames showed light changes alone. The ECS weather sample
+was stale when only wind changed. Including wind in that update fixed
+the opposite-direction comparison. A pilot also caught the older Iris
+bundle during staging. Rechecked after all three builds completed.
+The WebGL probe distinguishes a numeric allocation from a payload
+and counts the slice passed from the shared Wasm heap. No shader links
+or vertex payloads above 4096 bytes on tested wind changes. All nine
+scalp comparisons changed and zero restored the dry frame exactly.
+Signed Studio applies, save, reset and reload passed for all three heads.
+The native probe checks the profile and ready frames. It does not measure
+native tip displacement. Nine native checks passed. Sparse checkout
+omitted historical evidence after sync. Added missing index copies only.
+
+See docs/evidence/vivid-living-face-wind-{web,catalog,native}.log.txt.
+The wind.html comparison stays local. Motion still uses one guide,
+without individual collisions or dynamic normals. Next compare lid
+edge illumination and old-age folds against the reference under matched light.
