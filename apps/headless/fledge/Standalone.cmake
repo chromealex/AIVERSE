@@ -66,14 +66,19 @@ function(nemi_fledge_standalone_program name app entry stem)
         file(GENERATE OUTPUT "${_work}/${stem}.key" CONTENT "${_network_key}\n")
         list(APPEND _rules_inputs "${_work}/${stem}.key")
     endif()
-    if(app MATCHES "^(battle|server|netbot|actor-server|actor-probe)$")
+    if(app MATCHES "^(battle|server|netbot|actor-server|actor-probe|voxel-server)$")
         set(_system "${PROJECT_SOURCE_DIR}/engine/system/fledge")
         file(GLOB _transport CONFIGURE_DEPENDS "${_system}/*.fdg")
         list(APPEND _extra "${_system}/SocketHost.c" "${_system}/NativeCall.c" "${_system}/AppleCalls.c")
         list(APPEND _rules_inputs ${_transport} ${_extra})
     endif()
-    get_filename_component(_app_dir "${entry}" DIRECTORY)
-    get_filename_component(_file "${entry}" NAME)
+    if(IS_ABSOLUTE "${entry}")
+        get_filename_component(_entry "${entry}" ABSOLUTE)
+    else()
+        get_filename_component(_app_dir "${entry}" DIRECTORY)
+        get_filename_component(_file "${entry}" NAME)
+        set(_entry "${PROJECT_SOURCE_DIR}/apps/${_app_dir}/fledge/${_file}.fdg")
+    endif()
     add_custom_command(OUTPUT "${_work}/${stem}.c"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_work}"
         COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
@@ -81,7 +86,7 @@ function(nemi_fledge_standalone_program name app entry stem)
             --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}"
             ${_rules_args} --emit-c-only "${_work}/${stem}.pending.c"
         COMMAND "${CMAKE_COMMAND}" -E rename "${_work}/${stem}.pending.c" "${_work}/${stem}.c"
-        DEPENDS ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${PROJECT_SOURCE_DIR}/apps/${_app_dir}/fledge/${_file}.fdg"
+        DEPENDS ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${_entry}"
             "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
             "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
         VERBATIM)
