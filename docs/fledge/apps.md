@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Preserve child table identity across project callbacks and split it at archive boundaries like the Lua host. See [checks](../agent-handoffs/fledge-apps-state-alias.md).
+
 Keep project state and per-unit data in the match across callbacks, saves and rollback. See [checks](../agent-handoffs/fledge-apps-state-vm.md).
 Verify script state and live game.data aliases against the native runner, including saves, replay and timed runs. See [checks](../agent-handoffs/fledge-apps-project-state.md).
 
