@@ -434,6 +434,9 @@ finds the classes of the frameworks while the program runs, so one C file serves
 
 ## Ready, waits for its callers
 
+- `engine/net/shard/WorldShard.h`: `game/world_shard.fdg` (ECS rule factories, ownership, queries and server API)
+- `engine/net/shard/WorldShard.cpp`: `game/world_shard.fdg`, `world_regions.fdg` and `shard_journal.fdg` (distributed tick, transport, restart and audit)
+
 - `engine/net/shard/ShardJournal.h`: `shard_journal.fdg` (lease API and memory-backed crash injection)
 - `engine/net/shard/ShardJournal.cpp`: `shard_journal.fdg`, `world_wal.fdg` and `kept_file.fdg` (file-backed recovery and replacement)
 
