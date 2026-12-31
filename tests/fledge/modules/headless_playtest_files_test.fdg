@@ -1,6 +1,6 @@
 use game/headless_cli as runner
 use game/headless_generate as generate
-use game/headless_playtest as observed
+use game/offline_reports as observed
 use game_data as data
 use headless_options as cli
 

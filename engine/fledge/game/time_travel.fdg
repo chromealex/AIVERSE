@@ -4,6 +4,7 @@
 use desync as d
 use game/command
 use game/lockstep_reports as reports
+use game/lockstep_capture as live
 use game/match_run as sim
 use game/pairs
 use game/replay
@@ -80,8 +81,8 @@ fn recorded_checksum(s:Session) -> u64? {
 
 fn capture(s:Session,detail:int,values,keep:bool) -> reports.Report! {
 	if !is_open(s) { fail("open the replay first") }
-	let r=reports.capture(pairs.the(s.run),s.build,"",detail,keep,values)
-	reports.identify(r,s.rep)
+	let r=live.capture(pairs.the(s.run),s.build,"",detail,keep,values)
+	live.identify(r,s.rep)
 	return r
 }
 
@@ -239,7 +240,7 @@ fn check_restore(p:replay.Replay,build:str,make:fn(replay.Replay)->sim.Run!,kind
 			result.a=left
 			result.b=right
 			result.last_equal=max(result.last_equal,at)
-			result.diff=reports.diff(reports.capture(a,build,"",detail,false,true),reports.capture(b,build,"",detail,false,true))
+			result.diff=reports.diff(live.capture(a,build,"",detail,false,true),live.capture(b,build,"",detail,false,true))
 			return c
 		}
 		while a.g.tick<min(end,at+interval) {

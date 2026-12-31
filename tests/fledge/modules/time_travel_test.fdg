@@ -5,6 +5,7 @@ use game/digest
 use game_data as data
 use game/components
 use game/lockstep_reports as reports
+use game/lockstep_capture as live
 use game/map_grid as grid
 use game/match_run as sim
 use game/match_setup as setup
@@ -132,7 +133,7 @@ test "lockstep travel reports capture values, plain v1 and saved state without c
 	old[4]=1
 	let v1=reports.decode(old)?
 	assert !v1.head.has_values&&len(v1.parts)==len(b.parts)
-	let from=reports.from_replay(p,BUILD,100,_make,2,false,true)?
+	let from=live.from_replay(p,BUILD,100,_make,2,false,true)?
 	assert from.head.tick==12&&from.head.checksum==unchecked(u64(p.last_sum))
 }
 

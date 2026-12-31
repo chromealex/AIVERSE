@@ -2,7 +2,9 @@
 // and value formatting live in desync. GPU-TWIN and SIMD exempt for serial replay and I/O.
 use desync as d
 use game/lockstep_reports as reports
+use game/lockstep_capture as live
 use game/hash_sections
+use game/offline_reports as offline
 use game/headless_project as projects
 use game/headless_replay as files
 use game/match_run as sim
@@ -21,7 +23,7 @@ fn capture(a: options.Args, rep: replay.Replay, build: str, with_values:bool, re
 	// Native replaySimulation uses the default offline role and submits each
 	// command by value, assigning missing ticks and sequence numbers.
 	let pieces = split(a.replay, "/")
-	let report = reports.from_named_replay(rep,build,pieces[len(pieces)-1],a.desync_at,
+	let report = live.from_named_replay(rep,build,pieces[len(pieces)-1],a.desync_at,
 		record => projects.restore_role(record,read,-1,a.planet_hpa,a.vision_debug,sim.Role.Offline),
 		a.desync_detail,a.desync_state,with_values)?
 	let h = report.head
@@ -31,22 +33,10 @@ fn capture(a: options.Args, rep: replay.Replay, build: str, with_values:bool, re
 
 fn _load(path: str, read: fn(str) -> [u8]!) -> reports.Report! = reports.load(path,read)?
 
-fn _header(r: reports.Report) -> str = $"{reports.label(r)} (tick {r.head.tick}, {_sum(r.head)})"
-
-fn _diff(a,b: reports.Report) -> files.Reply {
-	let delta = reports.diff(a,b)
-	let msg = "A: "+_header(a)+"\nB: "+_header(b)+"\n"+reports.format(delta,40)
-	return files.Reply { code: !delta.comparable ? 2 : len(delta.sections)>0||delta.changed ? 1 : 0, out: msg[0..len(msg)-1], error: "" }
-}
-
-fn _compare(a: options.Args, read: fn(str) -> [u8]!) -> files.Reply! {
-	let left = _load(a.desync_diff_a, read)?
-	return _diff(left, _load(a.desync_diff_b, read)?)
-}
-
 fn run(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> files.Reply {
 	if a.desync_diff_a!="" {
-		if let reply = _compare(a, read) { return reply } else why { return _bad("desync diff: "+why) }
+		let r = offline.compare(a.desync_diff_a,a.desync_diff_b,read)
+		return files.Reply {code:r.code,out:r.out,error:r.error}
 	}
 	let text: fn(str) -> str! = name => str(read(name)?)
 	if let data = read(a.replay) {

@@ -3,6 +3,7 @@ use encoding
 use game/digest as h
 use game/hash_sections as sections
 use game/headless_desync as tool
+use game/offline_reports as offline
 use game/headless_replay as files
 use game/num
 use game/replay
@@ -104,7 +105,7 @@ test "hash sections encode, reload and compare live match values in replay repor
 	assert start.head.tick==0&&finish.head.tick==1&&finish.head.state_size>0
 	assert finish.head.has_values&&len(finish.values)>0&&!compact.head.has_values
 	assert any(finish.labels,label=>tool._text(finish,label.at,label.size)=="Transform")
-	assert tool._diff(finish,compact).code==0
-	let delta = tool._diff(start,finish)
+	assert offline._diff(finish,compact).code==0
+	let delta = offline._diff(start,finish)
 	assert delta.code==2&&contains(delta.out,"value 0: 0 vs 1")
 }

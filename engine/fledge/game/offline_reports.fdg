@@ -1,0 +1,55 @@
+// Report files are independent of project loading and the simulation.
+use desync as d
+use fs
+use game/headless_json
+use game/lockstep_reports as records
+use game_data as data
+use game_rows as rows
+use playtest_output as output
+use playtest_report as reports
+use relaunch
+
+struct Reply { code: int, out, error: str }
+
+fn save(write: fn(str, [u8]) -> bool, path, text: str) -> ! {
+	if !write(path, data.bytes_of(text)) { fail("cannot write "+path) }
+}
+
+fn report(dir: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+	return _report_files(dir,fs.list(fs.join(dir,"runs"))??[],read,write)?
+}
+
+fn _report_files(dir:str,entries:[str],read:fn(str)->[u8]!,write:fn(str,[u8])->bool) -> Reply! {
+	let folder = fs.join(dir,"runs")
+	let names = filter(entries,name=>len(name)>5&&ends_with(name,".json"))
+	sort(names)
+	if len(names)==0 { return Reply { code: 2, out: "", error: "--playtest-report: no runs in "+folder } }
+	let runs = data.new_list()
+	for name in names { push(runs.items, headless_json.parse_file(fs.join(folder,name),read)?) }
+	let list = data.write(runs)
+	let summary = reports.summary(rows.read(data.bytes_of(list))?)?
+	let info = data.parse(summary)?
+	let page = rows.read(data.bytes_of("["+summary+","+list+"]"))?
+	let path = fs.join(dir, "report.html")
+	save(write, fs.join(dir, "summary.json"), data.indented(info,2))?
+	save(write, fs.join(dir, "report.md"), reports.markdown(page)?)?
+	save(write, path, reports.html(page)?)?
+	return Reply { code: output._flag(info, "failed") ? 1 : 0, out: "Playtest report: "+path+"\n"+output._text(info, "headline"), error: "" }
+}
+
+fn _header(r: records.Report) -> str = $"{records.label(r)} (tick {r.head.tick}, {relaunch.hex16(unchecked(long(r.head.checksum)))})"
+
+fn _diff(a,b: records.Report) -> Reply {
+	let delta = records.diff(a,b)
+	let msg = "A: "+_header(a)+"\nB: "+_header(b)+"\n"+records.format(delta,40)
+	return Reply { code: !delta.comparable ? 2 : len(delta.sections)>0||delta.changed ? 1 : 0, out: msg[0..len(msg)-1], error: "" }
+}
+
+fn _compare(first,second:str, read: fn(str) -> [u8]!) -> Reply! {
+	let left = records.load(first, read)?
+	return _diff(left, records.load(second, read)?)
+}
+
+fn compare(first,second:str, read:fn(str)->[u8]!) -> Reply {
+	if let reply = _compare(first,second,read) { return reply } else why { return Reply {code:2,out:"",error:"desync diff: "+why} }
+}

@@ -281,23 +281,6 @@ static int runSoftlock(Simulation& sim, const Args& a, const Json& mapJson) {
     return int(code);
 }
 
-static int playtestReport(const Args& a) {
-    const fs::path dir(a.playtestReport);
-    std::vector<fs::path> files;
-    if (fs::is_directory(dir / "runs"))
-        for (auto& e : fs::directory_iterator(dir / "runs")) if (e.path().extension() == ".json") files.push_back(e.path());
-    std::sort(files.begin(), files.end());
-    std::vector<Json> runs;
-    for (auto& f : files) runs.push_back(Json::parseFile(f.string()));
-    if (runs.empty()) { std::fprintf(stderr, "--playtest-report: no runs in %s/runs\n", dir.generic_string().c_str()); return 2; }
-    const Json summary = playtest::summarize(runs);
-    std::ofstream(dir / "summary.json") << summary.dump();
-    std::ofstream(dir / "report.md") << playtest::reportMarkdown(summary, runs);
-    std::ofstream(dir / "report.html") << playtest::reportHtml(summary, runs);
-    std::printf("Playtest report: %s\n%s\n", (dir / "report.html").generic_string().c_str(), summary.getStr("headline").c_str());
-    return summary.getBool("failed") ? 1 : 0;
-}
-
 static ReplayMark replayMark(void* context, int32_t i) {
     auto& rep = *static_cast<Replay*>(context);
     auto [tick, sum] = i < 0 ? std::pair{rep.endTick, rep.finalChecksum} : rep.checksums[size_t(i)];
@@ -507,19 +490,6 @@ static int desyncReport(const Args& a, const Replay& rep) {
     return 0;
 }
 
-// --desync-diff A B: which state sections differ between two reports (exit 1 when they do).
-static int desyncDiff(const Args& a) {
-    net::lockstep::DesyncReport ra, rb;
-    std::string err;
-    if (!ra.load(a.desyncDiffA, &err) || !rb.load(a.desyncDiffB, &err)) { std::fprintf(stderr, "desync diff: %s\n", err.c_str()); return 2; }
-    const auto d = net::lockstep::diffDesync(ra, rb);
-    std::printf("A: %s (tick %u, %016llx)\nB: %s (tick %u, %016llx)\n%s", ra.label.c_str(), ra.tick,
-                static_cast<unsigned long long>(ra.checksum), rb.label.c_str(), rb.tick, static_cast<unsigned long long>(rb.checksum),
-                net::lockstep::formatDesyncDiff(d).c_str());
-    if (!d.comparable) return 2;
-    return d.sections.empty() && !d.checksumsDiffer ? 0 : 1;
-}
-
 static int replay(const Args& a) {
     Replay rep;
     std::string err;
@@ -613,8 +583,15 @@ int main(int argc, char** argv) {
         setenv("NEMI_PLANET_HPA", a.planetHpa ? "1" : "0", 1);
 #endif
     }
-    if (!a.desyncDiffA.empty()) return desyncDiff(a);
-    if (!a.playtestReport.empty()) { try { return playtestReport(a); } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; } }
+    if (!a.desyncDiffA.empty() || !a.playtestReport.empty()) {
+        int64_t code = 2;
+        const auto text = nemi_game_fdg_offline_report(fl_cstr(a.desyncDiffA.c_str()), fl_cstr(a.desyncDiffB.c_str()),
+                                                       fl_cstr(a.playtestReport.c_str()), {&code, 1});
+        if (text.len != 2) return 2;
+        if (text.ptr[0].len) std::fprintf(stdout, "%.*s\n", int(text.ptr[0].len), text.ptr[0].ptr);
+        if (text.ptr[1].len) std::fprintf(stderr, "%.*s\n", int(text.ptr[1].len), text.ptr[1].ptr);
+        return int(code);
+    }
     try {
         if(a.replay.empty()&&Json::parseFile(a.project+"/game.json").getStr("module","game")=="actor")return playFps(a);
         if(a.luaTwinParity)return luaTwinParity(a);

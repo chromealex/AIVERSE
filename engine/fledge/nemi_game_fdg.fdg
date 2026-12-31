@@ -19,6 +19,9 @@ use game/game
 use game/game_core
 use game/grid_fields
 use game/headless_bench
+use game/offline_reports as offline
+use encoding
+use fs
 use game/lua_tokens
 use game/script_event_names
 use game/match_transfer as transfer
@@ -302,3 +305,30 @@ fn _run_at(g: game.Game, i: int) {
 @export(nemi_game_fdg_fx_text) fn fx_text(raw:long,out:[u8]) -> int = script_numbers.fx_text(raw,out)
 @export(nemi_game_fdg_parse_base) fn parse_base(text:[u8],base:int,out:[long]) -> bool =
 	script_numbers.parse_base(text,base,out)
+
+// These commands need no project, Simulation, native scripts or match state.
+fn _read_report(file:str) -> [u8]! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return encoding.bytes(fs.read(file,0,info.size)?)
+}
+
+fn _write_report(file:str,bytes:[u8]) -> bool {
+	if let _ = fs.write(file,str(bytes)) { return true }
+	return false
+}
+
+@export(nemi_game_fdg_offline_report) fn offline_report(first,second,dir:str,code:[long]) -> [str] {
+	if first!="" {
+		let r = offline.compare(first,second,_read_report)
+		code[0] = r.code
+		return [r.out,r.error]
+	}
+	if let r = offline.report(dir,_read_report,_write_report) {
+		code[0] = r.code
+		return [r.out,r.error]
+	} else why {
+		code[0] = 2
+		return ["","error: "+why]
+	}
+}
