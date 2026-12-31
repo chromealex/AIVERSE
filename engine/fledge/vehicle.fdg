@@ -501,15 +501,36 @@ fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], 
 	let shifting = tick<r.until
 	let gear = r.gear>0 ? n[c.gears+int(r.gear)-1] : r.gear<0 ? real.minus(n[REVERSE]) : zero
 
-	// The engine turns with the driven wheels, or freely.
+	// Accumulate the radius of all driven wheels and the geometry in
+	// wheel order. Only the braking and traction counts require contact.
 	var radius = zero
 	var driven = 0
+	var spread = zero
+	var front = zero
+	var rear = zero
+	var braked = 0
+	var held = 0
+	var pushed = 0
+	var steers = false
 	for i in 0..many {
-		if (c.w[COUNTS+i]&DRIVEN)!=0 {
+		let x = n[c.wheels+4*i]
+		let z = n[c.wheels+4*i+2]
+		spread = spread+(x*x+z*z)
+		front = real.most(front, z)
+		rear = real.least(rear, z)
+		let does = c.w[COUNTS+i]
+		if does&DRIVEN!=0 {
 			radius = radius+n[c.wheels+4*i+3]
 			driven += 1
 		}
+		if !_touches(k, i) { continue }
+		steers = steers||does&STEERED!=0
+		if does&BRAKED!=0 { braked += 1 }
+		if does&HAND!=0 { held += 1 }
+		if does&DRIVEN!=0 { pushed += 1 }
 	}
+
+	// The engine turns with the driven wheels, or freely.
 	radius = real.part(radius, driven)
 	let coupled = speed_along/radius*real.ratio(dt, 9549297, 1000000)*real.size(gear)*n[FINAL]
 	if r.gear==0||shifting {
@@ -529,29 +550,11 @@ fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], 
 
 	// The tyres: load, the limit of the grip, the slip to the side, and both forces inside a circle.
 	let share = real.part(mass, many)
-	var spread = zero
-	var front = zero
-	var rear = zero
-	var braked = 0
-	var held = 0
-	var pushed = 0
-	for i in 0..many {
-		let x = n[c.wheels+4*i]
-		let z = n[c.wheels+4*i+2]
-		spread = spread+(x*x+z*z)
-		front = real.most(front, z)
-		rear = real.least(rear, z)
-		if !_touches(k, i) { continue }
-		let does = c.w[COUNTS+i]
-		if does&BRAKED!=0 { braked += 1 }
-		if does&HAND!=0 { held += 1 }
-		if does&DRIVEN!=0 { pushed += 1 }
-	}
 	let base = front-rear
 	let shifted = zero<base ? mass*r.pull*n[CENTRE]/base/real.most(one, real.part(real.whole(dt, many), 2)) : zero
-	let sprung = zero<n[STIFFNESS]
-	let u = _springs(c, k)
-	if sprung { _loads(c, u, _pose(r)) }
+	// The static load model needs none of the six suspension arrays.
+	let springs: Springs[T]? = zero<n[STIFFNESS] ? _springs(c, k) : none
+	if let u = springs { _loads(c, u, _pose(r)) }
 	var force_x = zero
 	var force_z = zero
 	var twist = zero
@@ -561,25 +564,28 @@ fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], 
 	var slips = 0
 	var grounded = 0
 	let omega = r.turning*_tau(dt)
+	// Every steered wheel sees the same orientation during this step.
+	let co = steers ? real.cosine(r.steer) : one
+	let si = steers ? real.sine(r.steer) : zero
+	let steered_x = fx*co+fz*si
+	let steered_z = fz*co-fx*si
+	let static_load = springs==none ? real.part(mass*n[GRAVITY], many) : zero
+	let wheel_push = pushed>0 ? real.part(push, pushed) : zero
+	let foot_force = braked>0&&zero<brake ? real.part(n[BRAKES]*brake*h.brakes, braked) : zero
+	let hand_force = held>0&&p.hand ? real.part(n[HANDBRAKE], held) : zero
 	for i in 0..many {
 		let x = n[c.wheels+4*i]
 		let z = n[c.wheels+4*i+2]
 		let does = c.w[COUNTS+i]
 		let row = WHEEL+5*i
-		if sprung { told[row+1] = real.most(u.comp[i], zero) }
+		if let u = springs { told[row+1] = real.most(u.comp[i], zero) }
 		if !_touches(k, i) { continue }
 		grounded += 1
 		let alone = len(k.touch)>0
 		rolls = rolls+(alone ? k.wheels[3*i+1] : one)
 		let grip = k.grip*(alone ? k.wheels[3*i] : one)*h.grip
-		var wx = fx
-		var wz = fz
-		if does&STEERED!=0 {
-			let co = real.cosine(r.steer)
-			let si = real.sine(r.steer)
-			wx = fx*co+fz*si
-			wz = fz*co-fx*si
-		}
+		let wx = does&STEERED!=0 ? steered_x : fx
+		let wz = does&STEERED!=0 ? steered_z : fz
 		let sx = wz
 		let sz = real.minus(wx)
 		let px = vx+rx*(omega*z)-fx*(omega*x)
@@ -587,27 +593,27 @@ fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], 
 		let rolling = px*wx+pz*wz
 		let sliding = px*sx+pz*sz
 		var load = zero
-		if sprung {
+		if let u = springs {
 			load = u.load[i]
 		} else {
-			load = real.most(zero, real.part(mass*n[GRAVITY], many)+(zero<z ? real.minus(shifted) : z<zero ? shifted : zero))
+			load = real.most(zero, static_load+(zero<z ? real.minus(shifted) : z<zero ? shifted : zero))
 		}
 		let limit = n[FRICTION]*load*grip
-		var fl = does&DRIVEN!=0&&pushed>0 ? real.part(push, pushed) : zero
+		var fl = does&DRIVEN!=0 ? wheel_push : zero
 		var side = one
-		let stop = share*real.size(rolling)/dt
-		var braking = false
+		let foot = does&BRAKED!=0&&braked>0&&zero<brake
+		let hand = does&HAND!=0&&held>0&&p.hand
+		let braking = foot||hand
+		let stop = braking ? share*real.size(rolling)/dt : zero
 		var mark = TOUCHES
-		if does&BRAKED!=0&&braked>0&&zero<brake {
-			let b = real.least(real.part(n[BRAKES]*brake*h.brakes, braked), stop)
+		if foot {
+			let b = real.least(foot_force, stop)
 			fl = fl-_sign(rolling)*b
 			stopping = stopping+b
-			braking = true
 		}
-		if does&HAND!=0&&held>0&&p.hand {
-			fl = real.minus(_sign(rolling))*real.least(real.part(n[HANDBRAKE], held), stop)
+		if hand {
+			fl = real.minus(_sign(rolling))*real.least(hand_force, stop)
 			side = n[HAND_GRIP]
-			braking = true
 		}
 		if braking { mark |= BRAKES_ON }
 		var slipping = false
@@ -693,7 +699,7 @@ fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], 
 		r.drifting = false
 		_tell(log, DRIFT_END, 0)
 	}
-	if sprung { _bounce(c, u, r, dt, told[ALONG], across, n[GRAVITY]*(grounded>0 ? k.ny : one)) }
+	if let u = springs { _bounce(c, u, r, dt, told[ALONG], across, n[GRAVITY]*(grounded>0 ? k.ny : one)) }
 	var skids = r.drifting
 	for i in 0..many { skids = skids||marks[i]&LOCKED!=0 }
 	marks[many] = skids ? 1 : 0
