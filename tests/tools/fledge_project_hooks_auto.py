@@ -1,0 +1,109 @@
+"""Check headless AUTO with project Lua hooks and a pinned Fledge checkout."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from fledge_project_hooks import SCRIPTS, project
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.fledge.headless_data import inputs
+
+
+def exercise(work, checkout):
+    build = work / "build"
+    sample = work / "project with spaces"
+    sample.mkdir()
+    game = project(sample, "scripts/direct.lua", SCRIPTS["scripts/direct.lua"])
+
+    def configure(expected, mode="deterministic"):
+        result = subprocess.run(["cmake", "-S", ROOT / "tests/tools/fledge_headless_targets",
+                                 "-B", build, "-DEXPECT=TRACK", f"-DNEMI_CONTENT_DIR={game}",
+                                 f"-DNEMI_FLEDGE_SOURCE={checkout}", f"-DNEMI_NUMERIC_MODE={mode}"],
+                                capture_output=True, timeout=180)
+        assert not result.returncode, "CMake configuration failed"
+        actual = (build / "selection.txt").read_text()
+        assert actual == expected, (mode, actual, expected)
+
+    def verify(expect):
+        result = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                                capture_output=True, timeout=180)
+        if expect:
+            assert not result.returncode, "unchanged project failed validation"
+        else:
+            assert result.returncode and b"Project inputs changed" in result.stderr
+
+    # Without a compiler no new simulation registration is allowed.
+    try:
+        inputs(game, bound=True, catalog=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unverified hook accepted")
+
+    configure("ON")
+    verify(True)
+    # The project script is a JSON input to the trusted factory. Even a
+    # supported edit needs reconfiguration if its timestamp is preserved.
+    direct = game / "scripts/direct.lua"
+    stamp = direct.stat()
+    original = direct.read_bytes()
+    direct.write_bytes(original.replace(b"600", b"601"))
+    os.utime(direct, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify(False)
+    direct.write_bytes(original)
+
+    game = work / "multi"
+    maps = game / "maps"
+    maps.mkdir(parents=True)
+    entries = []
+    for i, (name, body) in enumerate(SCRIPTS.items()):
+        script = game / name
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_bytes(body.encode())
+        entry = f"maps/{i}.json"
+        (game / entry).write_text(json.dumps({"scripts": [name]}))
+        entries.append({"file": entry})
+    (game / "game.json").write_text(json.dumps({"maps": entries}))
+    (game / "rules.json").write_text("{}")
+    configure("ON", "float")
+    verify(True)
+
+    # A swapped pair preserves the complete set of sources and sequences.
+    a, b = maps / "2.json", maps / "3.json"
+    first, second = a.read_bytes(), b.read_bytes()
+    for path, replacement in ((a, second), (b, first)):
+        stamp = path.stat()
+        path.write_bytes(replacement)
+        os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify(False)
+    a.write_bytes(first)
+    b.write_bytes(second)
+
+    # Separate maps may choose the override or direct dispatch. One map
+    # cannot bind both, since a direct call would bypass the override.
+    mixed = maps / "1.json"
+    initial = mixed.read_bytes()
+    mixed.write_text(json.dumps({"scripts": ["scripts/std/triggers.lua", "scripts/direct.lua"]}))
+    configure("OFF")
+    mixed.write_bytes(initial)
+
+    # One unsupported map forces the native runner for the entire project.
+    handler = game / "scripts/every.lua"
+    handler.write_text('every(1, function(tick)\n')
+    configure("OFF")
+    handler.write_bytes(SCRIPTS["scripts/every.lua"].encode())
+    configure("ON")
+    verify(True)
+    # GLOB CONFIGURE_DEPENDS sees newly added files during configuration.
+    (game / "scripts/extra.lua").write_text("return true")
+    configure("OFF")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        exercise(Path(work), Path(sys.argv[1]).resolve())
+    print("CMake validates project hooks with the runtime factory.")

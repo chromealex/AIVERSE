@@ -134,6 +134,8 @@ if(NEMI_BUILD_TESTS)
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_auto.py"
                 "${NEMI_FLEDGE_SOURCE}" "${NEMI_TEMPLATES_DIR}")
         endif()
+        add_test(NAME fledge_project_hooks_auto COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_project_hooks_auto.py" "${NEMI_FLEDGE_SOURCE}")
         add_test(NAME fledge_headless_auto_lab COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto_lab.py" "${NEMI_FLEDGE_SOURCE}")
     endif()

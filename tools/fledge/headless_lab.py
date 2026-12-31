@@ -37,7 +37,7 @@ def _lab_pins(text, sequence):
     return hashes
 
 
-def _wizard(root, names, sequences, wizard):
+def _factory(root, names, sequences, wizard):
     # All maps share one interpreter launch. Pass only data to a fixed entry
     # point in the engine package. Never compile or run project files.
     sources = {name: (root / name).read_bytes().decode("utf-8")
@@ -46,10 +46,13 @@ def _wizard(root, names, sequences, wizard):
                          ensure_ascii=False).encode("utf-8")
     # CMake carries the digest of the accepted input in the generated build
     # rule. Rebuilding unchanged data does not require compiling the checker.
-    digest = hashlib.sha256(payload).hexdigest()
+    # Swapping two maps' registrations preserves the set passed to the
+    # parser. Bind the build guard to their individual ordered lists too.
+    assignments = json.dumps(sequences, sort_keys=True).encode("utf-8")
+    digest = hashlib.sha256(payload + b"\0" + assignments).hexdigest()
     if wizard.check:
         if digest != wizard.wizard_digest:
-            raise ValueError("wizard scripts or map registrations changed")
+            raise ValueError("scripts or map registrations changed")
         return
     engine = Path(__file__).resolve().parents[2] / "engine/fledge"
     command = [wizard.wizard_compiler, "run", "--interpret"]
@@ -62,9 +65,9 @@ def _wizard(root, names, sequences, wizard):
             result = subprocess.run([*command, "tools/wizard_catalog.fdg", path], cwd=engine,
                                     stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError("wizard validation timed out") from exc
+            raise ValueError("script validation timed out") from exc
     if result.returncode or result.stdout.strip() != b"ok":
-        raise ValueError("invalid wizard registration")
+        raise ValueError("invalid script registration")
     wizard.wizard_digest = digest
 
 
@@ -72,17 +75,22 @@ def check_catalog(root, names, sequences, views, wizard=None):
     """Match the built-in simulation, never the project directory name."""
     if not any(sequences.values()):
         raise ValueError("missing catalog entries")
-    if wizard and any(entry.startswith("scripts/wizard/")
-                      for row in sequences.values() for entry in row):
-        return _wizard(root, set(names) - views, sequences, wizard)
     if wizard and wizard.wizard_digest:
-        raise ValueError("wizard registration removed")
+        return _factory(root, set(names) - views, sequences, wizard)
     text = _registrations()
     # Match the binding for each map independently. A helper shared by
     # multiple registrations must satisfy every pin, even across CRLF variants.
+    try:
+        registrations = [_catalog_pins(text, ordered) for ordered in set(sequences.values())]
+    except ValueError:
+        # Only the pinned checkout can inspect unknown hook sequences or
+        # wizard data. Never upgrade a static build to a new registration.
+        if not wizard or wizard.check:
+            raise
+        return _factory(root, set(names) - views, sequences, wizard)
     hashes = {}
-    for ordered in set(sequences.values()):
-        for name, pins in _catalog_pins(text, ordered).items():
+    for registration in registrations:
+        for name, pins in registration.items():
             allowed = set(pins.split("|")) & set(hashes.get(name, pins).split("|"))
             hashes[name] = "|".join(sorted(allowed))
     _check_sources(root, set(names) - (views - set(hashes)), hashes)

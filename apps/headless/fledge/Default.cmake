@@ -324,9 +324,9 @@ function(nemi_headless_default result)
             set(binding --view-only)
         elseif(extensions AND NOT NEMI_FLEDGE_RULES)
             set(binding --bound --catalog)
-            # A prebuilt kit cannot run the engine's wizard table reader at
-            # configure time. Only offer this extension with a pinned checkout.
-            if(NOT _kit_candidate AND NEMI_FLEDGE_SOURCE AND IS_DIRECTORY "${NEMI_CONTENT_DIR}/scripts/wizard")
+            # Known registrations use their pins. Wizard data and custom
+            # hooks also need the runtime factory from a pinned checkout.
+            if(NOT _kit_candidate AND NEMI_FLEDGE_SOURCE)
                 set(check_timeout 75)
                 list(APPEND binding "--wizard-compiler=${NEMI_FLEDGE_SOURCE}/target/release/fledge${CMAKE_EXECUTABLE_SUFFIX}"
                     "--wizard-work=${CMAKE_CURRENT_BINARY_DIR}")
@@ -335,6 +335,11 @@ function(nemi_headless_default result)
                 endif()
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                     "${PROJECT_SOURCE_DIR}/engine/fledge/tools/wizard_catalog.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_hooks.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/project_log.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_tick.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_syntax.fdg"
+                    "${PROJECT_SOURCE_DIR}/engine/fledge/game/twin_sandbox.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_binding.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_data.fdg"
                     "${PROJECT_SOURCE_DIR}/engine/fledge/game/wizard_bonus.fdg"
