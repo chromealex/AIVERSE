@@ -1,6 +1,7 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
 use agent_link
 use amounts
+use community_catalog
 use device_session
 use foresight
 use game_data
@@ -278,6 +279,10 @@ use process_forms
 @export(nemi_fdg_session_status) fn session_status(session: str, flags: [bool], queued: int, every: f64, row: [f64], steps: [int]) -> str {
 	return device_session.status(session, flags, queued, every, row, steps)
 }
+
+// A missing fact or option has no prompt text. Never send a fallback label.
+@export(nemi_fdg_community_description) fn community_description(catalog, strategy, dialogue: u64, option: bool, id: long) -> str =
+	community_catalog.describe(catalog, strategy, dialogue, option, id)??""
 
 // Whether the player of a map can get stuck (softlock.fdg): the map and the answer are rows of whole numbers.
 @export(nemi_fdg_softlock_statuses) fn softlock_statuses() -> [str] = softlock.status_names()

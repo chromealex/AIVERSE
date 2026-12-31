@@ -1,5 +1,6 @@
 // CommunityLlmHost.cpp. The spool is polled only between completed steps.
 // GPU-TWIN and SIMD exempt for serial file IO and authority checks.
+use community_catalog
 use game/ai_llm_bridge as llm
 use game/ai_llm_host as host
 use game/community_replay as files
@@ -11,32 +12,8 @@ use game/match_run as run
 use game/pairs
 use game/replay
 
-fn describe(catalog: u64, option: bool, id: long) -> str? {
-	if catalog==strategy.CATALOG {
-		if option {
-			if id==1 { return "Prefer resource node 1 on a future legal unscored trip" }
-			if id==2 { return "Prefer resource node 2 on a future legal unscored trip" }
-			return none
-		}
-		if id==1 { return "Speaker curiosity, 0 to 1000" }
-		if id==2 { return "Retained firsthand successful deliveries at node 1" }
-		if id==3 { return "Retained firsthand empty trips at node 1" }
-		if id==4 { return "Retained firsthand successful deliveries at node 2" }
-		if id==5 { return "Retained firsthand empty trips at node 2" }
-	} else if catalog==story.DIALOGUE_CATALOG {
-		if option {
-			if id==1 { return "Acknowledge the delivery review without disclosing node information" }
-			if id==2 { return "Share the historical successful delivery from resource node 1" }
-			if id==3 { return "Share the historical successful delivery from resource node 2" }
-			return none
-		}
-		if id==1 { return "Directed trust toward listener, 0 to 1000" }
-		if id==2 { return "Speaker sociability, 0 to 1000" }
-		if id==3 { return "Retained firsthand successful delivery memories at node 1" }
-		if id==4 { return "Retained firsthand successful delivery memories at node 2" }
-	}
-	return none
-}
+fn describe(catalog: u64, option: bool, id: long) -> str? =
+	community_catalog.describe(catalog, strategy.CATALOG, story.DIALOGUE_CATALOG, option, id)
 
 fn ticks(text: str) -> long! {
 	let s = trim(text)
