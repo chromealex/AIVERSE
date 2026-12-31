@@ -1,5 +1,11 @@
 // The same lifecycle as the road_race template, without external assets.
 use game/archive
+use game/driving
+use game/num
+use game/race_course as course
+use game/race_bot
+use game/vec
+use game/vehicle_controllers as cars
 use game/match_run as run
 use game/match_setup as setup
 use game/pairs
@@ -105,4 +111,53 @@ test "race restore validates started rows and does not relabel them as pending" 
 	assert !_accepted(bytes)
 	pop(x.racers)
 	assert !_accepted(_record(x))
+}
+
+fn _unchanged(before:[u8],x:race.RaceState) {
+	let after = _record(x)
+	assert len(before)==len(after)
+	for i in 0..len(before) { assert before[i]==after[i] }
+}
+
+test "race restore leaves countdown counters untouched on bad samples" {
+	let r = _open()?
+	assert run.step(r)
+	let x = pairs.the(r.g.race_state)
+	let race_ = pairs.the(driving.driving_data_of(r.g).race)
+	let s = x.session
+	s.phase = session.RacePhase.Countdown
+	s.go_tick = s.last_tick+1
+	s.race.racers[1].slow_for = 2
+	let before = _record(x)
+	let bad = course.RaceSample { racer:1, position:vec.new_v3(), velocity:vec.new_v3() }
+	assert session.valid2(s)
+	assert session.step_race_session(race_.course,race_.config,s,s.go_tick,[bad,bad],[])==none
+	_unchanged(before,x)
+	assert session.step_race_session(race_.course,race_.config,s,s.go_tick,[bad],[])!=none
+	assert s.phase==session.RacePhase.Running
+}
+
+test "race restore rejects a late bot error without committing earlier pedals" {
+	let r = _open()?
+	assert run.step(r)
+	let x = pairs.the(r.g.race_state)
+	let race_ = pairs.the(driving.driving_data_of(r.g).race)
+	let s = x.session
+	s.phase = session.RacePhase.Running
+	let tick = max(s.go_tick,s.last_input_tick+1)
+	let drivers:[session.RaceDriver] = []
+	for id in 1..3 {
+		s.bots[id] = race_bot.new_race_bot_state()
+		push(drivers,session.RaceDriver { racer:id,position:vec.new_v3(),velocity:vec.new_v3(),
+			yaw:num.zero(),input:cars.new_vehicle_input() })
+	}
+	s.bots[2].last_tick = tick
+	s.bots[2].initialized = true
+	let before = _record(x)
+	assert session.valid2(s)
+	assert session.race_session_inputs(race_.config,race_.line,s,tick,drivers)==none
+	_unchanged(before,x)
+	s.bots[2].initialized = false
+	assert session.race_session_inputs(race_.config,race_.line,s,tick,drivers)!=none
+	assert s.bots[1].last_tick==tick&&s.bots[2].last_tick==tick
 }

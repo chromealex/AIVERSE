@@ -224,58 +224,59 @@ fn step_race_session(course: race_course.RaceCourse, cfg: RaceSessionConfig, s: 
 	if !valid(cfg)||!valid2(s)||!vehicle_controllers.tick_ok(s.initialized, s.last_tick, tick) {
 		return none
 	}
-	let next = clone_race_session_state(s)
 	let report = new_race_session_report()
-	if next.phase==RacePhase.Finished {
-		next.last_tick = tick
-		next.initialized = true
-		become_race_session_state(s, next)
+	if s.phase==RacePhase.Finished {
+		s.last_tick = tick
+		s.initialized = true
 		return report
 	}
-	let running = tick>=next.go_tick
-	if next.phase==RacePhase.Countdown&&running {
+	let running = tick>=s.go_tick
+	// step_race validates its scratch rows before updating the state. Only
+	// the countdown transition needs a private copy for its counter reset.
+	let starting = s.phase==RacePhase.Countdown&&running
+	let race = starting ? race_course.clone_race_state(s.race) : s.race
+	if starting {
 		// Standing on the grid is not being stuck: the counters start with the race.
-		for key in pairs.in_order_of_keys(next.race.racers) {
-			next.race.racers[key].slow_for = 0
-			next.race.racers[key].wrong_way_for = 0
+		for key in pairs.in_order_of_keys(race.racers) {
+			race.racers[key].slow_for = 0
+			race.racers[key].wrong_way_for = 0
 		}
-		next.phase = RacePhase.Running
-		push(report.session, RaceSessionEventKind.Started)
 	}
 	// Respawn requests before the start are meaningless: the grid holds everybody.
-	let requests: [long] = []
-	if running {
-		pairs.become(requests, respawn_requests)
-	}
+	let requests: [long] = running ? respawn_requests : []
 	let race_cfg = race_course.clone_race_config(cfg.race)
 	if !running {
 		race_cfg.stuck_ticks = 0
 		race_cfg.respawn_wrong_way_ticks = 0
 	}
-	let stepped = race_course.step_race(course, race_cfg, next.race, tick, samples, requests)
+	let stepped = race_course.step_race(course, race_cfg, race, tick, samples, requests)
 	if stepped==none {
 		return none
 	}
+	if starting {
+		s.race = race
+		s.phase = RacePhase.Running
+		push(report.session, RaceSessionEventKind.Started)
+	}
 	report.race = pairs.the(stepped)
-	next.standings = clones.clone_list_race_standing(report.race.standings)
-	if !next.first_finished {
+	s.standings = clones.clone_list_race_standing(report.race.standings)
+	if !s.first_finished {
 		for e in report.race.events {
 			if e.kind==race_course.RaceEventKind.Finished {
-				next.first_finished = true
-				next.first_finish_tick = tick
+				s.first_finished = true
+				s.first_finish_tick = tick
 				break
 			}
 		}
 	}
-	let over = race_course.race_finished(next.race)||next.first_finished&&cfg.finish_grace_ticks!=0&&tick>=next.first_finish_tick+cfg.finish_grace_ticks||cfg.timeout_ticks!=0&&tick>=next.go_tick+cfg.timeout_ticks
+	let over = race_course.race_finished(s.race)||s.first_finished&&cfg.finish_grace_ticks!=0&&tick>=s.first_finish_tick+cfg.finish_grace_ticks||cfg.timeout_ticks!=0&&tick>=s.go_tick+cfg.timeout_ticks
 	if over {
-		next.phase = RacePhase.Finished
-		next.end_tick = tick
+		s.phase = RacePhase.Finished
+		s.end_tick = tick
 		push(report.session, RaceSessionEventKind.Ended)
 	}
-	next.last_tick = tick
-	next.initialized = true
-	become_race_session_state(s, next)
+	s.last_tick = tick
+	s.initialized = true
 	return report
 }
 
@@ -329,25 +330,28 @@ fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: Race
 	if len(s.bots)>0&&(line==none||!race_bot.valid3(pairs.the(line))) {
 		return none
 	}
-	let next = clone_race_session_state(s)
+	// Decisions may fail after earlier bots moved. Commit only the bot
+	// memories once every driver succeeded, as in RaceSession.h.
+	let bots = clones.clone_map_long_race_bot_state(s.bots)
+	var prepared: race_bot.Prepared? = none
 	let out: [RaceSessionInput] = []
-	let running = race_session_running(next, tick)
-	let racers = len(next.race.racers)
+	let running = race_session_running(s, tick)
+	let racers = len(s.race.racers)
 	for d in order {
 		let r = new_race_session_input()
 		r.racer = pairs.the(d).racer
 		let bot = pairs.the(d).racer
-		r.bot = !!has(next.bots, bot)
-		let progress = next.race.route.racers[pairs.the(d).racer]
+		r.bot = !!has(bots, bot)
+		let progress = s.race.route.racers[pairs.the(d).racer]
 		if !running||progress.finished {
 			r.input.brake = num.of(1)
 			r.input.handbrake = true
-			push(out, clone_race_session_input(r))
+			push(out, r)
 			continue
 		}
 		if !r.bot {
 			r.input = vehicle_controllers.clone_vehicle_input(pairs.the(d).input)
-			push(out, clone_race_session_input(r))
+			push(out, r)
 			continue
 		}
 		let opponents: [race_bot.RaceBotOpponent] = []
@@ -357,20 +361,21 @@ fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: Race
 			}
 		}
 		var place: long = 1
-		let st = race_session_standing(next, pairs.the(d).racer)
+		let st = race_session_standing(s, pairs.the(d).racer)
 		if st!=none {
 			place = min(max(pairs.the(st).place, 1), racers)
 		}
-		let decision = race_bot.step_race_bot(cfg.bot, pairs.the(line), next.bots[bot], tick, race_bot.RaceBotView { position: pairs.the(d).position, velocity: pairs.the(d).velocity, yaw: pairs.the(d).yaw, place: place, racers: racers, opponents: opponents })
+		if prepared==none { prepared = race_bot.prepare(cfg.bot, pairs.the(line)) }
+		let decision = race_bot.step_prepared(pairs.the(prepared), bots[bot], tick, race_bot.RaceBotView { position: pairs.the(d).position, velocity: pairs.the(d).velocity, yaw: pairs.the(d).yaw, place: place, racers: racers, opponents: opponents })
 		if decision==none {
 			return none
 		}
-		r.input = vehicle_controllers.clone_vehicle_input(pairs.the(decision).input)
-		push(out, clone_race_session_input(r))
+		r.input = pairs.the(decision).input
+		push(out, r)
 	}
-	next.last_input_tick = tick
-	next.inputs_initialized = true
-	become_race_session_state(s, next)
+	s.last_input_tick = tick
+	s.inputs_initialized = true
+	s.bots = bots
 	return out
 }
 
