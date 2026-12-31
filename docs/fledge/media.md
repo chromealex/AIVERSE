@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Check replica schema and server transport against ReplicaServer and ReplicaSchema with local connections. See [checks](../agent-handoffs/fledge-media-replica-authority.md).
+
 Run the native 100-client authority scenario against the same sparse world in Fledge and compare traffic and command retention. See [checks](../agent-handoffs/fledge-media-authority-stress.md).
 
 Serialize captured actor snapshots with the live record codec and count nonempty deltas before transport limits. Compare with Session.cpp. See [checks](../agent-handoffs/fledge-media-actor-snapshot-records.md).

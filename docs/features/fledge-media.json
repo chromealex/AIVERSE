@@ -3,6 +3,10 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/replica_schema.fdg",
+    "engine/fledge/replica_authority.fdg",
+    "tests/fledge/modules/replica_authority_test.fdg",
+    "docs/agent-handoffs/fledge-media-replica-authority.md",
     "tests/fledge/modules/actor_authority_stress_test.fdg",
     "docs/agent-handoffs/fledge-media-authority-stress.md",
     "tests/fledge/modules/actor_snapshot_records_test.fdg",

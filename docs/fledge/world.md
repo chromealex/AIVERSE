@@ -1,5 +1,11 @@
 # Fledge in the engine: world
 
+Check per-tick vehicle contact order and reuse entity rows while positions and health change. See [checks](../agent-handoffs/fledge-world-vehicle-frame.md).
+
+Move native match order batches into the existing Fledge worker lanes. Check the submitted job count, serial and changing widths, checksums and rollback. See [checks](../agent-handoffs/fledge-world-match-worker-lanes.md).
+
+Compare racing bot decisions against native actions and time the full decision loop. See [checks](../agent-handoffs/fledge-world-race-bot-fast.md).
+
 Check idle cars against the seat solver including occupant validation and forced ejections. See [checks](../agent-handoffs/fledge-world-vehicle-idle.md).
 
 Reuse validated course rows in a single session step. Check invalid drivers and compare race archives. See [checks](../agent-handoffs/fledge-world-race-session.md).
