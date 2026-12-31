@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Read copied ECS pools directly from retained pages until an array or mutable row is borrowed. See [checks](../agent-handoffs/fledge-core-ecs-packed.md).
+
 Make COW mode changes atomic for fallible copy constructors and track shared pool ownership. See [checks](../agent-handoffs/fledge-core-ecs-cow.md).
 
 Exercise rollback of late component pages and resource cells in a combined headless test build. See [checks](../agent-handoffs/fledge-core-ecs-detach.md).
