@@ -27,6 +27,22 @@ int main(){try{
   check(lids.apply(animated,0)&&animated[0].w[4]==0&&animated[0].w[2]==0,"animated eyes reopen");
   check(animated[0].t.x==.5f&&animated[0].w[1]==.9f,"overlay changed animation");
   check(lids.bind(head,{{"VIVID_AGE_8",1}})&&lids.apply(animated,1)&&animated[0].w[3]==1&&animated[0].w[4]==0,"rebind after age edit");
+  mesh.morphTargetNames.push_back("VIVID_TRANSFER_58");
+  const auto mature=vivid::portraitCatalogMatureWeight();
+#if NEMI_VIVID_AGE
+  check(std::abs(mature-.2458963f)<1e-5f,"catalog age curve");
+#endif
+  check(lids.bind(head,{})&&lids.apply(animated,1)&&animated[0].w[2]==mature&&
+        animated[0].w[4]==1-mature,"catalog neutral blink");
+  for(int slot:{0,2,3,4}) {
+   std::map<std::string,float> age{{"VIVID_TRANSFER_58",(slot==2?1.f:0.f)-mature}};
+   if(slot==0)age["VIVID_TRANSFER_90"]=1;
+   if(slot==3)age["VIVID_TRANSFER_8"]=1;
+   check(lids.bind(head,age)&&lids.apply(animated,.5f),"catalog blink anchor");
+   for(int i:{0,2,3,4})check(std::abs(animated[0].w[i]-(slot==i?.5f:0.f))<1e-6f,"wrong catalog blink");
+  }
+  check(!lids.bind(head,{{"VIVID_TRANSFER_8",1.2f}})&&!lids.available(),"invalid catalog age blend");
+  mesh.morphTargetNames.pop_back();
   animated.clear();
   check(!lids.apply(animated,1),"stale actor pose");
   mesh.morphTargetNames.pop_back();

@@ -52,10 +52,8 @@ struct Contact {
         regions.landmarks=sculpts.at(sculpt).landmarks;
         for(bool left:{false,true})vivid::appendCheekContact(regions,{},left,studioPortrait?age:0.f);
         brushes.capture(head,regions);
-#ifdef NEMI_PORTRAIT_MEASURED
         const bool available=lids.bind(head,shape.ageTargets);
         EM_ASM({document.getElementById("lids").hidden=!$0;},available);
-#endif
     }
     std::array<vivid::CheekMotion,2> cheeks;
     std::array<render::float3,2> uploaded{};

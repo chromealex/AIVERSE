@@ -6,8 +6,11 @@
 #include <cmath>
 
 namespace nemi::vivid {
-// Preview age is already baked into the vertex buffer. Only apply the
-// relative lid deltas here. The rest shape is the 58-year anchor.
+// Invert the signed age offsets with the same curve as resolveHumanAge.
+float portraitCatalogMatureWeight();
+
+// Preview age is already baked into the vertex buffer. Apply only
+// the relative lid deltas, preserving the original pose channels.
 class HumanPortraitBlink {
     render::Pose pose;
     size_t node=0;
@@ -22,15 +25,19 @@ public:
             const auto& mesh=head.meshes[index];
             if(mesh.name!="VividHead")continue;
             const auto& names=mesh.morphTargetNames;
-            constexpr int anchors[]={8,24,90,58};
+            const bool catalog=std::find(names.begin(),names.end(),"VIVID_TRANSFER_58")!=names.end();
+            // The unrecorded anchor is 24 on catalog heads and 58 on
+            // the measured head. Consume its residual last.
+            const int anchors[]={8,catalog?58:24,90,catalog?24:58};
             float remaining=1;
             for(size_t i=0;i<slots.size();++i){
                 const auto age=std::to_string(anchors[i]);
                 auto it=std::find(names.begin(),names.end(),"VIVID_BLINK_"+age);
                 if(it==names.end() || it-names.begin()>=render::kMaxMorphTargets)return false;
                 slots[i]=size_t(it-names.begin());
-                auto weight=ages.find("VIVID_AGE_"+age);
+                auto weight=ages.find((catalog?"VIVID_TRANSFER_":"VIVID_AGE_")+age);
                 factors[i]=i==3?remaining:weight==ages.end()?0.f:weight->second;
+                if(catalog && anchors[i]==58)factors[i]+=portraitCatalogMatureWeight();
                 if(!std::isfinite(factors[i]) || factors[i]<-.00001f)return false;
                 factors[i]=std::max(0.f,factors[i]);
                 remaining-=factors[i];

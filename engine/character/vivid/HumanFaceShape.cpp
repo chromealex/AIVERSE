@@ -1,4 +1,5 @@
 #include "HumanFaceShape.h"
+#include "HumanPortraitGaze.h"
 #if NEMI_VIVID_CONTACT
 #include "FaceContact.h"
 #endif
@@ -12,6 +13,15 @@
 #include <limits>
 namespace nemi::vivid {
 using namespace render;
+
+float portraitCatalogMatureWeight() {
+#if NEMI_VIVID_AGE
+ return float(vivid_age_weight(58,34));
+#else
+ return 0.f;
+#endif
+}
+
 namespace {
 constexpr AppearanceField fields[]={
  {"width","Ширина лица",-.3f,.3f,0},{"height","Высота лица",-.25f,.25f,0},

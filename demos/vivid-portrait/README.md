@@ -418,3 +418,30 @@ python3 -B tests/vivid/portrait_youth.py "$ANCHORS/live" "$OMAR_BROWS" "$OMAR_CH
 The cheek comparison uses twelve depth windows in the eye-centred
 frame. It measures local fit and cannot establish likeness or age
 perception for the complete portrait.
+
+### Catalog eyelids
+
+Use anchors exported with `--blink` and run the lid pass after the
+brows. It reads the ratio of upper to lower lid travel and globe
+retraction from each measured pose. The recipient margins define
+the closure curve. Lashes use the same deformation. This is a fit
+to the catalog topology, including its 28-section lid loops.
+
+```sh
+python3 -B tools/vivid-creator/transfer_lids.py "$ANCHORS/live" "$IRIS_FINAL" "$IRIS_LIDS"
+python3 -B tools/vivid-creator/transfer_lids.py "$ANCHORS/live" "$OMAR_FINAL" "$OMAR_LIDS"
+```
+
+Build both portrait packs in turn. Use each pack as
+`NEMI_VIVID_DEMO_ASSETS` and run the benchmark on the corresponding
+build. Pass the matching previous and current frame directories.
+
+```sh
+VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs "$WEB/portrait" "$LID_FRAMES"
+python3 -B tests/vivid/portrait_lids.py "$ANCHORS/live" "$FINAL_PACK" "$LID_PACK" "$FINAL_FRAMES" "$LID_FRAMES"
+```
+
+The overlay decodes the signed age offsets about the 34-year catalog
+bind with the Fledge curve. The measured portrait retains its 58-year
+bind. Both previews use the shared GPU morph pipeline. The eyelid
+control stays hidden on assets without the complete blink targets.

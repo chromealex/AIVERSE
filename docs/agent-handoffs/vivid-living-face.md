@@ -266,3 +266,10 @@ each catalog child. Reduce baked adult skin shading and brow coverage
 while preserving measured pigment, eye contact and recipient identity.
 Verify signed transition geometry, individual age tiles, brow attachment
 and unchanged adult frames. Exercise both actors in Chrome and Studio.
+
+### Catalog eyelid motion
+
+Bind the four measured blink anchors to the catalog lid margins and
+lash meshes. Resolve the signed catalog age offsets in the shared
+preview overlay. Check closed and partial poses in HTML5, reopen,
+first interactive frame, Studio and the original measured pose path.

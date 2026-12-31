@@ -144,8 +144,7 @@ async function run(browser) {
     console.log(visit,'portrait width',pixels,'DPR',deviceScaleFactor);
     assert.equal(coverage.requested, lit, 'unexpected canvas antialias request');
     const eyelids=await page.locator('#blink').isVisible();
-    if(!measured)assert(!eyelids,'Catalog has no eyelid targets');
-    if(measured && process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'measured eyelid targets missing');
+    if(process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'eyelid targets missing');
     const key=await page.locator('#key').isVisible();
     assert.equal(key,lit);
     assert.equal(!!coverage.caster,lit,'portrait shadow draw');
@@ -297,6 +296,13 @@ async function run(browser) {
           const capture=await canvas.screenshot(frames && visit==='cold' ?
             {path:path.join(frames,'blink-'+(value===50?'partial':age)+'.png')} : {});
           assert(!capture.equals(rest),'lids stationary at '+age);
+          if(!measured && value===100){
+            // Light changes pupil size only. No pupil pixels should
+            // remain visible beneath a completely closed catalog lid.
+            await page.evaluate(edit,['light',100]);
+            assert(capture.equals(await canvas.screenshot()),'pupil visible through closed lids at '+age);
+            await page.evaluate(edit,['light',0]);
+          }
         }
         await page.evaluate(edit,['blink',0]);
         assert(rest.equals(await canvas.screenshot()),'blink reset at '+age);
