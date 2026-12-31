@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/building_agents.fdg",
+    "engine/fledge/game/building_agent_systems.fdg",
+    "tests/fledge/modules/building_agents_test.fdg",
+    "tests/fledge/modules/building_agent_systems_test.fdg",
+    "docs/agent-handoffs/fledge-world-building-agents.md",
     "tests/tools/fledge_headless_world_processes.py",
     "docs/agent-handoffs/fledge-world-skirmish-processes.md",
     "engine/fledge/app_session.fdg",
