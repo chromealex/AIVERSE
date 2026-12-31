@@ -133,37 +133,17 @@ jobs:
           persist-credentials: false
       - name: Check packaging and kit rejection cases
         run: python3 -B tests/tools/fledge_distribution_zip.py
+      - name: Test compiler setup without network access
+        run: python3 -B .github/scripts/test-setup-fledge.py
+      - name: Install the pinned compiler and packages
+        run: bash .github/scripts/setup-fledge.sh
       - name: Produce the generic kit with the pinned compiler
         shell: bash
         run: |
           set -euo pipefail
-          # Resolve VERSION against the full public repository pins in the lock.
-          rev=$(python3 -B - <<'PY'
-          from pathlib import Path
-          import re, tomllib
-          root = Path("engine/fledge")
-          version = (root / "generated/VERSION").read_text().strip()
-          short = re.search(r"\(([0-9a-f]{10,40})\)$", version).group(1)
-          packages = tomllib.loads((root / "fledge.lock").read_text())["package"]
-          pins = {p["rev"] for p in packages if p.get("source") == "git+https://github.com/chromealex/fledge"
-                  and re.fullmatch(r"[0-9a-f]{40}", p["rev"]) and p["rev"].startswith(short)}
-          if len(pins) != 1:
-              raise SystemExit("Expected a unique full Fledge commit matching VERSION")
-          print(pins.pop())
-          PY
-          )
-          compiler="$RUNNER_TEMP/compiler"
-          git init -q "$compiler"
-          git -C "$compiler" fetch --no-tags --depth=1 https://github.com/chromealex/fledge "$rev"
-          git -C "$compiler" checkout --detach FETCH_HEAD
-          test "$(git -C "$compiler" rev-parse HEAD)" = "$rev"
-          (cd "$compiler" && cargo build --locked --release --bin fledge)
-          export FLEDGE="$compiler/target/release/fledge" FLEDGE_HOME="$RUNNER_TEMP/packages"
-          test "$("$FLEDGE" --version)" = "$(tr -d '\r\n' < engine/fledge/generated/VERSION)"
-          (cd engine/fledge && "$FLEDGE" fetch --locked)
           cmake -S . -B "$RUNNER_TEMP/producer" -DNEMI_HEADLESS_ONLY=ON \
             -DNEMI_BUILD_TESTS=OFF -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_PORTABLE_PATHS=ON \
-            -DCMAKE_BUILD_TYPE=Release -DNEMI_FLEDGE_SOURCE="$compiler"
+            -DCMAKE_BUILD_TYPE=Release -DNEMI_FLEDGE_SOURCE="$NEMI_FLEDGE_SOURCE"
           cmake --build "$RUNNER_TEMP/producer" --target nemi_headless_distribution
       - name: Package HEAD and build the extracted runner without Fledge
         run: |
