@@ -1,5 +1,6 @@
 """Use the same CMake cache for renamed, restored and edited sample projects."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +17,7 @@ PROJECTS += ["examples/native/" + name for name in (
     "mechanics520", "universal_ai", "universal_ai_director", "universal_ai_gather")]
 
 
-def exercise(d, source, runners):
+def exercise(d, source, runners, income_runners):
     build = d / "build"
     fixture = Path(__file__).with_name("fledge_headless_targets")
 
@@ -35,6 +36,50 @@ def exercise(d, source, runners):
             assert p.returncode == 0, target
         else:
             assert p.returncode and error in p.stderr, target
+
+    # A project may copy the registered Income source alone or include its
+    # standard twin. A custom Lua implementation must stay on the native host.
+    income = d / "Income project"
+    native = income / "native"
+    shutil.copytree(ROOT / "examples/native/income", native)
+    (income / "game.json").write_text('{"maps":[{"file":"a.json"}]}')
+    (income / "a.json").write_text(json.dumps({
+        "size": [12, 12], "players": [{"name": "Ann"}, {"name": "Bob"}],
+        "entities": [{"type": "pawn", "pos": [3, 3], "owner": 1}]}))
+    rules = income / "rules.json"
+    rules.write_text(json.dumps({
+        "types": {"pawn": {"health": {"max": 40}}},
+        "victory": {"mode": "survive", "seconds": 600},
+        "resources": {"gold": {"kind": "stock", "start": 0}},
+        "nativeModules": [{"id": "income", "config": {"amount": 9}}]}))
+    configure("ON", income)
+    verify("factory")
+    verify("data")
+    if income_runners:
+        saves = d / "income-saves"
+        saves.mkdir()
+        check(income_runners, income.name, "", None, saves, root=d)
+    twin = native / "income.twin.lua"
+    stamp = twin.stat()
+    twin.write_bytes(twin.read_bytes().replace(b"game.give", b"game.take"))
+    os.utime(twin, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify("factory", b"Sample factory changed")
+    configure("OFF", income)
+    twin.rename(d / twin.name)
+    configure("ON", income, True, "-DNEMI_NUMERIC_MODE=float")
+    verify("factory")
+    if income_runners:
+        check(income_runners, income.name, "", None, saves, root=d)
+    declaration = native / "CMakeLists.txt"
+    declaration.write_text(declaration.read_text().replace("createIncomeModule", "createTypedIncomeModule"))
+    configure("OFF", income)
+    shutil.copyfile(ROOT / "examples/native/income/CMakeLists.txt", declaration)
+    rules.write_text(rules.read_text().replace("income", "other"))
+    configure("OFF", income, False, "-DNEMI_NUMERIC_MODE=deterministic")
+    configure("ON", Path("templates/skirmish"), False,
+              f"-DNEMI_NATIVE_DIR:PATH={ROOT / 'examples/native/income'}")
+    verify("factory")
+    print("Income copies and fallback OK", flush=True)
 
     for i, project in enumerate(PROJECTS):
         copy = d / f"game {i}"
@@ -73,6 +118,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--compare", type=Path, nargs=2)
+    parser.add_argument("--compare-income", type=Path, nargs=2)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        exercise(Path(work), args.source.resolve(), [p.resolve() for p in args.compare or []])
+        exercise(Path(work), args.source.resolve(), [p.resolve() for p in args.compare or []],
+                 [p.resolve() for p in args.compare_income or []])
