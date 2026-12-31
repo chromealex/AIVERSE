@@ -1,0 +1,138 @@
+use city
+use game/archive
+use game/career
+use game/city_project as project
+use game/city_server as srv
+use game/command
+use game/components
+use game/direct_control as direct
+use game/match_run as run
+use game/pools
+use game/sides
+use game_data as data
+use net_conn as net
+
+fn _open(o:srv.Options,store:project.FileAccounts?) -> srv.Server! {
+	let r=data.parse(@"{""types"":{""pilot"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""directControl"":{""heroes"":[""pilot""]}}")?
+	if store!=none {
+		data.put(r,"resources",data.parse(@"{""cash"":{""start"":1000}}")?)
+		data.put(r,"commerce",data.parse(@"{""currency"":""cash"",""dayMinutes"":5,""accounts"":""external""}")?)
+		data.put(r,"careers",data.parse(@"{""cop"":{""open"":true,""ranks"":[{""name"":""guard""}]}}")?)
+	}
+	let m=data.parse(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pilot"",""pos"":[3,3],""owner"":1},{""type"":""pilot"",""pos"":[9,3],""owner"":2}]}")?
+	return srv.start(r,m,7,o,store)
+}
+
+fn _hello(c:net.Conn,s:srv.Server,who:str,pass:[u8]) {
+	let b:[u8]=array(600,0)
+	let n=city.hello(project.PROTOCOL,unchecked(long(s.content)),who,pass,b)
+	net.say(c,b[..n])
+}
+
+fn _packet(units,args_:int) -> [u8] {
+	let c=command.new_command()
+	c.tick=900
+	c.player=2
+	c.type_=components.CMD_DIRECT_CONTROL
+	c.param=1000<<16
+	c.units=array(units,pools.nobody())
+	c.args_=array(args_,long(3))
+	let a=archive.writer()
+	run._command(a,c)
+	let packet:[u8]=[2]
+	for b in a.data { push(packet,b) }
+	return packet
+}
+
+test "city server caps pending commands, checks payloads, and admits one player per name" {
+	let o=srv.defaults()
+	o.radius=0; o.snapshot_rate=7; o.max_entities=9000
+	let s=_open(o,none)?
+	assert s.opt.radius==4&&s.opt.max_entities==4000&&len(s.seats)==2
+	let a=net.pair(net.usual_pair())
+	let b=net.pair(net.usual_pair())
+	srv.admit(s,a[0])
+	srv.admit(s,b[0])
+	_hello(a[1],s,"one",[])
+	_hello(b[1],s,"one",[])
+	let packet=_packet(0,0)
+	net.say(a[1],packet)
+	srv.poll(s,0)?
+	assert s.stats.rejected==1&&len(s.peers)==1&&len(s.waiting)==0
+	assert s.peers[0].player=="guest-one"&&srv.free_seat(s)==2&&len(s.peers[0].commands)==0
+	assert b[1].state()==net.ConnState.Closed
+	let too_long=packet[..]
+	push(too_long,0)
+	for bad in [too_long,packet[..len(packet)-1],_packet(65,0),_packet(0,33)] { net.say(a[1],bad) }
+	for _ in 0..60 { net.say(a[1],packet) }
+	srv.poll(s,1)?
+	assert len(s.peers[0].commands)==16&&s.stats.rejected==49
+	for c in s.peers[0].commands { assert c.player==1 }
+	let ticks:[long]=[]
+	let due:[long]=[]
+	for i in 1..21 {
+		srv.step(s,v=>push(ticks,v.r.g.tick),v=>push(due,v.r.g.tick))?
+		assert len(ticks)==i&&len(due)==i*7/20
+	}
+	assert s.stats.commands==16&&direct.direct_control_hero_of(s.r.g,2).index==pools.NONE
+	srv.poll(s,2)?
+	assert len(s.peers[0].commands)==1
+	net.say(a[1],array(601,0))
+	srv.poll(s,3)?
+	assert srv.free_seat(s)==1&&s.stats.rejected==50
+	let pilot=sides.of(s.r.g,s.r.g.direct_control_pilot,1)
+	assert pilot.hero.index==pools.NONE&&pilot.input.move_mag==0&&pilot.respawn_at==0
+}
+
+test "city server checks expiry, drops idle peers after ten seconds and caps waiting connections" {
+	let o=srv.defaults()
+	o.key=array(32,7)
+	o.clock=()=>100
+	let s=_open(o,none)?
+	let a=net.pair(net.usual_pair())
+	let b=net.pair(net.usual_pair())
+	let c=net.pair(net.usual_pair())
+	for link in [a,b,c] { srv.admit(s,link[0]) }
+	_hello(a[1],s,"alice",city.ticket(o.key,"alice",99))
+	_hello(b[1],s,"bob",city.ticket(o.key,"bob",100))
+	_hello(c[1],s,"alice",city.ticket(o.key,"other",200))
+	srv.poll(s,0)?
+	assert s.stats.rejected==2&&len(s.peers)==1&&s.peers[0].player=="bob"
+	let idle=net.pair(net.usual_pair())
+	assert srv.attach(s,2,idle[0],"alice")?
+	for _ in 0..256 { srv.admit(s,net.pair(net.usual_pair())[0]) }
+	let excess=net.pair(net.usual_pair())
+	srv.admit(s,excess[0])
+	assert excess[1].state()==net.ConnState.Closed
+	srv.poll(s,1)?
+	srv.poll(s,10001)?
+	assert len(s.waiting)==256&&len(s.peers)==2
+	srv.poll(s,10002)?
+	assert len(s.waiting)==0&&len(s.peers)==1
+}
+
+test "city server saves career and position and binds the account again after a disconnect" {
+	let store=project.open_at("",()=>100)?
+	let o=srv.defaults()
+	o.save_seconds=1
+	let s=_open(o,store)?
+	let a=net.pair(net.usual_pair())
+	assert srv.attach(s,1,a[0],"alex")?
+	_hello(a[1],s,"",[])
+	srv.poll(s,0)?
+	assert !srv.sell_out(s,"alex")?
+	assert career.career_join(s.r.g,1,0)
+	let ticks:[long]=[]
+	for _ in 0..20 { srv.step(s,v=>push(ticks,v.r.g.tick),v=>push(ticks,v.r.g.tick))? }
+	let entries=project.known(store)
+	assert len(entries)==1&&entries[0].player=="alex"
+	assert data.has_name(entries[0].value,"commerce")&&data.has_name(entries[0].value,"pos")
+	a[1].close()
+	srv.poll(s,1050)?
+	assert len(s.peers)==0&&career.career_rank(s.r.g,1,0)== -1
+	let b=net.pair(net.usual_pair())
+	assert srv.attach(s,2,b[0],"alex")?
+	assert career.career_rank(s.r.g,2,0)==0
+}

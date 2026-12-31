@@ -1,0 +1,350 @@
+// CityNet.cpp authority, ordered connections and tick boundaries.
+// GPU-TWIN and SIMD exempt for connection queues and serialized account IO.
+// The simulation and the packet encoder belong to match_run and city.
+use city
+use digests
+use game/archive
+use game/career
+use game/carrying_over as carry
+use game/city_project as project
+use game/command
+use game/commerce
+use game/components
+use game/direct_control as direct
+use game/game
+use game/hero_input
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/traffic
+use game/vec
+use game_data as data
+use json_tree as tree
+use net_conn as net
+use time
+
+struct Options {
+	radius,snapshot_rate,rest_ms,keepalive_ms,max_entities,save_seconds:int
+	involved,empty_seats:bool
+	traffic_per_player,traffic_max_scale:f64
+	key:[u8]
+	clock:fn()->long
+}
+
+fn defaults() -> Options = Options {radius:40,snapshot_rate:10,rest_ms:3000,keepalive_ms:1000,max_entities:250,
+	save_seconds:60,involved:false,empty_seats:true,traffic_per_player:0.1,traffic_max_scale:6.0,
+	key:[],clock:()=>time.now()/1000}
+
+struct Stats { reliable_bytes,commands,rejected:long }
+
+struct Peer {
+	slot:int
+	conn:net.Conn
+	player:str
+	account:u64
+	ready:bool
+	born:long
+	commands:[command.Command]
+}
+
+struct Server {
+	r:run.Run
+	opt:Options
+	accounts:project.FileAccounts?
+	content:u64
+	seats:[int]
+	peers,waiting:[Peer]
+	controller_sequence,guests:long
+	stats:Stats
+}
+
+fn _peer(conn:net.Conn) -> Peer = Peer {slot:0,conn,player:"",account:0,ready:false,born:0,commands:[]}
+
+fn _controller(s:Server,slot:int,kind:command.SeatController,initial:bool) {
+	let c=command.seat_controller_command(slot,kind,initial)
+	c.tick=s.r.g.tick
+	s.controller_sequence=(s.controller_sequence+1)&0xffffffff
+	c.seq=s.controller_sequence
+	run.inject(s.r,c)
+}
+
+fn _remove(g:game.Game,slot:int,leaving:bool) {
+	let p=sides.of(g,g.direct_control_pilot,slot)
+	if pools.alive(g.living,p.hero) {
+		game.destroy(g,p.hero)
+		if leaving { game.flush(g) }
+	}
+	p.hero=pools.nobody()
+	p.respawn_at=0
+	if leaving { p.input=hero_input.new_input(); p.vel=vec.new_v3() }
+}
+
+fn _import(g:game.Game,id:u64,saved:data.Node) -> ! {
+	let doc=tree.read(data.write(data.member(saved,"commerce")))?
+	carry.load_account(g,id,doc)?
+}
+
+fn start(rules,world:data.Node,seed:u64,o:Options,accounts:project.FileAccounts?) -> Server! {
+	let wish=setup.Wish {rules:"",map_:"",seed,rate:20,ways:-1,host:none,script:none,delay:0,record:false,role:run.Role.Authority}
+	let match_=setup.begin_loaded(wish,rules,world)?
+	let g=match_.g
+	if direct.direct_control_rules(g)==none { fail("city server: the rules have no \"directControl\" heroes") }
+	if let store=accounts {
+		if commerce.commerce_rules(g)!=none {
+			for entry in project.known(store) {
+				if entry.value.kind==data.OBJECT { _import(g,project.account_id(entry.player),entry.value)? }
+			}
+		}
+	}
+	let opt=Options {radius:min(500,max(4,o.radius)),snapshot_rate:min(int(g.tick_rate),max(1,o.snapshot_rate)),
+		max_entities:min(4000,max(8,o.max_entities)),rest_ms:o.rest_ms,keepalive_ms:o.keepalive_ms,involved:o.involved,
+		save_seconds:o.save_seconds,empty_seats:o.empty_seats,traffic_per_player:o.traffic_per_player,
+		traffic_max_scale:o.traffic_max_scale,key:o.key[..],clock:o.clock}
+	let s=Server {r:match_.run,opt,accounts,content:project.content_id(rules,world),seats:[],peers:[],waiting:[],
+		controller_sequence:0,guests:0,stats:Stats {reliable_bytes:0,commands:0,rejected:0}}
+	for slot in 1..sides.slots(g) {
+		if direct.direct_control_hero_of(g,slot).index!=pools.NONE { push(s.seats,slot) }
+	}
+	for slot in s.seats { _controller(s,slot,command.SeatController.Empty,true) }
+	if opt.empty_seats {
+		for slot in s.seats { _remove(g,slot,false) }
+		game.flush(g)
+	}
+	return s
+}
+
+fn occupied(s:Server,slot:int) -> bool = any(s.peers,p=>p.slot==slot)
+fn free_seat(s:Server) -> int {
+	for slot in s.seats { if !occupied(s,slot) { return slot } }
+	return 0
+}
+
+fn _seat(s:Server,p:Peer,slot:int,player:str) -> bool! {
+	if slot==0||occupied(s,slot)||find(s.seats,slot)<0 { return false }
+	if player!=""&&any(s.peers,q=>q.player==player) { return false }
+	p.slot=slot
+	p.player=player
+	let g=s.r.g
+	var saved=data.nothing()
+	if player!=""&&commerce.commerce_rules(g)!=none {
+		p.account=project.account_id(player)
+		if let store=s.accounts { saved=project.enter(store,player)? }
+		if saved.kind==data.OBJECT&&commerce.commerce_account_by_id(g,p.account)==none {
+			_import(g,p.account,saved)?
+		}
+		if !commerce.commerce_bind(g,slot,p.account) { p.account=0; return false }
+		if career.career_rules(g)!=none&&data.has_name(saved,"career") {
+			carry.load_careers(g,slot,tree.read(data.write(data.member(saved,"career")))?)?
+		}
+	}
+	if s.opt.empty_seats {
+		let pilot=sides.of(g,g.direct_control_pilot,slot)
+		let pos=data.member(saved,"pos")
+		if pos.kind==data.LIST&&len(pos.items)==2 {
+			pilot.home=vec.V3 {x:num.from_steps(project._integer(pos.items[0])?),y:num.zero(),
+				z:num.from_steps(project._integer(pos.items[1])?)}
+		}
+		if pilot.hero.index==pools.NONE { pilot.respawn_at=max(long(1),g.tick) }
+	}
+	return true
+}
+
+fn attach(s:Server,slot:int,conn:net.Conn,player:str) -> bool! {
+	let p=_peer(conn)
+	if !_seat(s,p,slot,player)? { return false }
+	push(s.peers,p)
+	return true
+}
+
+fn admit(s:Server,conn:net.Conn) {
+	if len(s.waiting)>=256 { conn.close(); return }
+	push(s.waiting,_peer(conn))
+}
+
+fn send(s:Server,p:Peer,packet:[u8]) {
+	net.say(p.conn,packet)
+	s.stats.reliable_bytes+=len(packet)
+}
+
+fn small(kind:int,values:[long]) -> [u8] {
+	let b:[u8]=array(40,0)
+	let n=city.small_packet(kind,values,b)
+	return b[..n]
+}
+
+fn _welcome(s:Server,p:Peer) {
+	if !p.ready { _controller(s,p.slot,command.SeatController.Human,false) }
+	p.ready=true
+	let g=s.r.g
+	let hero=direct.direct_control_hero_of(g,p.slot)
+	send(s,p,small(city.WELCOME,[long(p.slot),hero.index,g.tick_rate,s.opt.radius,s.opt.keepalive_ms]))
+}
+
+fn _refuse(s:Server,p:Peer) -> bool {
+	s.stats.rejected+=1
+	p.conn.close()
+	return false
+}
+
+fn _hello(s:Server,p:Peer,b:[u8],seated:bool) -> bool! {
+	let from=city.read_hello(b,project.PROTOCOL,unchecked(long(s.content)))
+	if from<0 { return _refuse(s,p) }
+	if seated { _welcome(s,p); return true }
+	let end=from+b[from-1]
+	let name=str(b[from..end])
+	var player=name
+	if len(s.opt.key)==32 {
+		let ticket=b[end+1..]
+		if name==""||len(ticket)!=40 { return _refuse(s,p) }
+		let expires=city.until(ticket)
+		let good=city.ticket(s.opt.key,name,expires)
+		if !digests.equal(good,ticket)||expires<s.opt.clock() { return _refuse(s,p) }
+	} else {
+		if !city.guest_name(name) { return _refuse(s,p) }
+		if name=="" { s.guests+=1; player=str(s.guests) }
+		player="guest-"+player
+	}
+	let slot=free_seat(s)
+	if slot==0||!_seat(s,p,slot,player)? { return _refuse(s,p) }
+	_welcome(s,p)
+	return true
+}
+
+fn _store(s:Server,p:Peer,leaving:bool) -> ! {
+	if p.player==""||p.account==0 { return }
+	if let store=s.accounts {
+		let g=s.r.g
+		let doc=data.new_object()
+		data.put(doc,"commerce",data.parse(tree.write(carry.save_account(g,p.account)))?)
+		data.put(doc,"career",data.parse(tree.write(carry.save_careers(g,p.slot)))?)
+		let hero=direct.direct_control_hero_of(g,p.slot)
+		if pools.alive(g.living,hero) {
+			let at=pools.get(g.transform,hero).pos
+			let pos=data.new_list()
+			for n in [at.x,at.z] { push(pos.items,data._plain(data.NUMBER,str(num.steps(n)))) }
+			data.put(doc,"pos",pos)
+		}
+		project.save(store,p.player,doc,leaving)?
+	}
+}
+
+fn save_all(s:Server) -> ! { for p in s.peers { _store(s,p,false)? } }
+
+fn sell_out(s:Server,player:str) -> bool! {
+	let g=s.r.g
+	if player==""||commerce.commerce_rules(g)==none||any(s.peers,p=>p.player==player) { return false }
+	if let store=s.accounts {
+		let id=project.account_id(player)
+		if commerce.commerce_account_by_id(g,id)==none||!commerce.commerce_sell_out(g,id) { return false }
+		var doc=data.new_object()
+		for entry in project.known(store) {
+			if entry.player==player&&entry.value.kind==data.OBJECT { doc=entry.value }
+		}
+		data.put(doc,"commerce",data.parse(tree.write(carry.save_account(g,id)))?)
+		project.save(store,player,doc,true)?
+		return true
+	}
+	return false
+}
+
+fn _leave(s:Server,p:Peer) -> ! {
+	if p.ready { _controller(s,p.slot,command.SeatController.Empty,false) }
+	let release=command.new_command()
+	release.player=p.slot
+	release.type_=components.CMD_DIRECT_CONTROL
+	release.param=hero_input.pack(hero_input.new_input())
+	release.tick=s.r.g.tick
+	run.inject(s.r,release)
+	_store(s,p,true)?
+	if p.account!=0 {
+		commerce.commerce_unbind(s.r.g,p.slot)
+		career.career_clear(s.r.g,p.slot)
+	}
+	if s.opt.empty_seats { _remove(s.r.g,p.slot,true) }
+}
+
+fn _update(p:Peer,now:long) {
+	if p.born==0 { p.born=now+1 }
+	p.conn.update(now)
+	if !p.ready&&now+1-p.born>10000 { p.conn.close() }
+}
+
+fn _commands(s:Server,p:Peer) -> ! {
+	for _ in 0..64 {
+		if let b=net.hear(p.conn) {
+			if len(b)==0||len(b)>600 { _refuse(s,p); return }
+			if b[0]==city.HELLO&&!p.ready {
+				if !_hello(s,p,b,true)? { return }
+				continue
+			}
+			if !p.ready||b[0]!=2||len(p.commands)>=16 { s.stats.rejected+=1; continue }
+			// The native socket uses io(Archive&, Command&), with an
+			// unconditional args length, unlike the compact replay format.
+			let a=archive.reader(b)
+			a.at=1
+			let c=command.new_command()
+			run._command(a,c)
+			if !a.ok||a.at!=len(b)||len(c.units)>64||len(c.args_)>32 { s.stats.rejected+=1; continue }
+			c.player=p.slot
+			push(p.commands,c)
+		} else { return }
+	}
+}
+
+fn _erase(a:[Peer],i:int) {
+	for k in i+1..len(a) { a[k-1]=a[k] }
+	pop(a)
+}
+
+fn poll(s:Server,now:long) -> ! {
+	for p in s.peers { _update(p,now); _commands(s,p)? }
+	var i=0
+	while i<len(s.peers) {
+		if s.peers[i].conn.state()==net.ConnState.Closed { _leave(s,s.peers[i])?; _erase(s.peers,i) }
+		else { i+=1 }
+	}
+	i=0
+	while i<len(s.waiting) {
+		let p=s.waiting[i]
+		_update(p,now)
+		var seated=false
+		if p.conn.state()!=net.ConnState.Closed {
+			if let b=net.hear(p.conn) {
+				if len(b)==0||len(b)>600||b[0]!=city.HELLO { _refuse(s,p) }
+				else { seated=_hello(s,p,b,false)? }
+			}
+		}
+		if seated { push(s.peers,p) }
+		if seated||p.conn.state()==net.ConnState.Closed { _erase(s.waiting,i) } else { i+=1 }
+	}
+}
+
+fn step(s:Server,collect,broadcast:fn(Server)) -> ! {
+	let g=s.r.g
+	for p in s.peers {
+		if let player=outside.simulation_player(g,p.slot) { player.alive=true }
+	}
+	for p in s.peers {
+		for c in p.commands { c.tick=g.tick; run.inject(s.r,c); s.stats.commands+=1 }
+		pairs.clear(p.commands)
+	}
+	if !run.step(s.r) { fail("city server: simulation did not advance") }
+	if s.opt.empty_seats {
+		for slot in s.seats {
+			if !occupied(s,slot) { sides.of(g,g.direct_control_pilot,slot).respawn_at=0 }
+		}
+	}
+	collect(s)
+	let t=g.tick
+	let rate=g.tick_rate
+	if t%rate==0&&s.opt.traffic_per_player>0.0 {
+		let scale=min(max(1.0,s.opt.traffic_max_scale),max(1.0,1.0+s.opt.traffic_per_player*f64(len(s.peers)-1)))
+		traffic.traffic_scale_limits2(g,int(100.0*scale))
+	}
+	if t*s.opt.snapshot_rate/rate!=(t-1)*s.opt.snapshot_rate/rate { broadcast(s) }
+	if s.accounts!=none&&s.opt.save_seconds>0&&t%(rate*s.opt.save_seconds)==0 { save_all(s)? }
+}
