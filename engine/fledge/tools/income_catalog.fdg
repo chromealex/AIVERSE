@@ -1,4 +1,4 @@
-// Standalone AUTO accepts the single tick grammar only. Never invoke
+// Standalone AUTO accepts one tick with local helpers. Never invoke
 // project code. Verify that the actual module binder also accepts it.
 use fs
 use digests
@@ -9,17 +9,56 @@ use game/twin_tick as tick
 
 // Lua 5.4 permits 200 active locals, including the state parameter.
 // Generic player iteration owns four iterator slots and two loop names.
+// A file frame is shared by the hooks. Check it once outside the body.
+// A nested function starts a fresh stack with its own parameters.
 fn _slots(n:syntax.Node, active:int) -> ! {
+	if n.op=="file" { return }
+	if contains(["function","lambda","anonymous"],n.op) {
+		let params = len(n.args)-1
+		_slots(n.args[params],params)?
+		return
+	}
 	var used = active
 	if n.op=="for" { used+=6 }
+	if n.op=="range" { used+=4 }
+	if n.op=="generic" {
+		let binding = n.args[1]
+		used+=5+len(binding.args)
+		if binding.text!="" { used++ }
+	}
 	if used>200 { fail("too many locals") }
 	for child in n.args {
 		_slots(child,used)?
-		if child.op=="local" {
-			used++
+		if n.op=="block" {
+			if contains(["local","const","close","function","lambda"],child.op) { used++ }
+			if child.op=="declare" { used+=len(child.args[0].args) }
 			if used>200 { fail("too many locals") }
 		}
 	}
+}
+
+// Use the module parser for local helpers, aliases and replacement
+// ticks. No scalar initializer may reach the load-time evaluator.
+fn _check(source:str) -> ! {
+	if let body = syntax.parse(source) {
+		_slots(body,1)?
+		return
+	} else _ {}
+	let file = syntax.module_chunk(source,"income")?
+	if len(file.bodies)!=1||!has(file.bodies,"tick") { fail("expected only tick") }
+	var helpers = 0
+	for d in file.declarations {
+		if d.op=="reserved" { continue }
+		if !contains(["function","lambda","reuse"],d.op) { fail("unsupported module initializer") }
+		helpers++
+		_slots(d,0)?
+	}
+	if helpers==0||helpers>200 { fail("expected local helpers") }
+	for prior in file.previous {
+		if prior.name!="tick" { fail("unexpected hook") }
+		_slots(prior.body,1)?
+	}
+	_slots(file.bodies["tick"],1)?
 }
 
 fn main() {
@@ -29,7 +68,7 @@ fn main() {
 	let source = fs.read(path,0,size)?
 	let problem = lua_tokens.float_error("income.twin.lua",source)
 	if problem!="" { fail(problem) }
-	_slots(syntax.parse(source)?,1)?
+	_check(source)?
 	let h = tick.prepare_module(source,"income",{})?
 	if !tick.has_tick(h) { fail("expected tick") }
 	print(str(digests.hex(digests.sha256(data.bytes_of(source)),false)))

@@ -1126,7 +1126,10 @@ cmake --build "$BUILD" --target nemi_headless
 ```
 
 The same commands support a project-local copy of the version 1 Income
-factory with an edited single Lua tick. Keep CMakeLists.txt and Income.cpp
+factory with an edited Lua tick. The tick may use local helper functions,
+refer to a helper by name, or wrap the previous tick. The catalog checks
+the declarations without running the functions. Additional hooks and
+file-level calls require the native host. Keep CMakeLists.txt and Income.cpp
 from examples/native/income unchanged in the project's native directory,
 register income once in the rules and place the edit in native/income.twin.lua.
 Omit --native-dir. This variant needs CMake on the producer as well.

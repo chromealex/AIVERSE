@@ -92,6 +92,27 @@ def exercise(d, source, runners, income_runners):
     verify("factory", b"Sample factory changed")
     configure("ON", income, False, "-DNEMI_NUMERIC_MODE=float")
     verify("factory")
+    # A wrapper must keep its original callback and its local bindings.
+    helper = original.replace("function tick(s)", "local function pay(s)") + "\ntick=pay\n"
+    wrapper = original + "\nlocal previous=tick\nfunction tick(s) previous(s) end\n"
+    for script in (helper, wrapper):
+        twin.write_text(script)
+        configure("ON", income)
+        verify("factory")
+        if income_runners:
+            reports = []
+            for program in income_runners:
+                result = subprocess.run([program, "--project", ".", "--lua-twin-parity", "--require-twins",
+                                         "--seed", "37", "--twin-ticks", "42"], cwd=income, timeout=30,
+                                        capture_output=True, text=True, check=True)
+                data = json.loads(result.stdout.removeprefix("LUA TWIN PARITY "))
+                assert data["ok"] and data["ticks"] == 42 and data["twinned"] == ["income"], data
+                reports.append((data, result.stderr))
+            assert reports[0] == reports[1], reports
+    for extra in ("local init=pay()", "function command(s,c) end",
+                  "local function overflow() " + "local a,b=1,2 " * 101 + "end"):
+        twin.write_text(helper + extra)
+        configure("OFF", income)
     twin.write_text("function tick(s) s.v.amount = unknown end")
     configure("OFF", income)
     twin.write_text("function tick(s) " + "local n=0 " * 200 + "end")
