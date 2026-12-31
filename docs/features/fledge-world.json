@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/project_events.fdg",
+    "tests/fledge/modules/project_events_test.fdg",
+    "docs/agent-handoffs/fledge-world-project-events.md",
     "tests/fledge/modules/twin_after_syntax_test.fdg",
     "docs/agent-handoffs/fledge-world-project-after-syntax.md",
     "tests/fledge/modules/twin_project_syntax_test.fdg",

@@ -57,6 +57,7 @@ struct Event {
 	cx: int // cell of the field
 	cz: int
 	text: str
+	has_text: bool // an explicitly empty chat or trigger message still sets text
 }
 
 // With what a function is called that the rules know by its name.
@@ -328,7 +329,7 @@ fn _event(g: game.Game, name: str) -> Event {
 	return Event {
 		name, type_: -1, player: 0, tick: g.tick, at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, unit: pools.nobody(), other: pools.nobody(),
 		value: 0, amount: num.zero(), owner: 0, other_owner: -1, kind: "", resource: "", critical: false, surrendered: false, area: "", field: "",
-		cx: -1, cz: -1, text: ""
+		cx: -1, cz: -1, text: "", has_text: false
 	}
 }
 
@@ -373,10 +374,10 @@ fn event_of(g: game.Game, ev: simulation.SimEvent) -> Event {
 	} else if t==components.EV_PLAYER_LEFT {
 		e.kind = n==0 ? "empty" : n==1 ? "human" : "computer"
 	} else if t==components.EV_CHAT {
-		if let m = ev.message { e.text = m.text }
+		if let m = ev.message { e.text = m.text; e.has_text = true }
 	} else if t==components.EV_MESSAGE {
 		let all = game_state.trigger_state(g).messages
-		if n>=0&&n<len(all) { e.text = all[int(n)] }
+		if n>=0&&n<len(all) { e.text = all[int(n)]; e.has_text = true }
 	}
 	return e
 }
