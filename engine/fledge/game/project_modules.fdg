@@ -63,11 +63,13 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 		workshop_module.install(r,s,config,map_,placed)?
 	} else if id=="selection_range" {
 		fields = selection_rules.setup(r.g,config)?
-		rule_scripts.on_order(s,id,(g,o)=>selection_rules.order(g,fields,o))
+		let world = r.g
+		rule_scripts.on_native_order(s,id,o=>selection_rules.order(world,fields,o))
 	} else if id=="courtyard" {
 		fields = courtyard_rules.setup(r.g,config)?
 		valid = courtyard_rules.valid
-		rule_scripts.on_order(s,id,(g,o)=>courtyard_rules.order(g,fields,o))
+		let world = r.g
+		rule_scripts.on_native_order(s,id,o=>courtyard_rules.order(world,fields,o))
 		match_run.add(r,"native."+id,false,g=>courtyard_rules.tick(g,fields))
 	} else if id=="encounter" {
 		fields = outpost_rules.setup(r.g,config)?
@@ -80,7 +82,8 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 	} else if waves {
 		valid = wave_rules.valid
 		fields = wave_rules.setup(r.g, id, config)?
-		rule_scripts.on_order(s, id, (g, o) => wave_rules.order(g, fields, o))
+		let world = r.g
+		rule_scripts.on_native_order(s, id, o => wave_rules.order(world, fields, o))
 		match_run.add(r, "native."+id, false, g => wave_rules.tick(g, id, fields))
 	} else {
 		fields = resource_goal.setup(r.g, id, config)?

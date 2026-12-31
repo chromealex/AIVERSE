@@ -246,8 +246,13 @@ fn on_field_threshold(s: Scripts, field: str, value: num.Num, fall: bool, does: 
 // Functions that rules, triggers, abilities and `after` call by name.
 fn action(s: Scripts, name: str, does: fn(game.Game, Call)) { s.actions[name] = does }
 fn condition(s: Scripts, name: str, holds: fn(game.Game, Call) -> bool) { s.conditions[name] = holds }
-// The function of a command ("fn", "on_command" where the rules name none; "native" the same way): false refuses, then nothing is paid.
+// A command names a function via "fn", defaulting to "on_command". False refuses payment.
 fn on_order(s: Scripts, name: str, takes: fn(game.Game, Order) -> bool) { s.orders[name] = takes }
+// A native module may also consume the decoded order. Its name never
+// participates in script function lookup, even if a script uses the same name.
+fn on_native_order(s: Scripts, name: str, takes: fn(Order) -> bool) {
+	s.native_orders[name] = (d,c) => takes(order_of(d,c))
+}
 // A question of a mechanic: a text refuses, none allows. Every veto below answers so; a text that is not empty is shown to the player.
 fn veto(s: Scripts, name: str, why: fn(game.Game, int, str) -> str?) { s.vetoes[name] = why }
 
@@ -472,7 +477,6 @@ fn begin(g: game.Game, s: Scripts) {
 	s.state_dirty = true
 	flush(g)
 }
-fn _function(c: script_commands.ScriptCommandDef) -> str = c.native=="" ? c.fn_ : c.native
 
 fn _threshold(g: game.Game, h: _Handler) -> int {
 	if let d = grid_fields.grid_fields_data(g) {
@@ -824,7 +828,7 @@ fn order_of(d: script_commands.ScriptCommandDef, c: command.Command) -> Order {
 
 // What is wrong with a command is not said: it may come from another machine.
 fn give(g: game.Game, s: Scripts, from: command.Command) {
-	if from.param<0||from.param>=len(s.commands)||from.player==0||from.player>=sides.slots(g) { return }
+	if from.param<0||from.param>=len(s.commands)||from.player<=0||from.player>=sides.sides_of(g,g.player_economy) { return }
 	let i = int(from.param)
 	let d = s.commands[i]
 	let c = command.clone_command(from)
@@ -832,21 +836,22 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 	if len(s.ready)>0&&s.ready[c.player-1][i]>g.tick { return }
 	let stock = sides.of(g, g.player_economy, c.player).stock
 	for p in d.cost { if p.a>=len(stock)||stock[p.a]<p.b { return } }
-	let name = _function(d)
-	if d.native!=""&&has(s.native_orders,d.native) {
+	if d.native!="" {
+		// NativeModule::scriptCommand defaults to refusal.
+		if !has(s.native_orders,d.native) { return }
 		let dispatch = s.native_orders[d.native]
 		if !dispatch(d,c) { return }
 	} else {
+		// ScriptEngine::enter precedes even a failed global lookup.
+		s.state_dirty = true
+		let name = d.fn_
 		if !has(s.orders, name) {
-			// ScriptEngine::runCommand checks for the handler only after
-			// validation. One warning per engine, none for native refusals.
-			if d.native==""&&!s.missing_command_logged {
+			if !s.missing_command_logged {
 				s.missing_command_logged = true
 				_say(s,true,g.tick,"script command '"+d.id+"': no function "+name)
 			}
 			return
 		}
-		s.state_dirty = true
 		let takes = s.orders[name]
 		if !takes(g, order_of(d, c)) { return }
 	}

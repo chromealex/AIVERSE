@@ -1,6 +1,7 @@
 # Fledge in the engine: world
 
 Share script execution limits across callbacks per tick and isolate command work by player, including rewinds. See [checks](../agent-handoffs/fledge-world-project-limits.md).
+Separate module and script command dispatch after shared validation and before payment. See [checks](../agent-handoffs/fledge-world-script-dispatch.md).
 
 Preserve platform filename semantics for recorded generation templates, replay assets and desync report labels. See [checks](../agent-handoffs/fledge-world-replay-paths.md).
 

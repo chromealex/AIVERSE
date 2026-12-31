@@ -1,0 +1,78 @@
+use game/command
+use game/components
+use game/match_run as runs
+use game/match_setup as setup
+use game/num
+use game/rule_scripts as script
+use game/script_commands as cards
+use game/sides
+
+fn _match(s:script.Scripts) -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""},{""name"":""Bo""}]}")
+	w.script=s
+	w.rules=@"{
+		""types"":{""oak"":{""hp"":40},""markedOak"":{""hp"":40}},
+		""resources"":{""gold"":{""kind"":""stock"",""start"":17}},
+		""nativeModules"":[{""id"":""income"",""config"":{""amount"":0}},{""id"":""selection_range""}],
+		""commands"":{
+			""passive"":{""native"":""income"",""fn"":""income"",""cost"":{""gold"":3},""cooldown"":1},
+			""scripted"":{""fn"":""income"",""cost"":{""gold"":3},""cooldown"":1},
+			""missing"":{""fn"":""selection_range""},
+			""enable_oaks"":{""native"":""selection_range"",""cost"":{""gold"":5},""cooldown"":1}
+		}
+	}"
+	return setup.begin(w)?
+}
+
+fn _order(s:script.Scripts,id:str) -> command.Command {
+	let c=command.new_command()
+	c.player=1
+	c.type_=components.CMD_SCRIPT
+	c.param=cards.index_of(s.commands,id)
+	return c
+}
+
+fn _accept(calls:[str],o:script.Order) -> bool {
+	push(calls,o.id)
+	return true
+}
+
+// ScriptEngine::runCommand and NativeModules::scriptCommand, see script_dispatch.cpp.
+test "a module without scriptCommand cannot call a Lua function or pay for it" {
+	let s=script.scripts()
+	let calls:[str]=[]
+	script.on_order(s,"income",(g,o)=>_accept(calls,o))
+	let m=_match(s)?
+	let g=m.g
+	let stock=sides.of(g,g.player_economy,1).stock
+	s.state_dirty=false
+	script.give(g,s,_order(s,"passive"))
+	assert len(calls)==0&&len(s.ready)==0&&stock[0]==num.of(17)&&s.errors==0&&!s.state_dirty
+	let c=_order(s,"scripted")
+	script.give(g,s,c)
+	assert len(calls)==1&&calls[0]=="scripted"&&stock[0]==num.of(14)
+	assert script.cooldown(g,1,int(c.param))==num.one()&&s.state_dirty
+	assert !script.has_function(s,"selection_range")
+	s.state_dirty=false
+	for _ in 0..2 { script.give(g,s,_order(s,"missing")) }
+	assert s.state_dirty&&s.errors==1
+	assert s.said[0].text=="script command 'missing': no function selection_range"
+}
+
+test "native selection and a script with the same name stay independent in one tick" {
+	let s=script.scripts()
+	let calls:[str]=[]
+	script.on_order(s,"selection_range",(g,o)=>_accept(calls,o))
+	let m=_match(s)?
+	var seq=0
+	for id in ["enable_oaks","enable_oaks","missing"] {
+		let c=_order(s,id)
+		seq++
+		c.seq=seq
+		runs.inject(m.run,c)
+	}
+	assert runs.step(m.run)
+	assert len(calls)==1&&calls[0]=="missing"&&s.errors==0
+	assert sides.of(m.g,m.g.player_economy,1).stock[0]==num.of(12)
+	assert s.ready[0][cards.index_of(s.commands,"enable_oaks")]==20
+}
