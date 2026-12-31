@@ -5,7 +5,7 @@ use game/native_fields as saved
 use game/num
 use game_data as data
 use game_rows as rows
-use gameplay_settings
+use game/library_settings as settings
 use quick_events as keys
 use scene_file
 use scene_rules as rules
@@ -113,9 +113,11 @@ fn _scene(s:[long],l:run.Lists) -> ar.Archive! {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let errors:[str] = []
-	let p = gameplay_settings.section(document,"cinematic",errors)?
-	if len(errors)>0 { fail(errors[0]) }
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let p = settings.section(parsed,"cinematic")
 	let options = [p["qteWindowScaleMilli"],p["qteAccessibleWindowMilli"],p["qteMashScaleMilli"],p["qteHoldScaleMilli"],p["qteAutoSucceed"]]
 	if !keys.sound_options(options,0)||time.pace(p["slowMotionNumerator"],p["slowMotionDenominator"])<0 { fail("invalid cinematic settings") }
 	let d = _sheet()?

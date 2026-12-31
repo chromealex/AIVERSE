@@ -7,7 +7,7 @@ use game/num
 use game/saved_parts as parts
 use game/senses as s
 use game/vec
-use gameplay_settings as settings
+use game/library_settings as settings
 use state_saves as records
 use stored_bytes
 
@@ -50,9 +50,11 @@ fn _hash(c:s.SensesConfig) -> long {
 }
 
 fn initialize(state:saved.Projection,document:str) -> ! {
-	let errors:[str] = []
-	let section = settings.section(document,"senses",errors)?
-	if len(errors)>0 { fail(errors[0]) }
+	apply(state,settings.parse(document)?)?
+}
+
+fn apply(state:saved.Projection,parsed:settings.Config) -> ! {
+	let section = settings.section(parsed,"senses")
 	let config = _config(section)
 	let z = num.zero()
 	let point = vec.V3 {x:z,y:z,z:num.of(30)}

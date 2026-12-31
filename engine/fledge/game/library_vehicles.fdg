@@ -18,7 +18,7 @@ use game/vehicle_files as files
 use game/vehicle_persistence
 use game/vehicle_seats as seats
 use game/vehicles
-use gameplay_settings as settings
+use game/library_settings as settings
 use rule_rows as rows
 use sports
 use sports_team as team
@@ -297,16 +297,12 @@ fn _kickoff(x:saved.Projection,h:digest.Hasher,p:{str:long},dt:num.Num)->! {
 }
 
 fn initialize(x:saved.Projection,document:str)->! {
-	let row:[long]=[]
-	let table=settings._table(row)?
-	let errors=settings.read(document,row)
-	if len(errors)>0 { fail(errors[0]) }
-	let v:{str:long}={}
-	let p:{str:long}={}
-	for section in table {
-		if section.name=="vehicles" { for k in section.settings { v[k.name]=row[k.at] } }
-		if section.name=="sports" { for k in section.settings { p[k.name]=row[k.at] } }
-	}
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let v = settings.section(parsed,"vehicles")
+	let p = settings.section(parsed,"sports")
 	if v["respawnWrongWayTicks"]!=0&&v["respawnWrongWayTicks"]<v["wrongWayTicks"]||v["stuckTicks"]!=0&&v["stuckSpeedMilli"]==0 {
 		fail("vehicles: invalid race settings")
 	}

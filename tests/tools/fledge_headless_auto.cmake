@@ -114,6 +114,11 @@ endif()
 configure(ON -DNEMI_NATIVE_DIR= -DNEMI_NUMERIC_MODE=deterministic)
 
 # Project factories must follow both the selected content and native directory.
+configure(ON "-DNEMI_NATIVE_DIR:PATH=${root}/examples/native/libraries")
+configure(OFF -DNEMI_CONTENT_DIR=other/skirmish)
+configure(ON -DNEMI_CONTENT_DIR=templates/skirmish -DNEMI_NUMERIC_MODE=float)
+configure(OFF -DNEMI_NATIVE_HOT_RELOAD=ON)
+configure(ON -DNEMI_NATIVE_HOT_RELOAD=OFF -DNEMI_NUMERIC_MODE=deterministic)
 configure(ON "-DNEMI_NATIVE_DIR:PATH=${root}/examples/native/strategy")
 configure(OFF -DNEMI_CONTENT_DIR=other/skirmish)
 configure(ON -DNEMI_CONTENT_DIR=templates/skirmish -DNEMI_NUMERIC_MODE=float)

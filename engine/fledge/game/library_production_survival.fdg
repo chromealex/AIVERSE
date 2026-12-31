@@ -6,7 +6,7 @@ use game/chance
 use game/native_fields as saved
 use game_rows as doc
 use game_data as data
-use gameplay_settings as settings
+use game/library_settings as settings
 use json
 use life_body as life
 use power_grid as power
@@ -283,10 +283,12 @@ fn _save_plan(m:bot.SettleMind) -> ar.Archive {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let wrong:[str] = []
-	let cfg = _config(settings.section(document,"colony",wrong)?)
-	let body_rules = _body_rules(settings.section(document,"survival",wrong)?)
-	if len(wrong)>0 { fail(wrong[0]) }
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let cfg = _config(settings.section(parsed,"colony"))
+	let body_rules = _body_rules(settings.section(parsed,"survival"))
 	if cfg.break_at>=cfg.low_at||cfg.low_at>=cfg.high_at { fail("colony.moodBreakAt: moodBreakAt < moodLowAt < moodHighAt required") }
 	let fault = life.fault(body_rules)
 	if fault!="" { fail(fault) }

@@ -4,7 +4,7 @@ use combat
 use combat_states as actors
 use game/native_fields as saved
 use game/num
-use gameplay_settings as settings
+use game/library_settings as settings
 use stored_bytes
 
 fn _swing(m:{str:long}) -> actors.Strikers[num.Num] {
@@ -22,10 +22,12 @@ fn _swing(m:{str:long}) -> actors.Strikers[num.Num] {
 fn _m(v:long) -> num.Num = num.ratio(v,1000)
 
 fn initialize(state:saved.Projection,document:str) -> ! {
-	let errors:[str] = []
-	let c = settings.section(document,"combat",errors)?
-	let melee = settings.section(document,"melee",errors)?
-	if len(errors)>0 { fail(errors[0]) }
+	apply(state,settings.parse(document)?)?
+}
+
+fn apply(state:saved.Projection,parsed:settings.Config) -> ! {
+	let c = settings.section(parsed,"combat")
+	let melee = settings.section(parsed,"melee")
 	let dodge:[u32] = [c["dodgeTicks"],c["dodgeInvulnFrom"],c["dodgeInvulnTo"],c["dodgeCooldown"]]
 	let arc = _m(c["blockHalfArcMilli"])
 	let guard:[u32] = [c["parryTicks"],c["parryRearmTicks"]]

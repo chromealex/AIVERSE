@@ -47,7 +47,7 @@ function(nemi_headless_income_factory result directory)
     endif()
 endfunction()
 
-# These twelve projects compile one source each. Pin the entire native
+# Pin the entire native
 # directory, including registration, source names and potential local headers.
 # Refresh a pin only after comparing the C++ behavior with project_modules.
 function(nemi_headless_sample_factory result directory)
@@ -76,6 +76,11 @@ function(nemi_headless_sample_factory result directory)
             break()
         endif()
     endforeach()
+    set(expected_count 2)
+    if(directory STREQUAL "${root}/examples/native/libraries")
+        set(expected_count 16)
+        set(expected "e1235cd31357ac0e491fb16aca2c46efd0904a18308464e43f6646978322d49b")
+    endif()
     if(NOT expected)
         return()
     endif()
@@ -86,7 +91,7 @@ function(nemi_headless_sample_factory result directory)
     endif()
     file(GLOB files RELATIVE "${directory}" "${directory}/*")
     list(LENGTH files count)
-    if(NOT count EQUAL 2)
+    if(NOT count EQUAL expected_count)
         return()
     endif()
     set(inputs "")
@@ -178,6 +183,10 @@ function(nemi_headless_default result)
     set(sample OFF)
     if(_native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND (NOT NEMI_NATIVE_DIR OR NEMI_NATIVE_DIR STREQUAL _native_dir))
+        nemi_headless_sample_factory(sample "${_native_dir}")
+    elseif(NOT NEMI_TEMPLATES_DIR STREQUAL "" AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
+           AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/libraries"
+           AND NEMI_NATIVE_DIR STREQUAL _native_dir)
         nemi_headless_sample_factory(sample "${_native_dir}")
     endif()
     if(sample STREQUAL "changed")

@@ -14,7 +14,7 @@ use game/vec
 use game/xp_pickups as xp
 use game_data as data
 use game_rows as doc
-use gameplay_settings as settings
+use game/library_settings as settings
 use perks as policy
 use rules_doc
 use stored_bytes
@@ -51,9 +51,11 @@ fn _hash(a:archive.Archive)->long {
 fn _m(n:long)->num.Num = num.ratio(n,1000)
 
 fn initialize(x:saved.Projection,document:str)->! {
-	let errors:[str]=[]
-	let p=settings.section(document,"perks",errors)?
-	if len(errors)>0 { fail(errors[0]) }
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let p=settings.section(parsed,"perks")
 	for key in ["pickupRadiusMilli","pickupMagnetRadiusMilli","pickupGrabRadiusMilli"] {
 		if p[key]>100000000 { fail("perks."+key+": must be at most 100000000") }
 	}

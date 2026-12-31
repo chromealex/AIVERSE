@@ -8,7 +8,6 @@ use game/digest
 use game/library_settings as settings
 use game/native_fields as saved
 use game/num
-use gameplay_settings
 use handling
 use platforms
 use state_saves as records
@@ -16,10 +15,7 @@ use world_solids as solids
 
 struct Config { n:[num.Num], c:[long] }
 
-fn _config(text:str) -> Config! {
-	let errors:[str] = []
-	let p = gameplay_settings.section(text,"interaction",errors)?
-	if len(errors)>0 { fail(errors[0]) }
+fn _config(p:{str:long}) -> Config! {
 	let n:[num.Num] = []
 	for key in ["gravityMilli","skinMilli","carryMaxMassMilli","carryReachMilli","carryHoldDistanceMilli","carryHoldHeightMilli",
 		"carryFollowSpeedMilli","carryBreakDistanceMilli","throwMinImpulseMilli","throwMaxImpulseMilli","pushMaxSpeedMilli"] { push(n,num.ratio(p[key],1000)) }
@@ -193,7 +189,11 @@ fn _damage(d:Definitions) -> [u8]! {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let c = _config(document)?
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let c = _config(settings.section(parsed,"interaction"))?
 	let d = _definitions()
 	let w = solids.solids(32,num.zero())
 	let floor = solids.Sides {low:solids.point(num.of(-20),num.of(-1),num.of(-20)),high:solids.point(num.of(20),num.zero(),num.of(20))}

@@ -3,19 +3,25 @@ use feeds
 use gameplay_settings as settings
 use stored_bytes
 
-fn sections(document:str,names:[str]) -> {str:{str:long}}! {
+// Read the complete document once per installation, as LibraryDemo does.
+struct Config { row:[long], table:[settings._Section] }
+
+fn parse(document:str) -> Config! {
 	let row:[long] = []
 	let table = settings._table(row)?
 	let errors = settings.read(document,row)
 	if len(errors)>0 { fail(errors[0]) }
-	let groups:{str:{str:long}} = {}
-	for section in table {
-		if !contains(names,section.name) { continue }
-		let values:{str:long} = {}
-		for key in section.settings { values[key.name] = row[key.at] }
-		groups[section.name] = values
+	return Config {row,table}
+}
+
+fn section(c:Config,name:str) -> {str:long} {
+	let values:{str:long} = {}
+	for section in c.table {
+		if section.name!=name { continue }
+		for key in section.settings { values[key.name] = c.row[key.at] }
+		break
 	}
-	return groups
+	return values
 }
 
 fn feed_rules(f:{str:long}) -> [u32] {

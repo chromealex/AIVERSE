@@ -4,7 +4,7 @@ use archive as ar
 use game/digest
 use game/gather_journal as journal
 use game/native_fields as saved
-use gameplay_settings
+use game/library_settings as settings
 use keyed
 use state_saves
 use stored_bytes
@@ -111,9 +111,11 @@ fn _world_hash(w:story.Story) -> long {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let errors:[str] = []
-	let p = gameplay_settings.section(document,"narrative",errors)?
-	if len(errors)>0 { fail(errors[0]) }
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let p = settings.section(parsed,"narrative")
 	let c = story.StoryLimits {wait:p["autoAdvanceTicks"],skip:p["skipLinesPerTick"],backlog:p["backlogLimit"],
 		rest:p["barkCooldownTicks"],breath:p["speakerCooldownTicks"],pending:p["maxPendingConsequences"],
 		requests:p["maxBarkRequests"],low:p["meterMinimum"],high:p["meterMaximum"],first:p["meterInitial"]}

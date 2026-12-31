@@ -48,9 +48,12 @@ fn _match(a:archive.Archive,m:Match) {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let g = settings.sections(document,["objectives","matchRules"])?
-	let o = g["objectives"]
-	let r = g["matchRules"]
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let o = settings.section(parsed,"objectives")
+	let r = settings.section(parsed,"matchRules")
 	if !_valid(o,r) { fail("objectives: invalid settings") }
 	let zone = array(7,long(0))
 	let cart = Cart {state:[1,0,0,0,0,0,0],at:[num.zero()]}

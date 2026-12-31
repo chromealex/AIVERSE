@@ -115,6 +115,20 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+The [v8 headless installer](../agent-handoffs/fledge-apps-library-demo.md) uses these ports. Native consumers and the C++ fallback still need the example sources.
+
+- `examples/native/libraries/LibraryDemo.cpp`: `game/library_demo.fdg`, `game/library_startup.fdg`.
+- `examples/native/libraries/BotConsumer.cpp`: `game/library_bots.fdg`.
+- `examples/native/libraries/ActionBotsConsumer.cpp`: `game/library_spawn.fdg`, `game/library_combat.fdg`, `game/library_senses.fdg`, `game/library_action_bots.fdg`, `game/library_objectives.fdg`, `game/library_weapons.fdg`, `game/library_narrative.fdg`, `game/library_interaction.fdg`, `game/library_cinematic.fdg`.
+- `examples/native/libraries/SystemsConsumer.cpp`: `game/library_workshop.fdg`.
+- `examples/native/libraries/Workshop.h`: `game/library_workshop.fdg`.
+- `examples/native/libraries/CardsTurnsConsumer.cpp`: `game/library_cards_turns.fdg`.
+- `examples/native/libraries/EncounterConsumer.cpp`: `game/library_encounter.fdg`.
+- `examples/native/libraries/ProductionSurvivalConsumer.cpp`: `game/library_production_survival.fdg`.
+- `examples/native/libraries/ProgressionConsumer.cpp`: `game/library_progression.fdg`.
+- `examples/native/libraries/PuzzlesConsumer.cpp`: `game/library_puzzles.fdg`.
+- `examples/native/libraries/VehiclesSportsConsumer.cpp`: `game/library_vehicles.fdg`.
+
 - `engine/sim/CameraComponents.h`: `world_cameras.fdg` and `game/camera_scene.fdg` supply camera, output, update and texture dependencies for `camera_order.fdg`.
 - `engine/sim/CameraSceneAsset.h`: `game/camera_scene.fdg` validates and publishes version 1 assets through `game/scene_hierarchy.fdg` and writes authored data.
 - `engine/sim/CameraProjectLoader.h`: `game/camera_scene.fdg` reads the project camera file through `fs` at the caller's request.

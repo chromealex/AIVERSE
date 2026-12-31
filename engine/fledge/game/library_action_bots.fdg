@@ -88,8 +88,11 @@ fn _orders(p:{str:long}) -> Orders! {
 }
 
 fn initialize(state:saved.Projection,document:str) -> ! {
-	let groups = settings.sections(document,["actionBots","melee","combat","aimSolver","ammoFeed"])?
-	let p = groups["actionBots"]
+	apply(state,settings.parse(document)?)?
+}
+
+fn apply(state:saved.Projection,parsed:settings.Config) -> ! {
+	let p = settings.section(parsed,"actionBots")
 	let speed = p["projectileSpeedMilli"]
 	if p["meleeAttackRangeMilli"]<p["meleeMinRangeMilli"]||speed!=0&&(speed<63||speed>1000000)||speed==0&&p["projectileGravityMilli"]!=0 {
 		fail("actionBots: invalid ranges or projectile speed")
@@ -101,8 +104,8 @@ fn initialize(state:saved.Projection,document:str) -> ! {
 	seen[duels.LOOKS] = 1
 	seen[duels.HEALTH] = 1000
 	let n = array(duels.SEEN,num.zero())
-	let fighter = _melee(p,groups["combat"],groups["melee"],seen,n,dice)?
-	let gunner = _shooter(p,groups["aimSolver"],groups["ammoFeed"],seen,n,dice)?
+	let fighter = _melee(p,settings.section(parsed,"combat"),settings.section(parsed,"melee"),seen,n,dice)?
+	let gunner = _shooter(p,settings.section(parsed,"aimSolver"),settings.section(parsed,"ammoFeed"),seen,n,dice)?
 	let team = _orders(p)?
 	let arrays:{str:[long]} = {}
 	var h:u64 = 0

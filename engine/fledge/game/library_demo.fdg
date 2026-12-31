@@ -1,7 +1,7 @@
 // examples/native/libraries/LibraryDemo.cpp, NativeSystem::encoded v8.
 // One ordered simulation system. GPU-TWIN and SIMD exempt for serial events.
 use factory
-use gameplay_settings as settings
+use game/library_settings as settings
 use graphs
 use game_data as data
 use game/archive as ar
@@ -23,9 +23,12 @@ fn clone(s:State) -> State {
 // LibraryDemo::setup. Take ownership of a detached copy, including rows.
 fn setup(cfg:data.Node,fields:{str:long},arrays:{str:[long]}) -> State! {
 	let document = len(cfg.items)==0 ? "{\"schemaVersion\":1}" : data.write(cfg)
-	let wrong:[str] = []
-	let ability = settings.section(document,"abilities",wrong)?
-	if len(wrong)>0 { fail("library_demo: "+wrong[0]) }
+	if let parsed = settings.parse(document) { return configured(parsed,fields,arrays)? }
+	else why { fail("library_demo: "+why) }
+}
+
+fn configured(parsed:settings.Config,fields:{str:long},arrays:{str:[long]}) -> State! {
+	let ability = settings.section(parsed,"abilities")
 	let x = saved.clone(saved.Projection {fields,arrays})
 	workshop.initialize(x)?
 	let f = x.fields

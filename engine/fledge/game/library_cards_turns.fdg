@@ -6,7 +6,7 @@ use card_bot
 use card_game as cards
 use game/chance
 use game/native_fields as saved
-use gameplay_settings as settings
+use game/library_settings as settings
 use json
 use json_fields
 use json_values
@@ -214,10 +214,12 @@ fn _fight(x:saved.Projection,p:{str:long},rng:[long]) -> [u8]! {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let wrong:[str] = []
-	let c = settings.section(document,"cardGame",wrong)?
-	let t = settings.section(document,"tactics",wrong)?
-	if len(wrong)>0 { fail(wrong[0]) }
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let c = settings.section(parsed,"cardGame")
+	let t = settings.section(parsed,"tactics")
 	let rng = chance.make_random(0x51ed270b,0xda3e39cb94b95bdb).state
 	let staged = saved.empty()
 	let a = _play(staged,c,rng)?

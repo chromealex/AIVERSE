@@ -50,10 +50,13 @@ fn _initial(a:archive.Archive,s:[u32]) {
 }
 
 fn initialize(x:saved.Projection,document:str) -> ! {
-	let g = settings.sections(document,["charge","ammoFeed","penetration","explosion","aimSolver"])?
-	let feed = settings.feed_rules(g["ammoFeed"])
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let feed = settings.feed_rules(settings.section(parsed,"ammoFeed"))
 	let mounted:[long] = [1,10]
-	if !feeds.sound_feed(feed)||!_charge(g["charge"])||!_exercise(g["penetration"],g["explosion"],g["aimSolver"],mounted) { fail("weapons: invalid settings") }
+	if !feeds.sound_feed(feed)||!_charge(settings.section(parsed,"charge"))||!_exercise(settings.section(parsed,"penetration"),settings.section(parsed,"explosion"),settings.section(parsed,"aimSolver"),mounted) { fail("weapons: invalid settings") }
 	let fed = settings.stored(records.save(16,settings.loaded(feed),feeds.sound_fed,_initial))?
 	let empty:[u32] = [0,0,0]
 	let charged = settings.stored(records.save(17,empty,feeds.sound_charged,_initial))?
