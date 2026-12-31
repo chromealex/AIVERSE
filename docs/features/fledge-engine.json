@@ -3,6 +3,11 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/composite_planner.fdg",
+    "engine/fledge/game/graph_search.fdg",
+    "engine/fledge/game/search_frontier.fdg",
+    "tests/fledge/modules/composite_planner_test.fdg",
+    "docs/agent-handoffs/fledge-core-composite-planner.md",
     "engine/fledge/game/twin_map.fdg",
     "engine/fledge/game/project_tables.fdg",
     "engine/fledge/game/project_calls.fdg",
