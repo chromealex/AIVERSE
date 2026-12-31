@@ -1,0 +1,95 @@
+use game/game
+use game/lua_tokens
+use game/match_run as run
+use game/match_setup as setup
+use game/project_guards as guards
+use game/rule_scripts as rules
+use game/tables
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+
+fn hook(text:str,params:[str]) -> vm.Hook! {
+	let lines:[int]=[]
+	let tokens=lua_tokens.located(text,true,lines)?
+	return vm.prepare_project(syntax.project_parameters(tokens,lines,0,params)?.body)?
+}
+
+fn invoke(h:vm.Hook,g:game.Game) { vm.tick(h,g) }
+
+fn nested(outer,inner:vm.Hook) -> setup.Played! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+	w.rules=@"{""types"":{""scout"":{""health"":{""max"":40}}}}"
+	let s=rules.scripts()
+	inner.session=outer.session
+	guards.register(s,"before_damage",inner)
+	rules.on(s,"start",(g,event)=>invoke(outer,g))
+	w.script=s
+	return setup.begin(w)?
+}
+
+fn clean(h:vm.Hook) -> bool =
+	!h.session.active&&len(h.session.closures)==0&&len(h.closures)==0&&len(h.locals)==0&&len(h.session.records)==0&&h.session.cache==none
+
+// See tests/fledge/compare/old_sums/project_closures.cpp. An inner
+// callback's first local function must not replace its caller's slot 0.
+test "nested project calls share closures both ways and release captured cells" {
+	let inner=hook(@"
+		local function decoy(v) return 99 end
+		local f=state.callback
+		state.seen=f(3)
+		local n=5
+		local function answer(k) return n+k end
+		game.data(b.unit).reply=answer
+		return 1
+	end",["b"])?
+	let outer=hook(@"
+		local u=game.units()[1]
+		local n=10
+		local function add(k) n=n+k return n end
+		state.callback=add
+		game.damage(u,5)
+		local f=game.data(u).reply
+		state.answer=f(n)
+		state.callback=nil
+		game.data(u).reply=nil
+		state.n=n
+	end",[])?
+	let m=nested(outer,inner)?
+	assert run.step(m.run)
+	if inner.errors>0 { fail(inner.last) }
+	if outer.errors>0 { fail(outer.last) }
+	let t=rules.state(m.g)
+	assert tables.whole(t,"seen")==13&&tables.whole(t,"n")==13&&tables.whole(t,"answer")==18
+	assert clean(outer)&&clean(inner)
+	assert tables.is_nothing(tables.at(t,"callback"))
+	assert tables.is_nothing(tables.at(rules.data(m.g,m.placed[0]),"reply"))
+}
+
+test "outer keeps its function after failed damage hook and releases all closures on error" {
+	let inner=hook("local function decoy() return 0 end error('inner') end",["b"])?
+	let outer=hook(@"
+		local function answer() return 25 end
+		game.damage(game.units()[1],1)
+		state.after=answer()
+		error('outer')
+	end",[])?
+	let m=nested(outer,inner)?
+	assert run.step(m.run)
+	assert inner.errors==1&&outer.errors==1&&contains(outer.last,"outer")
+	assert tables.whole(rules.state(m.g),"after")==25
+	assert clean(outer)&&clean(inner)
+}
+
+test "nested file declarations number themselves after outer closures" {
+	let m=setup.begin(setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}]}"))?
+	let h=vm.prepare_module("local function answer() return 19 end function tick(s) s.v.x=answer() end","probe",{})?
+	h.project=true
+	h.session.active=true
+	let dummy=hook("local function dummy() return 21 end end",[])?
+	dummy.budget=100
+	vm._define(dummy,dummy.bodies["tick"].args[0])?
+	h.session.closures=dummy.closures
+	vm.tick(h,m.g)
+	if h.errors>0 { fail(h.last) }
+	assert h.fields["x"]==19&&len(dummy.closures)==2&&len(h.closures)==0
+}

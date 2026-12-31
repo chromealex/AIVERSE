@@ -800,7 +800,7 @@ fn _file(h:Hook,node:syntax.Node) -> ! {
 	let file:[Local] = []
 	let all:[Local] = []
 	let before = int(node.text)
-	var index = 0
+	var index = len(h.closures)
 	for i in 0..len(node.args) {
 		let f = node.args[i]
 		let value = _constant(f) ? h.constants[f.text] : (f.op=="reuse" ? all[int(f.args[0].text)].value :
@@ -965,6 +965,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 	if callee.n== -3 { return _emit(h,arguments,true)? }
 	if callee.n== -1 { return _select(arguments)? }
 	if callee.n== -2 { return [_tostring(h,g,_at(arguments,0))?] }
+	if callee.n>=len(h.closures) { fail("expired callback function") }
 	let closure = h.closures[int(callee.n)]
 	let args = closure.declaration.args
 	let body = len(args)-1
@@ -1631,6 +1632,11 @@ fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?) -> 
 		h.session.active=true
 		h.session.records=h.records
 		h.session.meta=h.meta
+		h.session.closures=h.closures
+	} else if h.project {
+		// Nested hooks may exchange functions through the same records.
+		// Keep every captured cell live until the outer hook has flushed.
+		h.closures=h.session.closures
 	}
 	h.line = 0
 	let default_ = name=="filter_command"
@@ -1680,10 +1686,12 @@ fn _invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?,reply:[Value]?) -> 
 		}
 		h.session.active=false
 		h.session.records=[]
+		h.session.closures=[]
 		h.session.meta={}
 	}
 	while len(h.locals)>0 { pop(h.locals) }
-	while len(h.closures)>0 { pop(h.closures) }
+	if h.project&&!outer { h.closures=[] }
+	else { while len(h.closures)>0 { pop(h.closures) } }
 	if len(h.walks)>0 { h.walks = [] }
 	h.cmd = none
 	if len(h.extra)>0 { h.extra = [] }

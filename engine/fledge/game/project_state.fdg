@@ -15,10 +15,11 @@ use game/twin_units as units
 struct Session {
 	active:bool
 	records:[vm.Record]
+	closures:[vm.Closure]
 	meta:{int:vm.Value}
 	cache:Cache?
 }
-fn session() -> Session = Session {active:false,records:[],meta:{},cache:none}
+fn session() -> Session = Session {active:false,records:[],closures:[],meta:{},cache:none}
 
 fn prepare_args(h:vm.Hook) {
 	if h.session.active {
