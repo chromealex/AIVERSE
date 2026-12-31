@@ -8287,3 +8287,34 @@ linked Studio test changed. Repeated the full Chrome and two catalog
 transfer checks with the updated test in the tree. See
 docs/evidence/vivid-living-face-ageiris-web-recheck.log.txt.
 Original results remain available. Release checks are still open.
+
+### Posed lid contact · 483931c683 and 5cfa9b14a9
+
+GLSL and Metal use the existing fitted lid gap and age phase for
+the two-scale gzUst contact falloff. The tagged eye now carries
+negative one minus phase in the previous pupil-slope slot. Untagged
+eyes keep the positive slope. The reflection masks a tilted source
+with aggregate lash coverage. A second pass added filtered variation
+from gzPencere. Individual reflected lashes are not traced.
+
+Chrome at DPR 2 confirmed changes confined to the open eyes at
+8/24/34/58/90, none above one level at closure, smaller changes at
+partial blink and bilateral response in both key and gaze directions.
+The intermediate contact-only capture isolated the pane variation.
+Cold/warm ready 1888/1151 ms, first blink submit 17.1/11.2 ms.
+Iris and Omar passed the cold/warm HTML5 interaction checks at DPR 1.
+The local three-head comparison was captured separately at DPR 2.
+See docs/evidence/vivid-living-face-lidglass-{native,web,catalog}.log.txt.
+
+Two Mac static archive builds hit ENOSPC. Compressed older scratch
+exports. Retried the client archive and used Apple libtool in one
+pass for the hosted archive, verifying all 101 members against the
+generated CMake object order. CMake finished Studio, MCP, Creator and
+tests. The first linked run exhausted scratch space after Nobody.
+Commit 5cfa9b14a9 added opt-in buffer links for generated test packs.
+The rerun verified the 23 source buffers by hash after shutdown.
+Nine Mac checks and twelve linked preview applications passed. All
+twelve temporarily compressed scratch exports were restored.
+See local eye-lids.html#motion for a bright crease during closure.
+Next check the blink normals, relief and upper lid silhouette before
+changing skin or eyelash shading. Visual parity remains open.

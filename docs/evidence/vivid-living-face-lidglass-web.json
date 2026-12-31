@@ -1,0 +1,11 @@
+{
+  "sha": "5cfa9b14a905f8b38352ff28af3ef4c995fb80a9",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_eye_pigment.mjs; VIVID_DPR=2 VIVID_REQUIRE_BLINK=1 node tests/vivid/portrait_bench.cjs build/nb-preview-v5/nobody-lidglass build/output/playwright/nobody-lidglass-check; python3 -B tests/vivid/portrait_aperture.py build/output/playwright/nobody-ageiris-check build/output/playwright/nobody-lidglass-check; python3 -B tests/vivid/portrait_lid_contact.py build/output/playwright/nobody-ageiris-check build/lidlight-pre build/output/playwright/nobody-lidglass-check;"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-lidglass-web.log.txt",
+  "sha256": "06ed99534e6de244768a496d139ff4adc6f25651e26f9f709779039384874f00"
+}
