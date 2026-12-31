@@ -55,6 +55,7 @@ function(nemi_headless_sample_factory result directory)
     get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../.." ABSOLUTE)
     set(expected "")
     set(samples
+        "games/voxel-sandbox:d2be6e7a4065fc1ff7007ab6516e3906367b16c222a4aafacec37941c9efe941:11"
         "demos/campaign-encounter:ca532e2380fc33d2101f2cada1548658da5caae1582919675ba1654c97a83f9b"
         "demos/fog-memory:527347b5d6537a4d3f135ce2f12ca681f519c61ce95f8d543fd8b6d79b7e701a"
         "demos/order-upgrade:80297e2f0649a2ae677dddc437698f128b1111ef7af9a53ac6f2d6f3c29de8ce"
@@ -117,6 +118,15 @@ function(nemi_headless_sample_factory result directory)
         # A separate project lives under planet-demo. Neither its factory
         # nor the authoring examples are inputs to the flat module.
         list(REMOVE_ITEM files README.md authoring-examples.json evolve-forest-demo.json planet-demo)
+    elseif(directory STREQUAL "${root}/games/voxel-sandbox/native")
+        # This host has a nested view directory. Include it in the pin and
+        # reject directory links instead of traversing outside the checkout.
+        if(IS_SYMLINK "${directory}/view" OR NOT IS_DIRECTORY "${directory}/view")
+            return()
+        endif()
+        file(GLOB views RELATIVE "${directory}" "${directory}/view/*")
+        list(REMOVE_ITEM files view)
+        list(APPEND files ${views})
     endif()
     list(LENGTH files count)
     list(FIND copy_counts "${count}" copy_count_index)
@@ -233,8 +243,16 @@ function(nemi_headless_default result)
     endforeach()
     set(supported OFF)
     set(sample OFF)
-    if(_native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
-       AND (NOT NEMI_NATIVE_DIR OR NEMI_NATIVE_DIR STREQUAL _native_dir))
+    if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/voxel-sandbox/native")
+        # The built-in host is an engine subdirectory, not a project installer.
+        if(NEMI_GAME_WITH_VOXEL_SYSTEMS AND NEMI_NATIVE_DIR STREQUAL _native_dir
+           AND NOT NEMI_TEMPLATES_DIR STREQUAL ""
+           AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/voxel_sandbox"
+           AND NOT NEMI_FLEDGE_RULES AND NOT NEMI_FLEDGE_RULES_MAP)
+            nemi_headless_sample_factory(sample "${_native_dir}")
+        endif()
+    elseif(_native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+           AND (NOT NEMI_NATIVE_DIR OR NEMI_NATIVE_DIR STREQUAL _native_dir))
         nemi_headless_sample_factory(sample "${_native_dir}")
     elseif(NOT NEMI_TEMPLATES_DIR STREQUAL "" AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
            AND (_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/libraries"

@@ -121,7 +121,10 @@ include("${CMAKE_CURRENT_LIST_DIR}/Directory.cmake")
 # CMakeLists calls at its end: every engine target (nemi_net, nemi_grpc, nemi_plugins, the meta client,
 # server libraries ...) and nemi_protobuf_generate exist by then, so a module may use them directly.
 macro(nemi_native_configure)
-if(EXISTS "${_native_dir}/CMakeLists.txt")
+# An explicit directory may already have registered its targets as a
+# direct engine subdirectory. Do not execute the same CMakeLists twice.
+get_property(_nemi_included_dirs DIRECTORY PROPERTY SUBDIRECTORIES)
+if(EXISTS "${_native_dir}/CMakeLists.txt" AND NOT _native_dir IN_LIST _nemi_included_dirs)
     add_subdirectory("${_native_dir}" "${CMAKE_CURRENT_BINARY_DIR}/native")
 endif()
 get_property(_decls GLOBAL PROPERTY NEMI_NATIVE_DECLS)
