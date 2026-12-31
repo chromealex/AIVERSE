@@ -19,6 +19,8 @@ use game/game_core
 use game/grid_fields
 use game/headless_bench
 use game/lua_tokens
+use game/script_event_names
+use game/match_transfer as transfer
 use game/tables
 use required_files
 use generation_cli as gen
@@ -49,7 +51,7 @@ use game_data as data
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
 
 // A match lies in a memory of its own; C++ holds the function and calls it with an operation.
-struct Match { g: game.Game, out: [long], names: [str] }
+struct Match { saved: transfer.Saved?, g: game.Game, out: [long], names: [str] }
 
 extern fn _move(to, from: ptr, bytes: long) = "memcpy"
 extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
@@ -62,7 +64,7 @@ fn _taken(at: ptr, n: long) -> [long] {
 
 // `standard`: which of the standard functions of a script are the engine's own rules, a bit each. Bit 30 of `hooks`: the game has scripts of its own. `host` answers for the scripts and native modules.
 @export(nemi_game_fdg_match) fn match_of(hooks, standard, modules: int, host: fn(int, ptr, long) -> long) -> fn(int, long, ptr, long) -> long {
-	let m = Match { g: game.new_game(), out: [], names: [] }
+	let m = Match { saved: none, g: game.new_game(), out: [], names: [] }
 	m.g.core.script = script.new_engine(hooks&0x3FFFFFFF, standard, hooks>>30&1!=0, host)
 	m.g.core.native.hooks = modules
 	return (what, a, at, n) => _operate(m, what, a, at, n)
@@ -84,18 +86,21 @@ fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
 		let words: [long] = []
 		let cuts: [long] = []
 		crossing.save(g, words, cuts)
-		m.out = [len(words), len(cuts)]
-		for c in cuts { push(m.out, c) }
-		for w in words { push(m.out, w) }
-		_sent(g, m.out)
-		return len(m.out)
+		let saved = transfer.Saved { words:words, cuts:cuts, commands:[] }
+		_sent(g, saved.commands)
+		m.saved = saved
+		return transfer.size(saved)
 	}
 	if what==7 { // something else that C++ asks for; what it gives is behind the result
+		m.saved = none
 		m.out = [0]
 		m.out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, m.out)
 		return len(m.out)
 	}
-	if what==5 { _move(at, _longs_at(m.out, 0), n*8) }
+	if what==5 {
+		if let saved = m.saved { transfer.write(saved,at,n) }
+		else { _move(at, _longs_at(m.out, 0), n*8) }
+	}
 	return 1
 }
 
@@ -284,3 +289,5 @@ fn _run_at(g: game.Game, i: int) {
 @export(nemi_game_fdg_blob_has_key) fn blob_has_key(blob,key:[u8]) -> bool = tables.blob_has_key_bytes(blob,key)
 @export(nemi_game_fdg_required_files) fn script_dependencies(text:[u8],first:int,next_at:fn(int)->int) -> [str] =
 	required_files.borrowed(text,first,next_at)
+
+@export(nemi_game_fdg_event_names) fn event_names() -> [str] = script_event_names.by_type()

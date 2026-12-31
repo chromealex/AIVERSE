@@ -1,0 +1,26 @@
+// The native reader expects two counts, section ends, payload and commands.
+// Keep crossing.save's arrays alive until CopyOut instead of collecting
+// potentially millions of words in a second growing array.
+use c as std_c
+
+struct Saved { words, cuts, commands: [long] }
+
+fn size(s:Saved) -> long = 2+long(len(s.cuts))+len(s.words)+len(s.commands)
+
+extern fn _copy(to, from:ptr, bytes:long) = "memcpy"
+extern fn _data(a:[long], offset:long) -> ptr = "fdg_c_offset"
+
+fn _put(to:ptr, at:long, a:[long]) -> long {
+	let bytes = long(len(a))*8
+	if bytes>0 { _copy(std_c.offset(to,at),_data(a,0),bytes) }
+	return at+bytes
+}
+
+fn write(s:Saved,to:ptr,n:long) {
+	assert n==size(s)
+	let header:[long] = [len(s.words),len(s.cuts)]
+	let start = _put(to,0,header)
+	let payload = _put(to,start,s.cuts)
+	let tail = _put(to,payload,s.words)
+	_put(to,tail,s.commands)
+}
