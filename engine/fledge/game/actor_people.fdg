@@ -67,15 +67,16 @@ fn crowd(count: int) -> Crowd {
 
 fn still() -> Blade = Blade { names: [0, 0], when: [0, 0, 0], begun: false, hit: [] }
 
+// Only the immutable column layout (at) is shared. Reserve both outer
+// lists at their exact length, copying even an empty mutable bag or hit list.
 fn copied(c: Crowd) -> Crowd {
-	let bags: [[Thing]] = []
-	let strikes: [Blade] = []
-	for b in c.bags { push(bags, b[..]) }
-	for s in c.strikes { push(strikes, Blade { names: s.names[..], when: s.when[..], begun: s.begun, hit: s.hit[..] }) }
+	let bags = map(c.bags, b => copy(b))
+	let strikes = map(c.strikes, s => Blade { names: copy(s.names), when: copy(s.when), begun: s.begun, hit: copy(s.hit) })
 	return Crowd {
-		count: c.count, at: c.at, id4: c.id4[..], id1: c.id1[..], body: c.body[..], body4: c.body4[..], body1: c.body1[..], health: c.health[..], health1: c.health1[..],
-		arms: c.arms[..], arms4: c.arms4[..], arms1: c.arms1[..], money: c.money[..], keys: c.keys[..], keys4: c.keys4[..], keys1: c.keys1[..],
-		act: c.act[..], act4: c.act4[..], act1: c.act1[..], blade: c.blade[..], blade4: c.blade4[..], blade1: c.blade1[..], bags, strikes
+		count: c.count, at: c.at, id4: copy(c.id4), id1: copy(c.id1), body: copy(c.body), body4: copy(c.body4), body1: copy(c.body1),
+		health: copy(c.health), health1: copy(c.health1), arms: copy(c.arms), arms4: copy(c.arms4), arms1: copy(c.arms1), money: copy(c.money),
+		keys: copy(c.keys), keys4: copy(c.keys4), keys1: copy(c.keys1), act: copy(c.act), act4: copy(c.act4), act1: copy(c.act1),
+		blade: copy(c.blade), blade4: copy(c.blade4), blade1: copy(c.blade1), bags, strikes
 	}
 }
 

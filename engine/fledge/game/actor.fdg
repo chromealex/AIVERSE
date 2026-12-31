@@ -321,8 +321,11 @@ fn _play(h: host.Host) {
 	if h.rules.mechanics.enabled { actor_play.rounds(h) }
 	actor_standing.tick(h)
 	if h.state[1]!=0 { return }
-	push(h.past, host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) })
-	while len(h.past)>h.rules.rewind+1 { remove(h.past, 0) }
+	// Keep the newest rewind ticks before appending. A full history
+	// never needs a spare slot or a shift of the newly captured frame.
+	let frame = host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) }
+	while len(h.past)>h.rules.rewind { remove(h.past, 0) }
+	push(h.past, frame)
 	actor_play.people(h)
 	if let race = h.rides.race {
 		actor_vehicles.tick_race(h, race)
