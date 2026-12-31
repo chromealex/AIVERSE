@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/offline_reports.fdg",
+    "engine/fledge/game/lockstep_capture.fdg",
+    "engine/fledge/game/lockstep_reports.fdg",
+    "engine/fledge/game/time_travel.fdg",
+    "tests/fledge/modules/time_travel_test.fdg",
+    "tests/fledge/modules/headless_playtest_files_test.fdg",
     "tests/tools/fledge_headless_report_tools.py",
     "docs/agent-handoffs/fledge-apps-report-tools.md",
     "docs/agent-handoffs/fledge-apps-catalog-installers.md",

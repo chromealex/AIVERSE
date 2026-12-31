@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Separate match capture from the offline codecs to avoid pulling simulation state into the report library. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
+
 Use one Fledge implementation of offline report commands for the native and standalone runners. See [checks](../agent-handoffs/fledge-apps-report-tools.md).
 
 Enable standalone headless for pinned catalog simulations combined with Fledge project installers and AI policies. Exercise stale inputs and native fallback. See [checks](../agent-handoffs/fledge-apps-catalog-installers.md).
