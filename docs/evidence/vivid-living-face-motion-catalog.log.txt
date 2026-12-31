@@ -1,0 +1,122 @@
+iris
+cold ready ms 1950
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 5.800000071525574
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 34.9 to submit 81.5 to next RAF 82.1 first age edit 91.5 pressure n=2 to submit 24.1
+cold pressure age 34 n=9 median ms to upload 25.8 in GL upload calls 1.2 to submit 30.7
+cold pressure age 8 n=9 median ms to upload 26.5 in GL upload calls 1.2 to submit 31.5
+cold pressure age 90 n=9 median ms to upload 25.7 in GL upload calls 1.2 to submit 30.6
+cold active pressure and gaze round trip across ages passed
+cold blink 8 100 links 0 submit 14.399999976158142
+cold blink 24 100 links 0 submit 16.299999952316284
+cold blink 58 100 links 0 submit 4.100000023841858
+cold blink 90 100 links 0 submit 3.799999952316284
+cold blink 34 50 links 0 submit 14.800000071525574
+cold blink 34 100 links 0 submit 16.299999952316284
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 1376
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 16.5
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 40.9 to submit 81.9 to next RAF 82.5 first age edit 86.7 pressure n=2 to submit 32.0
+warm pressure age 34 n=9 median ms to upload 26.6 in GL upload calls 1.3 to submit 31.6
+warm pressure age 8 n=9 median ms to upload 26.7 in GL upload calls 1.3 to submit 31.6
+warm pressure age 90 n=9 median ms to upload 26.6 in GL upload calls 1.3 to submit 31.5
+warm active pressure and gaze round trip across ages passed
+warm blink 8 100 links 0 submit 15.200000047683716
+warm blink 24 100 links 0 submit 12.700000047683716
+warm blink 58 100 links 0 submit 2.5
+warm blink 90 100 links 0 submit 5.5
+warm blink 34 50 links 0 submit 16
+warm blink 34 100 links 0 submit 16.5
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+omar
+cold ready ms 1847
+cold portrait width 630 DPR 1
+cold canvas samples 4 shadow draw true
+cold first blink links 0 submit ms 2.3000000715255737
+cold frontal 2x both cheeks changed during release and returned to rest
+cold orbit, zoom and home passed
+cold Catalog gaze edits rendered and reset
+cold links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+cold age n=7 median ms to upload 40.8 to submit 88.0 to next RAF 88.7 first age edit 94.3 pressure n=2 to submit 30.6
+cold pressure age 34 n=9 median ms to upload 26.1 in GL upload calls 1.2 to submit 31.2
+cold pressure age 8 n=9 median ms to upload 26.7 in GL upload calls 1.3 to submit 31.8
+cold pressure age 90 n=9 median ms to upload 26.5 in GL upload calls 1.3 to submit 31.6
+cold active pressure and gaze round trip across ages passed
+cold blink 8 100 links 0 submit 14.600000023841858
+cold blink 24 100 links 0 submit 14
+cold blink 58 100 links 0 submit 15.5
+cold blink 90 100 links 0 submit 2.899999976158142
+cold blink 34 50 links 0 submit 12.199999928474426
+cold blink 34 100 links 0 submit 14
+cold GPU blink and exact reset at five ages
+cold idle motion and reset
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 3831
+warm portrait width 630 DPR 1
+warm canvas samples 4 shadow draw true
+warm first blink links 0 submit ms 6.200000047683716
+warm frontal 2x both cheeks changed during release and returned to rest
+warm orbit, zoom and home passed
+warm Catalog gaze edits rendered and reset
+warm links per edit 2,2,2,2,2,2,2,0,0,0,0,0,0
+warm age n=7 median ms to upload 41.3 to submit 81.7 to next RAF 82.3 first age edit 86.6 pressure n=2 to submit 32.6
+warm pressure age 34 n=9 median ms to upload 27.0 in GL upload calls 1.2 to submit 32.0
+warm pressure age 8 n=9 median ms to upload 26.8 in GL upload calls 1.2 to submit 31.7
+warm pressure age 90 n=9 median ms to upload 26.4 in GL upload calls 1.2 to submit 31.3
+warm active pressure and gaze round trip across ages passed
+warm blink 8 100 links 0 submit 12.400000095367432
+warm blink 24 100 links 0 submit 14.399999976158142
+warm blink 58 100 links 0 submit 17.59999990463257
+warm blink 90 100 links 0 submit 14.299999952316284
+warm blink 34 50 links 0 submit 14.400000095367432
+warm blink 34 100 links 0 submit 12
+warm GPU blink and exact reset at five ages
+warm idle motion and reset
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest
+PASS blink, wind and expression reset iris
+PASS expression frames and exact reset iris motion
+PASS blink, wind and expression reset omar
+PASS expression frames and exact reset omar motion
+iris 8 lip corners (-7, -18, 0.87) (16, -14, 0.83)
+iris 8 lowered brows (-1, 3, 0.77) (0, 6, 0.81)
+iris 8 raised brows and lower face (0, -4, 0.79) (-1, -5, 0.72) (3, 9, 0.96)
+PASS measured expression motion iris 8
+iris 34 lip corners (-8, -21, 0.83) (19, -17, 0.8)
+iris 34 lowered brows (2, 5, 0.75) (0, 8, 0.44)
+iris 34 raised brows and lower face (-1, -11, 0.68) (2, -12, 0.66) (2, 14, 0.98)
+PASS measured expression motion iris 34
+iris 90 lip corners (-6, -20, 0.84) (18, -17, 0.78)
+iris 90 lowered brows (2, 6, 0.6) (-2, 11, 0.65)
+iris 90 raised brows and lower face (-3, -9, 0.48) (1, -11, 0.75) (2, 14, 0.98)
+PASS measured expression motion iris 90
+omar 8 lip corners (-8, -16, 0.85) (22, -13, 0.81)
+omar 8 lowered brows (1, 9, 0.7) (-1, 9, 0.68)
+omar 8 raised brows and lower face (-1, -10, 0.81) (1, -10, 0.88) (3, 10, 0.91)
+PASS measured expression motion omar 8
+omar 34 lip corners (-8, -19, 0.64) (26, -16, 0.78)
+omar 34 lowered brows (1, 10, 0.71) (-1, 11, 0.71)
+omar 34 raised brows and lower face (-1, -11, 0.8) (2, -12, 0.81) (2, 14, 0.87)
+PASS measured expression motion omar 34
+omar 90 lip corners (-5, -19, 0.68) (26, -16, 0.76)
+omar 90 lowered brows (1, 11, 0.62) (-1, 11, 0.72)
+omar 90 raised brows and lower face (-1, -11, 0.82) (2, -12, 0.79) (2, 14, 0.78)
+PASS measured expression motion omar 90

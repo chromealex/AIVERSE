@@ -692,3 +692,33 @@ and sliding jaw hinge onto rigid VIVID heads. Reuse FaceFrame, GPU
 morph channels and posed age weights. Preserve imported rig ownership,
 lash closure and scalp wind. Cover Studio and HTML5 at 8, 34 and 90
 with smile, anger and surprise. Check neutral reset and facial fibre roots.
+
+### Rigid portrait expression motion · f558e7686f
+
+Projected the Nobody AU12 and AU6 endpoint excursions, frontalis and
+opposing brow pull and the AU26 hinge with forward slide onto rigid
+portrait packs. The joint pivot is an approximation in eye space.
+The shared VIVID FaceFrame drives three GPU fields. Keep the CPU source
+unchanged. Split contiguous scalp runs from brow and beard runs only
+on the render copy. The latter use head weights and one displacement
+per root. This keeps age, wind, expression and closure within the
+existing morph budget. The first smile pinched the centre. Added lip
+body travel before the final comparison.
+
+HTML5 checks use normalized detail correlation at the home camera.
+At 34 on the measured portrait, smile moved the two lip patches
+(-13,-18) and (19,-17) pixels. Surprise moved the brow patches up
+11 and 12 pixels and a lower face patch down 15 pixels. All 27
+expression cases passed including the two catalog heads. Tested
+wind and blink composition and exact neutral reset. The signed
+Studio probe uses humanPreviewAnimation to check active smile,
+brow and jaw weights and neutral recovery. It does not measure native
+pixel shifts. Twelve profile applies and nine native checks passed.
+See docs/evidence/vivid-living-face-motion-{web,catalog,native}.log.txt.
+Local motion.html compares the prior crease-only frames.
+
+The coupled shapes are bilateral and do not simulate independent
+muscle fibres or lip contacts. The upper eyelids still need to follow
+eye widening and squint. The open mouth lacks a shaded cavity, teeth
+and tongue. Next compare the inner lip seam and cavity under the
+same jaw pose across ages. Test for daylight through the mesh.
