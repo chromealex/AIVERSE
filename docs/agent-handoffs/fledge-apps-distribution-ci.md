@@ -39,3 +39,7 @@ rejected an appended newline after the original mtime was restored.
 The workflow parsed as YAML, the producer passed Bash syntax checking and the
 Python 3.12 pin resolver selected the public SHA above. No remote run or release
 was requested. Confirm the Linux host on the next regular post-merge run.
+
+The ordinary feature manifest check passed. The strict check needs a clean
+checkout and, after committing this report, still listed 18 unresolved entries
+in the aggregate apps manifest. This focused test does not certify the full area.
