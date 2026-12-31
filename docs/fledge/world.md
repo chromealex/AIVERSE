@@ -572,7 +572,6 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/Routes.cpp`: `game/routes.fdg`
 - `engine/game/Progression.cpp`: `game/progression.fdg`
 - `engine/game/AbilityData.h`: `game/ability_data.fdg`
-- `engine/game/lua/triggers.lua`: `game/triggers.fdg`
 - `engine/game/FlowField.cpp`: `game/flow_field.fdg`
 - `engine/game/Surface.cpp`: `game/surface.fdg`
 - `engine/game/Environment.h`: `game/environment.fdg`, `game/weather_setup.fdg`, `game/match_run.fdg`, `rules_environment.fdg`

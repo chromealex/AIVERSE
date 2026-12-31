@@ -32,6 +32,8 @@ def main():
     parser.add_argument("after", type=Path)
     parser.add_argument("--standalone", type=Path)
     args = parser.parse_args()
+    for name in ("triggers.lua", "embed.cmake"):
+        assert not (ROOT / "engine/game/lua" / name).exists(), name
     with tempfile.TemporaryDirectory() as work:
         d = Path(work)
         for seed in range(1, 4):
