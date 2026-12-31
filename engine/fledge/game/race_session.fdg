@@ -250,7 +250,7 @@ fn step_race_session(course: race_course.RaceCourse, cfg: RaceSessionConfig, s: 
 		push(report.session, RaceSessionEventKind.Started)
 	}
 	report.race = pairs.the(stepped)
-	s.standings = clones.clone_list_race_standing(report.race.standings)
+	s.standings = map(report.race.standings, race_course.clone_race_standing)
 	if !s.first_finished {
 		for e in report.race.events {
 			if e.kind==race_course.RaceEventKind.Finished {
@@ -337,20 +337,17 @@ fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: Race
 	let running = race_session_running(s, tick)
 	let racers = len(s.race.racers)
 	for d in order {
-		let r = new_race_session_input()
-		r.racer = d.racer
 		let bot = d.racer
-		r.bot = has(bots, bot)
-		let progress = s.race.route.racers[d.racer]
-		if !running||progress.finished {
-			r.input.brake = num.of(1)
-			r.input.handbrake = true
-			push(out, r)
+		let automatic = has(bots, bot)
+		if !running||s.race.route.racers[bot].finished {
+			let hold = vehicle_controllers.new_vehicle_input()
+			hold.brake = num.of(1)
+			hold.handbrake = true
+			push(out, RaceSessionInput { racer: bot, bot: automatic, input: hold })
 			continue
 		}
-		if !r.bot {
-			r.input = vehicle_controllers.clone_vehicle_input(d.input)
-			push(out, r)
+		if !automatic {
+			push(out, RaceSessionInput { racer: bot, bot: false, input: vehicle_controllers.clone_vehicle_input(d.input) })
 			continue
 		}
 		let opponents: [race_bot.RaceBotOpponent] = []
@@ -369,8 +366,7 @@ fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: Race
 		if decision==none {
 			return none
 		}
-		r.input = pairs.the(decision).input
-		push(out, r)
+		push(out, RaceSessionInput { racer: bot, bot: true, input: pairs.the(decision).input })
 	}
 	s.last_input_tick = tick
 	s.inputs_initialized = true

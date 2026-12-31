@@ -200,6 +200,36 @@ fn _tell(out: [long], kind: int, racer, value: long, slot: int) {
 	push(out, slot)
 }
 
+// Small grids need one stable comparison pass instead of three key sorts.
+// Keys use the exact same conversions as the large-grid path.
+value struct _StandingKey { rank, passed: long, distance: f64 }
+
+fn _before(a, b: _StandingKey) -> bool {
+	if a.rank!=b.rank { return a.rank<b.rank }
+	if a.distance!=b.distance { return a.distance<b.distance }
+	return a.passed<b.passed
+}
+
+fn _small_order[T: real.Real](order: [int], racers: [long], far: [T]) -> bool {
+	let rows = array(len(order), _StandingKey { rank: 0, passed: 0, distance: 0.0 })
+	for i in 0..len(order) {
+		let r = objectives.RACER*i
+		let distance = real.float(far[i])
+		if distance!=distance { return false }
+		rows[i] = _StandingKey { rank: objectives.rank(racers, r), passed: racers[r+objectives.R_PASSED], distance }
+	}
+	for i in 1..len(order) {
+		let row = rows[i]
+		var j = i
+		while j>0&&_before(row, rows[order[j-1]]) {
+			order[j] = order[j-1]
+			j--
+		}
+		order[j] = i
+	}
+	return true
+}
+
 // The places in `racers` (counted by racers) in their order: who finished by place, then by lap, gate, how far the next gate is over the
 // ground, who was at the last one first, number. `far` gets that distance for each racer.
 fn standings[T: real.Real](checks: [T], racers: [long], last, far: [T]) -> [int] {
@@ -217,6 +247,7 @@ fn standings[T: real.Real](checks: [T], racers: [long], last, far: [T]) -> [int]
 		let z = last[3*i+2]-checks[gate+2]
 		far[i] = real.root(x*x+z*z)
 	}
+	if len(order)<2||len(order)<=16&&_small_order(order, racers, far) { return order }
 	sort_by(order, i => racers[objectives.RACER*i+objectives.R_PASSED])
 	sort_by(order, i => real.float(far[i]))
 	sort_by(order, i => objectives.rank(racers, objectives.RACER*i))

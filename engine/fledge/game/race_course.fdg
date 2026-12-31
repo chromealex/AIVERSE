@@ -267,7 +267,7 @@ fn race_standings(c: RaceCourse, s: RaceState) -> [RaceStanding] {
 	if rows2==none {
 		return []
 	}
-	return _rank(places(c).checks, pairs.the(rows2))
+	return _rank(_checks(c), pairs.the(rows2))
 }
 
 // racers: (racer id, team id), both positive; team = racer id for free-for-all.
@@ -287,9 +287,8 @@ fn make_race(c: RaceCourse, racers: [pairs.Pair[long, long]]) -> RaceState? {
 	return s
 }
 
-fn places(c: RaceCourse) -> objectives.RacePlaces {
+fn _checks(c: RaceCourse) -> [num.Num] {
 	let checks = array(12*len(c.checkpoints),num.zero())
-	let slots = array(4*len(c.grid),num.zero())
 	for i in 0..len(c.checkpoints) {
 		let x = c.checkpoints[i]
 		let g = x.gate
@@ -306,6 +305,12 @@ fn places(c: RaceCourse) -> objectives.RacePlaces {
 		checks[k+10] = x.respawn.z
 		checks[k+11] = x.respawn_yaw
 	}
+	return checks
+}
+
+fn places(c: RaceCourse) -> objectives.RacePlaces {
+	let checks = _checks(c)
+	let slots = array(4*len(c.grid),num.zero())
 	for i in 0..len(c.grid) {
 		let x = c.grid[i]
 		slots[4*i] = x.position.x
@@ -316,14 +321,23 @@ fn places(c: RaceCourse) -> objectives.RacePlaces {
 	return objectives.RacePlaces { checks, slots }
 }
 
-fn rows(s: RaceState) -> objectives.RaceRows? {
+fn rows(s: RaceState) -> objectives.RaceRows? = _pack(s, true)
+
+// The solver requires ascending IDs. Validation only checks membership,
+// limits and the set of finish places, independent of row order.
+fn _pack(s: RaceState, ordered: bool) -> objectives.RaceRows? {
 	let count = len(s.racers)
 	if len(s.route.racers)!=count { return none }
 	let out = objectives.RaceRows {
 		route: [s.route.finishers, s.route.last_tick, s.route.initialized ? 1 : 0],
 		racers: array(7*count,long(0)), states: array(6*count,long(0)), last: array(3*count,num.zero())
 	}
-	let ids = pairs.in_order_of_keys(s.racers)
+	let ids = keys(s.racers)
+	if ordered {
+		for i in 1..count {
+			if ids[i]<ids[i-1] { sort(ids); break }
+		}
+	}
 	for i in 0..count {
 		let id = ids[i]
 		if !has(s.route.racers, id) { return none }
@@ -416,15 +430,17 @@ fn step_with_start(c: RaceCourse, cfg: RaceConfig, s: RaceState, tick: long, sam
 
 fn _rank(checks: [num.Num], rows2: objectives.RaceRows) -> [RaceStanding] {
 	let far = array(len(rows2.last)/3, num.zero())
-	let out: [RaceStanding] = []
-	for i in engine_race.standings(checks, rows2.racers, rows2.last, far) {
-		push(out, RaceStanding { racer: rows2.racers[7*i], place: len(out)+1, lap: rows2.racers[7*i+2], next_checkpoint: rows2.racers[7*i+3], distance_to_next: far[i], finished: rows2.racers[7*i+6]!=0, wrong_way: rows2.states[6*i+4]!=0 })
-	}
+	let order = engine_race.standings(checks, rows2.racers, rows2.last, far)
+	let out = map(order, i => RaceStanding {
+		racer: rows2.racers[7*i], place: 0, lap: rows2.racers[7*i+2], next_checkpoint: rows2.racers[7*i+3],
+		distance_to_next: far[i], finished: rows2.racers[7*i+6]!=0, wrong_way: rows2.states[6*i+4]!=0
+	})
+	for j in 0..len(out) { out[j].place = j+1 }
 	return out
 }
 
 fn valid(s: RaceState) -> bool {
-	let r = rows(s)
+	let r = _pack(s, false)
 	return r!=none&&_sound(pairs.the(r), s.last_tick)
 }
 fn _sound(r: objectives.RaceRows, tick: long) -> bool = engine_race.sound_state(r.route, r.racers, r.states, r.last, tick)
