@@ -59,8 +59,8 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
     auto sim=make(rules,map,cfg);
     const auto& placed=g::mapPlaced(sim->world());
     if(placed.size()<5)throw std::invalid_argument("Expected Gather Lab map");
-    std::array<Entity,3> workers{placed[2],placed[3],placed[4]};
-    std::sort(workers.begin(),workers.end(),[](Entity a,Entity b){return a.packed()<b.packed();});
+    std::array<nemi::Entity,3> workers{placed[2],placed[3],placed[4]};
+    std::sort(workers.begin(),workers.end(),[](nemi::Entity a,nemi::Entity b){return a.packed()<b.packed();});
     const auto base=placed[1],speaker=workers[0],listener=workers[1];
     if(!sim->world().tryGetConst<AiLlmBridgeComponent>(speaker)||
        !sim->world().tryGetConst<CommunityStory>(base)||sim->hasCommandSink()||!sim->config().recordCommands)
@@ -77,7 +77,7 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
         if(sim->tick()==before)throw std::runtime_error("Simulation did not advance");
         if(sim->tick()%rep.checksumInterval==0)rep.checksums.emplace_back(sim->tick(),sim->checksum());
         const auto report=pump.pump(*sim,actors,communityLlmReplyCommand,sim->tick()+1,true,false,
-            [&](const World& w,Entity actor,const AiLlmRequest& req){
+            [&](const World& w,nemi::Entity actor,const AiLlmRequest& req){
                 const auto* person=w.tryGetConst<society::Person>(actor);
                 const auto* target=w.tryGetConst<society::Person>(listener);
                 auto& game=sim->module().as<g::GameCore>();
