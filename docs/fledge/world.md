@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+Share [event names](../agent-handoffs/fledge-world-event-names.md) and [match results](../agent-handoffs/fledge-world-outcome.md) between native and Fledge matches. Verify stable names, result order and timings in [integration](../agent-handoffs/fledge-world-match-shared.md).
+
 [Script loading and state queries](../agent-handoffs/fledge-world-script-shared.md) share the Fledge [literal scanner](../agent-handoffs/fledge-world-literal-scan.md), [key lookup](../agent-handoffs/fledge-world-blob-key.md) and [require paths](../agent-handoffs/fledge-world-required-files.md). Compare original native diagnostics, serialized tables and traversal order before changing callers.
 
 [Blocked flat goals](../agent-handoffs/fledge-world-flat-blocked.md) compare exact partial paths against the full queue and measure the second minute of Skirmish with both occupied and free approaches.
