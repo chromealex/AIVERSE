@@ -866,6 +866,37 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	return _call_value(h,g,callee,arguments,node.text)?
 }
 
+// Script.cpp safe_tostring tests the public metatable first. Lua's
+// luaL_tolstring then calls the raw method on the actual metatable.
+// sbPrint and fxConcat deliberately keep using type names for tables.
+fn _tostring(h:Hook,g:game.Game,v:Value) -> Value! {
+	if !base._table(v) { return _text(_display(v,false)) }
+	let meta = base._meta(h,v)
+	if meta.kind==NIL { return _text("table") }
+	let visible = base.metatable(h,"getmetatable",[v])?
+	let key = _text("__tostring")
+	if !base._table(visible)||_index(h,base.access(h,visible,key,false)?,key)?.kind==NIL {
+		return _text("table")
+	}
+	let method = _index(h,meta,key)?
+	// A proxy can advertise a missing method. Never expose an address.
+	if method.kind==NIL { return _text("table") }
+	if method.kind!=FUNCTION {
+		h.line = 0
+		fail("attempt to call a "+base.kind(method)+" value")
+	}
+	// The built-in tostring alias would immediately redispatch itself
+	// without going through the closure call-depth check.
+	if method.n== -2||h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
+	let line = h.line
+	let first = _at(_call_value(h,g,method,[v],"__tostring")?,0)
+	h.line = line
+	if first.kind==STRING { return first }
+	if first.kind==INTEGER { return _text(str(first.n)) }
+	h.line = 0
+	fail("prelude:20: '__tostring' must return a string")
+}
+
 fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [Value]! {
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+name) }
 	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
@@ -889,7 +920,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 	}
 	if callee.n== -3 { return _emit(h,arguments,true)? }
 	if callee.n== -1 { return _select(arguments)? }
-	if callee.n== -2 { return [_text(_display(_at(arguments,0),false))] }
+	if callee.n== -2 { return [_tostring(h,g,_at(arguments,0))?] }
 	let closure = h.closures[int(callee.n)]
 	let args = closure.declaration.args
 	let body = len(args)-1

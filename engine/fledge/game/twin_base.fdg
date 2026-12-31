@@ -146,7 +146,7 @@ fn metatable(h:vm.Hook,name:str,args:[vm.Value]) -> vm.Value! {
 			if has(fields,k) { fail("setmetatable: "+k+" is not allowed in simulation scripts") }
 		}
 		for k in keys(fields) {
-			if !starts_with(k,"__")||k=="__metatable"||k=="__name" { continue }
+			if !starts_with(k,"__")||k=="__metatable"||k=="__name"||k=="__tostring" { continue }
 			if k=="__close"&&fields[k].kind==vm.FUNCTION { continue }
 			if (k=="__index"||k=="__newindex")&&_table(fields[k]) { continue }
 			fail("twin: unsupported metamethod "+k)
