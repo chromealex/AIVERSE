@@ -346,11 +346,11 @@ typedef struct { int32_t tag; S_scene_lights2__Preset f0; } V_33e86e17;
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(V_33e86e17) + 7) / 8 == 16, "layout");
 _Static_assert(__builtin_offsetof(V_33e86e17, f0) == 4, "layout");
-typedef struct { int32_t tag; tn_arr * f0; } V_caa9cd69_71;
-_Static_assert((sizeof(V_caa9cd69_71) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_caa9cd69_71, f0) == 8, "layout");
+typedef struct { int32_t tag; tn_arr * f0; } V_caa9cd69_72;
+_Static_assert((sizeof(V_caa9cd69_72) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_caa9cd69_72, f0) == 8, "layout");
 #else
-typedef struct { int32_t tag; tn_arr * f0; } V_9cbc26ad_71;
+typedef struct { int32_t tag; tn_arr * f0; } V_9cbc26ad_72;
 #endif
 static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13}, {14}, {15}, {16}, {17}, {18}, {19}, {20}, {21}, {22}, {23}, {24}, {25}, {26}, {27}, {28}, {29}, {30}, {31}, {32}, {33}, {34}, {35}, {36}, {37}, {38}, {39}, {40}, {41}, {42}, {43}, {44}, {45} };
 #define TN_S2(x) #x
@@ -1228,9 +1228,9 @@ switch (t_4->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v4 = ((V_caa9cd69_71 *)t_4)->f0;
+v4 = ((V_caa9cd69_72 *)t_4)->f0;
 #else
-v4 = ((V_9cbc26ad_71 *)t_4)->f0;
+v4 = ((V_9cbc26ad_72 *)t_4)->f0;
 #endif
 S_game_rows_Doc * t_5 = v1->f0;
 int64_t t_6 = (int64_t)0;
@@ -1442,9 +1442,9 @@ switch (t_35->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v9 = ((V_caa9cd69_71 *)t_35)->f0;
+v9 = ((V_caa9cd69_72 *)t_35)->f0;
 #else
-v9 = ((V_9cbc26ad_71 *)t_35)->f0;
+v9 = ((V_9cbc26ad_72 *)t_35)->f0;
 #endif
 S_game_rows_Doc * t_36 = v1->f0;
 int64_t t_37 = (int64_t)0;
@@ -1680,9 +1680,9 @@ switch (t_15->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v14 = ((V_caa9cd69_71 *)t_15)->f0;
+v14 = ((V_caa9cd69_72 *)t_15)->f0;
 #else
-v14 = ((V_9cbc26ad_71 *)t_15)->f0;
+v14 = ((V_9cbc26ad_72 *)t_15)->f0;
 #endif
 int64_t t_16 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_16 >= (uint64_t)v14->len, 0)) tn_panic(1, 16324231392, t_16, v14->len);
@@ -2441,17 +2441,17 @@ switch (t_6->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v3 = ((V_caa9cd69_71 *)t_6)->f0;
-tn_enum * t_7 = tn_alloc(sizeof(V_caa9cd69_71));
+v3 = ((V_caa9cd69_72 *)t_6)->f0;
+tn_enum * t_7 = tn_alloc(sizeof(V_caa9cd69_72));
 #else
-v3 = ((V_9cbc26ad_71 *)t_6)->f0;
-tn_enum * t_7 = tn_alloc(sizeof(V_9cbc26ad_71));
+v3 = ((V_9cbc26ad_72 *)t_6)->f0;
+tn_enum * t_7 = tn_alloc(sizeof(V_9cbc26ad_72));
 #endif
 t_7->tag = 0;
 #if __SIZEOF_POINTER__ == 8
-((V_caa9cd69_71 *)t_7)->f0 = v3;
+((V_caa9cd69_72 *)t_7)->f0 = v3;
 #else
-((V_9cbc26ad_71 *)t_7)->f0 = v3;
+((V_9cbc26ad_72 *)t_7)->f0 = v3;
 #endif
 return t_7;
 break;
@@ -2650,9 +2650,9 @@ switch (t_35->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v17 = ((V_caa9cd69_71 *)t_35)->f0;
+v17 = ((V_caa9cd69_72 *)t_35)->f0;
 #else
-v17 = ((V_9cbc26ad_71 *)t_35)->f0;
+v17 = ((V_9cbc26ad_72 *)t_35)->f0;
 #endif
 int64_t t_36 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_36 >= (uint64_t)v17->len, 0)) tn_panic(1, 16324231593, t_36, v17->len);
@@ -2682,9 +2682,9 @@ switch (t_45->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v20 = ((V_caa9cd69_71 *)t_45)->f0;
+v20 = ((V_caa9cd69_72 *)t_45)->f0;
 #else
-v20 = ((V_9cbc26ad_71 *)t_45)->f0;
+v20 = ((V_9cbc26ad_72 *)t_45)->f0;
 #endif
 v19 = 1;
 int64_t t_46 = (int64_t)0;
@@ -2721,9 +2721,9 @@ switch (t_61->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v23 = ((V_caa9cd69_71 *)t_61)->f0;
+v23 = ((V_caa9cd69_72 *)t_61)->f0;
 #else
-v23 = ((V_9cbc26ad_71 *)t_61)->f0;
+v23 = ((V_9cbc26ad_72 *)t_61)->f0;
 #endif
 v22 = 1;
 int64_t t_62 = (int64_t)0;
@@ -4477,15 +4477,15 @@ case INT64_C(1):
 {
 tn_arr * t_6 = f_list_of_game_rows(v0, v1);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_7 = tn_alloc(sizeof(V_caa9cd69_71));
+tn_enum * t_7 = tn_alloc(sizeof(V_caa9cd69_72));
 #else
-tn_enum * t_7 = tn_alloc(sizeof(V_9cbc26ad_71));
+tn_enum * t_7 = tn_alloc(sizeof(V_9cbc26ad_72));
 #endif
 t_7->tag = 0;
 #if __SIZEOF_POINTER__ == 8
-((V_caa9cd69_71 *)t_7)->f0 = t_6;
+((V_caa9cd69_72 *)t_7)->f0 = t_6;
 #else
-((V_9cbc26ad_71 *)t_7)->f0 = t_6;
+((V_9cbc26ad_72 *)t_7)->f0 = t_6;
 #endif
 t_1 = t_7;
 break;

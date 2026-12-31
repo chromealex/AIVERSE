@@ -156,11 +156,11 @@ typedef struct { int32_t tag; S_fs_Info f0; } V_1a52e676;
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(V_1a52e676) + 7) / 8 == 4, "layout");
 _Static_assert(__builtin_offsetof(V_1a52e676, f0) == 8, "layout");
-typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_294;
-_Static_assert((sizeof(V_93a359bc_294) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_93a359bc_294, f0) == 8, "layout");
+typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_295;
+_Static_assert((sizeof(V_93a359bc_295) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_93a359bc_295, f0) == 8, "layout");
 #else
-typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_294;
+typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_295;
 #endif
 static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13}, {14}, {15}, {16}, {17}, {18}, {19}, {20}, {21}, {22}, {23}, {24}, {25}, {26}, {27}, {28}, {29}, {30}, {31}, {32}, {33}, {34}, {35}, {36}, {37}, {38}, {39}, {40}, {41}, {42}, {43}, {44}, {45} };
 #define x_fdg_fs_list fdg_fs_list
@@ -8484,15 +8484,15 @@ if ((t_3 != 0)) {
 static const struct { int32_t len; char d[20]; } s_4 = { 19, { 114,101,97,100,32,116,104,101,32,100,101,116,97,105,108,115,32,111,102,0 } };
 tn_str * t_5 = f_why_core(((tn_str *)&s_4), v0);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_294));
+tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_295));
 #else
-tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_294));
+tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_295));
 #endif
 t_6->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_294 *)t_6)->f0 = t_5;
+((V_93a359bc_295 *)t_6)->f0 = t_5;
 #else
-((V_ea9277c9_294 *)t_6)->f0 = t_5;
+((V_ea9277c9_295 *)t_6)->f0 = t_5;
 #endif
 return t_6;
 }
