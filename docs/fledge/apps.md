@@ -1082,7 +1082,28 @@ at configure time and again before compilation. A failed initial check
 keeps the native runner. A stale kit after configuration stops the build.
 Use ON to require Fledge. Kit manifests detect changes but cannot identify
 the producer. Keep kits local, outside the source tree. Custom compiled
-rules, installers and AI still require the pinned toolchain.
+rules, installers and AI require the pinned toolchain on the producer.
+
+For a project with custom Lua handlers or Wizard data, validate all map
+registrations during packaging. Use a fresh kit directory. The example
+uses a project with no native installers. The producer runs the pinned
+Fledge compiler for the first command. The remaining commands run on
+the consumer with Python, CMake and a C compiler.
+
+```sh
+python3 -B tools/fledge/headless_kit.py create "$KIT" --arch arm64 --mode deterministic \
+  --catalog-project "$PROJECT"
+python3 -B tools/fledge/headless_kit.py verify "$KIT" --arch arm64 --mode deterministic \
+  --catalog-project "$PROJECT"
+cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DNEMI_HEADLESS_ONLY=ON -DNEMI_CONTENT_DIR="$PROJECT" -DNEMI_FLEDGE_HEADLESS_KIT="$KIT"
+cmake --build "$BUILD" --target nemi_headless
+```
+
+The catalog digest covers simulation scripts and the ordered registrations
+on each map. Keep the project files alongside the kit when moving the build.
+Package a new kit after changing a simulation script or its map assignment.
+The C-only configuration stops if the kit no longer matches.
 
 [Profile acceptance](../agent-handoffs/fledge-apps-profile-resolution.md)
 checks split rows and folded counts at microsecond resolution in Release builds.
