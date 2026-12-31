@@ -4,6 +4,8 @@
   "owner": "engine",
   "changed_paths": [
     "docs/agent-handoffs/fledge-apps-gather-loader.md",
+    "tests/fledge/modules/playtest_report_test.fdg",
+    "docs/agent-handoffs/fledge-apps-playtest-docs.md",
     "docs/agent-handoffs/fledge-apps-lab-callbacks.md",
     "docs/agent-handoffs/fledge-apps-lab-order.md",
     "docs/agent-handoffs/fledge-apps-only-templates.md",
