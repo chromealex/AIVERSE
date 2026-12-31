@@ -1,0 +1,92 @@
+// Startup fixture in ActionBotsConsumer.cpp::librarySensesConsumerExample.
+// GPU-TWIN: exempt. Two guards perceive a single disguised target.
+use game/archive
+use game/digest
+use game/native_fields as saved
+use game/num
+use game/saved_parts as parts
+use game/senses as s
+use game/vec
+use gameplay_settings as settings
+use state_saves as records
+use stored_bytes
+
+fn _m(v:long) -> num.Num = num.ratio(v,1000)
+
+fn _config(p:{str:long}) -> s.SensesConfig {
+	return s.SensesConfig {
+		sight:s.SightConfig {
+			near_range:_m(p["sightNearMilli"]),range_:_m(p["sightRangeMilli"]),half_angle:_m(p["sightHalfAngleMilli"]),
+			peripheral_range:_m(p["peripheralRangeMilli"]),peripheral_half_angle:_m(p["peripheralHalfAngleMilli"]),
+			near_milli:p["sightNearStrengthMilli"],far_milli:p["sightFarStrengthMilli"],peripheral_milli:p["peripheralStrengthMilli"],
+			min_milli:p["sightMinStrengthMilli"],max_queries:p["sightQueryBudget"]
+		},
+		hearing:s.HearingConfig {threshold_milli:p["hearingThresholdMilli"],max_noises:p["noiseBudget"],max_queries:p["occlusionBudget"],max_radius:_m(p["noiseMaxRadiusMilli"])},
+		trail:s.TrailConfig {lifetime:p["trailLifetimeTicks"],range_:_m(p["trailRangeMilli"]),max_markers:p["trailMaxMarkers"],min_milli:p["trailMinStrengthMilli"]},
+		suspicion:s.SuspicionConfig {
+			maximum:p["suspicionMaxMilli"],suspicious_at:p["suspiciousAtMilli"],searching_at:p["searchingAtMilli"],alert_at:p["alertAtMilli"],
+			sight_gain:p["sightGainMilli"],hearing_gain:p["hearingGainMilli"],trail_gain:p["trailGainMilli"],
+			decay_per_tick:p["suspicionDecayMilli"],decay_delay:p["suspicionDecayDelayTicks"]
+		},
+		alert:s.AlertConfig {radius:_m(p["alertRadiusMilli"]),delay:p["alertDelayTicks"],received_milli:p["alertReceivedMilli"],max_pending:p["alertMaxPending"],relay:p["alertRelay"]!=0},
+		search:s.SearchConfig {give_up_ticks:p["searchGiveUpTicks"],point_radius:_m(p["searchPointRadiusMilli"]),candidate_radius:_m(p["searchCandidateRadiusMilli"]),max_points:p["searchMaxPoints"]},
+		hiding:s.HidingConfig {enter_range:_m(p["hideEnterRangeMilli"])}
+	}
+}
+
+// SensesPersistence.h hashes the settings in three groups with different widths.
+fn _hash(c:s.SensesConfig) -> long {
+	let h = digest.new_hasher()
+	let eye = c.sight
+	let n = c.hearing
+	let t = c.trail
+	let m = c.suspicion
+	let a = c.alert
+	let q = c.search
+	for x in [eye.near_range,eye.range_,eye.half_angle,eye.peripheral_range,eye.peripheral_half_angle,n.max_radius,t.range_,a.radius,q.point_radius,q.candidate_radius,c.hiding.enter_range] { digest.number(h,x) }
+	for x in [eye.near_milli,eye.far_milli,eye.peripheral_milli,eye.min_milli,n.threshold_milli,t.min_milli,m.maximum,m.suspicious_at,m.searching_at,m.alert_at,m.sight_gain,m.hearing_gain,m.trail_gain,m.decay_per_tick,a.received_milli] { digest.signed_wide(h,x) }
+	for x in [eye.max_queries,n.max_noises,n.max_queries,t.lifetime,t.max_markers,m.decay_delay,a.delay,a.max_pending,q.give_up_ticks,q.max_points,a.relay ? 1 : 0] { digest.narrow(h,x) }
+	return digest.value_of(h)&0x7fffffffffffffff
+}
+
+fn initialize(state:saved.Projection,document:str) -> ! {
+	let errors:[str] = []
+	let section = settings.section(document,"senses",errors)?
+	if len(errors)>0 { fail(errors[0]) }
+	let config = _config(section)
+	let z = num.zero()
+	let point = vec.V3 {x:z,y:z,z:num.of(30)}
+	let defs = s.SenseDefinitions {disguises:{},spots:{}}
+	defs.disguises[1] = s.DisguiseDef {id:1,factions:[1],zones:[2],blown_by:[1],scale_milli:250,trespass_scale_milli:1000}
+	defs.spots[1] = s.HidingSpot {id:1,position:point,capacity:1}
+	let t = s.new_sense_target()
+	t.id = 10
+	t.team = 2
+	t.position = vec.V3 {x:z,y:num.ratio(17,10),z:num.of(6)}
+	t.zone = 2
+	t.equip_disguise = 1
+	t.light_milli = 600
+	t.stance_milli = 500
+	t.leave_trail = true
+	let input = s.SensesInput {
+		observers:[s.sense_agent_with(1,1,vec.new_v3(),z),s.sense_agent_with(2,1,vec.V3 {x:num.of(4),y:z,z},z)],
+		targets:[t],noises:[s.NoiseEvent {id:1,source:t.id,team:t.team,position:t.position,radius:num.of(8),loudness_milli:400}],
+		candidates:[s.SearchCandidate {id:1,position:point,spot:1}]
+	}
+	let memory = s.new_senses_state()
+	if let report = s.step_senses_open(config,defs,memory,0,input) {
+		if len(report.perceived)==0||report.perceived[0].target_!=t.id||!has(memory.disguises,t.id) { fail("senses: expected a disguised target") }
+	} else { fail("senses: invalid configuration") }
+
+	// The same archive body as campaign fights. The checksum omits both headers.
+	let a = archive.writer()
+	archive.wide(a,1,4)
+	archive.wide(a,48,2)
+	parts._senses(a,memory)
+	if !a.ok { fail("senses: invalid archive") }
+	if let bytes = stored_bytes.stored(a.data) {
+		state.fields["mechanics.senses.config"] = _hash(config)
+		state.fields["mechanics.senses_hash"] = long(records.sealed(a.data[6..])&0x7fffffffffffffff)
+		state.arrays["mechanics.senses"] = bytes
+	} else { fail("senses: invalid save") }
+}
