@@ -156,7 +156,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open. Fitted lash tubes carry a rest radius for projected coverage. Shadow parity and contrast at home distance remain open. The measured iris shadow uses posed rim clearances with a midpoint approximation to socket height. Static Studio and web portrait heads use an age-relative fixation target. Web idle follows the viewer. The optional child volume fit transfers the cheek and jaw profiles independently at matching fractions of eye-to-chin height. The child skin option transfers measured orbital contrast and cheek shading normals. Rigid portrait scalp fields follow one signed 120 Hz VIVID guide in Studio and HTML5.",
+      "note": "Tagged eye atlases use the same age weights as the skin. Posed upper lid contact and reflected lash coverage are approximations. The measured bust has a dense lid option and a child groom. Closed fold shading, catalog topology and the neutral reflection still differ. Three presentation tracks release drops on the posed jaw through SpectraFX in HTML5 and Studio. Variable airborne sizes and speeds, full film and collisions, hair dynamics and visual parity remain open. The rig uses an adult eye anchor and the measured atlas has four exposure corrections. Continuous emitter integration and rim shielding remain open. The optional lash child blends dry and saturated curves for all four age anchors. Subpixel tips, individual lash shadows and scalp response remain open. Fitted lash tubes carry a rest radius for projected coverage. Shadow parity and contrast at home distance remain open. The measured iris shadow uses posed rim clearances with a midpoint approximation to socket height. Static Studio and web portrait heads use an age-relative fixation target. Web idle follows the viewer. The optional child volume fit transfers the cheek and jaw profiles independently at matching fractions of eye-to-chin height. The child skin option transfers measured orbital contrast and cheek shading normals. Rigid portrait scalp fields follow one signed 120 Hz VIVID guide in Studio and HTML5. Tagged portrait sclera uses both posed rim clearances for diffuse light and age-dependent upper lid contact.",
       "evidence": [
         "tools/vivid-creator/nobody.mjs",
         "tools/vivid-creator/age-groom.cjs",
@@ -430,12 +430,15 @@
         "docs/evidence/vivid-living-face-childskin-catalog.json",
         "docs/evidence/vivid-living-face-wind-native.json",
         "docs/evidence/vivid-living-face-wind-web.json",
-        "docs/evidence/vivid-living-face-wind-catalog.json"
+        "docs/evidence/vivid-living-face-wind-catalog.json",
+        "docs/evidence/vivid-living-face-sclera-native.json",
+        "docs/evidence/vivid-living-face-sclera-web.json",
+        "docs/evidence/vivid-living-face-sclera-catalog.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "4e1773923e checked opposite winds and reset at ages 8, 34 and 90 on three heads, twelve Studio applies and nine Mac tests.",
+      "note": "3259b39df6 compared WebGL sclera contact on three heads at five ages, full and partial blinks, twelve Studio applies and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -537,7 +540,10 @@
         "docs/evidence/vivid-living-face-childskin-catalog.json",
         "docs/evidence/vivid-living-face-wind-native.json",
         "docs/evidence/vivid-living-face-wind-web.json",
-        "docs/evidence/vivid-living-face-wind-catalog.json"
+        "docs/evidence/vivid-living-face-wind-catalog.json",
+        "docs/evidence/vivid-living-face-sclera-native.json",
+        "docs/evidence/vivid-living-face-sclera-web.json",
+        "docs/evidence/vivid-living-face-sclera-catalog.json"
       ]
     },
     "handoff": {
@@ -580,8 +586,8 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-wind-native.json",
-    "docs/evidence/vivid-living-face-wind-web.json",
-    "docs/evidence/vivid-living-face-wind-catalog.json"
+    "docs/evidence/vivid-living-face-sclera-native.json",
+    "docs/evidence/vivid-living-face-sclera-web.json",
+    "docs/evidence/vivid-living-face-sclera-catalog.json"
   ]
 }

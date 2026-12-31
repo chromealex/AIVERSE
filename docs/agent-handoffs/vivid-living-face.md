@@ -624,3 +624,27 @@ Use the actual posed gaps at each fragment in the measured and transferred
 portraits. Preserve the glint, pupil and untagged material paths. Check the
 same shader response on Metal and WebGL and compare the prior wind frames
 at full and partial closure and with open eyes at each age.
+
+### Sclera lighting · fbd7ef000a and 3259b39df6
+
+Ported the two-rim gzAO visibility and the child and elder contact
+terms from gzAkIsik to the Metal and GLSL material twins. Use 2 mm
+scattering radius, current blink-adjusted margins and diffuse colour
+for the bounce approximation. Apply before the separate tear film
+and only on tagged eyes. This omits the directional tabulated factors
+and separate ambient and key integrals of the source.
+
+The first run changed two pixels by one step at full closure on the
+8 and 58 year measured heads. Added a 0.02 to 0.40 mm exposure ramp
+for the final slit. Kept the exact closed-frame comparison.
+Against the wind builds, all 15 closed frames now match exactly.
+Open and partial frames show attenuation confined to the eye region.
+On the measured 8 year head, mean RGB changes among 1417 affected pixels
+were -7.41, -6.39 and -6.10 at 1262 pixels. This measures the effect,
+not absolute agreement with the reference.
+Three cold and warm web profiles, twelve signed Studio applies and
+nine native tests passed. The native tests cover shader presence and
+Metal playback, not a Metal pixel comparison.
+See docs/evidence/vivid-living-face-sclera-{web,catalog,native}.log.txt.
+Local sclera.html contains paired crops. Next address the heavy skin
+folds and lid geometry. In the measured live expression path, the arc\nparameter uses faceUV but the distance uses raw UV. Compare smile and\nbrow localization against the baked path before adjusting normals.
