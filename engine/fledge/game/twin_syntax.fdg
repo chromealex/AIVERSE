@@ -750,6 +750,35 @@ fn project_helper(tokens:[str],lines:[int],start:int) -> ProjectBody! {
 	return ProjectBody {body,next:r.at}
 }
 
+// A single token from located(), with an optional sign already joined
+// to an integer. Strings have been decoded by the lexer, including any
+// quotes, NULs and line breaks inside the outer delimiters.
+fn _project_scalar(literal:str,line:int) -> Node! {
+	if _quoted(literal) { return Node {line,op:"string",text:literal[1..len(literal)-1],args:[]} }
+	if literal=="nil" { return Node {line,op:"nil",text:"",args:[]} }
+	if literal=="true"||literal=="false" { return Node {line,op:"bool",text:literal,args:[]} }
+	let negative=starts_with(literal,"-")
+	let digits=negative||starts_with(literal,"+") ? literal[1..] : literal
+	if starts_with(digits,"0x")||starts_with(digits,"0X") {
+		let n=lua_tokens.hex_integer(digits)?
+		return Node {line,op:"int",text:str(negative ? unchecked(-n) : n),args:[]}
+	}
+	if digits==""||len(digits)>19 { fail("expected project scalar literal") }
+	for i in 0..len(digits) { if !_digit(digits[i]) { fail("expected project scalar literal") } }
+	let text=negative ? literal : digits
+	if !is_long(text) { fail("integer out of range") }
+	return Node {line,op:"int",text,args:[]}
+}
+
+// _prepare indexes file constants by name. A loader must not install
+// two file constants under one key. Callback locals shadow them normally.
+fn project_constant(name:str,literal:str,line:int) -> Node! {
+	if !project_name(name) { fail("invalid project constant name") }
+	let value=_project_scalar(literal,line)?
+	let init=Node {line,op:"initializers",text:"1",args:[value]}
+	return Node {line,op:"constant",text:name,args:[init]}
+}
+
 fn _project_parameter(name:str) -> str! {
 	if !_identifier(name) { fail("invalid project parameter") }
 	let p=_Reader {id:"",lines:[1,1],tokens:[name,""],at:0,loops:0,project:true,helper:false,variadic:false,
