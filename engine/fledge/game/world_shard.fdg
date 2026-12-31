@@ -1,0 +1,109 @@
+// WorldShard.cpp, ShardCodec. GPU-TWIN and SIMD exempt for serial archives.
+use game/archive as ar
+use game/pairs
+use world_regions as regions
+
+struct Effect { target, source:u64, order, kind:long, value:[u8] }
+struct Part { index:int, bytes:[u8] }
+struct State { id:u64, parts:[Part] }
+struct Message {
+	moves:[regions.ShardRegion]
+	effects:[Effect]
+	checksum, held, spawned, removed, first:u64
+	load:[regions.ShardRegion]
+	arrivals, copies:[State]
+}
+
+fn message() -> Message = Message {moves:[],effects:[],checksum:0,held:0,spawned:0,removed:0,first:0,load:[],arrivals:[],copies:[]}
+
+// Component and effect payloads are arbitrary bytes, including NUL.
+fn _bytes(a:ar.Archive,b:[u8]) -> [u8] {
+	let n = ar.count(a,len(b),1)
+	if a.writing { pairs.append(a.data,b); return b }
+	if !a.ok||n>ar.left(a) { a.ok=false; return [] }
+	a.at+=n
+	return a.data[a.at-n..a.at]
+}
+
+fn _rows(a:ar.Archive,rows:[regions.ShardRegion],width:int) {
+	let n = ar.count(a,len(rows),12+width)
+	for i in 0..n {
+		if !a.ok { return }
+		if a.writing {
+			let c = rows[i]
+			ar.signed(a,c.x,4)
+			ar.signed(a,c.y,4)
+			ar.signed(a,c.z,4)
+			ar.wide(a,c.server,width)
+		} else {
+			let x = ar.signed(a,0,4)
+			let y = ar.signed(a,0,4)
+			let z = ar.signed(a,0,4)
+			// Region loads use the same 32 bits as the native ShardRegion row.
+			let v = width==4 ? ar.signed(a,0,4) : ar.small(a,0,2)
+			push(rows,regions.ShardRegion{x,y,z,server:v})
+		}
+	}
+}
+
+fn _effects(a:ar.Archive,items:[Effect]) {
+	let n = ar.count(a,len(items),28)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(items,Effect{target:0,source:0,order:0,kind:0,value:[]}) }
+		let e = items[i]
+		e.target = ar.unsigned(a,e.target)
+		e.source = ar.unsigned(a,e.source)
+		e.order = ar.half(a,e.order)
+		e.kind = ar.half(a,e.kind)
+		e.value = _bytes(a,e.value)
+	}
+}
+
+fn _state(a:ar.Archive,s:State) {
+	s.id = ar.unsigned(a,s.id)
+	let n = ar.count(a,len(s.parts),6)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(s.parts,Part{index:0,bytes:[]}) }
+		let p = s.parts[i]
+		p.index = ar.small(a,p.index,2)
+		p.bytes = _bytes(a,p.bytes)
+	}
+}
+
+fn _states(a:ar.Archive,items:[State]) {
+	let n = ar.count(a,len(items),12)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(items,State{id:0,parts:[]}) }
+		_state(a,items[i])
+	}
+}
+
+fn _message(a:ar.Archive,m:Message) {
+	_rows(a,m.moves,2)
+	_effects(a,m.effects)
+	m.checksum = ar.unsigned(a,m.checksum)
+	m.held = ar.unsigned(a,m.held)
+	m.spawned = ar.unsigned(a,m.spawned)
+	m.removed = ar.unsigned(a,m.removed)
+	m.first = ar.unsigned(a,m.first)
+	_rows(a,m.load,4)
+	_states(a,m.arrivals)
+	_states(a,m.copies)
+}
+
+fn encode(m:Message) -> [u8] {
+	let a = ar.writer()
+	_message(a,m)
+	return a.data
+}
+
+fn decode(bytes:[u8]) -> Message? {
+	let a = ar.reader(bytes)
+	let m = message()
+	_message(a,m)
+	if !a.ok||ar.left(a)!=0 { return none }
+	return m
+}
