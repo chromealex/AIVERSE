@@ -8006,3 +8006,30 @@ docs/evidence/vivid-living-face-reflection-*.json reports for
 tests/vivid/portrait_specular.py, the light centre test, both Studio
 sessions and nine Mac tests. Captures remain local. Platform,
 performance and release gates are open.
+
+### 2026-12-31 · Moving eyelid shadows · 953199a3ee
+
+HumanPortraitBlink::fitEyeMargins samples each shaped lid after gaze.
+The first graph with per-eye coefficients linked four programs on
+age changes, and the innermost child sample landed on the canthus.
+Moving the measured side samples to 22% of globe width from centre
+and packing the distances into unused eye vertex colours fixed both.
+The signed 1/8 mm distances follow the head. The vertex shader
+infers closure from the 0.7 mm corneal retraction. The first lit
+version exposed too much sclera. The final shader weights the corners
+by remaining gap and tapers the fill beyond the limbus.
+
+tests/vivid/portrait_aperture.py compares paired Chrome frames. All
+15 closed-eye pairs were unchanged within one level per RGB channel.
+At 34, the measured half blink changed 661 and 735 pixels around
+the two eyes. All six cold and warm runs linked two programs per age
+and zero on blink. The four docs/evidence/vivid-living-face-aperture-*.json
+reports include both Studio sessions and nine Mac tests. The Metal
+blink fixture exercises the morph and clock. Pixel isolation was
+checked on WebGL only. New images remain local.
+
+This upright portrait approximation uses three columns per lid and
+two samples of the key elevation. The source also integrates horizontal
+extent and individual lash occlusion. Next check upper-lid skin, lash
+density and the fold above the eye independently of globe shading.
+Platform, performance and release gates are open.

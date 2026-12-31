@@ -1,0 +1,35 @@
+PASS HEYKEL light centres, orbits, zoom and key independence
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity iris
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS reset and neutral frame
+PASS pigment and identity omar
+PASS authored landmarks 0
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.12 sec
+538: shader graph compiler/domain/round-trip tests passed
+2/9 Test  #538: shader_graph ......................   Passed    0.08 sec
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.42 sec
+4/9 Test  #966: vivid_face_shape ..................   Passed    1.82 sec
+5/9 Test #1090: vivid_human_import ................   Passed    0.95 sec
+6/9 Test #1121: cloth_runtime .....................   Passed   15.41 sec
+7/9 Test #1144: studio_human_appearance_session ...   Passed   11.16 sec
+8/9 Test #1146: studio_human_creator ..............   Passed    1.36 sec
+1158: Metal measured blink, pause and age rebind PASS
+9/9 Test #1158: studio_facial_gpu .................   Passed   11.11 sec
+The following tests passed:
+100% tests passed, 0 tests failed out of 9
+Total Test time (real) =  47.50 sec

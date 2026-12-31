@@ -189,7 +189,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Chrome cold and warm runs logged shader links and buffer uploads. Weighted GGX reuses the roughness tap. Full GPU timing and platform performance remain open.",
+      "note": "The initial polynomial graph linked four programs on age. Packed globe data restored the two-link limit on all three heads. First blink linked zero. Full platform timing remains open.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -233,7 +233,11 @@
         "docs/evidence/vivid-living-face-reflection-nobody.json",
         "docs/evidence/vivid-living-face-reflection-iris.json",
         "docs/evidence/vivid-living-face-reflection-omar.json",
-        "docs/evidence/vivid-living-face-reflection-native.json"
+        "docs/evidence/vivid-living-face-reflection-native.json",
+        "docs/evidence/vivid-living-face-aperture-nobody.json",
+        "docs/evidence/vivid-living-face-aperture-iris.json",
+        "docs/evidence/vivid-living-face-aperture-omar.json",
+        "docs/evidence/vivid-living-face-aperture-native.json"
       ]
     },
     "platforms": {
@@ -258,7 +262,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Use the same age pack for each render. See the portrait demo README for matched lighting and material comparisons.",
+      "note": "See Eyelid aperture in the demo README. Use the same blink pack and viewport for the previous and current build.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -309,12 +313,16 @@
         "docs/evidence/vivid-living-face-reflection-nobody.json",
         "docs/evidence/vivid-living-face-reflection-iris.json",
         "docs/evidence/vivid-living-face-reflection-omar.json",
-        "docs/evidence/vivid-living-face-reflection-native.json"
+        "docs/evidence/vivid-living-face-reflection-native.json",
+        "docs/evidence/vivid-living-face-aperture-nobody.json",
+        "docs/evidence/vivid-living-face-aperture-iris.json",
+        "docs/evidence/vivid-living-face-aperture-omar.json",
+        "docs/evidence/vivid-living-face-aperture-native.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "5d12cce2b5 checked four ages and relighting on three portraits, isolated the BRDF at fixed lighting on Nobody, checked HEYKEL light centres, Studio MCP with both catalog packs and nine Mac tests.",
+      "note": "953199a3ee checked paired margin fits and age travel, matched RGB over five ages, partial and full blink, gaze and key sweeps, both Studio sessions and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -357,7 +365,11 @@
         "docs/evidence/vivid-living-face-reflection-nobody.json",
         "docs/evidence/vivid-living-face-reflection-iris.json",
         "docs/evidence/vivid-living-face-reflection-omar.json",
-        "docs/evidence/vivid-living-face-reflection-native.json"
+        "docs/evidence/vivid-living-face-reflection-native.json",
+        "docs/evidence/vivid-living-face-aperture-nobody.json",
+        "docs/evidence/vivid-living-face-aperture-iris.json",
+        "docs/evidence/vivid-living-face-aperture-omar.json",
+        "docs/evidence/vivid-living-face-aperture-native.json"
       ]
     },
     "handoff": {
@@ -400,9 +412,9 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-reflection-nobody.json",
-    "docs/evidence/vivid-living-face-reflection-iris.json",
-    "docs/evidence/vivid-living-face-reflection-omar.json",
-    "docs/evidence/vivid-living-face-reflection-native.json"
+    "docs/evidence/vivid-living-face-aperture-nobody.json",
+    "docs/evidence/vivid-living-face-aperture-iris.json",
+    "docs/evidence/vivid-living-face-aperture-omar.json",
+    "docs/evidence/vivid-living-face-aperture-native.json"
   ]
 }
