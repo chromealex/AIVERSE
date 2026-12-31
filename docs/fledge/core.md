@@ -1,5 +1,7 @@
 # Fledge in the engine: core
 
+Connect paused object and logic transactions to the Fledge match, including component inspection, rules reload and guarded rollback. See [checks](../agent-handoffs/fledge-core-live-patches.md).
+
 Read protected actor packs using the existing authenticated codec and host approval of the build digest. See [checks](../agent-handoffs/fledge-core-pack-access.md).
 
 Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab`. Rules: [Fledge in the engine](../fledge-in-engine.md).
