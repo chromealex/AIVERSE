@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -154,6 +155,43 @@ def metadata(arch, mode, app):
             "inputs": {p.relative_to(ROOT).as_posix(): source_digest(p) for p in paths}}
 
 
+def identity(arch, mode, options, *, compiler=None, pin=None):
+    info = metadata(arch, mode, options.app)
+    catalog = options.catalog_project
+    if catalog is not None:
+        if (options.app != "headless" or options.pulse_v2 or options.rules_project is not None
+                or options.rules is not None or options.rules_map is not None):
+            raise KitError("catalog projects cannot use other rule bindings or hosts")
+        if catalog.is_symlink() or not catalog.is_dir():
+            raise KitError("expected a catalog project directory")
+        root = catalog.resolve(strict=True)
+        native = root / "native"
+        if (native.exists() != bool(options.native_dir)
+                or options.native_dir and options.native_dir.resolve(strict=True) != native):
+            raise KitError("include only the catalog project installers")
+        if compiler is None:
+            if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin):
+                raise KitError("expected a catalog digest")
+        elif subprocess.check_output([compiler, "--version"], text=True,
+                                     stderr=subprocess.DEVNULL).strip() != info["fledge"]:
+            raise KitError("catalog validation requires the pinned compiler")
+        checker = ENGINE / "tools/wizard_catalog.fdg"
+        info["inputs"][checker.relative_to(ROOT).as_posix()] = source_digest(checker)
+        from tools.fledge.headless_data import inputs
+
+        # Only creation runs the interpreter. Recheck the same ordered map
+        # registrations and source bytes offline, including after generation.
+        wizard = argparse.Namespace(check=compiler is None, wizard_compiler=compiler,
+                                    wizard_work=options.directory.absolute().parent,
+                                    wizard_float=mode == "float", wizard_digest=pin)
+        inputs(root, bound=True, catalog=True, wizard=wizard)
+        if not wizard.wizard_digest:
+            raise KitError("built-in registrations use a generic kit")
+        info["catalog"] = wizard.wizard_digest
+    project, flags = selection(options)
+    return info | project, flags
+
+
 def payload(directory):
     result = {}
     for path in files(directory):
@@ -178,9 +216,8 @@ def create(directory, arch, mode, options):
         raise KitError("expected the release compiler in a Fledge checkout")
     if directory.exists() or directory.is_symlink():
         raise FileExistsError
-    project, flags = selection(options)
-    before = metadata(arch, mode, options.app) | project
     directory.parent.mkdir(parents=True, exist_ok=True)
+    before, flags = identity(arch, mode, options, compiler=compiler)
     # The compiler writes scratch data adjacent to its output. Only expose
     # the translation unit after a successful locked build.
     with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".nemi-kit-") as work:
@@ -200,7 +237,7 @@ def create(directory, arch, mode, options):
             target = directory / path.relative_to(checkout)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-    if before != (metadata(arch, mode, options.app) | selection(options)[0]):
+    if before != identity(arch, mode, options, pin=before.get("catalog"))[0]:
         raise KitError("headless inputs changed during generation")
     before["files"] = payload(directory)
     release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
@@ -218,8 +255,10 @@ def verify(directory, arch, mode, options):
     if options.manifest_sha256 is not None and hashlib.sha256(raw).hexdigest() != options.manifest_sha256:
         raise KitError("distribution manifest mismatch")
     manifest = json.loads(raw.decode("utf-8"))
-    expected = metadata(arch, mode, options.app) | selection(options)[0]
-    if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
+    if not isinstance(manifest, dict):
+        raise KitError("unexpected manifest structure")
+    expected, _ = identity(arch, mode, options, pin=manifest.get("catalog"))
+    if set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
     # Git may convert the sole VERSION line on checkout. Match the exact
     # bytes of either terminated form of this pin. No other input, payload
@@ -253,6 +292,7 @@ def main():
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
     parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")
     parser.add_argument("--pulse-v2", action="store_true", help="use the alternate Pulse test logic")
+    parser.add_argument("--catalog-project", type=Path, help="project validated by the Lua catalog checker")
     parser.add_argument("--rules-project", type=Path, help="project with the original simulation scripts")
     parser.add_argument("--rules", type=Path, help="Fledge registration module or JSON map index")
     parser.add_argument("--rules-map", help="relative map adding script entries")
@@ -261,7 +301,7 @@ def main():
     if args.command == "create" and args.manifest_sha256 is not None:
         parser.error("manifest digests are for verification only")
     sys.path.insert(0, str(ROOT))
-    for key in ("native_dir", "rules", "rules_project"):
+    for key in ("native_dir", "rules", "rules_project", "catalog_project"):
         path = getattr(args, key)
         if path:
             setattr(args, key, path.absolute())
