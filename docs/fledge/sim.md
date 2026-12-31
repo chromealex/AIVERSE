@@ -1,5 +1,7 @@
 # Fledge in the engine: sim
 
+Connect the capsule motor to the Fledge Box3D scene and compare motion, support and pushes against Character.cpp. See [checks](../agent-handoffs/fledge-sim-rigid-walker.md).
+
 Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 | Part | In Fledge | It took the place of |

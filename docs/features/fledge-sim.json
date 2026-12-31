@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/rigid_walker.fdg",
+    "tests/fledge/modules/rigid_walker_test.fdg",
+    "tests/fledge/rigid_walker.cpp",
+    "docs/agent-handoffs/fledge-sim-rigid-walker.md",
     "tests/fledge/modules/rigid_step_test.fdg",
     "docs/agent-handoffs/fledge-sim-rigid-empty-sweep.md",
     "docs/agent-handoffs/fledge-sim-rigid-scenes.md",
