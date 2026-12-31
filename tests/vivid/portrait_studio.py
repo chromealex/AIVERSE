@@ -106,7 +106,21 @@ def install(plugins, archive):
         contributes={'ops': [{'name': 'portrait_probe', 'description': 'Check VIVID Appearance'}]})))
 
 
-def fixture(project, head, look):
+def buffer_hash(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024*1024), b''):
+            digest.update(chunk)
+    return digest.digest()
+
+
+def verify_buffers(files):
+    for path, digest in files.items():
+        assert buffer_hash(path) == digest, 'Studio modified a shared mesh buffer'
+    print('PASS unchanged geometry buffers', len(files), flush=True)
+
+
+def fixture(project, head, look, shared=None):
     measured = json.loads(look.read_text())['materials'].get('VIVID_AGE_Skin') == 'skin'
     target = project / 'content' / ('Nobody' if measured else look.stem.capitalize())
     target.mkdir(parents=True)
@@ -118,7 +132,16 @@ def fixture(project, head, look):
         name = item['uri']
         if not name or Path(name).name != name or (head.parent / name).is_symlink():
             raise ValueError('Expected local catalog textures and geometry')
-        shutil.copyfile(head.parent / name, target / name)
+        source = head.parent / name
+        if shared is not None and item in model['buffers'] and source.suffix == '.bin':
+            # Only for disposable generated test packs on the same volume.
+            # The signed preview reads mesh buffers. Profiles stay private.
+            if not source.resolve().is_relative_to((ROOT/'build').resolve()):
+                raise ValueError('Only generated mesh buffers under build may be linked')
+            shared[source] = buffer_hash(source)
+            (target / name).hardlink_to(source)
+        else:
+            shutil.copyfile(source, target / name)
     shutil.copyfile(head, target / 'head.gltf')
     if measured:
         assert look == head.with_name('appearance.json'), 'Studio needs the neighbouring profile'
@@ -250,7 +273,12 @@ def run(args, root, stack):
     home, project, plugins, links = (root / part for part in ('profile', 'Portrait', 'plugins', 'links'))
     home.mkdir()
     (root / 'templates').mkdir()
-    measured = fixture(project, args.head, args.look)
+    shared = {} if args.link_buffers else None
+    measured = fixture(project, args.head, args.look, shared)
+    if shared is not None:
+        assert shared, 'Expected generated .bin geometry'
+        # ExitStack stops the preview and MCP before checking the source bytes.
+        stack.callback(verify_buffers, shared)
     install(plugins, args.archive)
     env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), USERPROFILE=str(home),
                NEMI_PACKAGES_OFFLINE='1', NEMI_NO_FOCUS='1', NEMI_AUDIO='off',
@@ -302,6 +330,8 @@ if __name__ == '__main__':
         parser.add_argument('--' + key, type=Path, required=True)
     parser.add_argument('--frames', type=Path)
     parser.add_argument('--drips', action='store_true')
+    parser.add_argument('--link-buffers', action='store_true',
+                        help='Share immutable test geometry under build and verify it after shutdown')
     parser.add_argument('--raster', choices=('sampled','native'))
     parser.add_argument('--sculpt', type=Path)
     with tempfile.TemporaryDirectory(prefix='vivid-studio-') as tmp, ExitStack() as cleanup:
