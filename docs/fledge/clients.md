@@ -128,6 +128,7 @@ The [v8 headless installer](../agent-handoffs/fledge-apps-library-demo.md) uses 
 - `examples/native/libraries/ProgressionConsumer.cpp`: `game/library_progression.fdg`.
 - `examples/native/libraries/PuzzlesConsumer.cpp`: `game/library_puzzles.fdg`.
 - `examples/native/libraries/VehiclesSportsConsumer.cpp`: `game/library_vehicles.fdg`.
+- `examples/native/libraries/ToolkitConsumer.cpp`: `game/library_toolkit.fdg`, `runtime_toolkit.fdg`, `staged_value.fdg`.
 
 - `engine/sim/CameraComponents.h`: `world_cameras.fdg` and `game/camera_scene.fdg` supply camera, output, update and texture dependencies for `camera_order.fdg`.
 - `engine/sim/CameraSceneAsset.h`: `game/camera_scene.fdg` validates and publishes version 1 assets through `game/scene_hierarchy.fdg` and writes authored data.

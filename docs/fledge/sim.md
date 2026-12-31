@@ -608,6 +608,9 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `libraries/include/nemilib/BehaviorBlackboardEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/runtime/Bounded.h`: `runtime_toolkit.fdg`
+- `libraries/include/nemilib/runtime/WorkBudget.h`: `runtime_toolkit.fdg`, `game/recurring_work.fdg`
+- `libraries/include/nemilib/runtime/StateDiff.h`: `game/library_toolkit.fdg`
 - `engine/mechanics/Melee.h`: `combat_states.fdg`
 - `engine/mechanics/CombatActions.h`: `combat_states.fdg`
 - `engine/mechanics/Weapons.h`: `small_arms.fdg`
