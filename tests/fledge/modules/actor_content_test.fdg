@@ -72,7 +72,7 @@ fn _open(path:str,seen:[str]) -> content.Source? {
 
 test "actor content rejects bad paths before opening and oversize before reading" {
 	let seen:[str] = []
-	let read = content.reader(content.Files {open:name=>_open(name,seen),local:false},"p")
+	let read = content.reader(content.Files {open:name=>_open(name,seen),local:false,policy:none},"p")
 	for file in ["","../map","a..b","/cell","C:cell","a\\b","a"+chr(0)+"b"] {
 		if let _ = read(file) { assert false } else why { assert contains(why,"invalid content path") }
 	}

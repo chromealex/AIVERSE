@@ -1,11 +1,12 @@
 // ContentReader.cpp for the headless actor world. GPU-TWIN and SIMD exempt
-// for file admission, table lookup and ordered reads. Only open packs here.
+// for file admission, table lookup and ordered reads. Protected mounts require an explicit host policy.
 use chunk_store as chunks
 use fs
 use game_data
 use process
 use pack_file as pack
 use pack_reader as packs
+use pack_access as access
 use world_papers
 
 const LIMIT:long = 32*1024*1024
@@ -15,7 +16,7 @@ const _STORED:long = LIMIT+1024*1024
 // A real file can be larger than an addressable array. The executable supplies
 // stat and bounded range reads. Tests and embedded users can supply a blob.
 struct Source { size:long, read:fn(long,long)->str! }
-struct Files { open:fn(str)->Source?, local:bool }
+struct Files { open:fn(str)->Source?, local:bool, policy:access.Access? }
 
 fn _source(path:str) -> Source? {
 	if let s = packs.file(path) { return Source {size:s.size,read:s.read} }
@@ -24,14 +25,14 @@ fn _source(path:str) -> Source? {
 
 fn _pack_source(s:Source) -> packs.Source = packs.Source {size:s.size,read:s.read}
 
-fn disk() -> Files = Files {open:_source,local:true}
+fn disk() -> Files = Files {open:_source,local:true,policy:none}
 
 fn _memory(read:fn(str)->[u8]!,path:str) -> Source? {
 	if let b = read(path) { return Source {size:len(b),read:(at,n)=>str(b[int(at)..int(at+n)])} }
 	return none
 }
 
-fn memory(read:fn(str)->[u8]!) -> Files = Files {open:path=>_memory(read,path),local:false}
+fn memory(read:fn(str)->[u8]!) -> Files = Files {open:path=>_memory(read,path),local:false,policy:none}
 
 fn _read(s:Source,at,n:long) -> str! {
 	if at<0||at>s.size||n<0||n>s.size-at||n>packs.MAX_BYTES { fail("world: invalid content range") }
@@ -73,6 +74,9 @@ fn _asset(files:Files,root:str,index:packs.Pack?,name:str,limit:long,errors:{int
 			let part = packs.attached(p,e.chunk) ? p.attached[e.chunk] : _part(files,root,p,e.chunk)?
 			return packs.read_current(p,name,e,part)?
 		}
+	}
+	if let mounted=index {
+		if mounted.policy!=none { fail("world: missing content") }
 	}
 	if let s = files.open(root+name) {
 		if s.size>limit { fail("world: oversized content") }
@@ -126,7 +130,7 @@ fn _reader(files:Files,project:str,cache:chunks.Manager?,limit:long) -> fn(str)-
 	let path = files.local ? disk_root(project,process.cwd(),target.os=="windows") : project
 	let root = files.local&&ends_with(path,"/") ? path : path+"/"
 	if let s = files.open(root+_BASE) {
-		if let index = packs.directory(_pack_source(s),LIMIT,_STORED) {
+		if let index = packs.directory_with(_pack_source(s),LIMIT,_STORED,files.policy) {
 			var errors:{int:str} = {}
 			if let manager = cache { chunks.add(manager,index.mount) }
 			else { errors = _adjacent(files,root,index) }
@@ -135,9 +139,10 @@ fn _reader(files:Files,project:str,cache:chunks.Manager?,limit:long) -> fn(str)-
 		else why {
 			// A failed open of an ordinary pack leaves the loose reader active.
 			// Once an entry is found, any read failure is final for that entry.
-			if why==packs.SEALED { return name=>_unavailable(why) }
+			if files.policy!=none||why==packs.SEALED { return name=>_unavailable(why) }
 		}
 	}
+	if files.policy!=none { return name=>_unavailable("world: missing protected pack") }
 	let empty:{int:str} = {}
 	return name=>_asset(files,root,none,name,limit,empty)
 }

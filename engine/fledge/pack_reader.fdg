@@ -1,10 +1,11 @@
-// Pack.cpp open content. GPU-TWIN/SIMD exempt for bounded file reads,
+// Pack.cpp public and protected content. GPU-TWIN/SIMD exempt for bounded file reads,
 // ordered directory access and priority of mounts. Layout stays in pack_file.
 use chunk_store as chunks
 use encoding
 use fs
 use hashes
 use pack_file as pack
+use pack_access as access
 use zstd
 
 const SEALED = "world: protected content requires a protected reader"
@@ -17,6 +18,7 @@ struct Source { size:long, read:fn(long,long)->str! }
 struct Pack {
 	name:str, base:Source, names:[str], entries:{str:pack.PackEntry}
 	mount:chunks.Mount, attached:{int:Source}, external,verify_all:bool
+	policy:access.Access?
 }
 struct PackSet { packs:[Pack] }
 struct Match { owner:Pack, name:str, entry:pack.PackEntry }
@@ -62,16 +64,36 @@ fn open(s:Source) -> Pack! = directory(s,MAX_BYTES,MAX_BYTES)?
 
 // A consumer can cap the decoded directory and the bytes fetched independently.
 fn directory(s:Source,max_raw,max_stored:long) -> Pack! {
+	return directory_with(s,max_raw,max_stored,none)?
+}
+
+fn protected_directory(s:Source,max_raw,max_stored:long,a:access.Access) -> Pack! =
+	directory_with(s,max_raw,max_stored,a)?
+
+fn directory_with(s:Source,max_raw,max_stored:long,policy:access.Access?) -> Pack! {
 	let blank = pack.PackHead {toc_at:0,toc_stored:0,toc_raw:0,toc_hash:0,content:0,chunk_table:0,version:0,flags:0,count:0}
 	let row = [blank]
 	let head = _range(s,0,pack.HEAD,"file too small for a pack header")?
 	let why = pack.read_head(encoding.bytes(head),s.size,row)
 	if why!="" { fail(why) }
 	let h = row[0]
-	if h.flags&(pack.ENCRYPTED|pack.TOC_ENCRYPTED)!=0 { fail(SEALED) }
+	if policy==none&&h.flags&(pack.ENCRYPTED|pack.TOC_ENCRYPTED)!=0 { fail(SEALED) }
+	if policy!=none&&h.flags&pack.ENCRYPTED==0 { fail("this protected game refuses unencrypted content") }
 	if h.toc_raw>min(max_raw,MAX_BYTES)||h.toc_stored>max_stored { fail("corrupt TOC size") }
-	let table = _decode(s,h.toc_at,h.toc_stored,h.toc_raw,h.flags&pack.TOC_ZSTD!=0,"corrupt TOC","cannot read TOC")?
+	var table=""
+	if h.flags&pack.TOC_ENCRYPTED!=0 {
+		if let a=policy {
+			let raw=_range(s,h.toc_at,h.toc_stored,"cannot read TOC")?
+			table=access.decode(a,access.directory_nonce(h.content),raw,h.toc_raw,h.flags&pack.TOC_ZSTD!=0,
+				"corrupt TOC","protected pack: wrong key or tampered table of contents")?
+		} else { fail(SEALED) }
+	} else {
+		table=_decode(s,h.toc_at,h.toc_stored,h.toc_raw,h.flags&pack.TOC_ZSTD!=0,"corrupt TOC","cannot read TOC")?
+	}
 	if hashes.fnv64(table)!=unchecked(u64(h.toc_hash)) { fail("corrupt TOC (hash mismatch)") }
+	if let a=policy {
+		if !access.approved(a,head,table) { fail("content does not belong to this build") }
+	}
 	let t = encoding.bytes(table)
 	let rows = array(int(h.count),pack.PackEntry {offset:0,stored:0,size:0,content:0,path_at:0,path_size:0,codec:0,chunk:0})
 	let error = pack.read_entries(t,h,s.size,rows)
@@ -84,7 +106,7 @@ fn directory(s:Source,max_raw,max_stored:long) -> Pack! {
 		entries[name] = e
 	}
 	return Pack {name:"",base:s,names,entries,mount:chunks.directory(h.content,t,h.chunk_table),
-		attached:{},external:h.flags&2!=0,verify_all:false}
+		attached:{},external:h.flags&2!=0,verify_all:policy!=none,policy}
 }
 
 fn attached(p:Pack,index:int) -> bool = has(p.attached,index)
@@ -106,6 +128,13 @@ fn attach(p:Pack,index:int,s:Source) -> ! {
 
 fn _entry(p:Pack,name:str,e:pack.PackEntry,s:Source,verify:bool) -> str! {
 	if e.size>MAX_BYTES||e.stored>MAX_BYTES { fail(name+": entry too large") }
+	if let a=p.policy {
+		let once=access.entry_nonce(p.mount.content,e.chunk,e.offset)
+		let raw=_range(s,e.offset,e.stored,"read error")?
+		let value=access.decode(a,once,raw,e.size,e.codec==pack.ZSTD,"corrupt data","cannot decrypt (wrong key or corrupt data)")?
+		if hashes.fnv64(value)!=unchecked(u64(e.content)) { fail(name+": corrupt data (hash mismatch)") }
+		return value
+	}
 	if let value = _decode(s,e.offset,e.stored,e.size,e.codec==pack.ZSTD,"corrupt data","read error") {
 		if (verify||p.verify_all)&&hashes.fnv64(value)!=unchecked(u64(e.content)) { fail(name+": corrupt data (hash mismatch)") }
 		return value
