@@ -2,7 +2,7 @@ set(NEMI_FLEDGE_COMMUNITY_KIT "" CACHE PATH "Trusted Fledge community host sourc
 
 # Gather has its own entry point and never loads project installers.
 function(nemi_add_community_kit)
-    if(TARGET nemi_community_llm_host OR NOT NEMI_FLEDGE_COMMUNITY_KIT OR NOT Python3_EXECUTABLE
+    if(TARGET nemi_community_llm_host OR NOT Python3_EXECUTABLE
        OR NOT NEMI_DESKTOP OR NOT UNIX OR CMAKE_CROSSCOMPILING OR MSVC OR EMSCRIPTEN OR ANDROID OR IOS
        OR NOT CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang|GNU)$"
        OR NOT NEMI_NUMERIC_MODE MATCHES "^(deterministic|float)$"
@@ -21,9 +21,41 @@ function(nemi_add_community_kit)
     if(NOT arch MATCHES "^(arm64|x86_64)$")
         return()
     endif()
-    get_filename_component(kit "${NEMI_FLEDGE_COMMUNITY_KIT}" ABSOLUTE)
+    set(pin "")
+    if(NEMI_FLEDGE_COMMUNITY_KIT)
+        get_filename_component(kit "${NEMI_FLEDGE_COMMUNITY_KIT}" ABSOLUTE)
+    else()
+        # Never search next to an explicit kit. Pair only the engine's own
+        # selected generic distribution with a separately pinned Gather kit.
+        if(NEMI_FLEDGE_HEADLESS_KIT OR NOT _nemi_headless_kit)
+            return()
+        endif()
+        nemi_distribution_kit(base base_pin)
+        if(NOT base OR NOT base STREQUAL _nemi_headless_kit)
+            return()
+        endif()
+        set(kit "${base}-community")
+        if(IS_SYMLINK "${kit}" OR NOT IS_DIRECTORY "${kit}" OR IS_SYMLINK "${kit}.sha256"
+           OR NOT EXISTS "${kit}.sha256" OR IS_DIRECTORY "${kit}.sha256")
+            return()
+        endif()
+        file(SIZE "${kit}.sha256" bytes)
+        if(bytes LESS 64 OR bytes GREATER 66)
+            return()
+        endif()
+        file(READ "${kit}.sha256" pin)
+        string(STRIP "${pin}" pin)
+        string(LENGTH "${pin}" length)
+        if(NOT length EQUAL 64 OR NOT pin MATCHES "^[0-9a-f]+$")
+            return()
+        endif()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${kit}.sha256")
+    endif()
     set(check "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/fledge/headless_kit.py"
         verify "${kit}" --app community --arch "${arch}" --mode "${NEMI_NUMERIC_MODE}")
+    if(pin)
+        list(APPEND check --manifest-sha256 "${pin}")
+    endif()
     execute_process(COMMAND ${check} RESULT_VARIABLE status TIMEOUT 90 OUTPUT_QUIET)
     if(NOT status STREQUAL "0")
         return()
@@ -33,6 +65,11 @@ function(nemi_add_community_kit)
     add_dependencies(nemi_community_llm_host nemi_community_kit_check)
     if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_community_kit_verify COMMAND ${check})
+        if(pin)
+            add_test(NAME fledge_community_distribution COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_distribution.py" "${base}" "${kit}"
+                --arch "${arch}" --mode "${NEMI_NUMERIC_MODE}")
+        endif()
         add_test(NAME fledge_community_kit_auto COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${kit}"
             --arch "${arch}" --mode "${NEMI_NUMERIC_MODE}" --community)
