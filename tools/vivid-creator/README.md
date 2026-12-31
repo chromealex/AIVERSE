@@ -1838,3 +1838,32 @@ geometry at glTF view boundaries. It retains accessor numbers, sparse
 blink data and image references. An individual view larger than the
 limit needs a new export. The packer rejects it. For oversized inputs
 verify with `python3 -B tests/vivid/portrait_pack.py "$LIVE" "$STUDIO_LIVE"`.
+
+### Filter subpixel lashes
+
+Run the coverage pass on the wet pack before packing Studio or building
+the portrait demo. The checkout argument keeps the same CLI as the fit pass.
+The radii come from the fitted mesh.
+
+```sh
+python3 -B tools/vivid-creator/transfer_lashes.py --coverage "$NOBODY" "$WET_PACK" "$COVERAGE_PACK"
+```
+
+The generated Lashes material uses single-sided alpha blending. Its
+`extras.aiverseFibreRadius` version 1 requests a 0.72 pixel minimum radius.
+UV0 stores the rest radius in millimetres and the root-to-tip fraction.
+Renderer3D expands projected tubes after deformation and scales opacity
+by the radius ratio. Other glTF viewers may ignore this metadata. Check
+shadow casting separately when switching opaque materials to blend.
+
+For paired Chrome captures serve each actor's wet and filtered demo at
+`<actor>-wetlash/` and `<actor>-fibreaa/` under the same URL. Keep the packs
+under the corresponding reversed names, e.g. `wetlash-iris` and `fibreaa-iris`.
+
+```sh
+node tests/vivid/portrait_lash_coverage.cjs "$URL" "$FRAMES" nobody iris omar
+python3 -B tests/vivid/portrait_lash_coverage.py "$FRAMES" "$PACKS"
+```
+
+The comparison measures local luminance variation on changed pixels.
+Inspect the pairs for contrast loss and missing strands as well.

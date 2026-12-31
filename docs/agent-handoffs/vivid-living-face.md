@@ -441,3 +441,11 @@ Preserve blink deltas and root positions on measured and transferred
 heads. Keep the extra channels local to the lash fibres and consume
 existing surface moisture in linked Studio and HTML5. Test dry reset,
 partial closure, budget and actual rendered differences.
+
+### Fibre coverage
+
+Check the projected width of tapered eyelash tubes. Test an optional
+coverage pass that expands subpixel radii after deformation, reducing
+opacity by the original width fraction. Keep the physical vertex data,
+age channels and dry and wet poses. Compare matched Renderer3D frames
+on all three actors, with native and Web shader paths.

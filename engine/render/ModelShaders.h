@@ -222,6 +222,18 @@ void main() {
     probeAt(wp.xyz, v_gia, v_gibx, v_giby, v_gibz);
 #endif
     gl_Position = u_viewProj * wp;
+#if !defined(MATERIAL_PALETTE) && !defined(NEMI_OPAQUE_UNLIT)
+    // Enlarge the projected cross section after morphing. Do not shift
+    // depth, centreline, tip position or the physical shadow geometry.
+    if (m_eyeOptics.z == -4.0 && m_eyeOptics.w == -4.0 && a_uv.x > 0.0 && a_uv.x <= 0.25) {
+        vec3 radial = mat3(I.model) * (n * inversesqrt(max(dot(n,n),1e-12)));
+        float radius = 0.001 * a_uv.x * length(radial);
+        float extent = max(radius, gl_Position.w * m_eyeOptics.y);
+        vec3 grow = radial * ((extent-radius) / max(length(radial),1e-9));
+        gl_Position.xy += (u_viewProj * vec4(grow,0.0)).xy;
+        v_col.a *= radius / max(extent,1e-12);
+    }
+#endif
 }
 )");
 
@@ -1229,6 +1241,16 @@ vertex VOut vs_main(VERTEX_ARGS) {
     probeAt(gi, tex8, wp.xyz, o.gia, o.gibx, o.giby, o.gibz);
 #endif
     o.pos = f.viewProj * wp;
+#if !defined(GPU_INSTANCE_BUFFER) && !defined(NEMI_MESH_STAGE) && !defined(MATERIAL_PALETTE) && !defined(NEMI_OPAQUE_UNLIT)
+    if (m.eyeOptics.z == -4.0f && m.eyeOptics.w == -4.0f && in.uv.x > 0.0f && in.uv.x <= 0.25f) {
+        float3 radial = (I.model * float4(d.n * rsqrt(max(dot(d.n,d.n),1e-12f)),0.0f)).xyz;
+        float radius = 0.001f * in.uv.x * length(radial);
+        float extent = max(radius, o.pos.w * m.eyeOptics.y);
+        float3 grow = radial * ((extent-radius) / max(length(radial),1e-9f));
+        o.pos.xy += (f.viewProj * float4(grow,0.0f)).xy;
+        o.col.a *= radius / max(extent,1e-12f);
+    }
+#endif
     return o;
 }
 #if defined(NEMI_MESH_STAGE)

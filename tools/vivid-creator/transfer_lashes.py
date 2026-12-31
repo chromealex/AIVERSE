@@ -238,10 +238,54 @@ def wet_pack(checkout, pack, output):
     print(actor or 'nobody', 'wet channels', len(names), 'morph texels', texels)
 
 
+def coverage_pack(pack, output):
+    """Retain physical tubes. Supply their radii in mm to the raster pass."""
+    if output.exists() or pack in output.parents or any(p.is_symlink() for p in pack.rglob('*')):
+        raise ValueError('Expected a local pack and a new destination')
+    path = pack/'head.gltf'
+    if not path.exists():
+        path, = pack.glob('VividHeads/*/*-short.gltf')
+    h = Mesh(path, portrait=True)
+    doc = h.doc
+    node, = [n for n in doc['nodes'] if n['name'] == 'Lashes']
+    lash, = doc['meshes'][node['mesh']]['primitives']
+    attrs = lash['attributes']
+    if 'TEXCOORD_0' in attrs:
+        raise ValueError('Expected unfiltered wet tubes')
+    points = h.read(attrs['POSITION']).reshape(-1, 11, 3, 3)
+    radii = np.linalg.norm(points-points.mean(axis=2, keepdims=True), axis=3).mean(axis=2)
+    if not (np.isfinite(radii).all() and (radii > 0).all() and
+            (radii < .00025).all() and (np.diff(radii, axis=1) < 0).all()):
+        raise ValueError('Invalid tube radius')
+    uv = np.empty((*radii.shape, 3, 2), dtype='<f4')
+    uv[..., 0] = radii[..., None]*1000
+    uv[..., 1] = np.linspace(0, 1, 11)[None, :, None]
+    source, = [i for i, b in enumerate(doc['buffers']) if b['uri'] == 'fibres.bin']
+    buf = h.buffers[source]
+    doc['bufferViews'].append(dict(buffer=source, byteOffset=len(buf), byteLength=uv.nbytes))
+    attrs['TEXCOORD_0'] = len(doc['accessors'])
+    doc['accessors'].append(dict(bufferView=len(doc['bufferViews'])-1, count=uv.size//2,
+                                 componentType=5126, type='VEC2'))
+    doc['buffers'][source]['byteLength'] = len(buf)+uv.nbytes
+    material = doc['materials'][lash['material']]
+    material.update(alphaMode='BLEND', doubleSided=False)
+    material.setdefault('extras', {})['aiverseFibreRadius'] = dict(version=1, minPixels=.72)
+    shutil.copytree(pack, output)
+    dest = output/path.relative_to(pack)
+    (dest.parent/'fibres.bin').write_bytes(buf+uv.tobytes())
+    dest.write_text(json.dumps(doc, separators=(',', ':')))
+    print(path.name, 'fibre diameters in microns', np.percentile(radii*2e6, [0, 50, 100]).round(2))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('checkout', 'pack', 'output'):
         parser.add_argument(key, type=Path)
-    parser.add_argument('--wet', action='store_true', help='Add moisture channels to an existing dry pack')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--coverage', action='store_true', help='Supply tube radii on a fitted wet pack')
+    modes.add_argument('--wet', action='store_true', help='Add moisture channels to an existing dry pack')
     args = parser.parse_args()
-    (wet_pack if args.wet else bake)(args.checkout.resolve(), args.pack.resolve(), args.output.resolve())
+    if args.coverage:
+        coverage_pack(args.pack.resolve(), args.output.resolve())
+    else:
+        (wet_pack if args.wet else bake)(args.checkout.resolve(), args.pack.resolve(), args.output.resolve())

@@ -69,6 +69,33 @@ void contract() {
     reject([]{HumanImportManifest::fromJson(Json::parse(R"({"version":1,"model":"head.obj","routes":[{"channel":"nonsense","target":"jawOpen"}]})"));});
     reject([]{HumanImportManifest::fromJson(Json::parse(R"({"version":1,"model":"head.obj","materials":{"a":"unknown"}})"));});
 
+    // Physical tube radii opt into the blended regular draw only.
+    const auto tube=[](const std::string& alpha,const std::string& tag){
+        const std::string json=R"({"asset":{"version":"2.0"},"materials":[{"name":"tube","alphaMode":")"+alpha+
+          R"(","extras":{)"+tag+R"(}}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],
+          "meshes":[{"primitives":[{"material":0,"attributes":{"POSITION":0}}]}],
+          "buffers":[{"uri":"tube.bin","byteLength":36}],
+          "bufferViews":[{"buffer":0,"byteLength":36}],
+          "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}]})";
+        return render::loadModel("tube.gltf",[&](const std::string& file,std::string& bytes){
+            if(file=="tube.gltf"){bytes=json;return true;}
+            if(file!="tube.bin")return false;
+            const float p[]={0,0,0,1,0,0,0,1,0};
+            bytes.assign(reinterpret_cast<const char*>(p),sizeof(p));return true;
+        });
+    };
+    const std::string tag=R"("aiverseFibreRadius":{"version":1,"minPixels":0.72})";
+    auto tagged=tube("BLEND",tag),plain=tube("BLEND","");
+    expect(tagged && plain && tagged->materials.at(0).eyeOptics.x==.72f &&
+           tagged->materials[0].eyeOptics.z==-4.f && plain->materials.at(0).eyeOptics.z==0,
+           "lost tube coverage opt-in");
+    for(const auto& [mode,extra]:std::vector<std::pair<std::string,std::string>>{
+         {"OPAQUE",tag},{"BLEND",R"("aiverseFibreRadius":{"version":1,"minPixels":2})"}}){
+        bool failed=false;
+        try{(void)tube(mode,extra);}catch(const std::runtime_error&){failed=true;}
+        expect(failed,"invalid tube coverage accepted");
+    }
+
     const auto morphs=Json::parse(R"({
        "version":1,"vertices":3,"targets":[
          {"name":"jawOpen","deltas":[{"vertex":0,"position":[0.1,-0.2,0]}]},
