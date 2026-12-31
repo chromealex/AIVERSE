@@ -67,10 +67,27 @@ def exercise(work, checkout):
         entry = f"maps/{i}.json"
         (game / entry).write_text(json.dumps({"scripts": [name]}))
         entries.append({"file": entry})
+    # Transitive imports are simulation inputs even when no map names them.
+    lib = game / "scripts/lib"
+    lib.mkdir()
+    leaf = lib / "value.lua"
+    leaf.write_bytes(b"return 12")
+    (lib / "outer.lua").write_bytes(b"local n=require('lib.value') return n")
+    (game / "scripts/entry.lua").write_bytes(
+        b"local n=require 'lib.outer' on('start',function() state.n=n end)")
+    (maps / "modules.json").write_text(json.dumps({"scripts": ["scripts/entry.lua"]}))
+    entries.append({"file": "maps/modules.json"})
     (game / "game.json").write_text(json.dumps({"maps": entries}))
     (game / "rules.json").write_text("{}")
     configure("ON", "float")
     verify(True)
+
+    stamp = leaf.stat()
+    leaf.write_bytes(b"return 14")
+    os.utime(leaf, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    verify(False)
+    leaf.write_bytes(b"return 12")
+    os.utime(leaf, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 
     # A swapped pair preserves the complete set of sources and sequences.
     a, b = maps / "2.json", maps / "3.json"

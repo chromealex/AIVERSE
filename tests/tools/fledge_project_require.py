@@ -2,6 +2,15 @@
 import fledge_project_hooks as hooks
 
 SCRIPTS = {
+    "scripts/scope.lua": """local k = 42
+local first = require 'lib.offset'
+local second = require('scripts/lib/offset.lua')
+local function combine(x) return first(x) + k end
+local k = 8
+on('start', function()
+  if first == second then game.log('dispatch=shared', combine(1), k) end
+end)
+""",
     "scripts/nested.lua": """local a = require("lib.outer")
 local b = require("scripts/lib/outer.lua")
 on("start", function()
@@ -35,6 +44,13 @@ end)
 # Only the entry point is in rules.scripts. The loader must discover the
 # other files from require calls, including the one in the outer module.
 LIBRARIES = {
+    "scripts/scope.lua": {
+        "offset": """local k = require('lib.base')
+local function add(x) return x + k end
+return add
+""",
+        "base": "return 3",
+    },
     "scripts/nested.lua": {
         "outer": """local a = require("lib.leaf")
 local b = require("scripts/lib/leaf.lua")
@@ -83,6 +99,7 @@ def project(folder, name, source):
 # Script.cpp sbRequire normalizes the path before lookup. A false result
 # occupies the cache too, so neither spelling registers another handler.
 EXPECTED = {
+    "scripts/scope.lua": [(0, "shared 46 8")],
     "scripts/nested.lua": [
         (0, "leaf 1"),
         (0, "outer 2"),
