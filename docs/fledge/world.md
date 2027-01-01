@@ -1,5 +1,7 @@
 # Fledge in the engine: world
 
+Expose the shared commerce system to Lua projects. Compare banking, properties, private storage, accounts, deals and fines against native Lua. See [checks](../agent-handoffs/fledge-world-project-commerce.md).
+
 Run project Lua career ladders through the shared career owner. Compare script-only joins, rank changes, status tables and perk checks with native Lua. See [checks](../agent-handoffs/fledge-world-project-career.md).
 Check [vehicle controllers](../agent-handoffs/fledge-world-match-vehicles.md) against the original six drives on both Mac architectures. Compare full trajectories and finish typed controller validation and body writes.
 
