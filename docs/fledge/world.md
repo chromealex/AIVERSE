@@ -6,6 +6,8 @@ Complete [map hydration](../agent-handoffs/fledge-world-process-hydration.md) wi
 
 Expose [trigger records and flags](../agent-handoffs/fledge-world-project-core-defs.md) to project callbacks through script_triggers. Compare nested fields, omission, detached tables and runtime writes against native Lua.
 
+Share [root support transitions](../agent-handoffs/fledge-world-root-registry.md) between planetary falls, planar excavation and replay. Verify one-shot events, selection order and reload heights against native simulation.
+
 Port [forest harvest and replant](../agent-handoffs/fledge-world-forest-harvest.md) with ECS rollback, native save records and opt-in owner filters. Verify deadwood conservation and time the command barrier.
 
 Finish the [shared driving rules](../agent-handoffs/fledge-world-vehicle-rules.md) with direct document reads, type lookup, surface overrides and controller validation. Check duplicates and diagnostics against the native parser.
