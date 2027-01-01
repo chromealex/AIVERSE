@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Select generic Fledge headless for explicitly separated, pinned sample factories and recheck both inputs on every build. See [checks](../agent-handoffs/fledge-apps-external-factories.md).
+
 Check project standard overrides in the standalone runner against the original Lua host, including dispatch order across restore and replay. See [checks](../agent-handoffs/fledge-apps-standard-overrides.md).
 
 Reduce per-call allocation for scalar arguments and serialized project state without changing order or budgets. See [checks](../agent-handoffs/fledge-apps-project-values.md).

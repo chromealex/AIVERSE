@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-external-factories.md",
     "tests/tools/fledge_standard_overrides.py",
     "docs/agent-handoffs/fledge-apps-standard-overrides.md",
     "docs/agent-handoffs/fledge-apps-project-values.md",
