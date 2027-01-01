@@ -3,6 +3,13 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/game/PlaytestHost.cpp",
+    "engine/fledge/playtest_clock.fdg",
+    "engine/fledge/group_clock.fdg",
+    "tests/fledge/modules/playtest_clock_test.fdg",
+    "tests/fledge/modules/group_clock_test.fdg",
+    "tests/tools/fledge_headless_observe.py",
+    "docs/agent-handoffs/fledge-apps-observer-clocks.md",
     "engine/fledge/headless_desync_report.fdg",
     "tests/tools/fledge_native_desync.py",
     "tests/fledge/modules/headless_desync_report_test.fdg",

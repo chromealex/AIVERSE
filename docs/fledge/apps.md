@@ -1,5 +1,7 @@
 # Fledge in the engine: apps
 
+Move playtest and group benchmark scheduling to shared Fledge code. Preserve observer events, crash and replay diagnostics, live extension callbacks and the group performance report. See [checks](../agent-handoffs/fledge-apps-observer-clocks.md).
+
 Use the Fledge desync report path for native replay sections and separate offline voxel gameplay from the network session. Compare reports, replay speed and the headless link graph. Remove redundant initialization of the match transfer buffer if timing requires it. See [checks](../agent-handoffs/fledge-apps-native-desync.md).
 
 Switch native headless save, load, replay and diagnostic files to Fledge. Preserve the native simulation archive interface and verify error order, byte parity and timing. See [checks](../agent-handoffs/fledge-apps-match-files.md).
