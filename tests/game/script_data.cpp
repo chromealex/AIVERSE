@@ -745,6 +745,7 @@ void benchData(bool cow) {
         auto* scripts = game::hostOf(*sim).scripts();
         NEMI_TEST_CHECK(scripts && scripts->hasSimulationVm() == !compiled && scripts->hasUserScripts());
         sim->world().enableCowSnapshots(cow);
+        if (cow) sim->setAccessAudit(true);
         return sim;
     };
     auto lua = make(false);
@@ -809,6 +810,10 @@ void benchData(bool cow) {
         compare(*sim);
     }
     NEMI_TEST_CHECK(live->serialize() == disk->serialize());
+    for (auto* sim : {lua.get(), live.get(), disk.get()}) {
+        for (const auto& issue : sim->accessViolations()) std::fprintf(stderr, "%s: %s\n", issue.system.c_str(), issue.typeName().c_str());
+        NEMI_TEST_CHECK(sim->accessViolations().empty());
+    }
 }
 
 void scriptSourceQueries() {
