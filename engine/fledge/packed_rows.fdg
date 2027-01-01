@@ -5,6 +5,7 @@
 // for each, then a bit for each child that is a node; 4 the first of these; 5 the first item of the others; 6 and 7 a byte for
 // each child: 128 if its box did not fit, 32 times the number of its items, the place of the first one after word 5; then a byte
 // for each child: 8 the low x, 10 y, 12 z, 14 the high x, 16 y, 18 z.
+use encoding
 use math
 use spatial
 use spatial/bvh
@@ -57,7 +58,7 @@ fn _node(out: Packed, t: bvh.Tree, kids: [int], box: spatial.Box, first: int) {
 		var power = -8
 		while 254.0*math.pow(2.0, f64(power))<f64(spatial.extent(box, a)) { power++ }
 		steps[a] = math.pow(2.0, f64(power))
-		words[a] = long(bitcast_u32(f32(spatial.along(box.low, a))))
+		words[a] = long(encoding.f32_bits(f64(f32(spatial.along(box.low, a)))))
 		words[3] |= long(power+128)<<(8*a)
 	}
 	words[4] = first
@@ -101,4 +102,13 @@ fn _high(start, x: long, step: f64) -> int {
 	var byte = int(f64(x-start)/step)
 	while byte<=255&&_place(start, byte, step)<f64(x) { byte++ }
 	return byte
+}
+
+test "packed origins retain IEEE binary32 bits without a shader context" {
+	let item = spatial.Item { id: 1, box: spatial.box(-1, 0, 16777216, 0, 1, 16777216) }
+	if let row = pack([item]) {
+		assert long(row.words[0])==3212836864
+		assert long(row.words[1])==0
+		assert long(row.words[2])==1266679808
+	} else { assert false }
 }

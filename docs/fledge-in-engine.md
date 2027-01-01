@@ -139,6 +139,8 @@ them, so nobody waits for a merge of them. On the shared branch they can be olde
 
 ### Bringing a part to the shared branch
 
+Target `6.0.0` with `GENERATED=1 tools/fledge/land.sh 6.0.0`. The unported reference for progress is frozen at `dc60b7a993` so landing the port does not reset the counter. Earlier revisions still use their shared history with that reference.
+
 A part goes there as soon as it is ready; nobody builds the whole engine for it.
 
 1. The part gives the same as the old code: compare the two in a small program of the module, its C++ side and the old header.
