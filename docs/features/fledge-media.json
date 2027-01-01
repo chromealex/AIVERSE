@@ -3,6 +3,10 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/ecs_replica.fdg",
+    "tests/fledge/modules/ecs_replica_test.fdg",
+    "tests/fledge/compare/old_sums/ecs_replica.cpp",
+    "docs/agent-handoffs/fledge-media-ecs-replica.md",
     "engine/fledge/json_compose.fdg",
     "engine/fledge/actor_project.fdg",
     "engine/fledge/project_texts.fdg",

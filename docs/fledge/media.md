@@ -1,5 +1,7 @@
 # Fledge in the engine: media
 
+Check [ECS replica ownership](../agent-handoffs/fledge-media-ecs-replica.md) on the shared server, including generation reuse, transfers, revocations and private payloads. Compare the reliable channel with the original C++ server and cache.
+
 Unify project JSON loading across headless, map hashes and project text readers. Preserve include order, original file bytes, detached inheritance and edited sections on split. See [checks](../agent-handoffs/fledge-media-json-compose.md).
 
 Verify seeded integer Dijkstra, checked graph searches and reverse flow budgets against the original native loops. See [checks](../agent-handoffs/fledge-media-graph-search.md).
