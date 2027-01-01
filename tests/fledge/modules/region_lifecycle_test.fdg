@@ -7,6 +7,7 @@ use game/archive as stream
 use game/pairs
 use game/persistent_ecs as kept
 use game/region_activation as a
+use game/region_resources as resources
 use game/region_lifecycle as life
 use game/system_access as access
 use game/vec
@@ -26,13 +27,13 @@ fn _through(ar:archive.Archive,v:Brain)->Brain {
 fn _set(v:Brain,t:u64) { v.tick = t }
 fn _visit(links:Links,report:fn(ecs.Entity)) { for target in links.all { report(target) } }
 fn _show(r:life.Runtime,count:int,applied:u64,sum:u64) {
-	let q = pairs.the(r.queue)
+	let q = pairs.the(life.queue(r))
 	let ar = archive.writer()
 	a.through(ar,q)
 	assert ar.ok&&len(ar.data)==16+count*13&&q.applied==applied
 	assert hashes.fnv64_bytes(hashes.FNV64,ar.data)==sum
 }
-fn _run(legacy:bool)->bool! {
+fn _run(legacy,cow:bool)->bool! {
 	let reg = registry.registry(registry.types())
 	let tags = registry.component[u64](reg,"RegionStableIdentity",none)?
 	let markers = registry.component[int](reg,"RegionDormant",none)?
@@ -77,7 +78,7 @@ fn _run(legacy:bool)->bool! {
 		assert !world.has(brain,member)
 		assert life.request(r,home,true)
 		sys.tick(1)
-		return world.data_at(brain,world.read_row(brain,member)).tick==0&&pairs.the(r.queue).applied==2
+		return world.data_at(brain,world.read_row(brain,member)).tick==0&&pairs.the(life.queue(r)).applied==2
 	}
 	assert life.request(r,other,true)&&life.request(r,home,true)&&life.request(r,home,false)&&life.request(r,home,false)
 	_show(r,2,0,13924580776607942762)
@@ -99,14 +100,64 @@ fn _run(legacy:bool)->bool! {
 	assert life.cancel(r,home)&&life.cancel(r,other)
 	b.rows = []
 	assert kept.through(parts,stream.reader(saved.data),none)==""
-	assert ledger.lives(b,101)
+	assert ledger.lives(life.borrow(r,false,false).b,101)
 	_show(r,2,1,211302400896992714)
+	registry.enable_cow(reg,cow)?
+	let h = life.handles(r)
+	assert len(registry.active_resources(reg))==3
+	let snap = registry.keep(reg)?
+	assert registry.shared_resources(reg)==(cow ? 3 : 0)
+	assert life.request(r,home,true)&&life.cancel(r,d.Cell {x:42,y:0,z:0})
+	assert registry.shared_resources(reg)==(cow ? 3 : 0)
 	wake[0] = true
 	sys.tick(4)
 	_show(r,1,2,7984455483796628643)
+	assert registry.shared_resources(reg)==(cow ? 1 : 0)
+	registry.restore(snap)?
+	_show(r,2,1,211302400896992714)
+	assert !world.has(brain,member)&&d.consistency(life.borrow(r,false,false))==""
+	let frozen = stream.writer()
+	assert kept.through(parts,frozen,none)==""&&hashes.fnv64(str(frozen.data))==hashes.fnv64(str(saved.data))
+	assert registry.shared_resources(reg)==(cow ? 3 : 0)
+	// Copy into an independent world, mutate every resource and check that
+	// restoring the original snapshot does not take those writes with it.
+	let fork = registry.registry(registry.types())
+	registry.copy_from(fork,reg)?
+	let other_resources = pairs.the(resources.resolve(fork,h.keys_))
+	pairs.the(registry.write(other_resources.queue)).pending = []
+	pairs.the(registry.write(other_resources.book)).rows = []
+	pairs.the(registry.write(other_resources.store)).rows[0].components[0].data[0] = 15
+	registry.clear(fork)
+	_show(r,2,1,211302400896992714)
+	assert ledger.lives(life.borrow(r,false,false).b,101)
+	let after_fork = stream.writer()
+	assert kept.through(parts,after_fork,none)==""&&hashes.fnv64(str(after_fork.data))==hashes.fnv64(str(saved.data))
+	// Retirement mutates the ledger as well as parked data. A second
+	// restore must recover the generation, dormant marker and exact bytes.
+	d.retire(life.borrow(r,true,true),member,home)?
+	assert !world.alive(w.entities,member)&&!ledger.lives(life.borrow(r,false,false).b,101)
+	registry.restore(snap)?
+	let restored = stream.writer()
+	assert world.alive(w.entities,member)&&d.consistency(life.borrow(r,false,false))==""
+	assert kept.through(parts,restored,none)==""&&hashes.fnv64(str(restored.data))==hashes.fnv64(str(saved.data))
+	// A portable read must replace private resources without mutating snap.
+	assert life.cancel(r,home)
+	let changed = stream.writer()
+	assert kept.through(parts,changed,none)==""
+	assert kept.through(parts,stream.reader(changed.data),none)==""
+	assert len(pairs.the(life.queue(r)).pending)==1
+	registry.restore(snap)?
+	_show(r,2,1,211302400896992714)
+	sys.tick(4)
+	_show(r,1,2,7984455483796628643)
+	registry.release(snap)
 	assert world.data_at(brain,world.read_row(brain,member)).tick==4
 	assert life.cancel(r,other)&&life.cancel(r,other)
 	_show(r,0,2,2569603968896777606)
+	let idle = registry.keep(reg)?
+	sys.tick(5)
+	assert registry.shared_resources(reg)==(cow ? 3 : 0)
+	registry.release(idle)
 	let outside = world.create(w.entities)
 	world.put(links,member,Links {all:[member,stranger,ecs.nobody()]})
 	assert life.allows(refs,w.entities,[member])
@@ -114,20 +165,24 @@ fn _run(legacy:bool)->bool! {
 	assert !life.allows(refs,w.entities,[member])&&life.allows(refs,w.entities,[member,outside])
 	for i in 0..17 { assert life.request(r,d.Cell {x:i,y:0,z:0},true) }
 	assert life.step(r,5,20).finished==16
-	r.ledger_present = false
+	let held = pairs.the(registry.read(h.book))
+	registry.erase(h.book)
 	assert life.step(r,5,1).reason=="region lifecycle resources unavailable"
-	r.ledger_present = true
-	let q = pairs.the(r.queue)
+	registry.set_resource(h.book,held)
+	let q = pairs.the(registry.write(h.queue))
 	q.applied = 18446744073709551615
 	assert life.step(r,5,1).reason=="invalid region activation queue state"&&len(q.pending)==1
-	r.queue = none
+	registry.erase(h.queue)
 	return !life.request(r,home,true)&&!life.cancel(r,other)
 }
 test "region lifecycle scheduled ECS activation follows native reference refusal and retry" {
-	if let ok = _run(false) { assert ok } else why { assert why=="" }
+	if let ok = _run(false,false) { assert ok } else why { assert why=="" }
+}
+test "region lifecycle COW snapshot retains blocked requests across a wake and an independent world copy" {
+	if let ok = _run(false,true) { assert ok } else why { assert why=="" }
 }
 test "region lifecycle legacy pause restores the original clock without guarded admission" {
-	if let ok = _run(true) { assert ok } else why { assert why=="" }
+	if let ok = _run(true,false) { assert ok } else why { assert why=="" }
 }
 test "region lifecycle queue capacity replacement and atomic decoding" {
 	let q = a.empty()

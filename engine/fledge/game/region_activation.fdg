@@ -11,6 +11,11 @@ struct Queue { pending:[Wish], applied:u64 }
 fn empty()->Queue = Queue {pending:[],applied:0}
 fn before(a,b:Wish)->bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
 
+fn find(q:Queue,w:Wish)->int {
+	let i = pairs.lower_by(q.pending,w,before)
+	return i<len(q.pending)&&!before(w,q.pending[i]) ? i : -1
+}
+
 fn request(q:Queue,w:Wish)->bool {
 	if w.hot<0||w.hot>1 { return false }
 	let i = pairs.lower_by(q.pending,w,before)
@@ -23,8 +28,8 @@ fn request(q:Queue,w:Wish)->bool {
 	return true
 }
 fn cancel(q:Queue,w:Wish) {
-	let i = pairs.lower_by(q.pending,w,before)
-	if i<len(q.pending)&&!before(w,q.pending[i]) { remove(q.pending,i) }
+	let i = find(q,w)
+	if i>=0 { remove(q.pending,i) }
 }
 
 fn through(a:archive.Archive,q:Queue) {

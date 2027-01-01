@@ -1,9 +1,13 @@
-// RegionLifecycleRuntime.h. The host chooses the structural barrier and owns
-// the controller and its resources. No decisions come from streaming tasks.
+// RegionLifecycleRuntime.h. The host chooses the structural barrier. The
+// ECS owns all three resources. No decisions come from streaming tasks.
 // GPU-TWIN and SIMD exempt for serial structural transitions and persistence.
 use archive
 use ecs
 use ecs_world as world
+use ecs_registry as registry
+use game/pairs
+use game/region_resources as resources
+use region_cold as cold
 use game/persistent_ecs as kept
 use game/region_activation as activation
 use game/region_cold_archive as recovery
@@ -50,20 +54,45 @@ struct Guard {
 }
 struct Runtime {
 	controller:d.Controller
-	queue:activation.Queue?
-	ledger_present:bool
+	bound:resources.Handles?
 	guard:Guard?
 }
-fn runtime(controller:d.Controller,guard:Guard?)->Runtime =
-	Runtime {controller,queue:activation.empty(),ledger_present:true,guard}
+fn runtime(controller:d.Controller,guard:Guard?)->Runtime = Runtime {controller,bound:none,guard}
+
+fn handles(r:Runtime)->resources.Handles = pairs.the(r.bound)
+fn queue(r:Runtime)->activation.Queue? {
+	if let h = r.bound { return registry.read(h.queue) }
+	return none
+}
+
+// Reacquire borrows each time. Retirement needs write access to the
+// ledger too, unlike normal park, wake and catch-up.
+fn borrow(r:Runtime,write_ledger,write_store:bool)->d.Controller {
+	let h = handles(r)
+	let c = r.controller
+	let b = write_ledger ? registry.write(h.book) : registry.read(h.book)
+	if let book = b { c.b = book } else { c.b = ledger.empty() }
+	let s = write_store ? registry.write(h.store) : registry.read(h.store)
+	c.store_present = s!=none
+	if let store = s { c.store = store } else { c.store = cold.Store {rows:[]} }
+	return c
+}
 
 fn request(r:Runtime,cell:d.Cell,active:bool)->bool {
-	if let q = r.queue { return activation.request(q,activation.Wish {x:cell.x,y:cell.y,z:cell.z,hot:active ? 1 : 0}) }
+	if let q = queue(r) {
+		let w = activation.Wish {x:cell.x,y:cell.y,z:cell.z,hot:active ? 1 : 0}
+		let i = activation.find(q,w)
+		if i>=0&&q.pending[i].hot==w.hot { return true }
+		if i<0&&len(q.pending)>=activation.MOST { return false }
+		return activation.request(pairs.the(registry.write(handles(r).queue)),w)
+	}
 	return false
 }
 fn cancel(r:Runtime,cell:d.Cell)->bool {
-	if let q = r.queue {
-		activation.cancel(q,activation.Wish {x:cell.x,y:cell.y,z:cell.z,hot:0})
+	if let q = queue(r) {
+		let w = activation.Wish {x:cell.x,y:cell.y,z:cell.z,hot:0}
+		let i = activation.find(q,w)
+		if i>=0 { remove(pairs.the(registry.write(handles(r).queue)).pending,i) }
 		return true
 	}
 	return false
@@ -79,9 +108,12 @@ struct Result { finished:int, reason:str }
 fn step(r:Runtime,tick:u64,budget:int)->Result {
 	var result = Result {finished:0,reason:""}
 	if budget<=0 { return result }
-	if let q = r.queue {
-		if len(q.pending)==0 { return result }
-		if !r.ledger_present||!r.controller.store_present { result.reason = "region lifecycle resources unavailable"; return result }
+	if let pending = queue(r) {
+		if len(pending.pending)==0 { return result }
+		let h = handles(r)
+		if registry.read(h.book)==none||registry.read(h.store)==none { result.reason = "region lifecycle resources unavailable"; return result }
+		let q = pairs.the(registry.write(h.queue))
+		borrow(r,false,true)
 		let limit = r.guard==none ? budget : min(budget,16)
 		while result.finished<limit&&len(q.pending)>0 {
 			let w = q.pending[0]
@@ -97,25 +129,6 @@ fn step(r:Runtime,tick:u64,budget:int)->Result {
 	return result
 }
 
-fn _queue(a:archive.Archive,r:Runtime) {
-	var q = activation.empty()
-	if let existing = r.queue { q = existing }
-	let present = saves.once(a,r.queue!=none,() => activation.through(a,q))
-	if a.ok&&!a.writing { if present { r.queue = q } else { r.queue = none } }
-}
-fn _ledger(a:archive.Archive,r:Runtime) {
-	let b = a.writing ? r.controller.b : ledger.empty()
-	let present = saves.once(a,r.ledger_present,() => ledger.bytes(a,b))
-	if a.ok&&!a.writing {
-		let live = r.controller.b
-		live.rows = b.rows
-		live.live = b.live
-		live.notes = b.notes
-		live.before = b.before
-		live.book = b.book
-		r.ledger_present = present
-	}
-}
 fn _tags(a:archive.Archive,c:d.Controller) {
 	saves.pool(a,c.registry_.scene,c.tags,u64(0),(e,id) => archive.unsigned(a,id))
 }
@@ -126,7 +139,7 @@ fn dependencies(r:Runtime)->access.Access {
 	return a
 }
 fn _scheduled(r:Runtime,tick:u64,budget:int) {
-	if let q = r.queue { if len(q.pending)>0 { step(r,tick,budget) } }
+	if let q = queue(r) { if len(q.pending)>0 { step(r,tick,budget) } }
 }
 
 // Install once during setup, before populating the ledger. The scheduler
@@ -138,26 +151,18 @@ fn install(parts:kept.Registry,current:fn()->Runtime,budget:int,add:fn(access.Ac
 	}
 	if budget<1||budget>16 { fail("regionLifecycle.maxTransitionsPerTick must be 1..16") }
 	let prefix = recovery.PREFIX
-	let reg = r.controller.registry_
-	for name in ["RegionActivationQueue","RegionEntityLedger","RegionColdStore"] {
-		if !has(reg.types.ids,name) { continue }
-		let id = reg.types.ids[name]
-		if has(reg.resources,id)&&reg.resources[id].active() { fail("region lifecycle already installed or region resources pre-owned") }
-	}
 	let owned = [prefix+"activation_queue",prefix+"entity_ledger",prefix+"cold_store"]
 	for s in parts.all {
 		if any(owned,id => id==s.id) { fail("region lifecycle already installed or region resources pre-owned") }
 	}
-	if ledger.last(r.controller.b)!=0||len(r.controller.store.rows)>0||r.queue==none { fail("region lifecycle already installed or region resources pre-owned") }
-	if let q = r.queue {
-		if q.applied!=0||len(q.pending)!=0 { fail("region lifecycle already installed or region resources pre-owned") }
-	}
-	let go:fn(archive.Archive) = a => _ledger(a,current())
+	if ledger.last(r.controller.b)!=0||len(r.controller.store.rows)>0||r.bound!=none { fail("region lifecycle already installed or region resources pre-owned") }
+	r.bound = resources.install(r.controller)?
+	let go:fn(archive.Archive) = a => resources.through(a,handles(current()).book,ledger.empty,ledger.bytes)
 	kept.part(parts,saves.Part {name:prefix+"entity_ledger",version:2,go},kept.RESOURCE)
 	kept.older_part(parts,saves.Part {name:prefix+"entity_ledger",version:1,go},kept.RESOURCE)
 	kept.part(parts,saves.Part {name:prefix+"stable_identity",version:1,go:a => _tags(a,current().controller)},kept.COMPONENT)
-	recovery.register(parts,() => current().controller)
-	kept.part(parts,saves.Part {name:prefix+"activation_queue",version:activation.SCHEMA,go:a => _queue(a,current())},kept.RESOURCE)
+	recovery.register_with_store(parts,() => borrow(current(),false,false),a => resources.store_bytes(a,handles(current())))
+	kept.part(parts,saves.Part {name:prefix+"activation_queue",version:activation.SCHEMA,go:a => resources.through(a,handles(current()).queue,activation.empty,activation.through)},kept.RESOURCE)
 	add(dependencies(r),tick => _scheduled(current(),tick,budget))
 	return
 }

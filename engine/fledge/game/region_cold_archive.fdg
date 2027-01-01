@@ -33,7 +33,11 @@ fn _anchors(a:archive.Archive,c:d.Controller) {
 // Resolve the current controller for every callback. A host may replace the
 // entire world during recovery. Its opt-in schema must stay fixed.
 fn register(parts:kept.Registry,current:fn()->d.Controller) {
-	kept.part(parts,saves.Part {name:PREFIX+"cold_store",version:cold.SCHEMA,go:a => _store(a,current())},kept.RESOURCE)
+	register_with_store(parts,current,a => _store(a,current()))
+}
+
+fn register_with_store(parts:kept.Registry,current:fn()->d.Controller,go:fn(archive.Archive)) {
+	kept.part(parts,saves.Part {name:PREFIX+"cold_store",version:cold.SCHEMA,go},kept.RESOURCE)
 	kept.part(parts,saves.Part {name:PREFIX+"dormant",version:1,go:a => _markers(a,current())},kept.COMPONENT)
 	if current().anchors!=none {
 		kept.part(parts,saves.Part {name:PREFIX+"dormant_anchor",version:1,go:a => _anchors(a,current())},kept.COMPONENT)

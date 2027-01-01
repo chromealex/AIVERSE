@@ -49,7 +49,12 @@ static void show(Simulation& sim) {
     std::cout << q.pending.size() << ' ' << q.applied << ' ' << (b?int(b->tick):-1)
               << ' ' << bytes.size() << ' ' << fnv1a64(bytes,kFnv64Offset) << '\n';
 }
-int main(){
+static unsigned shared(const World& a,const World& b) {
+    return unsigned(a.resourceConst<RegionActivationQueue>()==b.resourceConst<RegionActivationQueue>())
+        +unsigned(a.resourceConst<RegionEntityLedger>()==b.resourceConst<RegionEntityLedger>())
+        +unsigned(a.resourceConst<RegionColdStore>()==b.resourceConst<RegionColdStore>());
+}
+static int run(bool cow){
     Simulation sim(SimConfig{},std::make_unique<Host>());
     sim.setup(Json::object(),Json::object());
     auto& h=sim.module().as<Host>();
@@ -70,9 +75,27 @@ int main(){
     Life::request(sim,home,true);
     sim.step();
     show(sim);
+    sim.world().enableCowSnapshots(cow);
+    SimSnapshot snap;
+    sim.saveState(snap);
+    std::cout << "captured " << shared(sim.world(),snap.world) << '\n';
+    Life::request(sim,home,true);
+    Life::cancel(sim,{42,0,0});
+    std::cout << "repeated " << shared(sim.world(),snap.world) << '\n';
     h.wake=true;
+    sim.step();
+    show(sim);
+    std::cout << "woken " << shared(sim.world(),snap.world) << '\n';
+    sim.loadState(snap);
+    show(sim);
     sim.step();
     show(sim);
     if(!Life::cancel(sim,other)||!Life::cancel(sim,other))return 1;
     show(sim);
+    SimSnapshot idle;
+    sim.saveState(idle);
+    sim.step();
+    std::cout << "idle " << shared(sim.world(),idle.world) << '\n';
+    return 0;
 }
+int main(){return run(false)||run(true);}
