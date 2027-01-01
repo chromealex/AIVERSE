@@ -78,7 +78,11 @@ def exercise(base, compiler, templates):
     verify(True)
     perks = project / "scripts/perks.lua"
     original_perks = perks.read_bytes()
+    # Exercise the cached target even if the build crosses a timestamp
+    # boundary. A newer input lets CMake replace the target before it runs.
+    stamp = perks.stat()
     perks.write_bytes(original_perks + b"\nunsupported_registration()\n")
+    os.utime(perks, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     verify(False)
     configure("OFF")
     perks.write_bytes(original_perks)
